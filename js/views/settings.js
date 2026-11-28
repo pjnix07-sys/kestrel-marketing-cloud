@@ -21,7 +21,7 @@
   function api() { return MC.api; }
   function num(n) { return fin(n) ? (MC.fmt && MC.fmt.num ? MC.fmt.num(Math.round(n)) : String(Math.round(n))) : '–'; }
   function money(n, compact) { return fin(n) ? (MC.fmt && MC.fmt.money ? MC.fmt.money(n, compact ? { compact: true } : undefined) : '$' + Math.round(n)) : '–'; }
-  function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
+  function plural(n, a, b) { return (fin(n) ? num(n) : n) + ' ' + (n === 1 ? a : (b || a + 's')); }
   function report(e) { if (window.console && console.error) console.error(e); }
   function useUi(sel) { return MC.hooks.useUi(sel); }
   function selWorkspace(s) { return s.workspace || 'sample'; }
@@ -73,7 +73,7 @@
     return html`<p className="st-err" role="alert">${p.error}${p.onRetry ? html` <button type="button" className="st-link" onClick=${p.onRetry}>Try again</button>` : null}</p>`;
   }
   function Loading(p) { return html`<p className="st-quiet" role="status">${p.text || 'Loading'}${ELL}</p>`; }
-  function SampleTag() { return html`<span className="st-tag" title="Fernway Outfitters is a fictional brand. Everything here is simulated.">Sample</span>`; }
+  function SampleTag() { return html`<span className="st-tag" title="Fernway Outfitters is a made-up brand. Everything here is sample data.">Sample</span>`; }
   function Btn(p) {
     var B = U('Button');
     return B ? html`<${B} ...${p}>${p.children}<//>` : html`<button type="button" onClick=${p.onClick} disabled=${p.disabled}>${p.children}</button>`;
@@ -904,7 +904,7 @@
         lede=${ws.kind === 'sample' ? 'What the sample workspace holds, and what Claude has used in this browser.' : 'What this workspace holds and has sent, and what Claude has used in this browser.'}>
       ${ws.kind === 'sample' ? html`<div className="st-block"><dl className="st-facts">
           <${Row} label="Customers">${fin(w) ? num(w) : '–'}<//>
-          <${Row} label="History">60 days of simulated campaigns<//>
+          <${Row} label="History">60 days of sample campaigns<//>
         </dl></div>` : html`<${RealUsage} key=${ws.id} workspace=${ws} />`}
       <${ClaudeUsage} />
     <//>`;

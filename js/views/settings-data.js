@@ -51,7 +51,7 @@
     return { data: s.data, error: s.error, loading: s.loading, reload: function () { setTick(function (x) { return x + 1; }); } };
   }
   function Wake(p) {
-    var st = p.api && p.api.state ? p.api.state() : null;
+    var st = p.api && p.api.waking ? { waking: p.api.waking() } : (p.api && p.api.state ? p.api.state() : null);
     return html`<p className="sd-note" role="status">${st && st.waking ? 'Waking the backend. The first request can take up to a minute.' : 'Loading…'}</p>`;
   }
   function Err(p) { return p.text ? html`<p className="sd-err" role="alert">${p.text}</p>` : null; }
@@ -737,9 +737,9 @@
 
   /* ---------- registration ---------- */
   var DEFS = [
-    { id: 'connections', label: 'Connections', order: 20, Component: Connections },
-    { id: 'data', label: 'Data', order: 30, Component: Data },
-    { id: 'compliance', label: 'Compliance and sending', order: 50, Component: Compliance }
+    { id: 'connections', label: 'Connections', order: 30, Component: Connections },
+    { id: 'data', label: 'Data', order: 40, Component: Data },
+    { id: 'compliance', label: 'Compliance and sending', order: 60, Component: Compliance }
   ];
   MC.settingsData = { sections: DEFS, parseCsv: parseCsv };
   function register() {
