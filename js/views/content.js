@@ -243,7 +243,23 @@
     var chOpts = [['', 'Any channel']].concat(CHANNELS.map(function (ch) { return [ch, chLabel(ch)]; }));
     var showOpts = [['all', 'Messages and blocks'], ['messages', 'Messages only'], ['blocks', 'Blocks only']];
 
+    /* Phase 6 M5: saved views and CSV for the library. The view is the search and the filters above; export has one row per message or block. */
+    var VS = MC.savedViews, FKEYS = ['show', 'kind', 'angle', 'tone', 'review', 'channel'];
+    var vstate = { q: memo.q || '', f: (function () { var o = {}; FKEYS.forEach(function (k) { if (memo[k] && !(k === 'show' && memo[k] === 'all')) o[k] = memo[k]; }); return o; })(), sort: null, cols: null };
+    var vspec = { list: 'content', fields: [
+      { key: 'type', label: 'Type', get: function (r) { return r.type; } }, { key: 'name', label: 'Name or text', get: function (r) { return r.name; } },
+      { key: 'kind', label: 'Kind', get: function (r) { return r.kind; } }, { key: 'review', label: 'Review', get: function (r) { return r.review; } },
+      { key: 'angle', label: 'Angle', get: function (r) { return r.angle; } }, { key: 'tone', label: 'Tone', get: function (r) { return r.tone; } },
+      { key: 'uses', label: 'Used in', num: true, get: function (r) { return r.uses; } }] };
+    var vrows = rowsM.map(function (m) { return { type: 'Message', name: m.name, kind: 'message', review: m.review, angle: (m.tags || {}).angle || '', tone: (m.tags || {}).tone || '', uses: null }; })
+      .concat(rowsB.map(function (b) { return { type: 'Block', name: tokenText(KK.textOf(b)), kind: b.kind, review: b.review, angle: (b.tags || {}).angle || '', tone: (b.tags || {}).tone || '', uses: reuse[b.id] || 0 }; }));
+    function applyView(n) {
+      var f = n.f || {}, patch = { q: n.q || '', show: f.show || 'all' };
+      ['kind', 'angle', 'tone', 'review', 'channel'].forEach(function (k) { patch[k] = f[k] || ''; });
+      set(patch);
+    }
     return h`<div className="ct-lib">
+      ${VS ? h`<${VS.Bar} list="content" spec=${vspec} rows=${vrows} shown=${vrows} state=${vstate} label="the library" noFilters=${true} fileName="content-library" onState=${applyView} />` : null}
       <div className="ct-filters" role="search">
         <label className="ct-filter ct-filter-q"><span>Search</span>
           <input id="ct-search" className="ct-input" type="search" placeholder="Words, tags, message names" value=${memo.q} onChange=${function (e) { set({ q: e.target.value }); }} /></label>

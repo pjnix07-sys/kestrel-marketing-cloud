@@ -194,11 +194,26 @@
       predicted: { angle: bestAngle ? bestAngle.label : null, angleBasis: aff ? aff.basis : null, channel: row.bestCh, hour: row.bestHr, buy: row.prop, churn: row.churn },
       fatigue: { score: row.fatigue, sent7: row.sent7 }
     };
-    var items = [], tch = touches(w, i);
+    var items = [], tch = touches(w, i), led = MC.ledger && MC.ledger.person ? MC.ledger.person(w, i) : null;
+    // Phase 6 M1: the per-person ledger knows what happened to each message (opened, clicked, ordered) and which version they got.
+    if (led && led.ok && led.messages.length) {
+      tch = led.messages.map(function (m) { return { cid: m.campaignId, ch: m.channel, t: m.t, slot: 'L' + m.recordId, m: m }; });
+    }
     tch.forEach(function (x) {
+      if (x.m) {
+        var m = x.m, did = [m.opened && 'opened', m.clicked && 'clicked', m.ordered && 'ordered' + (m.revenue > 0 ? ' (' + (MC.fmt && MC.fmt.money ? MC.fmt.money(m.revenue) : Math.round(m.revenue)) + ')' : '')].filter(Boolean);
+        var v0 = variantFor(w, x.cid, x.ch);
+        items.push({ id: 'tc' + x.slot, t: x.t, kind: 'message', channel: x.ch, campaignId: x.cid,
+          title: chLabel(x.ch) + (MC.CH.PAID.indexOf(x.ch) >= 0 ? ' ad' : ' message') + (did.length ? ', ' + did.join(', ') : ', not opened'), detail: m.campaignName || 'A past campaign',
+          variant: v0, version: m.variant ? m.variant.version : null, versionNote: m.current ? m.current.text : null });
+        return;
+      }
       var nm = campaignName(w, x.cid), v = variantFor(w, x.cid, x.ch);
       items.push({ id: 'tc' + x.slot, t: x.t, kind: 'message', channel: x.ch, campaignId: x.cid,
         title: chLabel(x.ch) + (MC.CH.PAID.indexOf(x.ch) >= 0 ? ' ad' : ' message'), detail: nm || 'A past campaign', variant: v });
+    });
+    if (led && led.ok) led.events.forEach(function (e) {   // joined and left programs and journeys, with their ticks
+      if (e.type === 'enrolled' || e.type === 'exited') items.push({ id: 'lg' + e.id, t: e.t, kind: 'activity', sub: 'program', title: e.type === 'enrolled' ? 'Joined ' + (e.campaignName || 'a journey') : (e.text + (e.campaignName ? ': ' + e.campaignName : '')), detail: '' });
     });
     var orderDays = {};
     lifecycle(w, i, tick).forEach(function (e, k) {
@@ -287,6 +302,7 @@
       <span className="pf-when num">${stamp(x.t)}</span>
       <div className="pf-what">
         <p className="pf-title">${x.title}${x.campaignId ? h`: <button type="button" className="pf-link" onClick=${function () { goPage('campaigns', { mode: 'detail', id: x.campaignId, tab: 'overview' }); }}>${x.detail}</button>` : null}</p>
+        ${x.version ? h`<p className="pf-muted">Version ${x.version} of this message${x.versionNote ? '. ' + x.versionNote : ''}</p>` : null}
         ${x.variant && PP ? h`<button type="button" className="pf-link" aria-expanded=${open ? 'true' : 'false'} aria-controls=${pid} onClick=${function () { setOpen(!open); }}>${open ? 'Hide message' : 'Show the message'}</button>` : null}
         ${open && x.variant && PP ? h`<div id=${pid} className="pf-prev"><p className="pf-muted">The message as it reads today, with their first name filled in.</p>
           <${PP} variant=${x.variant} person=${p.person} /></div>` : null}

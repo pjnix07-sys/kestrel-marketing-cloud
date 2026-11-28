@@ -33,7 +33,7 @@
   /* ---------------- stored plan (defaults when nothing was set) ---------------- */
   P.state = function (w) {
     var p = w.plan || {};
-    return { ver: p.ver || 0, quarterBudget: isNum(p.quarterBudget) ? p.quarterBudget : null, envelopes: p.envelopes || {}, holds: p.holds || [], touched: p.touched || {} };
+    return { ver: p.ver || 0, quarterBudget: isNum(p.quarterBudget) ? p.quarterBudget : null, envelopes: p.envelopes || {}, holds: p.holds || [], touched: p.touched || {}, scenarios: p.scenarios || [], alerts: p.alerts || { over: 115, under: 85 } };
   };
 
   /* ---------------- quarter ---------------- */
@@ -395,5 +395,144 @@
     return P.state(w).holds.filter(function (h) {
       return h.kind !== 'key' && h.fromDay <= day && h.toDay >= day && (!h.channels || h.channels.some(function (ch) { return campaign.channels.indexOf(ch) >= 0; }));
     });
+  };
+
+  /* ---------------- Phase 6 lane M5: scenarios, channel by month grid, pacing ---------------- */
+  // A scenario is a copy of the envelopes (and quarter budget) you can change and compare without touching the plan.
+  // Forecast at a budget: results scale with spend to the power E, from the forecast of what the goal's campaigns hold now,
+  // so the range moves with the same curve the Planner uses. A goal with no results yet has no forecast ("not enough data yet").
+  P.scenarioEnvelopes = function (w, scen, rows) {
+    rows = rows || P.rows(w);
+    var out = {};
+    rows.forEach(function (r) { out[r.id] = scen && isNum(scen.envelopes[r.id]) ? scen.envelopes[r.id] : r.envelope; });
+    return out;
+  };
+  P.scenario = function (w, scen, rows) {
+    rows = rows || P.rows(w);
+    var env = P.scenarioEnvelopes(w, scen, rows), out = [], hit = 0, risk = 0, unknown = 0, allocated = 0, changed = 0;
+    rows.forEach(function (r) {
+      var e = env[r.id], f = r.fc, res = { id: r.id, row: r, envelope: e, current: r.envelope, committed: r.committed, changed: Math.round(e) !== Math.round(r.envelope), mid: null, lo: null, hi: null, status: 'unknown' };
+      allocated += r.state === 'done' ? r.spent : e;
+      if (res.changed) changed++;
+      if (r.state === 'done') { res.mid = res.lo = res.hi = r.value; res.status = r.band === 'met' ? 'on' : 'miss'; }
+      else if (r.direction === 'atMost' || !f || !(f.value > 0) || !(r.spent > 0) || !(r.committed > 0) || r.state === 'upcoming') res.status = 'unknown';
+      else {
+        var k = Math.pow(Math.max(0, e) / r.committed, E);
+        res.mid = f.value * k; res.lo = f.lo * k; res.hi = f.hi * k;
+        res.status = res.lo >= r.target ? 'on' : (res.hi < r.target ? 'miss' : 'maybe');
+      }
+      if (res.status === 'on') hit++; else if (res.status === 'miss') risk++; else if (res.status === 'unknown') unknown++;
+      out.push(res);
+    });
+    var maybe = out.filter(function (x) { return x.status === 'maybe'; }).length;
+    var total = scen && isNum(scen.quarterBudget) ? scen.quarterBudget : P.pool(w, rows).total;
+    return { results: out, hit: hit, miss: risk, maybe: maybe, unknown: unknown, allocated: allocated, total: total, free: total === null ? null : total - allocated, changed: changed };
+  };
+  // The plain sentence that says how two scenarios differ.
+  P.compareText = function (a, b, aName, bName) {
+    var parts = [];
+    if (b.hit !== a.hit || b.miss !== a.miss) parts.push(bName + ' has ' + b.hit + ' goal' + (b.hit === 1 ? '' : 's') + ' clearly on target and ' + b.miss + ' clearly short, against ' + a.hit + ' and ' + a.miss + ' for ' + aName + '.');
+    var da = Math.round(b.allocated - a.allocated);
+    if (Math.abs(da) >= 50) parts.push(bName + ' assigns ' + money(Math.abs(da), true) + (da > 0 ? ' more' : ' less') + ' than ' + aName + '.');
+    return parts.length ? parts.join(' ') : bName + ' lands in the same place as ' + aName + '.';
+  };
+
+  // Channel by month: what the campaigns hold for each channel (spread evenly over their days), what was spent, and where each month is heading.
+  function dayFrac(a, b, mo) { var ov = Math.min(b, mo.toDay) - Math.max(a, mo.fromDay) + 1, span = b - a + 1; return ov > 0 && span > 0 ? ov / span : 0; }
+  P.grid = function (w) {
+    var q = P.quarter(w), now = today(w), F = MC.F, days = (w.metrics && w.metrics.days) || [], st = P.state(w), chs = MC.CH.ALL, cells = {};
+    chs.forEach(function (ch) {
+      cells[ch] = q.months.map(function (mo) {
+        var planned = 0, toDate = 0, actual = 0, left = 0, cs = [];
+        (w.campaigns.order || []).forEach(function (cid) {
+          var c = camp(w, cid);
+          if (!c || c.status === 'draft') return;
+          var hold = c.budget.byChannel[ch] || 0, a = T().dayOf(c.startTick), b = lastDay(c), fr = dayFrac(a, b, mo);
+          if (fr > 0 && hold > 0) {
+            planned += hold * fr; cs.push(cid);
+            var upTo = Math.min(now, mo.toDay), spanDays = b - a + 1, elapsed = Math.max(0, Math.min(b, upTo) - Math.max(a, mo.fromDay) + 1);
+            toDate += hold * elapsed / spanDays; left += hold * (fr - elapsed / spanDays);
+          }
+          if (mo.fromDay <= now) {
+            for (var d = Math.max(mo.fromDay, a); d <= Math.min(mo.toDay, now); d++) {
+              var e = days[d - T().DAY0], cd = e && e.c && e.c[cid] && e.c[cid].ch && e.c[cid].ch[ch];
+              if (cd) actual += cd[F.COST] || 0;
+            }
+          }
+        });
+        var cur = mo.fromDay <= now && mo.toDay >= now, past = mo.toDay < now, future = mo.fromDay > now;
+        var pacing = !future && toDate >= 100 ? actual / toDate : null;
+        var projected = future ? planned : (past ? actual : (pacing === null ? actual + left : actual + left * pacing));
+        return { channel: ch, label: mo.label, fromDay: mo.fromDay, toDay: mo.toDay, planned: Math.round(planned), toDate: Math.round(toDate), actual: future ? null : Math.round(actual),
+          pacing: pacing, projected: Math.round(projected), cur: cur, past: past, future: future, campaigns: cs };
+      });
+    });
+    var used = chs.filter(function (ch) { return cells[ch].some(function (c) { return c.planned > 0 || (c.actual || 0) > 0; }); });
+    return { quarter: q, channels: used, cells: cells, rules: st.alerts };
+  };
+  P.alerts = function (w, grid) {
+    grid = grid || P.grid(w);
+    var r = grid.rules, out = [];
+    grid.channels.forEach(function (ch) {
+      grid.cells[ch].forEach(function (c) {
+        if (!c.cur || c.pacing === null || MC.CH.PAID.indexOf(ch) < 0) return;   // only paid channels have a spend limit to pace; owned sends are an allowance
+        var pct = Math.round(c.pacing * 100), label = MC.CH.LABEL[ch] || ch;
+        if (pct > r.over) out.push({ channel: ch, kind: 'over', pct: pct, cell: c, text: label + ' is spending ' + pct + '% of plan so far this month and is heading for ' + money(c.projected, true) + ' against ' + money(c.planned, true) + '.' });
+        else if (pct < r.under) out.push({ channel: ch, kind: 'under', pct: pct, cell: c, text: label + ' is spending ' + pct + '% of plan so far this month and is heading for ' + money(c.projected, true) + ' against ' + money(c.planned, true) + '.' });
+      });
+    });
+    return out;
+  };
+
+  // The agent's pacing read-out: why a channel is off pace, and (when one channel has money it is not using and another is about to
+  // run out of what it holds and returns more) a move between them, as logged campaign/setBudget actions you can apply together.
+  P.pacingRead = function (w, grid) {
+    grid = grid || P.grid(w);
+    var al = P.alerts(w, grid), now = today(w), M_ = M(), out = { alerts: al, lines: [], proposal: null };
+    var roas = {};
+    grid.channels.forEach(function (ch) {
+      var rv = 0, cost = 0;
+      (w.campaigns.order || []).forEach(function (cid) { var m = M_.campaign(w, cid), b = m && m.byChannel && m.byChannel[ch]; if (b) { rv += b.revenue || 0; cost += b.cost || 0; } });
+      roas[ch] = cost >= 200 ? rv / cost : null;
+    });
+    out.roas = roas;
+    al.forEach(function (a) {
+      var label = MC.CH.LABEL[a.channel] || a.channel, rs = roas[a.channel];
+      out.lines.push(a.text + (rs !== null ? ' It has returned ' + MC.fmt.money(rs * 1000).replace(/\.00$/, '') + ' per $1,000 spent.' : ' Not enough spend yet to say what it returns.') +
+        (a.kind === 'over' ? ' At this pace it runs out of its ' + label.toLowerCase() + ' budget ' + (a.cell.toDay - now > 0 ? 'before the month ends.' : 'by the end of the month.') : ' Some of its budget will go unspent.'));
+    });
+    var over = al.filter(function (a) { return a.kind === 'over' && roas[a.channel] !== null; }).sort(function (a, b) { return roas[b.channel] - roas[a.channel] || (a.channel < b.channel ? -1 : 1); })[0];
+    var under = al.filter(function (a) { return a.kind === 'under'; }).sort(function (a, b) { return a.pct - b.pct || (a.channel < b.channel ? -1 : 1); })[0];
+    if (!over || !under || over.channel === under.channel) return out;
+    if (roas[under.channel] !== null && roas[under.channel] >= roas[over.channel] * 0.9) { out.lines.push('Money is not moved from ' + (MC.CH.LABEL[under.channel] || under.channel) + ' because it returns about as much per dollar.'); return out; }
+    var amount = Math.min(Math.round((over.cell.projected - over.cell.planned) / STEP) * STEP, Math.floor((under.cell.planned - under.cell.projected) / STEP) * STEP);
+    if (amount < 100) return out;
+    function pick(ch, sign, spentOf) {
+      var best = null;
+      (w.campaigns.order || []).forEach(function (cid) {
+        var c = camp(w, cid);
+        if (!c || c.status !== 'live' || c.channels.indexOf(ch) < 0 || !(c.budget.byChannel[ch] > 0) || lastDay(c) <= now) return;
+        var room = sign < 0 ? c.budget.byChannel[ch] - (spentByCh(w, cid)[ch] || 0) : c.budget.byChannel[ch];
+        if (!best || room > best.room) best = { c: c, room: room };
+      });
+      return best;
+    }
+    var to = pick(over.channel, 1), from = pick(under.channel, -1);
+    if (!to || !from || from.room < amount) return out;
+    var fromNew = from.c.budget.byChannel[under.channel] - amount, toNew = to.c.budget.byChannel[over.channel] + amount;
+    var a1 = { type: 'campaign/setBudget', payload: { id: from.c.id, byChannel: (function () { var o = {}; o[under.channel] = fromNew; return o; })() } };
+    var a2 = { type: 'campaign/setBudget', payload: { id: to.c.id, byChannel: (function () { var o = {}; o[over.channel] = toNew; return o; })() } };
+    var lo = MC.CH.LABEL[under.channel] || under.channel, hi = MC.CH.LABEL[over.channel] || over.channel;
+    out.proposal = {
+      id: 'pace-' + over.channel + '-' + under.channel + '-' + now + '-' + amount, amount: amount, fromChannel: under.channel, toChannel: over.channel,
+      headline: 'Move ' + money(amount, true) + ' from ' + lo + ' to ' + hi,
+      why: hi + ' is spending ' + over.pct + '% of plan and returns about ' + MC.fmt.money(roas[over.channel] * 1000).replace(/\.00$/, '') + ' per $1,000; ' + lo + ' is at ' + under.pct + '% and will leave about ' + money(under.cell.planned - under.cell.projected, true) + ' unspent. I would move ' + money(amount, true) + ' of that unspent money so ' + hi + ' does not run dry.',
+      diff: [
+        { campaignId: from.c.id, campaign: from.c.name, channel: under.channel, before: from.c.budget.byChannel[under.channel], after: fromNew },
+        { campaignId: to.c.id, campaign: to.c.name, channel: over.channel, before: to.c.budget.byChannel[over.channel], after: toNew }
+      ],
+      actions: [a1, a2]
+    };
+    return out;
   };
 })();

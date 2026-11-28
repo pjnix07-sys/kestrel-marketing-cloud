@@ -113,3 +113,25 @@
   .pl-nums > div { grid-template-columns: 1fr; gap: 2px; }
   .pl-head .k-btn { display: none; }
 }
+
+/* Phase 6 lane M5: scenarios, channel by month budget grid, pacing */
+.pl-scn-wrap { margin-top: var(--space-2); }
+.pl-scn { min-width: 560px; }
+.pl-scn thead th { vertical-align: bottom; }
+.pl-scn .pl-scn-name { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; font-weight: 600; color: var(--ink); }
+.pl-scn .pl-scn-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; font-weight: 400; }
+.pl-scn td .k-input-wrap, .pl-scn td .k-input { min-width: 96px; }
+.pl-scn-sub { display: block; color: var(--ink-3); font-size: var(--text-xs); white-space: normal; }
+.pl-scn .is-on { color: var(--good); } .pl-scn .is-miss { color: var(--crit); } .pl-scn .is-maybe { color: var(--warn); }
+.pl-scn tfoot th, .pl-scn tfoot td { border-top: 1.5px solid var(--ink); border-bottom: 0; font-weight: 600; }
+.pl-grid { min-width: 520px; }
+.pl-grid td { min-width: 120px; }
+.pl-grid .pl-cell-main { display: block; white-space: nowrap; }
+.pl-grid .pl-cell-sub { display: block; color: var(--ink-3); font-size: var(--text-xs); white-space: normal; }
+.pl-grid td.is-over .pl-cell-flag, .pl-grid td.is-under .pl-cell-flag { font-weight: 600; }
+.pl-grid td.is-over .pl-cell-flag { color: var(--crit); } .pl-grid td.is-under .pl-cell-flag { color: var(--warn); }
+.pl-grid td.is-cur { background: var(--surface-2); }
+.pl-diff { min-width: 420px; }
+.pl-diff .pl-arrow { color: var(--ink-3); padding: 0 4px; }
+.pl-rules { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; margin-top: var(--space-2); }
+@media (max-width: 600px) { .pl-scn .pl-scn-tools { justify-content: flex-start; } }

@@ -273,6 +273,7 @@
       if (!PR.norm(c.program).exit.onOrder) continue;
       E.step[i] = -2; E.exited = (E.exited || 0) + 1;
       if (E.pStat) E.pStat.left = (E.pStat.left || 0) + 1;
+      if (MC.ledger) MC.ledger.exited(world, i, MC.ledger.campIdx(world, c.id), tick, 'goal');   // Phase 6 M1: per-person history
     }
   };
   // A backend event (real workspace). Types are matched loosely because every shop names them differently.

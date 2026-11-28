@@ -135,14 +135,26 @@
   }
 
   function ReviewQueue() {
-    var H = MC.history;
+    var H = MC.history, VS = MC.savedViews;
     MC.hooks.useSelect(function (w) { return w ? w.content : null; });
+    var vst = VS ? VS.useViewState('approvals') : [null, null], vs = vst[0], setVs = vst[1];
     var w = MC.store.getState();
     if (!w || !H) return null;
-    var q = H.reviewQueue(w);
-    if (!q.length) return null;
+    var all = H.reviewQueue(w);
+    if (!all.length) return null;
+    // Phase 6 M5: saved views and CSV for the review queue
+    var vspec = VS ? { list: 'approvals', searchKeys: ['name', 'by'], fields: [
+      { key: 'name', label: 'Name', get: function (r) { return r.name; } },
+      { key: 'kind', label: 'Type', get: function (r) { return r.kind === 'message' ? 'Message' : 'Block'; }, filter: true },
+      { key: 'by', label: 'Sent by', get: function (r) { return H.who(r.by); }, filter: true },
+      { key: 'legal', label: 'Needs Legal', get: function (r) { return r.legal ? 'Yes' : 'No'; }, filter: true },
+      { key: 'ver', label: 'Version', num: true, get: function (r) { return r.ver; } },
+      { key: 'tick', label: 'Sent', num: true, get: function (r) { return r.tick; } }] } : null;
+    var q = VS ? VS.apply(all, vspec, vs) : all;
     return h`<section className="rv" aria-labelledby="rv-h">
-      <h3 id="rv-h" className="app-asks-sub">Content to review <span className="app-asks-n">${q.length + ' waiting'}</span></h3>
+      <h3 id="rv-h" className="app-asks-sub">Content to review <span className="app-asks-n">${all.length + ' waiting'}</span></h3>
+      ${VS ? h`<${VS.Bar} list="approvals" spec=${vspec} rows=${all} shown=${q} state=${vs} label="the review queue" onState=${setVs} />` : null}
+      ${VS && !q.length ? h`<p className="rv-hint">Nothing in the queue matches this view.</p>` : null}
       <ul className="rv-list">${q.map(function (it) { return h`<${Card} key=${it.kind + it.id} it=${it} w=${w} />`; })}</ul>
     </section>`;
   }

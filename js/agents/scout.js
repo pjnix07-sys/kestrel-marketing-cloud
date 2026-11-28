@@ -248,7 +248,7 @@
     trace.push({ step: 'decide', text: 'Tested ' + num(singles.length) + ' single conditions' + (pairs ? ' and ' + num(pairs) + ' combinations' : '') +
       ' against the ' + pct(base) + ' average.',
       rows: all.slice(0, 10).map(function (x) {
-        return { rule: S().describe(ruleOf(x.conds)), people: x.n, ordered: x.k, rate: pct(x.rate), lift: MC.fmt.ratio(x.lift) };
+        return { rule: S().describe(ruleOf(x.conds), world), people: x.n, ordered: x.k, rate: pct(x.rate), lift: MC.fmt.ratio(x.lift) };
       }) });
 
     // keep, dedupe against existing segments, open proposals and each other
@@ -267,7 +267,7 @@
       x.size = count(x.bits);
       for (var j = 0; j < existing.length && !clash; j++) if (jaccard(x.bits, x.size, existing[j].bits, existing[j].size) > JACCARD_MAX) clash = existing[j].name;
       for (var q = 0; q < picks.length && !clash; q++) if (jaccard(x.bits, x.size, picks[q].bits, picks[q].size) > JACCARD_MAX) clash = 'another suggestion';
-      if (clash) { if (dropped.length < 10) dropped.push({ rule: S().describe(ruleOf(x.conds)), result: 'Skipped: almost the same people as ' + clash }); continue; }
+      if (clash) { if (dropped.length < 10) dropped.push({ rule: S().describe(ruleOf(x.conds), world), result: 'Skipped: almost the same people as ' + clash }); continue; }
       picks.push(x);
     }
     if (dropped.length) trace.push({ step: 'decide', text: 'Skipped rules that mostly repeat an existing segment.', rows: dropped });
@@ -281,14 +281,14 @@
     // Titles carry the rule, so two segments with similar names can't read as duplicates.
     function withRule(desc, name) { return desc && desc.length <= 80 && desc.toLowerCase() !== String(name).toLowerCase() ? ' (' + desc + ')' : ''; }
     picks.forEach(function (x, idx) {
-      var rule = ruleOf(x.conds), name = S().nameFor(rule);
+      var rule = ruleOf(x.conds), name = S().nameFor(rule, world);
       for (var c2 = x.conds.length - 1; c2 >= 0 && names[name.toLowerCase()]; c2--) {
         var lbl = S().condLabel(x.conds[c2]);
         name = (name + ', ' + lbl.charAt(0).toLowerCase() + lbl.slice(1)).slice(0, 60);
       }
       if (names[name.toLowerCase()]) name = (name + ' (new)').slice(0, 60);
       names[name.toLowerCase()] = true;
-      var size = x.size, desc = S().describe(rule);
+      var size = x.size, desc = S().describe(rule, world);
       var wl = MC.util.wilson(x.k, x.n, 1.28);
       var impact = { metric: 'order rate vs average', delta: x.rate - base, lo: wl[0] - base, hi: wl[1] - base, unit: 'pp', horizonDays: 0,
         confidence: x.lift >= 2 ? 'high' : 'medium' };
@@ -371,7 +371,7 @@
     });
     (obs.open || []).forEach(function (o) { if (o.rule && JSON.stringify(o.rule) === JSON.stringify(rule)) clash = true; });
     if (clash) return [];
-    var name = ('Entered ' + best.c.name + ', no order yet').slice(0, 60), desc = S().describe(rule);
+    var name = ('Entered ' + best.c.name + ', no order yet').slice(0, 60), desc = S().describe(rule, world);
     var base = obs.touched ? obs.bought / obs.touched : 0.05;
     return [{
       kind: 'new-segment', target: { kind: 'segment', id: 'rule-' + MC.util.digest(rule) },

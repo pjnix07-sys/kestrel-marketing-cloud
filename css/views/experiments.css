@@ -1,0 +1,47 @@
+/* Results > Experiments and the attribution panel (js/views/experiments.js). Flat surfaces, tokens only. */
+.xp, .xp-attr { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.xp-lede { margin: 0; max-width: 72ch; color: var(--ink); }
+.xp-title { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); color: var(--ink); }
+.xp-sub { margin: var(--space-2) 0 0; font-family: var(--font-display); font-size: var(--text-md); color: var(--ink); }
+.xp-line { margin: 0; color: var(--ink); max-width: 76ch; }
+.xp-dim { color: var(--ink-3); font-size: var(--text-sm); margin: 0; max-width: 76ch; }
+.xp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.xp-new, .xp-card { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.xp-card.is-running { border-color: var(--line-strong); }
+.xp-head { display: flex; flex-direction: column; gap: 4px; }
+.xp-status { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.xp-ask { display: flex; gap: var(--space-2); align-items: flex-start; flex-wrap: wrap; }
+.xp-ask > :first-child, .xp-ask .k-input { flex: 1 1 280px; min-width: 0; }
+.xp-ask .k-input { width: 100%; }
+.xp-reading { display: flex; flex-direction: column; gap: var(--space-2); }
+.xp-chips { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.xp-chip { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-xs); color: var(--ink-3); }
+.xp-chip.is-open .k-select { border-color: var(--signal-ink); }
+.xp-ask-q { margin: 0; color: var(--ink); }
+.xp-preview { display: flex; flex-direction: column; gap: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.xp-mde { display: flex; flex-direction: column; gap: 4px; max-width: 360px; }
+.xp-mde input[type=range] { width: 100%; min-height: 24px; accent-color: var(--accent); }
+.xp-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.xp-headline { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink); max-width: 76ch; }
+.xp-headline.is-winner { color: var(--good); }
+.xp-headline.is-broken, .xp-headline.is-harmed { color: var(--crit); }
+.xp-next { margin: 0; color: var(--ink-2); max-width: 76ch; }
+.xp-read { display: flex; flex-direction: column; gap: var(--space-3); }
+.xp-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.xp-table th, .xp-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; }
+.xp-table thead th { color: var(--ink-3); font-size: var(--text-xs); }
+.xp-table tbody th { color: var(--ink); font-weight: 600; }
+.xp-table .r { text-align: right; }
+.xp-guard { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.xp-guard.is-bad { color: var(--crit); font-weight: 600; }
+.xp-decide, .xp-grow { border-top: 1px solid var(--line-strong); padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.xp-msg { margin: 0; font-size: var(--text-sm); }
+.xp-msg.is-good { color: var(--good); }
+.xp-msg.is-crit { color: var(--crit); }
+.xp-facts { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-sm); }
+.xp-facts div { display: grid; grid-template-columns: 200px 1fr; gap: var(--space-3); }
+.xp-facts dt { color: var(--ink-3); }
+.xp-facts dd { margin: 0; color: var(--ink); }
+.xp-list { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-2); }
+.xp-attr { padding-top: var(--space-2); }
+@media (max-width: 600px) { .xp-facts div { grid-template-columns: 1fr; gap: 2px; } .xp-table { display: block; overflow-x: auto; } .xp-new, .xp-card { padding: var(--space-3); } }

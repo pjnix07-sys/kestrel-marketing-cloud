@@ -604,10 +604,10 @@
     var visible = size ? shown.slice(pg * size, pg * size + size) : shown;
 
     function toggleSort(c) {
-      setSort(function (s) {
-        if (!s || s.key !== c.key) return { key: c.key, dir: c.align === 'right' || c.numeric ? 'desc' : 'asc' };
-        return { key: c.key, dir: s.dir === 'asc' ? 'desc' : 'asc' };
-      });
+      // Phase 6 M5: onSortChange(sort) lets a saved view keep the sort
+      var next = !sort || sort.key !== c.key ? { key: c.key, dir: c.align === 'right' || c.numeric ? 'desc' : 'asc' } : { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' };
+      setSort(next);
+      if (p.onSortChange) p.onSortChange(next);
       setPage(0);
     }
     function onRowKey(e, r) {

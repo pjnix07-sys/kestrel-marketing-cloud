@@ -1,0 +1,96 @@
+/* Results → Explore and the drill-down (js/views/explore.js). Flat surfaces, tokens only, one hue for bars; meaning is always in words as well as colour. */
+.ex { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.ex-h2 { margin: 0; font-family: var(--font-display); font-size: 18px; color: var(--ink); }
+.ex-h4 { margin: var(--space-3) 0 var(--space-1); font-family: var(--font-display); font-size: 14px; color: var(--ink); }
+.ex-lead, .ex-note, .ex-compare, .ex-foot { margin: 0; color: var(--ink-2); font-size: var(--text-sm); max-width: 74ch; }
+.ex-sentence { margin: 0; color: var(--ink); font-size: var(--text-md); max-width: 74ch; }
+.ex-dim { color: var(--ink-3); font-size: var(--text-sm); }
+.ex-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ex-panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.ex-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.ex-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ex-label { font-size: var(--text-xs); color: var(--ink-3); }
+.ex-link { font: inherit; font-size: var(--text-sm); color: var(--ink); background: none; border: 0; padding: 0 var(--space-1); min-height: 24px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.ex-link:hover { color: var(--accent); }
+.ex-msg { font-size: var(--text-sm); margin: 0; color: var(--ink-2); }
+.ex-msg.is-good { color: var(--good); }
+.ex-msg.is-crit { color: var(--crit); }
+.ex-actions { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.ex-input { font: inherit; min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); width: 100%; }
+.ex-chip { display: inline-block; font-size: var(--text-xs); font-weight: 600; padding: 2px var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-md); margin-right: var(--space-1); vertical-align: 1px; }
+.ex-chip.is-clear { background: var(--good-soft); color: var(--good); border-color: var(--good); }
+.ex-chip.is-partly { background: var(--warn-soft); color: var(--ink); border-color: var(--warn); }
+.ex-chip.is-cant { background: var(--surface-2); color: var(--ink-2); }
+/* funnel bars */
+.ex-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ex-step { border-top: 1px solid var(--line); padding: var(--space-1) 0; display: grid; grid-template-columns: 1fr auto; gap: 0 var(--space-3); align-items: center; }
+.ex-step:first-child { border-top: 0; }
+.ex-step-main { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(110px, 170px) 1fr 72px; align-items: center; gap: var(--space-3); min-height: 40px; font: inherit; color: var(--ink); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.ex-step-main:hover .ex-step-label { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.ex-track { display: block; height: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.ex-bar { display: block; height: 100%; background: var(--seq-3); }
+.ex-step.is-last .ex-bar { background: var(--accent); }
+.ex-step-n { text-align: right; font-size: var(--text-md); font-weight: 600; }
+.ex-step-rate { font-size: var(--text-sm); color: var(--ink-3); }
+.ex-drop { font: inherit; font-size: var(--text-sm); color: var(--signal-ink); background: none; border: 0; min-height: 24px; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; justify-self: end; }
+/* tables */
+.ex-tablewrap { overflow-x: auto; }
+.ex-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.ex-table th, .ex-table td { padding: var(--space-2); border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.ex-table thead th { border-top: 0; color: var(--ink-3); font-weight: 600; font-size: var(--text-xs); }
+.ex-table tbody th { font-weight: 500; color: var(--ink); }
+.ex-table .ex-r { text-align: right; }
+.ex-table tr.is-small { color: var(--ink-3); }
+.ex-mini { display: inline-block; width: 64px; height: 8px; background: var(--surface-2); border: 1px solid var(--line); margin-right: var(--space-2); vertical-align: middle; }
+.ex-mini-bar { display: block; height: 100%; background: var(--seq-3); }
+.ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ex-list li { display: flex; align-items: center; gap: var(--space-2); border-top: 1px solid var(--line); }
+.ex-list li:first-child { border-top: 0; }
+.ex-row-btn { flex: 1; display: flex; justify-content: space-between; gap: var(--space-3); min-height: 36px; align-items: center; font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.ex-row-btn:hover span:first-child { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+/* alerts and chart */
+.ex-alerts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ex-alert { padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-1); }
+.ex-alert-text, .ex-alert-cause { margin: 0; font-size: var(--text-sm); color: var(--ink); }
+.ex-alert-cause { color: var(--ink-2); }
+.ex-alert-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.ex-svg { display: block; max-width: 100%; }
+.ex-grid { stroke: var(--chart-grid); stroke-width: 1; }
+.ex-axis { fill: var(--ink-3); font-size: 11px; }
+.ex-band { fill: var(--chart-band); opacity: 0.7; }
+.ex-line { stroke: var(--chart-1); stroke-width: 2; }
+.ex-dot { fill: var(--chart-1); }
+.ex-flag { fill: var(--signal); stroke: var(--ink); stroke-width: 1; }
+.ex-flag.is-planned { fill: var(--surface); stroke: var(--ink-2); stroke-dasharray: 3 2; }
+.ex-pt:hover .ex-dot { r: 4; }
+.ex-rules { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ex-rule { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-2); }
+.ex-rule.is-off { opacity: 0.75; }
+.ex-rule-head { display: flex; gap: var(--space-2); align-items: baseline; }
+.ex-rule-body { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.ex-rule-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.ex-backtest { margin: 0; font-size: var(--text-sm); color: var(--ink); flex: 1 1 240px; }
+/* why */
+.ex-why { display: flex; flex-direction: column; gap: var(--space-3); }
+.ex-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+.ex-drivers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ex-drivers li { display: grid; grid-template-columns: minmax(90px, 1fr) 90px auto; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
+.ex-drv-l { overflow-wrap: anywhere; }
+.ex-drv-track { height: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+.ex-drv-bar { display: block; height: 100%; background: var(--div-pos); }
+.ex-drv-bar.is-neg { background: var(--div-neg); }
+.ex-drv-v { text-align: right; min-width: 64px; }
+.ex-parts { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); color: var(--ink-2); }
+/* drill-down panel */
+.ex-drill { display: flex; flex-direction: column; gap: var(--space-2); }
+.ex-people { overflow-x: auto; }
+.ex-save { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; min-width: 0; }
+.ex-save .ex-input { width: 100%; box-sizing: border-box; }
+.ex-asof { margin: 0; font-size: var(--text-xs); color: var(--ink-3); }
+@media (max-width: 640px) {
+  .ex-step-main { grid-template-columns: 1fr 64px; }
+  .ex-step-main .ex-track { grid-column: 1 / -1; order: 3; }
+  .ex-drivers li { grid-template-columns: 1fr 70px auto; }
+  .ex-controls > * { flex: 1 1 140px; }
+}
+@media print { .ex-actions, .ex-controls { display: none; } }

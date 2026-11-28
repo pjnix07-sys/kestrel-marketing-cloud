@@ -163,7 +163,7 @@
     return 'Next send ' + hourLabel(n.hour) + ' ' + (n.tomorrow ? 'tomorrow' : 'today') + ' on ' + chLabel(n.ch);
   }
   // The universal holdout is the one holdout there is (MC.metrics): 5% of every audience is held out from every message.
-  function holdoutText() { return (MC.metrics && MC.metrics.HOLDOUT_LABEL) || null; }
+  function holdoutText() { var w = (MC.store && MC.store.getState ? MC.store.getState() : null); return (MC.metrics && (MC.metrics.holdoutLabel && w ? MC.metrics.holdoutLabel(w) : MC.metrics.HOLDOUT_LABEL)) || null; }
   function FbButton(p) {
     return h`<button type="button" id=${p.id} className=${cx('cm-fbtn', 'is-' + (p.kind || 'secondary'))} onClick=${p.onClick}
       disabled=${!!p.disabled} aria-label=${p['aria-label']} title=${p.title}>${p.children}</button>`;
@@ -495,15 +495,32 @@
       { key: 'agentChanges24h', label: 'Agent changes, 24h', align: 'right', sort: true,
         render: function (r) { return r.agentChanges24h > 0 ? h`<${AgentNote} text=${String(r.agentChanges24h)} title=${plural(r.agentChanges24h, 'agent change', 'agent changes') + ' in the last day'} />` : h`<span className="cm-muted num">0</span>`; } }
     ];
+    /* Phase 6 M5: saved views (search, filters, sort, columns), CSV with a field picker, and a link that restores them */
+    var VS = MC.savedViews, vst = VS ? VS.useViewState('campaigns') : [null, null], vs = vst[0], setVs = vst[1];
+    var rv = R().useState(0), rev = rv[0], setRev = rv[1];
+    var spec = VS ? { list: 'campaigns', columns: cols.map(function (c) { return c.key; }), fields: [
+      { key: 'name', label: 'Campaign', get: function (r) { return r.name; } },
+      { key: 'status', label: 'Status', get: function (r) { return r.status; }, filter: [['live', 'Live'], ['paused', 'Paused'], ['scheduled', 'Scheduled'], ['draft', 'Draft'], ['completed', 'Completed']] },
+      { key: 'startTick', label: 'Starts', num: true, get: function (r) { return r.startTick; } },
+      { key: 'channels', label: 'Channels', get: function (r) { return r.channels || []; }, filter: MC.CH.ALL.map(function (ch) { return [ch, MC.CH.LABEL[ch]]; }) },
+      { key: 'goal', label: 'Goal progress', num: true, get: function (r) { return r.goal && r.goal.target ? Math.round(r.goal.value / r.goal.target * 1000) / 1000 : null; } },
+      { key: 'spend', label: 'Spend', num: true, get: function (r) { return r.spend; } },
+      { key: 'budget', label: 'Budget', num: true, get: function (r) { return r.budget; } },
+      { key: 'agentChanges24h', label: 'Agent changes, 24h', num: true, get: function (r) { return r.agentChanges24h; } }
+    ], searchKeys: ['name'] } : null;
+    var shown = VS ? VS.apply(rows, spec, vs) : rows;
+    if (VS && vs.cols) cols = cols.filter(function (c) { return vs.cols.indexOf(c.key) >= 0; });
+    var bar = VS ? h`<${VS.Bar} list="campaigns" spec=${spec} rows=${rows} shown=${shown} state=${vs} label="campaigns" onState=${function (n) { setVs(n); setRev(rev + 1); }} />` : null;
     if (!DT) {
       return h`<ul className="cm-plain-list">${rows.map(function (r) {
         return h`<li key=${r.id}><${Link} onClick=${function () { openDetail(r.id); }}>${r.name}<//> <span className="cm-muted">${r.status}</span></li>`;
       })}</ul>`;
     }
     return h`<div className="cm-list">
-      <div className="k-scroll-x"><${DT} id="cmp-table" columns=${cols} rows=${rows} rowKey="id" label="All campaigns"
-        onRowClick=${function (r) { openDetail(r.id); }} freezeOrderWhileFocused=${true}
-        empty="No campaigns yet." /></div>
+      ${bar}
+      <div className="k-scroll-x"><${DT} key=${'cmp-' + rev} id="cmp-table" columns=${cols} rows=${shown} rowKey="id" label="All campaigns"
+        onRowClick=${function (r) { openDetail(r.id); }} freezeOrderWhileFocused=${true} initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
+        empty=${rows.length && !shown.length ? 'No campaign matches this view.' : 'No campaigns yet.'} /></div>
     </div>`;
   }
 

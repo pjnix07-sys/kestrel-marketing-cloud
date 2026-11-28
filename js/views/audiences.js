@@ -1031,6 +1031,21 @@
       { key: 'author', label: 'Author', render: function (r) { return h`<${Chip} agentId=${r.author && r.author.indexOf('agent:') === 0 ? r.author.slice(6) : 'user'} />`; } }
     ];
     if (!detailed) columns = columns.filter(function (c) { return ['name', 'count', 'change7', 'usedIn'].indexOf(c.key) >= 0; });
+    /* Phase 6 M5: saved views, CSV with a field picker, link that restores the view */
+    var VS = MC.savedViews, vst = VS ? VS.useViewState('audiences') : [null, null], vs = vst[0], setVs = vst[1];
+    var vrev = React.useState(0), rev = vrev[0], setRev = vrev[1];
+    var vspec = VS ? { list: 'audiences', columns: columns.map(function (c) { return c.key; }), searchKeys: ['name', 'usedIn'], fields: [
+      { key: 'name', label: 'Name', get: function (r) { return r.name; } },
+      { key: 'count', label: 'Size', num: true, get: function (r) { return r.count; } },
+      { key: 'change7', label: '7d change', num: true, get: function (r) { return r.change7; } },
+      { key: 'meanProp', label: 'Avg propensity', num: true, get: function (r) { return r.meanProp; } },
+      { key: 'meanLtv', label: 'Predicted LTV', num: true, get: function (r) { return r.meanLtv; } },
+      { key: 'roas', label: 'Return', num: true, get: function (r) { return r.roas; } },
+      { key: 'usedIn', label: 'Used in', get: function (r) { return (r.usedIn || []).map(cname); } },
+      { key: 'author', label: 'Author', get: function (r) { return r.author && r.author.indexOf('agent:') === 0 ? 'Agent ' + r.author.slice(6) : 'You'; }, filter: true }
+    ] } : null;
+    var shownRows = VS ? VS.apply(rows, vspec, vs) : rows;
+    if (VS && vs.cols) columns = columns.filter(function (c) { return vs.cols.indexOf(c.key) >= 0; });
     var s = selectedId && segments ? segments.byId[selectedId] : null;
     var row = s ? rows.filter(function (r) { return r.id === s.id; })[0] : null;
     function select(r) { setFocus({ segmentId: r.id }); setConfirm(false); setMsg(null); }
@@ -1054,9 +1069,11 @@
           }}>New segment<//></span>
         </div>
         <p className="aud-muted aud-small">A segment is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
+        ${VS && rows.length ? h`<${VS.Bar} list="audiences" spec=${vspec} rows=${rows} shown=${shownRows} state=${vs} label="segments" onState=${function (n) { setVs(n); setRev(rev + 1); }} />` : null}
         <div className="k-scroll-x aud-scroll">
-          ${rows.length ? h`<${Table} columns=${columns} rows=${rows} rowKey=${function (r) { return r.id; }} selectedKey=${selectedId}
-            onRowClick=${select} empty="No segments yet." />` : h`<p className="aud-empty">No segments yet. Describe the customers you want in the Builder to create your first one. <${Btn} kind="secondary" size="sm" onClick=${function () { p.onTab('builder'); }}>Open the Builder<//></p>`}
+          ${rows.length ? h`<${Table} key=${'seg-' + rev} columns=${columns} rows=${shownRows} rowKey=${function (r) { return r.id; }} selectedKey=${selectedId}
+            initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
+            onRowClick=${select} empty=${rows.length && !shownRows.length ? 'No segment matches this view.' : 'No segments yet.'} />` : h`<p className="aud-empty">No segments yet. Describe the customers you want in the Builder to create your first one. <${Btn} kind="secondary" size="sm" onClick=${function () { p.onTab('builder'); }}>Open the Builder<//></p>`}
         </div>
         ${msg && !s ? h`<${Msg} msg=${msg} />` : null}
       </section>

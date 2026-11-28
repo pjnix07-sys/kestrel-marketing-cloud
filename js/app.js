@@ -65,7 +65,7 @@
   var VQ = '?v=' + encodeURIComponent(MC.BUILD || '0');
   var LAZY = {
     missions: { js: 'mission', css: 'mission' }, plan: { js: 'plan', css: 'plan' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
-    audiences: { js: 'audiences', css: 'audiences', also: [{ js: 'profile', css: 'profile', view: 'profile' }] }, analytics: { js: 'analytics', css: 'analytics' },
+    audiences: { js: 'audiences', css: 'audiences', also: [{ js: 'profile', css: 'profile', view: 'profile' }] }, analytics: { js: 'analytics', css: 'analytics', also: [{ js: 'reports', css: 'reports', view: 'reports' }] },   // Phase 6 M2: Reports and Dashboards tabs load with Results
     agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' },
     settings: { js: 'settings', css: 'settings' }   // also draws Home and the empty pages while a real workspace is open (MC.real)
   };
@@ -321,6 +321,13 @@
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
     if (r === 'plan') { MC.uiStore.set({ route: 'plan', missionFocus: null }); return; }
+    if (r === 'analytics' && parts[1]) {   // Phase 6 M2: #analytics/<tab>[/<report or dashboard>] opens that Results tab (a shared report link restores its filters)
+      var atab = ['reports', 'dashboards', 'experiments', 'explore'].indexOf(parts[1]) >= 0 ? parts[1] : 'overview', apatch = { tab: atab, shareSpec: null, dashId: null };
+      if (atab === 'reports' && parts[2] && MC.reports) apatch.shareSpec = MC.reports.parseShare(parts[2]);
+      if (atab === 'dashboards' && parts[2]) { try { apatch.dashId = decodeURIComponent(parts[2]); } catch (e) { apatch.dashId = null; } }
+      MC.uiStore.set(function (st) { var f = Object.assign({}, st.focus); f.analytics = Object.assign({}, f.analytics, apatch); return { route: 'analytics', missionFocus: null, focus: f }; });
+      return;
+    }
     if (r === 'audiences') {   // #audiences/profile/<idx> opens the customer page
       var pidx = parts[1] === 'profile' && /^\d+$/.test(parts[2] || '') ? parseInt(parts[2], 10) : null;
       MC.uiStore.set(function (st) {
@@ -1298,6 +1305,7 @@
       <${SearchDialog} />
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}
+      ${MC.explore && MC.explore.DrillHost ? html`<${MC.explore.DrillHost} />` : null}
       ${MC.tour && MC.tour.Host ? html`<${MC.tour.Host} />` : null}
     </div>`;
   }

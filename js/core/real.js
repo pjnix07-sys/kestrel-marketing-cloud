@@ -120,7 +120,7 @@
       it = { id: 'ob' + t + '-' + (Rw.nextOb++), campaignId: c.id, stepId: s.id, variantId: v.id, channel: ch, tick: t, recipients: [] };
       Rw.cur.map[key] = it;
       Rw.outbox.push(it);
-      Rw.refs[it.id] = { c: c.id, v: v.id, ch: ch, t: t };
+      Rw.refs[it.id] = { c: c.id, v: v.id, ch: ch, t: t, ver: v.ver || 1, mid: v.messageId || null, mv: v.renderedVer || null };   // ver: the exact version sent (Phase 6 M1 ledger)
     }
     it.recipients.push(i);
   };
@@ -136,7 +136,9 @@
   }
   function ingest(world, p, tick) {
     var Rw = world.real, P = world.profiles, idx = indexOf(world), f = F(), SIM = MC.sim, d = T().dayOf(tick), i, k;
-    var TIER = [250, 700, 1500];
+    var TIER = [250, 700, 1500], LG = MC.ledger;
+    function atTick(u) { var tk = u && u.at ? R.tickAt(world, u.at) : tick; return Math.min(tk, tick); }   // when the open or click happened (never after this ingest)
+    Rw.lastIngestTick = tick;   // as-of for the delivery numbers (MC.dict.lineage)
     (p.orders || []).forEach(function (o) {
       var key = 'o' + (o.id || (o.profileId + '|' + o.at));
       var ms = Date.parse(o.at);
@@ -153,6 +155,7 @@
         return;
       }
       SIM.realBook(world, pi, total, tk);
+      if (tk > (Rw.lastOrderTick || 0)) Rw.lastOrderTick = tk;   // as-of for the order numbers (MC.dict.lineage)
       var sp = P.spend[pi];
       P.tier[pi] = sp >= TIER[2] ? 3 : (sp >= TIER[1] ? 2 : (sp >= TIER[0] ? 1 : 0));
     });
@@ -183,11 +186,14 @@
         if (k === 1) {
           addAll(facts, f.DELIV, 1);
           SIM.realTouch(world, pi, meta.c, ci, meta.t);
+          if (LG) LG.message(world, pi, LG.campIdx(world, meta.c), ci, meta.t, { id: meta.v, ver: meta.ver || (world.variants.byId[meta.v] || {}).ver || 1, messageId: meta.mid || null, renderedVer: meta.mv || null, name: (world.variants.byId[meta.v] || {}).name });   // Phase 6 M1
           if (P.eng[eb] < 65535) P.eng[eb]++;
         } else if (k === 2) {
           addAll(facts, f.OPEN, 1); if (E) E.flags[pi] |= 1; if (P.eng[eb + 1] < 65535) P.eng[eb + 1]++;
+          if (LG) LG.mark(world, LG.find(world, pi, LG.campIdx(world, meta.c), ci, meta.t), 'open', atTick(u));
         } else if (k === 3) {
           addAll(facts, f.CLICK, 1); if (E) E.flags[pi] |= 2; if (P.eng[eb + 2] < 65535) P.eng[eb + 2]++;
+          if (LG) LG.mark(world, LG.find(world, pi, LG.campIdx(world, meta.c), ci, meta.t), 'click', atTick(u));
         }
       }
     });
@@ -407,9 +413,14 @@
         MC.store.dispatch({ type: 'real/ingest', payload: acc });
         if (api().local) api().local(wsId, cursorKey(), acc.cursor);
       } else if (acc.cursor && api().local) { api().local(wsId, cursorKey(), acc.cursor); world().real.cursor = acc.cursor; }
-    }).then(refreshSettings, report);
+    }).then(refreshSettings, report).then(refreshFreshness, report);
   }
   R.poll = poll;
+  // Source freshness for MC.dict.lineage: what each source last delivered. Read-only; not world state.
+  function refreshFreshness() {
+    return api().request('GET', '/api/summary', { workspace: wsId }).then(function (r) { if (r.ok && r.data && MC.dict && MC.dict.setFreshness) MC.dict.setFreshness(r.data, R.nowMs()); });
+  }
+  R.refreshFreshness = refreshFreshness;
   function refreshSettings() {
     return api().request('GET', '/api/workspace', { workspace: wsId }).then(function (r) {
       if (!r.ok || !r.data) return;
