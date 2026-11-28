@@ -359,7 +359,8 @@
     var json = JSON.stringify({ channel: ch, message: r.messageId, version: r.ver, fields: r.fields, offer: r.offer || null, product: r.productId || null }, null, 2);
     return h`<section className="ct-ch" aria-label=${chLabel(ch) + ' version'}>
       <header><h3>${chLabel(ch)}</h3>
-        <button type="button" className="ct-link" aria-pressed=${data ? 'true' : 'false'} onClick=${function () { setData(!data); }}>Data</button></header>
+        <span className="ct-slot-tools">${MC.ui.PreviewButton && !r.error ? h`<${MC.ui.PreviewButton} messageId=${r.messageId} channel=${ch} world=${p.w} label="Preview on devices" />` : null}
+        <button type="button" className="ct-link" aria-pressed=${data ? 'true' : 'false'} onClick=${function () { setData(!data); }}>Data</button></span></header>
       ${r.error ? h`<p className="ct-warn">${r.error}</p>` : (data ? h`<pre className="ct-json" tabIndex="0" aria-label=${'Data the ' + chLabel(ch) + ' version receives'}>${json}</pre>` : h`<${Preview} ch=${ch} f=${f} />`)}
       ${!r.error && !data ? h`<p className="ct-meta ct-sample">${K().SAMPLE_LABEL}</p>` : null}
       <p className="ct-ch-meta">${counts.length ? counts.map(function (c) { return h`<span key=${c.k} className=${c.over ? 'is-over' : ''}>${(CP().FIELD_LABEL || {})[c.k] || c.k} ${c.len}/${c.max}</span>`; }) : null}
@@ -573,6 +574,8 @@
           ${anyDirty ? h`<p className="ct-meta">Previews on the right already include your unsaved edits.</p>` : null}
         </section>
         <section className="ct-versions" aria-label="Channel versions">
+          ${MC.ui.PreviewButton ? h`<p className="ct-preview-cta"><${MC.ui.PreviewButton} id="ct-preview-devices" kind="primary" messageId=${msgId} channel=${CHANNELS.filter(function (c) { return renders[c] && !renders[c].error; })[0] || 'email'} world=${dw} label="Preview on devices" />
+            <span className="ct-meta"> See it as customers will on phone, tablet and desktop, in every channel, with what to fix.</span></p>` : null}
           <${MC.ui.Details} id="ct-versions-details" summary="Preview by channel (each channel gets its own version, rendered from this message)">
             <div className="ct-chans">${CHANNELS.map(function (ch) { return h`<${ChannelCard} key=${ch} ch=${ch} r=${renders[ch]} w=${dw} />`; })}</div>
           <//>
@@ -716,7 +719,29 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['intelligence', 'Intelligence']];
+  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+
+  // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
+  var landingLoad = null;
+  function loadLanding() {
+    if (MC.views.landingPages) return Promise.resolve();
+    if (landingLoad) return landingLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    landingLoad = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = 'js/views/landing.js' + q; sc.onload = function () { resolve(); };
+      sc.onerror = function () { sc.remove(); landingLoad = null; reject(new Error('Could not load landing pages')); };
+      document.body.appendChild(sc);
+      if (!document.querySelector('link[data-lazy="landing"]')) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/landing.css' + q; l.setAttribute('data-lazy', 'landing'); document.head.appendChild(l); }
+    });
+    return landingLoad;
+  }
+  function LandingMount() {
+    var React = R(), st = React.useState(!!MC.views.landingPages), ok = st[0], setOk = st[1], es = React.useState(false), failed = es[0], setFailed = es[1];
+    React.useEffect(function () { if (!ok) loadLanding().then(function () { setOk(true); }, function () { setFailed(true); }); }, [ok]);
+    if (ok) return h`<${MC.views.landingPages} />`;
+    return h`<p className="ct-empty">${failed ? 'Could not load landing pages. Reload and try again.' : 'Loading landing pages' + ELL}</p>`;
+  }
 
   function ContentView() {
     var React = R();
@@ -749,7 +774,7 @@
     var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'No messages yet. Write one in Compose, or ask for one from Goals.'
       : plural(nMsgs, 'message', 'messages') + ' you can reuse across channels' + (review ? '; ' + review + ' waiting for review.' : '; none waiting for review.');
     function onKey(e, i) {
-      var j = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 : -1;
+      var j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1;
       if (j < 0) return;
       e.preventDefault(); setTab(TABS[j][0]);
       var el = document.getElementById('ct-tab-' + TABS[j][0]); if (el) el.focus();
@@ -770,6 +795,7 @@
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
               <${Compose} msgId=${msgId} /></div>`
+          : tab === 'landing' ? h`<${LandingMount} />`
           : h`<${Intelligence} />`}
       </div>
     </section>`;

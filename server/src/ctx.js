@@ -28,11 +28,12 @@ function makeCtx(db, workspaceId, opts = {}) {
       [id, workspaceId, JSON.stringify(externalIds || {}), email, phone, JSON.stringify(attrs || {}), JSON.stringify(consent || {})]);
     return id;
   }
-  async function insertOrder({ profileId = null, total = 0, at, items = [], source = null, externalId = null } = {}) {
+  async function insertOrder({ profileId = null, total = 0, at, items = [], source = null, externalId = null, discountCodes = [], discountTotal = 0 } = {}) {
     const id = uuid();
-    const r = await q(`INSERT INTO orders(id,workspace_id,profile_id,total,at,items,source,external_id) VALUES($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8)
-      ON CONFLICT (workspace_id,source,external_id) WHERE external_id IS NOT NULL DO UPDATE SET total=EXCLUDED.total, items=EXCLUDED.items, profile_id=COALESCE(EXCLUDED.profile_id,orders.profile_id) RETURNING id`,
-      [id, workspaceId, profileId, Number(total) || 0, at || null, JSON.stringify(items || []), source, externalId == null ? null : String(externalId)]);
+    const codes = (Array.isArray(discountCodes) ? discountCodes : []).map(c => String(c || '').trim().toUpperCase()).filter(Boolean);
+    const r = await q(`INSERT INTO orders(id,workspace_id,profile_id,total,at,items,source,external_id,discount_codes,discount_total) VALUES($1,$2,$3,$4,COALESCE($5,now()),$6,$7,$8,$9,$10)
+      ON CONFLICT (workspace_id,source,external_id) WHERE external_id IS NOT NULL DO UPDATE SET total=EXCLUDED.total, items=EXCLUDED.items, profile_id=COALESCE(EXCLUDED.profile_id,orders.profile_id), discount_codes=EXCLUDED.discount_codes, discount_total=EXCLUDED.discount_total RETURNING id`,
+      [id, workspaceId, profileId, Number(total) || 0, at || null, JSON.stringify(items || []), source, externalId == null ? null : String(externalId), codes, Number(discountTotal) || 0]);
     return r.rows[0].id;
   }
   async function insertEvent({ profileId = null, type, at, props = {}, source = null } = {}) {

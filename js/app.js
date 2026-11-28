@@ -64,7 +64,7 @@
   /* ---------------- on-demand views: a view's script and stylesheet load the first time its route opens ---------------- */
   var VQ = '?v=' + encodeURIComponent(MC.BUILD || '0');
   var LAZY = {
-    missions: { js: 'mission', css: 'mission' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
+    missions: { js: 'mission', css: 'mission' }, plan: { js: 'plan', css: 'plan' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
     audiences: { js: 'audiences', css: 'audiences' }, analytics: { js: 'analytics', css: 'analytics' },
     agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' },
     settings: { js: 'settings', css: 'settings' }   // also draws Home and the empty pages while a real workspace is open (MC.real)
@@ -139,7 +139,7 @@
     document.addEventListener('pointerdown', function () { d.setAttribute('data-input', 'pointer'); }, true);
   })();
 
-  var TITLES = { settings: 'Settings', missions: 'Goals', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
+  var TITLES = { settings: 'Settings', missions: 'Goals', plan: 'Plan', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
   function openGoal() { setUi({ drawer: 'goal' }); }
   var THEMES = [
     { value: 'system', label: 'System', icon: 'monitor', ariaLabel: 'System theme' },
@@ -261,7 +261,7 @@
      programmatic navigation sets state and uses pushState (no hashchange round trip), and back/forward or a typed
      hash is reconciled by applyHash(). #home (or no hash) is Home; #approvals is the Approvals page. */
   var storeGo = MC.nav.go;
-  if (MC.nav.ROUTES) ['missions', 'approvals', 'settings'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
+  if (MC.nav.ROUTES) ['missions', 'plan', 'approvals', 'settings'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
   function navTo(route, focusPatch, hash) {
     MC.uiStore.set(function (s) {
       var out = { route: route };
@@ -298,6 +298,7 @@
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
+    if (r === 'plan') { MC.uiStore.set({ route: 'plan', missionFocus: null }); return; }
     if (r === 'settings') {
       var sec = null;
       try { sec = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { sec = null; }
@@ -330,6 +331,7 @@
   var NAV = [
     { route: 'home', label: 'Home', icon: 'home' },
     { route: 'missions', label: 'Goals', icon: 'goals' },
+    { route: 'plan', label: 'Plan', icon: 'calendar' },
     { route: 'approvals', label: 'Approvals', icon: 'inbox', count: true },
     { route: 'campaigns', label: 'Campaigns', icon: 'campaigns' },
     { route: 'audiences', label: 'Audiences', icon: 'audiences' },

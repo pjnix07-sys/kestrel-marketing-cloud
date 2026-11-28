@@ -457,6 +457,7 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
         assert.ok(ann);
       });
     }
+    await require('./offers')({ t, c2, pool, connectors: require('../src/connectors'), makeCtx: require('../src/ctx').makeCtx, assert }); // Phase 4 lane B: offer codes
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }
@@ -475,6 +476,39 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
     });
     await t('production refuses to start without SECRET_KEY', async () => {
       await assert.rejects(() => buildApp({ pool, secretKey: undefined, production: true }), /SECRET_KEY/);
+    });
+    await t('landing pages: public, escaped, strict CSP, only the latest publish is live', async () => {
+      const w = (await c2('POST', '/api/workspaces', { body: { name: 'Pages <b>Co</b>' } })).json, W = w.workspace.id, T = w.token;
+      const act = (seq, type, payload) => c2('POST', '/api/actions', { token: T, body: { fromSeq: seq - 1, actions: [{ seq, type, payload }] } });
+      const get = (u) => app.inject({ method: 'GET', url: u });
+      assert.equal((await get('/p/' + W + '/nothing')).statusCode, 404);
+      assert.equal((await get('/p/not-a-uuid/x')).statusCode, 404);
+      const evil = '<script>alert(1)</script>"><img src=x onerror=alert(2)>';
+      const snap = { title: evil, blocks: [
+        { type: 'hero', headline: evil, sub: 'a & b', cta: { label: evil, href: 'javascript:alert(3)' } },
+        { type: 'products', title: evil, items: [{ name: evil, price: 12.5, href: 'https://shop.example.com/x"onmouseover="alert(4)' }, { name: 'Ok', price: 9, href: 'https://shop.example.com/ok?a=1&b=2' }] },
+        { type: 'offer', text: evil, code: '<b>', ends: evil }, { type: 'faq', title: evil, items: [{ q: evil, a: evil }] }, { type: 'signoff', text: evil },
+        { type: 'script', text: 'x' }] };
+      assert.equal((await act(1, 'landing/publish', { id: 'lp-1', slug: 'evil-page', snapshot: snap })).status, 200);
+      const r = await get('/p/' + W + '/evil-page');
+      assert.equal(r.statusCode, 200); assert.match(r.headers['content-type'], /text\/html/);
+      assert.ok(!/<script/i.test(r.body) && !/<img/i.test(r.body) && !/javascript:/i.test(r.body), 'unescaped markup');
+      const tags = new Set((r.body.match(/<([a-z0-9]+)/g) || []).map(x => x.slice(1)));
+      for (const x of tags) assert.ok(['html', 'head', 'meta', 'title', 'style', 'body', 'main', 'section', 'h1', 'h2', 'p', 'a', 'ul', 'li', 'span', 'div', 'strong', 'dl', 'dt', 'dd', 'footer'].includes(x), 'unexpected tag ' + x);
+      assert.ok(!/<a [^>]*\son\w+=/i.test(r.body) && !/href="javascript/i.test(r.body), 'attribute injection');
+      assert.ok(r.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && r.body.includes('Pages &lt;b&gt;Co&lt;/b&gt;'));
+      assert.ok(r.body.includes('href="https://shop.example.com/ok?a=1&amp;b=2"'));
+      const csp = r.headers['content-security-policy'];
+      assert.match(csp, /default-src 'none'/); assert.match(csp, /style-src 'sha256-[A-Za-z0-9+/=]+'/); assert.ok(!/unsafe|script-src/.test(csp));
+      assert.equal(r.headers['x-content-type-options'], 'nosniff');
+      const styleHash = "'sha256-" + require('crypto').createHash('sha256').update(r.body.match(/<style>([\s\S]*?)<\/style>/)[1], 'utf8').digest('base64') + "'";
+      assert.ok(csp.includes(styleHash), 'inline style matches the CSP hash');
+      assert.equal((await act(2, 'landing/unpublish', { id: 'lp-1', slug: 'evil-page' })).status, 200);
+      assert.equal((await get('/p/' + W + '/evil-page')).statusCode, 404);
+      assert.equal((await act(3, 'landing/publish', { id: 'lp-1', slug: 'evil-page', snapshot: { title: 'Back', blocks: [{ type: 'hero', headline: 'Again' }] } })).status, 200);
+      assert.equal((await get('/p/' + W + '/evil-page')).statusCode, 200);
+      const o = (await c2('POST', '/api/workspaces', { body: { name: 'Other' } })).json;
+      assert.equal((await get('/p/' + o.workspace.id + '/evil-page')).statusCode, 404, 'another workspace cannot see it');
     });
     await app.close(); await pool.end();
   } catch (e) { failed++; console.error('SETUP FAIL', e); }

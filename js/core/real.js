@@ -328,8 +328,10 @@
   /* ---- outbox flusher ---- */
   function contentOf(w, v) {
     var f = (v && v.fields) || {}, ch = v && v.channel;
-    if (ch === 'sms') return { body: String(f.sms || f.body || '') };
-    var parts = [f.headline, f.body, f.cta && f.link ? f.cta + ': ' + f.link : f.cta].filter(Boolean);
+    if (ch === 'sms') { var sl = f.link && MC.links && MC.links.tagged ? MC.links.tagged(w, v) : ''; var sb = String(f.sms || f.body || ''); return { body: sl && sb.indexOf(sl) < 0 && f.link && sb.indexOf(f.link) >= 0 ? sb.split(f.link).join(sl) : sb }; }
+    // Links carry the workspace's UTM convention (MC.links) so results can be traced back to this send.
+    var link = f.link && MC.links && MC.links.tagged ? (MC.links.tagged(w, v) || f.link) : f.link;
+    var parts = [f.headline, f.body, f.cta && link ? f.cta + ': ' + link : f.cta].filter(Boolean);
     return { subject: String(f.subject || f.headline || 'A message from us'), body: parts.join('\n\n') };
   }
   function sendNext() {

@@ -99,7 +99,46 @@ const provider = {
     await ctx.insertOrder({
       profileId, externalId: String(o.id), total: Number(o.total_price || 0), currency: o.currency, at: o.created_at,
       items: (o.line_items || []).map((l) => ({ sku: l.sku, title: l.title, qty: l.quantity, price: Number(l.price) })), source: 'shopify',
+      discountCodes: (o.discount_codes || []).map((d) => d && d.code).filter(Boolean), discountTotal: Number(o.total_discounts || 0),
     });
+  },
+
+  /* ---- offer codes (Phase 4): a price rule with discount codes under it ---- */
+  priceRuleBody(o) {
+    const o2 = o || {}, ship = o2.type === 'freeship';
+    const rule = {
+      title: String(o2.name || 'Offer').slice(0, 100), target_type: ship ? 'shipping_line' : 'line_item', target_selection: 'all',
+      allocation_method: ship ? 'each' : 'across', value_type: o2.type === 'amount' ? 'fixed_amount' : 'percentage',
+      value: '-' + (ship ? 100 : Number(o2.value || 0)).toFixed(1), customer_selection: 'all',
+      starts_at: o2.startsAt || new Date().toISOString(), once_per_customer: o2.oncePerCustomer !== false,
+    };
+    if (o2.endsAt) rule.ends_at = o2.endsAt;
+    if (o2.usageLimit) rule.usage_limit = Math.floor(o2.usageLimit);
+    if (o2.minSpend > 0) rule.prerequisite_subtotal_range = { greater_than_or_equal_to: Number(o2.minSpend).toFixed(2) };
+    return { price_rule: rule };
+  },
+  // Returns { ruleId }. Gift-with-purchase has no single price rule; the caller keeps those codes here only.
+  async createPriceRule(creds, offer) {
+    const r = await http(provider, provider.base(creds) + '/admin/api/' + API + '/price_rules.json', {
+      method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, provider.headers(creds)), body: JSON.stringify(provider.priceRuleBody(offer)),
+    });
+    if (!r.ok || !r.json || !r.json.price_rule) throw new Error('Shopify price rule returned ' + r.status);
+    return { ruleId: String(r.json.price_rule.id) };
+  },
+  async addDiscountCodes(creds, ruleId, codes) {
+    for (let i = 0; i < codes.length; i += 100) {
+      const chunk = codes.slice(i, i + 100);
+      const one = chunk.length === 1;
+      const r = await http(provider, provider.base(creds) + '/admin/api/' + API + '/price_rules/' + encodeURIComponent(ruleId) + (one ? '/discount_codes.json' : '/batch.json'), {
+        method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, provider.headers(creds)),
+        body: JSON.stringify(one ? { discount_code: { code: chunk[0] } } : { discount_codes: chunk.map((code) => ({ code })) }),
+      });
+      if (!r.ok) throw new Error('Shopify discount codes returned ' + r.status);
+    }
+  },
+  async deletePriceRule(creds, ruleId) {
+    const r = await http(provider, provider.base(creds) + '/admin/api/' + API + '/price_rules/' + encodeURIComponent(ruleId) + '.json', { method: 'DELETE', headers: provider.headers(creds) });
+    if (!r.ok && r.status !== 404) throw new Error('Shopify price rule delete returned ' + r.status);
   },
 
   async sync(ctx, creds, config) {

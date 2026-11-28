@@ -19,7 +19,7 @@
   var AGENT_ORDER = ['optimizer', 'sendtime', 'pacer', 'guard', 'analyst', 'copy', 'scout', 'planner'];
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
-    'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign',
+    'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign', 'release-rollout': 'Release rollout',
     'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
   };
   var RISK = {
@@ -531,6 +531,7 @@
       <h3 id=${titleId} style=${{ margin: 0, fontSize: compact ? 14 : 15, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>${pr.title}</h3>
       ${targetLine}
       ${reasonLine}
+      ${MC.ui && MC.ui.ProposalPreview ? html`<${MC.ui.ProposalPreview} proposal=${pr} />` : null}
       ${compact ? html`<div>${impact}</div>` : html`<div style=${{ display: 'grid', gap: 8 }}>
         <div style=${SEC}><p style=${SEC_LABEL}>Why</p>
           <div style=${{ fontSize: 13, color: 'var(--ink)', minWidth: 0, overflowWrap: 'anywhere' }}>

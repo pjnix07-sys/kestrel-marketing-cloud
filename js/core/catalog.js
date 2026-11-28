@@ -2708,6 +2708,223 @@
     }
   });
 
+  /* ================= links, landing pages and link rules (Phase 4, lane C) =================
+     Landing pages live in world.content.pages (js/core/landing.js); the link rules (UTM naming, store address) in world.content.linkConvention
+     (js/core/links.js). Pages are plain text and https links only, because the backend renders a published page for the public from the
+     snapshot in landing/publish (server/src/pages.js, GET /p/:ws/:slug). Publishing and unpublishing carry the page address (slug) so the
+     backend can find the latest state of an address in the action log.
+     landing/create {page:{title, slug?, messageId?, campaignId?, blocks}} | landing/update {id, patch:{title?, slug?, messageId?, campaignId?}} | landing/setBlocks {id, blocks}
+     landing/publish {id, slug, snapshot:{title, blocks}} | landing/unpublish {id, slug} | landing/remove {id} | links/setConvention {patch:{campaign?, content?, domain?}} */
+  function LD() { return MC.landing; }
+  function LK() { return MC.links; }
+  function pg(world, id) { return LD().page(world, id); }
+  function pgName(world, id) { var x = pg(world, id); return x ? x.title : id; }
+  function putPages(world, slice) { world.content = assign({}, cslice(world), { pages: slice }); }
+  function putPage(world, page) {
+    var s = LD().slice(world), byId = assign({}, s.byId);
+    byId[page.id] = page;
+    putPages(world, { byId: byId, order: s.order.indexOf(page.id) < 0 ? s.order.concat([page.id]) : s.order });
+  }
+  function pageTexts(blocks) {
+    var out = [];
+    (blocks || []).forEach(function (b) {
+      ['headline', 'sub', 'title', 'text', 'code', 'ends'].forEach(function (k) { if (typeof b[k] === 'string') out.push(b[k]); });
+      if (b.cta && b.cta.label) out.push(b.cta.label);
+      (b.items || []).forEach(function (it) { ['name', 'q', 'a'].forEach(function (k) { if (typeof it[k] === 'string') out.push(it[k]); }); });
+    });
+    return out;
+  }
+  // The brand's banned words apply to public pages as they do to messages.
+  function bannedWord(world, blocks) {
+    var banned = (world.guardrails && world.guardrails.brand && world.guardrails.brand.banned) || [], text = pageTexts(blocks).join(' \n ').toLowerCase();
+    for (var i = 0; i < banned.length; i++) if (banned[i] && text.indexOf(String(banned[i]).toLowerCase()) >= 0) return banned[i];
+    return null;
+  }
+  function pageMsgErr(world, id) {
+    if (id === null || id === undefined) return null;
+    return typeof id === 'string' && KC().message(world, id) ? null : 'Pick a message that exists.';
+  }
+  function pageCampErr(world, id) {
+    if (id === null || id === undefined) return null;
+    return typeof id === 'string' && camp(world, id) ? null : 'Pick a campaign that exists.';
+  }
+  function pubPayload(page) { return { id: page.id, slug: page.slug, snapshot: { title: page.published.title, blocks: U().clone(page.published.blocks) } }; }
+
+  C.define('landing/create', {
+    by: ['user', 'agent:*'],
+    label: 'Add landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      if (!isObj(p) || !isObj(p.page)) return 'Missing page.';
+      if (p.restoreId !== undefined) {
+        if (typeof p.restoreId !== 'string' || pg(world, p.restoreId)) return 'That page already exists.';
+        var r = p.page, lim = LD().slugError(world, r.slug, null);
+        return lim || LD().blocksError(r.blocks);
+      }
+      e = LD().titleError(p.page.title); if (e) return e;
+      e = LD().blocksError(p.page.blocks); if (e) return e;
+      if (p.page.slug !== undefined && p.page.slug !== null && p.page.slug !== '') { e = LD().slugError(world, p.page.slug, null); if (e) return e; }
+      return pageMsgErr(world, p.page.messageId === undefined ? null : p.page.messageId) || pageCampErr(world, p.page.campaignId === undefined ? null : p.page.campaignId);
+    },
+    reduce: function (world, p, ctx) {
+      var src = p.page, restore = typeof p.restoreId === 'string', id = restore ? p.restoreId : 'lp-' + nextSeq(world);
+      ctx.created.push(id);
+      if (restore) { putPage(world, assign({}, U().clone(src), { id: id })); return; }
+      var title = src.title.replace(/\s+/g, ' ').trim(), blocks = LD().normalize(src.blocks).blocks;
+      putPage(world, { id: id, slug: src.slug ? src.slug : LD().uniqueSlug(world, title), title: title, messageId: src.messageId || null, campaignId: src.campaignId || null, blocks: blocks,
+        ver: 1, published: null, author: actorOf(ctx), createdTick: ctx.tick, updatedBy: ctx.origin, updatedTick: ctx.tick });
+    },
+    inverse: function () { return [{ type: 'landing/remove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You added the landing page “' + ((p.page && p.page.title) || '') + '”'; }
+  });
+
+  C.define('landing/update', {
+    by: ['user'],
+    label: 'Edit landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      var pt = p.patch;
+      if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
+      var ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['title', 'slug', 'messageId', 'campaignId'].indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if (pt.title !== undefined && (e = LD().titleError(pt.title))) return e;
+      if (pt.slug !== undefined) {
+        if (x.published && pt.slug !== x.slug) return 'Unpublish the page first to change its address.';
+        if ((e = LD().slugError(world, pt.slug, x.id))) return e;
+      }
+      if (pt.messageId !== undefined && (e = pageMsgErr(world, pt.messageId))) return e;
+      if (pt.campaignId !== undefined && (e = pageCampErr(world, pt.campaignId))) return e;
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = pg(world, p.id), pt = p.patch, patch = {};
+      if (pt.title !== undefined) patch.title = pt.title.replace(/\s+/g, ' ').trim();
+      if (pt.slug !== undefined) patch.slug = pt.slug;
+      if (pt.messageId !== undefined) patch.messageId = pt.messageId;
+      if (pt.campaignId !== undefined) patch.campaignId = pt.campaignId;
+      putPage(world, stamp(x, ctx, patch));
+    },
+    inverse: function (world, p) {
+      var x = pg(world, p.id), pt = p.patch;
+      if (!x || !isObj(pt)) return [];
+      var prior = {};
+      ['title', 'slug', 'messageId', 'campaignId'].forEach(function (k) { if (pt[k] !== undefined) prior[k] = x[k] === undefined ? null : x[k]; });
+      return [{ type: 'landing/update', payload: { id: p.id, patch: prior } }];
+    },
+    describe: function (world, p) { return 'You edited the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/setBlocks', {
+    by: ['user', 'agent:*'],
+    label: 'Change landing page blocks',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      e = LD().blocksError(p.blocks); if (e) return e;
+      if (JSON.stringify(LD().normalize(p.blocks).blocks) === JSON.stringify(x.blocks)) return 'Nothing changed.';
+      return null;
+    },
+    reduce: function (world, p, ctx) { putPage(world, stamp(pg(world, p.id), ctx, { blocks: LD().normalize(p.blocks).blocks })); },
+    inverse: function (world, p) { var x = pg(world, p.id); return x ? [{ type: 'landing/setBlocks', payload: { id: p.id, blocks: U().clone(x.blocks) } }] : []; },
+    describe: function (world, p) { return 'You changed the content of the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/publish', {
+    by: ['user'],
+    label: 'Publish landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'publish pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      if (p.slug !== x.slug) return 'The address changed. Try again.';
+      if (!isObj(p.snapshot)) return 'Missing page content.';
+      e = LD().publishError(p.snapshot.title, p.snapshot.blocks); if (e) return e;
+      var bad = bannedWord(world, p.snapshot.blocks);
+      if (bad) return 'This page uses “' + bad + '”, which the brand rules don’t allow. Reword it and publish again.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = pg(world, p.id), nb = LD().normalize(p.snapshot.blocks).blocks;
+      putPage(world, stamp(x, ctx, { published: { title: p.snapshot.title.replace(/\s+/g, ' ').trim(), blocks: nb, tick: ctx.tick, ver: (x.ver || 0) + 1 } }));
+    },
+    inverse: function (world, p) {
+      var x = pg(world, p.id);
+      if (!x) return [];
+      return x.published ? [{ type: 'landing/publish', payload: pubPayload(x) }] : [{ type: 'landing/unpublish', payload: { id: p.id, slug: x.slug } }];
+    },
+    describe: function (world, p) { return 'You published the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/unpublish', {
+    by: ['user'],
+    label: 'Take landing page down',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'take pages down'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      if (!x.published) return 'That page isn’t published.';
+      return p.slug === x.slug ? null : 'The address changed. Try again.';
+    },
+    reduce: function (world, p, ctx) { var x = pg(world, p.id), n = stamp(x, ctx, {}); n.published = null; putPage(world, n); },
+    inverse: function (world, p) { var x = pg(world, p.id); return x && x.published ? [{ type: 'landing/publish', payload: pubPayload(x) }] : []; },
+    describe: function (world, p) { return 'You took the landing page “' + pgName(world, p.id) + '” down'; }
+  });
+
+  C.define('landing/remove', {
+    by: ['user'],
+    label: 'Delete landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'delete landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      return x.published ? 'Take the page down before deleting it.' : null;
+    },
+    reduce: function (world, p) {
+      var s = LD().slice(world), byId = assign({}, s.byId); delete byId[p.id];
+      putPages(world, { byId: byId, order: s.order.filter(function (i) { return i !== p.id; }) });
+    },
+    inverse: function (world, p) { var x = pg(world, p.id); return x ? [{ type: 'landing/create', payload: { page: U().clone(x), restoreId: p.id } }] : []; },
+    describe: function (world, p) { return 'You deleted the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('links/setConvention', {
+    by: ['user'],
+    label: 'Change link rules',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'check', 'change link rules'); if (e) return e;
+      var pt = isObj(p) && p.patch;
+      if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
+      var ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['campaign', 'content', 'domain'].indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if (pt.campaign !== undefined && LK().CAMPAIGN_NAMING.indexOf(pt.campaign) < 0) return 'Name campaigns in links by name or by id.';
+      if (pt.content !== undefined && LK().CONTENT_NAMING.indexOf(pt.content) < 0) return 'Name the content tag by version, by message, or leave it out.';
+      if (pt.domain !== undefined) { var d = LK().cleanDomain(pt.domain); if ((e = LK().domainError(d))) return e; }
+      return null;
+    },
+    reduce: function (world, p) {
+      var cur = assign({}, (world.content && world.content.linkConvention) || {}), pt = p.patch;
+      if (pt.campaign !== undefined) cur.campaign = pt.campaign;
+      if (pt.content !== undefined) cur.content = pt.content;
+      if (pt.domain !== undefined) cur.domain = LK().cleanDomain(pt.domain) || null;
+      world.content = assign({}, cslice(world), { linkConvention: cur });
+    },
+    inverse: function (world, p) {
+      var cv = LK().convention(world), prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = cv[k] === undefined ? null : cv[k]; });
+      return [{ type: 'links/setConvention', payload: { patch: prior } }];
+    },
+    describe: function (world, p) {
+      var pt = p.patch || {}, bits = [];
+      if (pt.campaign !== undefined) bits.push('how campaigns are named');
+      if (pt.content !== undefined) bits.push('the content tag');
+      if (pt.domain !== undefined) bits.push('the store address');
+      return 'You changed ' + (bits.join(' and ') || 'the link rules');
+    }
+  });
+
   /* ================= always-on programs (Phase 3, lane P) =================
      A program is a campaign with `program` (js/core/programs.js). It is created with campaign/create (campaign.program) and edited here, in one
      undoable action: what starts it, who may enter, re-entry, priority, the exit rule, the daily cap, the holdout, and "start now" for a draft.
@@ -2807,4 +3024,341 @@
     inverse: function () { return [{ type: 'segment/remove', payload: { id: '$created:0' } }]; },
     describe: function (world, p) { return 'You saved the list “' + (p && p.name) + '”'; }
   });
+
+  /* ================= Phase 4 lane A: plan (quarter budget, goal envelopes, holds and blackouts, moving dates) =================
+     world.plan = { ver, quarterBudget, envelopes: {goalOrCampaignId: dollars}, holds: [{id, kind, label, fromDay, toDay, channels}] }.
+     It is created the first time one of these actions runs; MC.plan (js/core/plan.js) reads it with defaults when it is absent.
+     plan/setQuarter {budget|null}      what the workspace plans to spend this quarter (null clears it)
+     plan/setEnvelope {id, amount|null} the money one goal may use (id is a goal or a campaign with its own target; null follows its campaigns)
+     plan/addHold {kind, label, fromDay, toDay, channels?}  kind: hold (agents ask first), blackout (nothing sends), key (a date to plan around)
+     plan/removeHold {id}
+     campaign/setDates {id, startTick, endTick}  moves a campaign that has not started (drag on the Plan calendar). */
+  var HOLD_KINDS = ['hold', 'blackout', 'key'];
+  C.HOLD_KINDS = HOLD_KINDS;
+  function planOf(world) { return world.plan || { ver: 0, quarterBudget: null, envelopes: {}, holds: [] }; }
+  function putPlan(world, patch, ctx) {
+    var P = planOf(world);
+    world.plan = assign({}, P, patch, { ver: (P.ver || 0) + 1, updatedBy: ctx.origin, updatedTick: ctx.tick });
+  }
+  function planMoney(x) { return MC.fmt.money(x); }
+  function envelopeTarget(world, id) { return (world.missions && world.missions.byId && world.missions.byId[id]) || camp(world, id) || null; }
+  function envelopeName(world, id) {
+    var m = world.missions && world.missions.byId && world.missions.byId[id];
+    return m ? (m.title || id) : cname(world, id);
+  }
+
+  C.define('plan/setQuarter', {
+    by: ['user'],
+    label: 'Set the quarter budget',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change the quarter budget'); if (re) return re;
+      if (!isObj(p)) return 'Missing budget.';
+      if (p.budget === null) return null;
+      return isNum(p.budget) && p.budget >= 0 && p.budget <= 100000000 ? null : 'The quarter budget must be zero or more.';
+    },
+    reduce: function (world, p, ctx) { putPlan(world, { quarterBudget: p.budget === null ? null : Math.round(p.budget) }, ctx); },
+    inverse: function (world) { var q = planOf(world).quarterBudget; return [{ type: 'plan/setQuarter', payload: { budget: q === undefined ? null : q } }]; },
+    describe: function (world, p) { return p.budget === null ? 'You cleared the quarter budget' : 'You set the quarter budget to ' + planMoney(p.budget); }
+  });
+
+  C.define('plan/setEnvelope', {
+    by: ['user'],
+    label: 'Set a goal budget',
+    entity: function (p) { return feedEntity(p && envKind(p), p && p.id); },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change goal budgets'); if (re) return re;
+      if (!isObj(p) || typeof p.id !== 'string' || !envelopeTarget(world, p.id)) return 'That goal no longer exists.';
+      if (p.amount === null) return null;
+      if (!(isNum(p.amount) && p.amount >= 0 && p.amount <= 10000000)) return 'A goal budget must be zero or more.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var E = assign({}, planOf(world).envelopes);
+      if (p.amount === null) delete E[p.id]; else E[p.id] = Math.round(p.amount);
+      var TC = assign({}, planOf(world).touched); TC[p.id] = ctx.tick;
+      putPlan(world, { envelopes: E, touched: TC }, ctx);
+    },
+    inverse: function (world, p) {
+      var cur = planOf(world).envelopes[p.id];
+      return [{ type: 'plan/setEnvelope', payload: { id: p.id, amount: cur === undefined ? null : cur } }];
+    },
+    describe: function (world, p) {
+      return p.amount === null ? 'You set “' + envelopeName(world, p.id) + '” back to the budget of its campaigns'
+        : 'You set the budget for “' + envelopeName(world, p.id) + '” to ' + planMoney(p.amount);
+    }
+  });
+  function envKind(p) { return p.id && String(p.id).indexOf('m-') === 0 ? 'mission' : 'campaign'; }
+
+  C.define('plan/addHold', {
+    by: ['user'],
+    label: 'Add a hold, blackout or key date',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'add holds to the plan'); if (re) return re;
+      if (!isObj(p)) return 'Missing details.';
+      if (HOLD_KINDS.indexOf(p.kind) < 0) return 'Choose a hold, a blackout or a key date.';
+      if (typeof p.label !== 'string' || !p.label.trim()) return 'Give it a name.';
+      if (p.label.length > 60) return 'Names are limited to 60 characters.';
+      if (!isInt(p.fromDay) || !isInt(p.toDay)) return 'Pick the dates.';
+      if (p.toDay < p.fromDay) return 'The last day must not come before the first.';
+      if (p.toDay - p.fromDay > 120) return 'Keep it under 120 days.';
+      if (p.channels !== undefined && p.channels !== null) {
+        if (!Array.isArray(p.channels) || p.channels.some(function (ch) { return CH().ALL.indexOf(ch) < 0; })) return 'Unknown channel.';
+      }
+      if ((planOf(world).holds || []).length >= 80) return 'That is a lot of holds. Remove some first.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'h-' + nextSeq(world), P = planOf(world);
+      var chs = Array.isArray(p.channels) && p.channels.length ? p.channels.slice().sort() : null;
+      var hold = { id: id, kind: p.kind, label: p.label.trim(), fromDay: p.fromDay, toDay: p.toDay, channels: chs, by: ctx.by || null, tick: ctx.tick };
+      putPlan(world, { holds: (P.holds || []).concat([hold]).sort(function (a, b) { return a.fromDay - b.fromDay || (a.id < b.id ? -1 : 1); }) }, ctx);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'plan/removeHold', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) {
+      var T = MC.time, word = { hold: 'a hold', blackout: 'a blackout', key: 'a key date' }[p.kind] || 'a hold';
+      return 'You added ' + word + ' “' + (p.label || '') + '” (' + T.dayLabel(p.fromDay, { style: 'short' }) + (p.toDay !== p.fromDay ? ' to ' + T.dayLabel(p.toDay, { style: 'short' }) : '') + ')';
+    }
+  });
+
+  C.define('plan/removeHold', {
+    by: ['user'],
+    label: 'Remove a hold',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'change the plan'); if (re) return re;
+      return (planOf(world).holds || []).some(function (h) { return h.id === (p && p.id); }) ? null : 'That hold is already gone.';
+    },
+    reduce: function (world, p, ctx) { putPlan(world, { holds: planOf(world).holds.filter(function (h) { return h.id !== p.id; }) }, ctx); },
+    inverse: function (world, p) {
+      var h = (planOf(world).holds || []).filter(function (x) { return x.id === p.id; })[0];
+      return h ? [{ type: 'plan/addHold', payload: { kind: h.kind, label: h.label, fromDay: h.fromDay, toDay: h.toDay, channels: h.channels } }] : [];
+    },
+    describe: function (world, p) {
+      var h = (planOf(world).holds || []).filter(function (x) { return x.id === p.id; })[0];
+      return 'You removed “' + (h ? h.label : 'a hold') + '” from the plan';
+    }
+  });
+
+  C.define('campaign/setDates', {
+    by: ['user'],
+    label: 'Move campaign dates',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'move campaigns'); if (re) return re;
+      var e = campErr(world, p && p.id, ctx); if (e) return e;
+      var c = camp(world, p.id);
+      if (c.program) return 'Always-on programs have no dates to move.';
+      if (c.status !== 'draft' && c.status !== 'scheduled') return 'Only a campaign that has not started can move. Change the end date instead.';
+      if (!isInt(p.startTick) || !isInt(p.endTick)) return 'Pick valid dates.';
+      if (p.endTick <= p.startTick) return 'The end date must come after the start date.';
+      if (p.startTick <= ctx.tick) return 'A campaign can’t start in the past.';
+      return null;
+    },
+    reduce: function (world, p, ctx) { putCampaign(world, stamp(camp(world, p.id), ctx, { startTick: p.startTick, endTick: p.endTick })); },
+    inverse: function (world, p) {
+      var c = camp(world, p.id);
+      return c ? [{ type: 'campaign/setDates', payload: { id: p.id, startTick: c.startTick, endTick: c.endTick } }] : [];
+    },
+    describe: function (world, p) {
+      var T = MC.time;
+      return 'You moved “' + cname(world, p.id) + '” to ' + T.dayLabel(T.dayOf(p.startTick), { style: 'short' }) + ' to ' + T.dayLabel(T.dayOf(p.endTick - 1), { style: 'short' });
+    }
+  });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['campaign/setDates'] = ['setting', 'restores the previous dates'];
+  /* ================= offers and codes (Phase 4, lane B) =================
+     world.offers = { byId, order, settings, declined } (js/core/offers.js). Offers are made, edited and given codes only here; a campaign
+     points at one with campaign/setOffer (which also sets the old campaign.offer value the simulator and the message copy read).
+     The margin floor binds agents: an offer that takes the margin under it is refused when an agent makes it. */
+  function offersLib() { return MC.offers; }
+  function offerSlice(world) { return world.offers || { byId: {}, order: [], settings: {}, declined: {} }; }
+  function putOffers(world, patch) { world.offers = assign({}, offerSlice(world), patch); }
+  function putOffer(world, o) {
+    var S = offerSlice(world), byId = assign({}, S.byId), order = S.order.slice();
+    if (!byId[o.id]) order.push(o.id);
+    byId[o.id] = o;
+    putOffers(world, { byId: byId, order: order });
+  }
+  function offerOf(world, id) { return offerSlice(world).byId[id] || null; }
+  function oname(world, id) { var o = offerOf(world, id); return o ? o.name : id; }
+  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status'];
+
+  C.define('offer/create', {
+    by: ['user', 'agent:planner'],
+    label: 'Create offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      if (!isObj(p) || !isObj(p.offer)) return 'Describe the offer.';
+      return offersLib().specErr(world, p.offer, ctx);
+    },
+    reduce: function (world, p, ctx) {
+      var body = offersLib().norm(p.offer), id = p.restoreId || ('of-' + nextSeq(world));
+      body.codes = offersLib().norm({}).codes;
+      var ent = assign({ id: id, ver: 1, createdTick: ctx.tick, createdBy: ctx.origin }, body);
+      if (p.restoreId && isObj(p.offer.codes)) ent.codes = offersLib().norm({ codes: p.offer.codes }).codes;
+      putOffer(world, ent);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'offer/remove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You made the offer “' + (p && p.offer && p.offer.name) + '”'; }
+  });
+
+  C.define('offer/update', {
+    by: ['user', 'agent:planner'],
+    label: 'Edit offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      var o = offerOf(world, p.id);
+      if (!o) return 'That offer no longer exists.';
+      if (!isObj(p.patch) || !sortedKeys(p.patch).length) return 'Nothing to change.';
+      var ks = sortedKeys(p.patch);
+      for (var i = 0; i < ks.length; i++) if (OFFER_KEYS.indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if ((p.patch.type !== undefined || p.patch.value !== undefined) && offersLib().campaignsOf(world, p.id).length) return 'This offer is on a campaign. Make a new offer instead of changing what it gives.';
+      return offersLib().specErr(world, assign({}, o, p.patch), ctx);
+    },
+    reduce: function (world, p, ctx) {
+      var o = offerOf(world, p.id), n = offersLib().norm(assign({}, o, U().clone(p.patch)));
+      putOffer(world, assign({}, o, n, { codes: o.codes, ver: (o.ver || 0) + 1 }));
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      if (!o || !isObj(p.patch)) return [];
+      var prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = U().clone(o[k] === undefined ? null : o[k]); });
+      return [{ type: 'offer/update', payload: { id: p.id, patch: prior } }];
+    },
+    describe: function (world, p) { return 'You edited the offer “' + oname(world, p.id) + '”'; }
+  });
+
+  C.define('offer/remove', {
+    by: ['user'],
+    label: 'Delete offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      if (!offerOf(world, p.id)) return 'That offer no longer exists.';
+      if (offersLib().campaignsOf(world, p.id).length) return 'This offer is on a campaign. Archive it instead.';
+      return null;
+    },
+    reduce: function (world, p) {
+      var S = offerSlice(world), byId = assign({}, S.byId);
+      delete byId[p.id];
+      putOffers(world, { byId: byId, order: S.order.filter(function (x) { return x !== p.id; }) });
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      return o ? [{ type: 'offer/create', payload: { offer: U().clone(o), restoreId: p.id } }] : [];
+    },
+    describe: function (world, p) { return 'You deleted the offer “' + oname(world, p.id) + '”'; }
+  });
+
+  C.define('offer/setCodes', {
+    by: ['user'],
+    label: 'Make codes',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      var o = offerOf(world, p.id);
+      if (!o) return 'That offer no longer exists.';
+      if (!isObj(p.codes)) return 'Describe the codes.';
+      if (p.codes.where !== undefined && ['sample', 'server', 'shopify'].indexOf(p.codes.where) < 0) return 'Unknown place for the codes.';
+      return offersLib().codesErr(world, o, p.codes);
+    },
+    reduce: function (world, p, ctx) {
+      var o = offerOf(world, p.id), c = offersLib().norm({ codes: assign({}, p.codes, { tick: ctx.tick }) }).codes;
+      if (c.mode === 'shared') c.shared = String(c.shared).toUpperCase();
+      if (c.prefix) c.prefix = c.prefix.toUpperCase();
+      putOffer(world, assign({}, o, { codes: c, ver: (o.ver || 0) + 1 }));
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      return o ? [{ type: 'offer/setCodes', payload: { id: p.id, codes: U().clone(o.codes), keep: true } }] : [];
+    },
+    describe: function (world, p) {
+      var m = p.codes && p.codes.mode;
+      return 'You ' + (m === 'none' ? 'removed the codes from' : 'made ' + (m === 'shared' ? 'a shared code for' : 'unique codes for')) + ' “' + oname(world, p.id) + '”';
+    }
+  });
+
+  C.define('offer/setSettings', {
+    by: ['user'],
+    label: 'Margin guardrail',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'settings', 'change the margin floor'); if (e) return e;
+      if (!isObj(p.patch) || !sortedKeys(p.patch).length) return 'Nothing to change.';
+      var pt = p.patch, ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['marginFloorPct', 'typicalMarginPct', 'shippingCost', 'giftCost'].indexOf(ks[i]) < 0) return 'Unknown setting ' + ks[i] + '.';
+      if (pt.marginFloorPct !== undefined) { e = rng('The margin floor', pt.marginFloorPct, 0, 90, true); if (e) return e; }
+      if (pt.typicalMarginPct !== undefined && pt.typicalMarginPct !== null) { e = rng('Typical margin', pt.typicalMarginPct, 1, 95, true); if (e) return e; }
+      if (pt.shippingCost !== undefined) { e = rng('Shipping cost', pt.shippingCost, 0, 100); if (e) return e; }
+      if (pt.giftCost !== undefined) { e = rng('Gift cost', pt.giftCost, 0, 500); if (e) return e; }
+      return null;
+    },
+    reduce: function (world, p) { putOffers(world, { settings: assign({}, offerSlice(world).settings, U().clone(p.patch)) }); },
+    inverse: function (world, p) {
+      var cur = offerSlice(world).settings || {}, prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = cur[k] === undefined ? offersLib().settings(world)[k] : cur[k]; });
+      return [{ type: 'offer/setSettings', payload: { patch: prior } }];
+    },
+    describe: function (world, p) { return 'You changed the margin guardrail'; }
+  });
+
+  // "Keep what it has": the Planner's offer suggestion for a campaign is closed (undoable).
+  C.define('offer/decline', {
+    by: ['user'],
+    label: 'Keep the offer',
+    entity: function (p) { return feedEntity('campaign', p.campaignId); },
+    validate: function (world, p) { return camp(world, p.campaignId) ? null : 'That campaign no longer exists.'; },
+    reduce: function (world, p, ctx) {
+      var D = assign({}, offerSlice(world).declined);
+      if (p.on === false) delete D[p.campaignId]; else D[p.campaignId] = ctx.tick;
+      putOffers(world, { declined: D });
+    },
+    inverse: function (world, p) { return [{ type: 'offer/decline', payload: { campaignId: p.campaignId, on: p.on === false } }]; },
+    describe: function (world, p) { return p.on === false ? 'You reopened the offer suggestion for “' + cname(world, p.campaignId) + '”' : 'You kept the offer on “' + cname(world, p.campaignId) + '” as it is'; }
+  });
+
+  // Puts an offer on a draft or scheduled campaign (or takes it off). Sets campaign.offerId and the old campaign.offer value, and the offer on its messages.
+  C.define('campaign/setOffer', {
+    by: ['user', 'agent:planner'],
+    label: 'Set offer',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var e = campErr(world, p.id, ctx); if (e) return e;
+      var c = camp(world, p.id);
+      if (c.status !== 'draft' && c.status !== 'scheduled') return 'The offer can only change before a campaign goes live.';
+      if (p.offerId !== null && p.offerId !== undefined) {
+        var o = offerOf(world, p.offerId);
+        if (!o) return 'That offer no longer exists.';
+        if (o.status === 'archived') return 'That offer is archived.';
+        if (offersLib().enumFor(o) === null) return offersLib().TIER_NOTE;
+        if (ctx.agent && !offersLib().guardrail(world, o, c.productFocus).ok) return 'Agents can’t use an offer that takes the margin below your floor.';
+      } else if (p.offer !== undefined && OFFERS.indexOf(p.offer) < 0) return 'Unknown offer.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var c = camp(world, p.id), val, patch = {};
+      if (p.offerId) { val = offersLib().enumFor(offerOf(world, p.offerId)); patch.offerId = p.offerId; }
+      else { val = p.offer || 'none'; patch.offerId = null; }
+      patch.offer = val;
+      var nc = stamp(c, ctx, patch);
+      if (!p.offerId) delete nc.offerId;
+      putCampaign(world, nc);
+      variantsOf(world, p.id).forEach(function (v) { if (v.status !== 'retired' && v.offer !== val) putVariant(world, assign({}, v, { offer: val, ver: (v.ver || 0) + 1 })); });
+    },
+    inverse: function (world, p) {
+      var c = camp(world, p.id);
+      return c ? [{ type: 'campaign/setOffer', payload: { id: p.id, offerId: c.offerId || null, offer: c.offer || 'none' } }] : [];
+    },
+    describe: function (world, p) { return 'You set the offer on “' + cname(world, p.id) + '” to ' + (p.offerId ? '“' + oname(world, p.offerId) + '”' : 'none'); }
+  });
+  if (C.UNDO_TABLE) {
+    C.UNDO_TABLE['offer/create'] = ['create', 'removes the offer'];
+    C.UNDO_TABLE['offer/update'] = ['setting', 'restores the previous offer'];
+    C.UNDO_TABLE['offer/remove'] = ['setting', 'brings the offer back'];
+    C.UNDO_TABLE['offer/setCodes'] = ['setting', 'restores the previous codes'];
+    C.UNDO_TABLE['offer/setSettings'] = ['setting', 'restores the previous margin guardrail'];
+    C.UNDO_TABLE['offer/decline'] = ['setting', 'reopens the suggestion'];
+    C.UNDO_TABLE['campaign/setOffer'] = ['setting', 'restores the previous offer'];
+  }
 })();

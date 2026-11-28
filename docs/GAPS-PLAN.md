@@ -137,6 +137,36 @@ Settings page sections, each with an agent that does the setup and brings you on
 - **Cohorts, retention and LTV** by acquisition goal; site/app funnel once events exist (Phase 2).
 - **Data health** panel: sources feeding each number, freshness, lag.
 
+## Depth and usability additions (Nov 28, from the device-preview request)
+The user asked for robust device previews for every channel (in progress in Phase 4: device frames for email, SMS, push,
+social, web, in-app, landing pages and direct mail, light/dark, images off, "preview as" a person, side-by-side, and an
+agent preview check that lists what to fix per device). A sweep of the app for the same kind of practitioner depth ("see
+exactly what will happen before it happens", "inspect the real thing", "do it fast") found these; each is assigned to a phase.
+Same rules: agent-first (agents check and propose, you decide), Simple by default, depth in Details.
+
+| # | Addition | What it gives the marketer | Phase |
+|---|---|---|---|
+| D1 | **Who gets this, and who doesn't** (eligibility funnel) | For any campaign, program or send: audience → consent → suppressions → caps → quiet hours → holdout → final sendable count, each step with the people it removed and why; an agent flags surprises ("caps remove 41% of this audience; move it a day?") | 4 |
+| D2 | **Customer view (profile 360)** | One person's full timeline: every message (with its device preview), event, order, consent change and program enrolment; "why did / didn't they get X" explainer; what they will receive in the next 14 days | 4 |
+| D3 | **Message collision calendar** | Per audience or person, everything scheduled across campaigns and programs for the next 14 days, with over-messaging highlighted and one-click fixes | 4 |
+| D4 | **Dry-run a journey / test a person** | Walk a chosen customer (or a made-up one) through a journey or program step by step with timings, branches taken and messages (previews); projected counts per step before launch | 4 |
+| D5 | **What-if before you commit** | Sliders in the goal brief-back and campaign brief (target, deadline, budget, discount, channels) that redraw the forecast range live; the buried Results budget simulator moves here and into Plan | 4 |
+| D6 | **Offer impact calculator** | Margin given away vs expected extra orders at each discount depth, with the margin floor marked | 4 |
+| D7 | **Variant compare and brand score breakdown** | Two or more variants side by side on the same device, with brand, readability, claims and length scores per line and the agent's suggested edits | 5 |
+| D8 | **Version history everywhere** | Timeline with diff and restore for campaigns, journeys, audiences, offers, landing pages and content (not just content), with who/which agent changed what | 5 |
+| D9 | **Test sends and inbox checks** | Send any message to your test addresses from the preview; spam-risk and link checks; screenshots of the received message added to the preview | 5 |
+| D10 | **Image crop and focal point across placements** | One image previewed in every placement (email hero, square, 4:5, story, banner) with focal point and safe areas | 5 |
+| D11 | **Drill into any number** | Click a chart point, bar or table cell to see the underlying people, sends or orders; compare to the previous period | 6 |
+| D12 | **Saved views, columns and export** | Save filters on every list and chart, choose columns, export CSV from any table, share a link to a view | 6 |
+| D13 | **Command palette that does things** | Search also runs actions ("pause Black Friday", "new audience of trail runners who didn't order", "preview welcome email on phone"); keyboard shortcuts list in Help | 7 |
+| D14 | **Bulk actions** | Multi-select in Campaigns, Audiences, Content, Programs and Approvals (pause, archive, tag, approve) with one undo | 7 |
+| D15 | **Comments and mentions** | Comment on any campaign, message, audience or goal; mention a colleague; agents reply in thread when asked "why" | 7 |
+| D16 | **Getting started checklist and glossary** | A progress checklist for a new workspace (connect, import, brand, first goal, first launch) and a plain-language glossary popover for every term (lift, holdout, interval, cap, segment) | 7 |
+| D17 | **Activity notifications and digest** | Per-person notification settings, an in-app notifications list, and a daily digest of what agents did and what needs you | 7 |
+| D18 | **Accessibility and comfort** | High-contrast theme, reduced motion, larger text option, full keyboard paths for drag interactions (calendar, journey editor) | 7 |
+
+**Phase 7 (new): usability and collaboration** — D13 to D18, after Phase 6.
+
 ## How we will build it
 Same harness as before: the lead prototypes each new surface on real state and looks at it first; Sonnet workers
 build lanes with strict file ownership; every phase ends with e2e, smoke (identical twice), missions, metrics,
@@ -148,9 +178,10 @@ content, affinity, agent-eval and a live check with screenshots.
 | 1 Intake and control | planner/brief-back · autonomy policy + stop · decision reversibility | M |
 | 2 Foundation | settings shell + setup interview · connections/data/events · people/audit · compliance/sending/preferences | L |
 | 3 Lifecycle | programs + coverage map · journey editor · caps/quiet hours/segmentation | L |
-| 4 Plan and campaigns | Plan tab + budget allocation · offers/codes · landing pages/links/channels · readiness/conflicts/forecast | L |
-| 5 Content | create + assets · brand book + scoring · review workflow + versions · templates/personalisation/locales | L |
-| 6 Measurement | experiments · reports + CMO brief · why-did-this-move + cohorts + data health | L |
+| 4 Plan and campaigns | Plan + budget allocation · offers/codes · landing pages/links/channels · readiness/forecast/rollout/review · device previews · D1–D6 (4b) | L |
+| 5 Content | create + assets · brand book + scoring · review workflow + versions · templates/personalisation/locales · D7–D10 | L |
+| 6 Measurement | experiments · reports + CMO brief · why-did-this-move + cohorts + data health · D11–D12 | L |
+| 7 Usability and collaboration | command palette actions + shortcuts · bulk actions · comments · checklist, glossary, notifications, accessibility | M |
 
 Every new world object (offer, program, event, connection, consent record, experiment, report) is a logged catalog
 action with deterministic replay, read through `MC.metrics`/selectors, and visible through `MC.ui.Xref` links.
