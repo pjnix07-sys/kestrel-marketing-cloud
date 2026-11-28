@@ -1065,8 +1065,10 @@
     });
     var G = { left: CONST.capGlobal };
     var conv0 = e.tot[F().CONV];
-    for (var k = 0; k < live.length; k++) ownedCampaign(world, live[k], t, h, d, G);
-    for (k = 0; k < live.length; k++) paidCampaign(world, live[k], t, h, d);
+    // Stop everything: no message goes out and no ad money is spent this hour (organic traffic still happens).
+    var stopped = MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world);
+    for (var k = 0; !stopped && k < live.length; k++) ownedCampaign(world, live[k], t, h, d, G);
+    for (k = 0; !stopped && k < live.length; k++) paidCampaign(world, live[k], t, h, d);
     organic(world, t, h, d);
     U().bump(world, 'metrics', 'profiles', 'enroll');
     return { sends: CONST.capGlobal - G.left, events: e.tot[F().CONV] - conv0 };

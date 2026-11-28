@@ -281,6 +281,121 @@ const mission = (MC, id) => MC.store.getState().missions.byId[id];
     check('replay had no diverging action', !prep._diverged, JSON.stringify(prep._diverged));
   }
 
+  // ---- lane B: autonomy policy and Stop everything
+  {
+    const M = await boot(); let w = M.store.getState();
+    const GR = M.guardrails, F = M.F;
+    const sentSoFar = () => { const x = M.store.getState(); let s = 0; x.metrics.days.forEach(d => { s += d.tot[F.SENT] + d.tot[F.IMPR]; }); return s; };
+    // defaults: approved sends yes, everything new asks
+    let eff = GR.policy(w, null);
+    check('policy defaults', eff.send === true && eff.copy === false && eff.audiences === false && eff.budgets === false && eff.spend === 0 && eff.source.copy === 'default', JSON.stringify(eff));
+    // a copy proposal asks by default, and not once the policy allows it
+    const copyProp = { agentId: 'copy', actions: [{ type: 'variant/create', payload: { variant: { campaignId: 'c-lhw' } } }] };
+    const gate = GR.policyGate(w, copyProp);
+    check('new copy asks by default', !!gate && gate.key === 'copy', JSON.stringify(gate));
+    let r = M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'copy', value: true }, by: 'admin' });
+    check('workspace policy set', r.ok && GR.policy(M.store.getState(), null).copy === true && GR.policyGate(M.store.getState(), copyProp) === null, JSON.stringify(r));
+    // per-goal override and clear
+    r = M.store.dispatch({ type: 'policy/set', payload: { scope: 'm-lhw', key: 'copy', value: false }, by: 'manager' });
+    check('goal override wins', r.ok && GR.policy(M.store.getState(), 'm-lhw').copy === false && GR.policy(M.store.getState(), 'm-lhw').source.copy === 'goal' && GR.policy(M.store.getState(), 'm-bfe').copy === true);
+    check('goal override gates a goal campaign', !!GR.policyGate(M.store.getState(), copyProp) && GR.policyGate(M.store.getState(), copyProp).goal === 'm-lhw');
+    r = M.store.dispatch({ type: 'policy/set', payload: { scope: 'm-lhw', key: 'copy', value: null }, by: 'manager' });
+    check('clearing an override follows the workspace', r.ok && GR.policy(M.store.getState(), 'm-lhw').source.copy === 'workspace');
+    // validation and roles
+    check('workspace policy needs settings permission', !M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'send', value: false }, by: 'manager' }).ok);
+    check('goal policy needs approve permission', !M.store.dispatch({ type: 'policy/set', payload: { scope: 'm-lhw', key: 'send', value: false }, by: 'analyst' }).ok);
+    check('policy rejects bad key, value and goal', !M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'x', value: true }, by: 'admin' }).ok && !M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: -5 }, by: 'admin' }).ok && !M.store.dispatch({ type: 'policy/set', payload: { scope: 'nope', key: 'send', value: true }, by: 'admin' }).ok);
+    // spend ceiling per day
+    const c = w.campaigns.byId['c-bfe'], tot = c.budget.total, ch = Object.keys(c.budget.byChannel)[0];
+    const up = { agentId: 'pacer', actions: [{ type: 'campaign/setBudget', payload: { id: 'c-bfe', byChannel: { [ch]: c.budget.byChannel[ch] + 2000 } } }] };
+    check('more money asks while the daily limit is $0', GR.policyGate(M.store.getState(), up) && GR.policyNeeds(M.store.getState(), up).keys.indexOf('spend') >= 0, JSON.stringify(GR.policyNeeds(M.store.getState(), up)));
+    M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'budgets', value: true }, by: 'admin' });
+    M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: 100000 }, by: 'admin' });
+    check('a high enough daily limit lets it through', GR.policyGate(M.store.getState(), up) === null, JSON.stringify(GR.policyGate(M.store.getState(), up)));
+    M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'budgets', value: false }, by: 'admin' });
+    M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: 0 }, by: 'admin' });
+    M.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'copy', value: false }, by: 'admin' });
+
+    // Stop everything (let agents settle in first so autopilot has things to do)
+    for (let i = 0; i < 100; i++) M.engine.advance(M.store.getState());
+    w = M.store.getState();
+    const autoBefore = Object.values(w.proposals.byId).filter(x => x.status === 'auto').length;
+    check('analyst cannot stop everything', !M.store.dispatch({ type: 'workspace/freeze', payload: { on: true }, by: 'analyst' }).ok);
+    check('resume with nothing stopped is refused', !M.store.dispatch({ type: 'workspace/freeze', payload: { on: false }, by: 'manager' }).ok);
+    const sent0 = sentSoFar();
+    M.engine.advance(M.store.getState()); M.engine.advance(M.store.getState());
+    const flowing = sentSoFar() - sent0;
+    r = M.store.dispatch({ type: 'workspace/freeze', payload: { on: true, reason: 'Wrong offer in the copy' }, by: 'manager' });
+    check('stop everything', r.ok && GR.frozen(M.store.getState()) && M.store.getState().freeze.reason === 'Wrong offer in the copy', JSON.stringify(r));
+    check('stopping twice is refused', !M.store.dispatch({ type: 'workspace/freeze', payload: { on: true }, by: 'manager' }).ok);
+    const sent1 = sentSoFar(), w1 = M.store.getState(), m1 = w1.missions, tick1 = w1.meta.tick;
+    for (let i = 0; i < 150; i++) M.engine.advance(M.store.getState());
+    check('no sends go out while stopped', flowing > 0 && sentSoFar() === sent1, flowing + ' ' + (sentSoFar() - sent1));
+    check('no pulse and no mission steps while stopped', M.engine.pulse() === false && M.store.getState().missions === m1);
+    const wf = M.store.getState(), autoDuring = Object.values(wf.proposals.byId).filter(x => x.status === 'auto').length;
+    check('no agent change applies on its own while stopped', autoDuring === autoBefore, autoBefore + ' ' + autoDuring);
+    const sum = GR.freezeSummary(wf), heldIds = GR.heldProposals(wf);
+    check('held items are counted', sum.on && sum.sends >= 1 && sum.proposals === heldIds.length && sum.steps >= sum.proposals && heldIds.length > 0 && heldIds.every(id => wf.proposals.byId[id].status === 'pending' && wf.proposals.byId[id].reason.indexOf('Held') === 0), JSON.stringify(sum));
+    check('proposals still queue while stopped', Object.values(wf.proposals.byId).some(x => x.tick > tick1 && x.status === 'pending'));
+    const dg = M.replay.digestWorld(M.store.getState()).state;
+    // resume
+    r = M.store.dispatch({ type: 'workspace/freeze', payload: { on: false }, by: 'manager' });
+    const wr = M.store.getState();
+    check('resume lists what was held and releases it', r.ok && !GR.frozen(wr) && wr.freeze.last && wr.freeze.last.released.sends === sum.sends && wr.freeze.last.released.proposals === heldIds.length && GR.heldProposals(wr).length === 0 && heldIds.every(id => wr.proposals.byId[id].status !== 'pending' || wr.proposals.byId[id].held === false), JSON.stringify(wr.freeze));
+    const sent2 = sentSoFar(); for (let i = 0; i < 6; i++) M.engine.advance(M.store.getState());
+    check('sends carry on after resume', sentSoFar() > sent2 && M.missions.hasWork(M.store.getState()) === M.missions.hasWork(M.store.getState()));
+    // stop/resume replays exactly
+    const live = M.store.getState(), ldig = M.replay.digestWorld(live).state;
+    check('freeze and policy are in the state digest', M.replay.digestWorld(live).parts.entities !== M.replay.digestWorld(Object.assign({}, live, { freeze: undefined, policy: undefined })).parts.entities);
+    const rep = await M.replay.run({ seed: live.meta.seed, seedTarget: live.meta.seedTarget, log: live.log.slice(), toTick: live.meta.tick });
+    check('stop and resume replay exactly', M.replay.digestWorld(rep).state === ldig && !rep._diverged, JSON.stringify(rep._diverged) + ldig + ' ' + M.replay.digestWorld(rep).state);
+    check('two freezes and a policy in the log', live.log.filter(e => e.type === 'workspace/freeze').length === 2 && live.log.some(e => e.type === 'policy/set'));
+  }
+
+  // ---- lane C: reversible or not, before you approve (MC.catalog.reversibility / askReversibility)
+  {
+    const M = await boot(); let w = M.store.getState();
+    for (let i = 0; i < 72; i++) M.engine.advance(w);
+    w = M.store.getState();
+    const CT = M.catalog, dig0 = M.replay.digestWorld(w).state;
+    const pend = Object.values(w.proposals.byId).filter(p => p.status === 'pending');
+    const byKind = k => pend.find(p => p.kind === k);
+    // every action type an agent can propose has a row in the table
+    const types = new Set(); Object.values(w.proposals.byId).forEach(p => p.actions.forEach(a => types.add(a.type)));
+    check('undo table covers every proposed action type', [...types].every(t => CT.UNDO_TABLE[t]), [...types].filter(t => !CT.UNDO_TABLE[t]).join());
+    const st = byKind('send-time'), rv = st && CT.reversibility(w, st);
+    check('setting change on a live campaign: undo, says what comes back', rv && rv.level === 'undo' && /back to 9 am/.test(rv.text) && /already sent stay sent/.test(rv.text), rv && rv.text);
+    const bt = byKind('block-test'), rb = bt && CT.reversibility(w, bt);
+    check('new live copy on a live campaign: final, with a head count', rb && rb.level === 'final' && rb.recipients > 0 && new RegExp('go out to about ' + rb.recipients.toLocaleString('en-US') + ' people').test(rb.label) && /^Can’t be undone/.test(rb.label), rb && rb.text);
+    const cd = byKind('campaign-draft'), rc = cd && CT.reversibility(w, cd);
+    check('draft campaign: undoable until the first send', rc && rc.level === 'until-send' && /^Can be undone until the first send/.test(rc.text) && /nothing sends/.test(rc.text), rc && rc.text);
+    const rt = byKind('retarget'), rr = rt && CT.reversibility(w, rt);
+    check('adding an audience to a live campaign is final and high risk needs a second person', rr && rr.level === 'final' && rr.recipients > 0 && /second person/.test(rr.text), rr && rr.text);
+    const ns = byKind('new-segment'), rn = ns && CT.reversibility(w, ns);
+    check('a new segment is plainly undoable', rn && rn.level === 'undo' && /removes the new segment/.test(rn.text), rn && rn.text);
+    const ts = Object.values(w.proposals.byId).find(p => p.kind === 'fatigue-suppress'), rs = ts && CT.reversibility(w, ts);
+    check('resting people says how many come back', rs && rs.level === 'undo' && /lets \d+ (people|person) be messaged again/.test(rs.text), rs && rs.text);
+    // goal decisions
+    const ask = (mid, i) => w.missions.byId[mid].asks[i];
+    const al = CT.askReversibility(w, w.missions.byId['m-bfe'], ask('m-bfe', 0));
+    check('launch ask: until the first send, nothing sends yet, says how many it reaches', al.level === 'until-send' && /Nothing sends until you schedule/.test(al.text) && /about [\d,]+ people/.test(al.text), al.text);
+    const ae = CT.askReversibility(w, w.missions.byId['m-lhw'], ask('m-lhw', 0));
+    check('extend ask: undoable, restores the end date', ae.level === 'undo' && /restores the previous end date/.test(ae.text), ae.text);
+    const gm = { data: { campaignId: 'c-lhw' } };
+    const ag = CT.askReversibility(w, gm, { kind: 'guardrail', options: ['Lower it to $2,000', 'Stop here'], fix: { overrides: { budget: 2000 } } });
+    check('guardrail ask: changes the draft only', ag.level === 'until-send' && /Lowers the draft’s budget to \$2,000/.test(ag.text) && /nothing sends/.test(ag.text), ag.text);
+    const af = CT.askReversibility(w, gm, { kind: 'goal-field', field: 'target', options: [] });
+    check('goal-field ask: setup only', af.level === 'undo' && /Nothing sends/.test(af.text), af.text);
+    check('unknown ask kinds still say nothing sends', CT.askReversibility(w, gm, { kind: 'info' }).level === 'undo');
+    // pure: no state change, replay untouched
+    check('reversibility reads state only', M.replay.digestWorld(M.store.getState()).state === dig0);
+    // after approval the card can say how to undo
+    const ap = M.store.dispatch({ type: 'proposal/approve', payload: { id: st.id }, by: null });
+    const after = CT.reversibility(M.store.getState(), M.store.getState().proposals.byId[st.id]);
+    check('approved change keeps an "after" line with the way back', ap.ok && /^To undo, press Undo/.test(after.after), JSON.stringify([ap, after]));
+    check('final after-line says sent messages stay sent', /can’t be recalled/.test(rb.after), rb.after);
+  }
+
   // ---- determinism + replay
   async function scenario() {
     const M = await boot();

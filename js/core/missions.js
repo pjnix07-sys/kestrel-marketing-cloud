@@ -380,6 +380,47 @@
       return M.createSync(goalText, w2);
     }, function () { return M.createSync(goalText, w); });
   };
+  /* ---- brief-back intake (docs/GAPS-PLAN.md Phase 1; UI: js/ui/goal-intake.js) ----
+     briefBack: the Planner restates the goal line by line before anything runs; lines it can't read are questions and canStart is false.
+     start: dispatches the ordinary mission/create with the CONFIRMED objective and constraints (the rules plan, or Claude's steps when
+     connected and they match the confirmed template; Claude never changes the confirmed numbers). Always resolves { ok, id?, brain?, error? }. */
+  M.briefBack = function (goalText, o, world) { return L().briefBack(world || liveWorld(), String(goalText || ''), o || {}); };
+  M.startSync = function (goalText, brief, world) {
+    var w = world || liveWorld();
+    if (!w) return { ok: false, error: 'The sample world is still loading.' };
+    if (!brief || !brief.canStart || !brief.objective) return { ok: false, error: 'Answer the open questions first.' };
+    var plan = L().planFromBrief(w, goalText, brief);
+    var r = MC.store.dispatch({ type: 'mission/create', payload: createPayload(goalText, plan, 'rules') });
+    return r.ok ? { ok: true, id: r.created && r.created[0], brain: 'rules' } : { ok: false, error: r.error };
+  };
+  M.start = function (goalText, brief) {
+    var w = liveWorld();
+    if (!w) return Promise.resolve({ ok: false, error: 'The sample world is still loading.' });
+    if (!brief || !brief.canStart || !brief.objective) return Promise.resolve({ ok: false, error: 'Answer the open questions first.' });
+    var tk = MC.ai && MC.ai.tasks && MC.ai.tasks.planFromGoal;
+    if (!tk || !(MC.ai.isOn && MC.ai.isOn())) return Promise.resolve(M.startSync(goalText, brief, w));
+    return tk(goalText, w).then(function (r) {
+      var w2 = liveWorld() || w;
+      if (!r || r.source !== 'ai' || !r.plan || !r.data || r.data.template !== brief.template) return M.startSync(goalText, brief, w2);
+      var base = L().planFromBrief(w2, goalText, brief);
+      var d = MC.store.dispatch({ type: 'mission/create', payload: { goalText: goalText, title: base.title, objective: base.objective, plan: r.plan, asks: [],
+        data: assign({}, base.data, r.data, { audience: base.data.audience, missing: [] }), brain: 'claude' } });
+      return d.ok ? { ok: true, id: d.created && d.created[0], brain: 'claude' } : M.startSync(goalText, brief, w2);
+    }, function () { return M.startSync(goalText, brief, w); });
+  };
+  // Spend ceiling: the goal's maxSpend caps the budget of the campaign it made. A raise past it by an agent or a mission step is refused
+  // (the agent asks instead); people can always change a budget. Returns an error sentence or null. Used by campaign/setBudget.
+  M.spendError = function (world, campaignId, nextTotal, prevTotal) {
+    var s = world && world.missions;
+    if (!s || !(nextTotal > prevTotal + 1)) return null;
+    for (var i = 0; i < s.order.length; i++) {
+      var m = s.byId[s.order[i]];
+      if (!m || m.status === 'stopped' || m.status === 'done' || !m.data || m.data.campaignId !== campaignId) continue;
+      var ms = L().constraintOf((m.objective && m.objective.constraints) || [], 'maxSpend');
+      if (ms && nextTotal > ms.value + 0.5) return 'That goes over the ' + money(ms.value) + ' this goal may spend. An agent has to ask you first.';
+    }
+    return null;
+  };
   M.answer = function (id, askId, answer) { return MC.store.dispatch({ type: 'mission/answer', payload: { id: id, askId: askId, answer: String(answer) } }); };
   // Parses the new limits in `text` and re-plans the remaining steps. { ok, error? }
   M.steer = function (id, text) { return MC.store.dispatch({ type: 'mission/steer', payload: { id: id, text: String(text) } }); };

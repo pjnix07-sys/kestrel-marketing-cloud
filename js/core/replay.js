@@ -22,7 +22,7 @@
       profiles: d(w.profiles), latent: d(w.latent), metrics: d(w.metrics), enroll: d(w.enroll),
       entities: d({ meta: w.meta, seq: w.seq, catalog: w.catalog, modelState: w.modelState, segments: w.segments,
         campaigns: w.campaigns, variants: w.variants, content: w.content, agents: w.agents, proposals: w.proposals, feed: w.feed,
-        insights: w.insights, guardrails: w.guardrails, missions: w.missions }),
+        insights: w.insights, guardrails: w.guardrails, missions: w.missions, policy: w.policy, freeze: w.freeze }),
       log: d(w.log)
     };
     var state = U().hex8(U().fnv1a(PART_KEYS.map(function (k) { return parts[k]; }).join('|')));

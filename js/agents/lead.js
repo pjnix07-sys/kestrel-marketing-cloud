@@ -209,6 +209,14 @@
     if (m) { day = T().simMonthOf(today).toDay; text = 'by ' + dayShort(day); cut(); return { day: day, text: text, rest: rest }; }
     m = /\b(?:by |before |until |through )?(?:the )?end of (?:the )?year\b|\byear[- ]?end\b/.exec(rest);
     if (m) { day = T().simDayOfYmd(T().simCalendar(today).y + '-12-31'); text = 'by ' + dayShort(day); cut(); return { day: day, text: text, rest: rest }; }
+    m = /\b(?:by |before |until |through )?(?:the )?end of (?:the |this )?quarter\b|\bthis quarter\b/.exec(rest);
+    if (m) {
+      var qc = T().simCalendar(today), qm = Math.ceil(qc.m / 3) * 3;
+      var q1 = T().simDayOfYmd(qc.y + '-' + (qm < 10 ? '0' : '') + qm + '-01');
+      if (q1 !== null) { day = T().simMonthOf(q1).toDay; text = 'by ' + dayShort(day); cut(); return { day: day, text: text, rest: rest }; }
+    }
+    m = /\bthis month\b/.exec(rest);
+    if (m) { day = T().simMonthOf(today).toDay; text = 'by ' + dayShort(day); cut(); return { day: day, text: text, rest: rest }; }
     m = /\btomorrow\b/.exec(rest);
     if (m) { day = today + 1; text = 'by ' + dayShort(day); cut(); return { day: day, text: text, rest: rest }; }
     return { day: null, text: '', rest: rest };
@@ -274,6 +282,7 @@
     else if (has(/\blaunch|introduc|unveil|new (?:product|collection|arrival|jacket|boot|line|release|gear)|debut|roll(?:ing)? out/)) out.template = 'launch';
     else if (has(/sign.?ups?|subscribers/) && !has(/\$\s?\d/) && !has(/win.?back|reactivat|lapsed/)) out.template = 'grow';
     else if (out.event || has(/\bsale\b|early access|flash|gift guide|holiday|\bevent\b|promotion|doorbuster/) || has(/\$\s?\d/)) out.template = has(/\$\s?\d|revenue|sales\b|sell/) || out.event ? 'event' : null;
+    if (!out.template && has(/revenue|sales\b|sell\b/) && !has(/sign.?ups?|subscribers|members/)) out.template = 'event';    // "grow revenue" is a revenue goal, not a sign-up goal
     if (!out.template && has(/grow|increase|expand|build|more (?:members|subscribers|customers)|sign.?ups?|subscribers|join/)) out.template = 'grow';
     if (!out.template && has(/revenue|sales\b|sell\b/)) out.template = 'event';
 
@@ -505,6 +514,142 @@
     return { title: title, objective: objective, constraints: objective.constraints, plan: plan, asks: asks, data: data, beats: beats, template: template, parsed: p, brain: 'rules' };
   };
 
+  /* ======================= brief-back (goal intake, docs/GAPS-PLAN.md Phase 1) =======================
+     briefBack(world, text, o) -> what the Planner will do, line by line, BEFORE anything runs. Pure and deterministic.
+     o = { budget: $ from the form|null, channels: [enabled channels from the form]|null, edit: { metric, target, by, deadlineText, segmentId,
+     maxDiscountPct (number|null), maxSpend (number|null), channels } }  (edit = what the marketer changed or answered on the brief-back).
+     A line that can't be read from the sentence (metric, target, deadline) or that asks for unbounded spend becomes a QUESTION and
+     canStart stays false; the Planner never invents a number to fill it (the old planner turned "Grow revenue..." into "200 sign-ups"). */
+  var TEMPLATE_OF = { reactivations: 'winback', revenue: 'event', orders: 'launch', signups: 'grow', unsubs: 'protect' };
+  var WANTED = { winback: ['email', 'sms', 'push'], launch: ['email', 'push', 'social'], event: ['email', 'sms', 'push', 'social'], grow: ['email', 'social', 'web'], protect: ['email'] };
+  var DEFAULT_BUDGET = { winback: 3000, launch: 5000, event: 6000, grow: 4000, protect: 0 };
+  var UNBOUNDED_RE = /whatever it takes|no (?:budget |spend |spending )?(?:limit|cap|ceiling)s?\b|unlimited|without (?:a |any )?(?:limit|cap)|regardless of (?:the )?(?:cost|spend|budget|price)|spare no expense|money is no object|no matter (?:the |what )?(?:cost|price)|any (?:amount|price)|blank check/;
+  var MIN_CEILING = 100;
+  L.WANTED = WANTED;
+  L.CHANNEL_NAME = { email: 'email', sms: 'SMS', push: 'push', social: 'social', web: 'web ads' };
+  function isIntL(x) { return isNum(x) && Math.floor(x) === x; }
+  function chWord(c) { return L.CHANNEL_NAME[c] || c; }
+  // "Dec 20", "next Friday", "in 2 weeks" -> { day, text } | null
+  L.parseDeadline = function (world, s) {
+    var low = ' ' + String(s || '').toLowerCase().replace(/[’]/g, '\'').trim() + ' ';
+    if (!/\b(before|by|until|through|on|in|within|next|this|end of|tomorrow)\b/.test(low)) low = ' by' + low;
+    var r = takeDeadline(low, todayOf(world));
+    return r.day === null ? null : { day: r.day, text: r.text };
+  };
+  L.briefBack = function (world, text, o) {
+    o = o || {};
+    var ed = o.edit || {}, p = L.parse(text, world), low = ' ' + String(text || '').toLowerCase().replace(/[’]/g, '\'') + ' ';
+    var today = todayOf(world), fields = [], questions = [];
+    function field(f) { fields.push(f); if (f.question) questions.push(f.key); return f; }
+
+    /* metric */
+    var metric = L.METRICS.indexOf(ed.metric) >= 0 ? ed.metric : p.metric;
+    var changed = !!ed.metric && ed.metric !== p.metric;
+    var template = metric ? (!changed && p.template ? p.template : TEMPLATE_OF[metric]) : null;
+    var noun = metric ? L.metricNoun(metric) : 'results';
+    var GOALS = [{ value: 'reactivations', label: 'Win back lapsed customers' }, { value: 'revenue', label: 'Reach a revenue number' }, { value: 'orders', label: 'Drive orders' }, { value: 'signups', label: 'Get sign-ups' }, { value: 'unsubs', label: 'Keep unsubscribes down' }];
+    field({ key: 'metric', label: 'Goal', value: metric, text: metric ? cap1(L.metricNoun(metric)) : '', editor: 'choice', choices: GOALS,
+      question: metric ? null : 'What kind of result do you want? The sentence doesn’t say, and the plan is different for each.' });
+
+    /* target: only a number the sentence (or the marketer) gave */
+    var target = null, tq = null, tchoices = null;
+    var size = audienceSize(world, { audience: { segmentId: ed.segmentId !== undefined ? ed.segmentId : p.audience.segmentId }, template: template });
+    if (isNum(ed.target) && ed.target > 0) target = ed.target;
+    else if (!changed && p.targetGiven) target = p.growthPct ? defaultsFor(p, world).target : p.target;
+    if (metric && target === null) {
+      var pseudo = { metric: metric };
+      var vals = targetChoices(pseudo, size);
+      var rate = metric === 'unsubs' ? /(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(low) : null;
+      if (rate && world && world.profiles && world.profiles.n) {
+        var people = Math.max(1, Math.round(parseFloat(rate[1]) / 100 * world.profiles.n));
+        tq = 'You gave a rate (' + rate[1] + '%), but this goal counts people. ' + rate[1] + '% of your ' + num(world.profiles.n) + ' contacts is about ' + num(people) + '. How many unsubscribes is the most you will accept?';
+        vals = [people].concat(vals.filter(function (v) { return v !== people; })).slice(0, 3);
+      } else tq = 'How many ' + noun + ' is the target? The sentence doesn’t give a number, and the plan depends on it.';
+      tchoices = vals.map(function (v) { return { value: v, label: L.fmtMetric(metric, v) }; });
+    }
+    field({ key: 'target', label: metric === 'unsubs' ? 'Limit' : 'Target', value: target, text: target === null ? '' : (metric === 'unsubs' ? 'Under ' : '') + L.fmtMetric(metric, target) + (metric === 'revenue' ? '' : ' ' + L.metricNoun(metric, target !== 1)),
+      editor: 'number', suffix: metric === 'revenue' ? '$' : '', question: tq, choices: tchoices });
+
+    /* deadline */
+    var by = isIntL(ed.by) ? ed.by : (p.byGiven ? p.by : null), dtext = isIntL(ed.by) ? (ed.deadlineText || 'by ' + dayShort(ed.by)) : p.deadlineText;
+    var dq = null;
+    if (by === null) dq = 'By when do you need this? The sentence doesn’t say.';
+    else if (by < today) dq = 'That date has already passed. Pick a date from tomorrow on.';
+    field({ key: 'deadline', label: 'Deadline', value: by, text: by === null || dq ? '' : (metric === 'unsubs' ? 'Through ' + dayShort(by) : dtext || 'by ' + dayShort(by)), editor: 'date',
+      question: dq, choices: dq ? deadlineChoices(today).map(function (d) { return { value: d, label: dayShort(d) }; }) : null });
+
+    /* audience (never blocking: the Planner finds and sizes it) */
+    var segId = ed.segmentId !== undefined ? (ed.segmentId || null) : p.audience.segmentId;
+    var seg = segId && world && world.segments && world.segments.byId[segId];
+    var segs = world && world.segments ? world.segments.order.map(function (id) { return world.segments.byId[id]; }).filter(Boolean) : [];
+    var aword = seg ? seg.name : (p.audience.label || audienceWord({ audience: { label: '' }, template: template }));
+    field({ key: 'audience', label: 'Audience', value: seg ? segId : '', text: seg ? seg.name + (seg.count ? ' (' + num(seg.count) + ' people)' : '') : cap1(aword) + ' (the Planner finds and sizes them)',
+      editor: 'segment', choices: [{ value: '', label: 'Let the Planner choose' }].concat(segs.map(function (s) { return { value: s.id, label: s.name }; })) });
+
+    /* channels */
+    var textEx = p.constraints.filter(function (c) { return c.kind === 'excludeChannel'; }).map(function (c) { return c.value; });
+    var enabled = Array.isArray(ed.channels) ? ed.channels.filter(function (c) { return MC.CH.ALL.indexOf(c) >= 0; })
+      : MC.CH.ALL.filter(function (c) { return (!o.channels || o.channels.indexOf(c) >= 0) && textEx.indexOf(c) < 0; });
+    var wanted = WANTED[template] || WANTED.event;
+    var use = wanted.filter(function (c) { return enabled.indexOf(c) >= 0; });
+    if (!use.length && enabled.length) use = [enabled[0]];
+    var skip = MC.CH.ALL.filter(function (c) { return use.indexOf(c) < 0; });
+    field({ key: 'channels', label: 'Channels', value: enabled, use: use, skip: skip, editor: 'channels',
+      text: use.length ? 'Will use ' + listJoin(use.map(chWord)) + '. Won’t use ' + (skip.length ? listJoin(skip.map(chWord)) : 'nothing') + '.' : '',
+      question: use.length ? null : 'Every channel is switched off. Pick at least one the agents may use.' });
+
+    /* discount limit (not for list protection) */
+    var capD = ed.maxDiscountPct !== undefined ? ed.maxDiscountPct : (L.constraintOf(p.constraints, 'maxDiscountPct') || {}).value;
+    if (capD === undefined) capD = null;
+    if (template !== 'protect') {
+      var planned = L.OFFER_PCT[offerFor(template, [])];
+      field({ key: 'discount', label: 'Discount limit', value: capD, editor: 'pct',
+        text: capD === null ? (planned ? 'No limit set. Offers could go up to ' + planned + '% off.' : 'No limit set. This kind of goal plans no discount.') : (capD > 0 ? 'Up to ' + capD + '% off' : 'No discounts') });
+    }
+
+    /* budget ceiling: required unless the goal needs no spend */
+    var needsSpend = template !== 'protect';
+    var stated = L.constraintOf(p.constraints, 'maxSpend');
+    var ms = ed.maxSpend !== undefined ? ed.maxSpend : (isNum(o.budget) && o.budget > 0 ? o.budget : (stated ? stated.value : null));
+    if (!isNum(ms)) ms = null;
+    var unbounded = UNBOUNDED_RE.test(low), bq = null, bchoices = null;
+    if (needsSpend && ms === null) {
+      var dflt = DEFAULT_BUDGET[template] || 4000;
+      bq = unbounded ? 'You said there’s no limit, but agents never spend without a ceiling. What is the most they may spend on this goal?' : 'What is the most you want to spend on this goal? Agents stay under it and ask you before going over.';
+      bchoices = [dflt / 2, dflt, dflt * 2].map(function (v) { return { value: v, label: money(v) }; });
+    } else if (ms !== null && ms < MIN_CEILING) { bq = 'A ceiling under ' + money(MIN_CEILING) + ' is too small to run anything. What is the most they may spend?'; bchoices = [500, 1000, 3000].map(function (v) { return { value: v, label: money(v) }; }); }
+    var ceilingOk = ms !== null && ms >= MIN_CEILING;
+    field({ key: 'budget', label: 'Budget ceiling', value: ms, editor: 'money', required: needsSpend, question: bq, choices: bchoices,
+      text: !needsSpend ? 'No spend needed. This goal only rests people who hear from you too often; nothing paid goes out.' : (ceilingOk ? 'At most ' + money(ms) : '') });
+
+    /* worst case */
+    var worst = '';
+    if (!needsSpend) worst = 'Nothing is spent. If nothing works, ' + (metric === 'unsubs' ? 'unsubscribes stay where they are.' : 'you get 0 ' + noun + '.');
+    else if (ceilingOk) worst = 'At most ' + money(ms) + ' spent. If nothing works, you get 0 ' + noun + ' and keep whatever is unspent.';
+
+    var canStart = !questions.length;
+    var cons = [];
+    if (template !== 'protect' && capD !== null) cons.push({ kind: 'maxDiscountPct', value: capD });
+    if (ceilingOk) cons.push({ kind: 'maxSpend', value: ms });
+    MC.CH.ALL.forEach(function (c) { if (enabled.indexOf(c) < 0) cons.push({ kind: 'excludeChannel', value: c }); });
+    p.constraints.forEach(function (c) { if (c.kind === 'maxSendsPerWeek') cons.push({ kind: c.kind, value: c.value }); });
+    var out = { fields: fields, questions: questions, canStart: canStart, template: template, metric: metric, needsSpend: needsSpend, maxSpend: ceilingOk ? ms : null,
+      unbounded: unbounded, use: use, skip: skip, enabled: enabled, worstCase: worst, constraints: cons, audienceId: seg ? segId : null, parsed: p, objective: null };
+    if (canStart) out.objective = { metric: metric, target: target, by: by, deadlineText: dtext || 'by ' + dayShort(by), constraints: clone(cons), direction: metric === 'unsubs' ? 'atMost' : 'atLeast' };
+    return out;
+  };
+  // The plan for a confirmed brief-back: same planner, with the confirmed values in place of anything it would have defaulted.
+  L.planFromBrief = function (world, text, b) {
+    var p = clone(b.parsed), o = b.objective;
+    p.metric = b.metric; p.template = b.template; p.target = o.target; p.targetGiven = true; p.growthPct = null;
+    p.by = o.by; p.byGiven = true; p.deadlineText = o.deadlineText; p.constraints = clone(b.constraints); p.missing = [];
+    var seg = b.audienceId && world.segments.byId[b.audienceId];
+    p.audience = seg ? { hints: [seg.name], segmentId: seg.id, label: seg.name } : { hints: [], segmentId: null, label: '' };
+    var plan = L.plan(world, text, { parsed: p });
+    plan.objective.constraints = clone(b.constraints);
+    return plan;
+  };
+
   /* ======================= brief for the Campaign Planner step ======================= */
   // brief(world, mission) -> the MC.planner brief for this mission at today's date.
   L.brief = function (world, m) {
@@ -525,6 +670,7 @@
     var ms = L.constraintOf(cons, 'maxSpend');
     if (ms) budget = Math.max(500, Math.min(budget, Math.floor(ms.value / 100) * 100 || ms.value));
     if (isNum(ov.budget)) budget = Math.max(500, ov.budget);
+    if (ms) budget = Math.min(budget, ms.value);      // the goal's spend ceiling always wins (brief-back, docs/GAPS-PLAN.md Phase 1)
     var aud = d.audience || {};
     function upFirst(x) { x = String(x || ''); return x.charAt(0).toUpperCase() + x.slice(1); }
     // Campaign names read like a marketer named them: "Trail runners sign-up push", "Lapsed hikers win-back".

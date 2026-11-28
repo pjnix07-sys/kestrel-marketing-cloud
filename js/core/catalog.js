@@ -821,6 +821,7 @@
       }
       var tot = 0; sortedKeys(next).forEach(function (k) { tot += next[k]; });
       if (ctx.agent && !ctx.mission && Math.abs(tot - c.budget.total) > 1) return 'Agents must keep the campaign total unchanged.';
+      if (ctx.agent && MC.missions && MC.missions.spendError) { var se = MC.missions.spendError(world, p.id, tot, c.budget.total); if (se) return se; }   // goal spend ceiling (Phase 1 intake)
       return null;
     },
     reduce: function (world, p, ctx) {
@@ -2349,6 +2350,185 @@
     inverse: function () { return []; },
     describe: function () { return 'You dismissed an insight'; }
   });
+  /* ================= reversibility: "can I undo this?" before you approve (Phase 1, Lane C) =================
+     Read-only metadata, no state. Every proposal and every goal decision shows one of three levels before it is approved:
+       undo        "Can be undone."                       Undo restores the previous value; nothing goes out because of it.
+       until-send  "Can be undone until the first send."  A draft or a scheduled change: nothing has gone out yet.
+       final       "Can't be undone: messages go out to about N people."  The change adds recipients or content to a campaign
+                   that is already sending. Undo still stops later sends; what was delivered can't be recalled.
+     UNDO_TABLE maps each catalog action to [effect, what Undo restores]. effect is one of:
+       setting  changes a value on a campaign (budget, split, time, dates): always undoable, sent messages stay sent
+       hold     reduces sends (rest people, pause a variant or channel): always undoable
+       create   makes a new thing (segment, blocks, messages, campaign draft): Undo removes it
+       content  edits or retires content: Undo restores the earlier version
+       reach    adds recipients or live content (include an audience, go live, publish, new live variant)
+                -> "final" when the campaign is live, "until-send" while it is a draft or scheduled
+     The runtime's undoCheck still decides, after approval, whether Undo is possible (nothing changed it again). */
+  var UNDO_TABLE = {
+    'campaign/create': ['create', 'removes the draft'],
+    'campaign/remove': ['setting', 'restores the draft'],
+    'campaign/update': ['setting', 'restores the previous details'],
+    'campaign/setStatus': ['reach', 'restores the previous status'],
+    'campaign/setSegment': ['setting', 'restores the previous audience'],
+    'campaign/setJourney': ['setting', 'restores the previous journey'],
+    'campaign/setAlloc': ['setting', 'restores the previous traffic split'],
+    'campaign/setSendHour': ['setting', 'restores the previous send time'],
+    'campaign/setBudget': ['setting', 'restores the previous budget'],
+    'campaign/setEnd': ['setting', 'restores the previous end date'],
+    'campaign/suppress': ['hold', 'brings the excluded audience back'],
+    'campaign/include': ['reach', 'removes the added audience'],
+    'campaign/setChannelPaused': ['hold', 'puts the channel back as it was'],
+    'campaign/dropChannel': ['setting', 'brings the channel and its budget back'],
+    'campaign/applyPlan': ['setting', 'restores the previous plan'],
+    'variant/create': ['reach', 'removes the new variant'],
+    'variant/update': ['setting', 'restores the previous wording'],
+    'variant/setStatus': ['reach', 'restores the previous status'],
+    'variant/setReview': ['setting', 'restores the previous review status'],
+    'segment/create': ['create', 'removes the new segment'],
+    'segment/update': ['setting', 'restores the previous rule'],
+    'segment/remove': ['setting', 'brings the segment back'],
+    'profiles/suppress': ['hold', 'lets those people be messaged again'],
+    'profiles/release': ['reach', 'rests them again'],
+    'block/create': ['create', 'removes the new blocks'],
+    'block/update': ['content', 'restores the previous wording'],
+    'block/archive': ['content', 'brings the block back'],
+    'block/retire': ['content', 'brings the block back'],
+    'message/create': ['create', 'removes the new message'],
+    'message/update': ['content', 'restores the previous message'],
+    'message/setSlot': ['content', 'puts it back in the messages that used it'],
+    'message/setOverride': ['content', 'restores the previous wording'],
+    'message/publish': ['reach', 'takes the new message off traffic']
+  };
+  C.UNDO_TABLE = UNDO_TABLE;
+  var UNDO_LABEL = { 'undo': 'Can be undone', 'until-send': 'Can be undone until the first send', 'final': 'Can’t be undone' };
+  C.UNDO_LABEL = UNDO_LABEL;
+  var UNDO_RANK = { 'undo': 0, 'until-send': 1, 'final': 2 };
+
+  function rvNum(n) { return Math.round(n).toLocaleString('en-US'); }
+  function rvSegCount(world, id) {
+    var s = id && world.segments && world.segments.byId && world.segments.byId[id];
+    return s && isFinite(s.count) ? s.count : 0;
+  }
+  function rvAudience(world, c) {
+    if (!c) return 0;
+    var n = rvSegCount(world, c.segmentId);
+    (c.include || []).forEach(function (id) { n += rvSegCount(world, id); });
+    return n;
+  }
+  function rvCampaignOf(world, a, fallbackId) {
+    var pl = (a && a.payload) || {}, id = null, vs = world.variants && world.variants.byId;
+    if (a && /^campaign\//.test(a.type) && a.type !== 'campaign/create') id = pl.id || a.id;
+    else if (pl.campaignId) id = pl.campaignId;
+    else if (pl.variant && pl.variant.campaignId) id = pl.variant.campaignId;
+    else if (a && /^variant\//.test(a.type) && vs && vs[pl.id]) id = vs[pl.id].campaignId;
+    else if (a && a.type === 'profiles/suppress') id = pl.campaignId;
+    id = id || fallbackId;
+    return id && world.campaigns && world.campaigns.byId ? (world.campaigns.byId[id] || null) : null;
+  }
+  // How many people a "reach" action newly reaches (approximate: audience size, not consent-filtered).
+  function rvReach(world, a, c, siblings) {
+    var pl = a.payload || {}, share = typeof pl.share === 'number' ? (pl.share > 1 ? pl.share / 100 : pl.share) : 1;
+    if (a.type === 'campaign/include') {
+      var sid = pl.segmentId, n = rvSegCount(world, sid);
+      if (!n) {
+        siblings.forEach(function (o) {
+          if (o.type === 'segment/create' && o.payload && o.payload.segment && o.payload.segment.rule) n = Math.max(n, countRule(world, o.payload.segment.rule));
+        });
+      }
+      return n;
+    }
+    return Math.round(rvAudience(world, c) * (share > 0 && share <= 1 ? share : 1));
+  }
+  function rvEffect(a) {
+    var row = UNDO_TABLE[a.type];
+    if (!row) return null;
+    var e = row[0], pl = a.payload || {};
+    if (a.type === 'variant/setStatus' && pl.status && pl.status !== 'live') e = 'hold';
+    if (a.type === 'campaign/setStatus' && pl.status && ['live', 'scheduled'].indexOf(pl.status) < 0) e = 'hold';
+    if (a.type === 'campaign/include' && pl.on === false) e = 'hold';
+    return e;
+  }
+  function rvRestores(actions, diff) {
+    if (diff && diff.length === 1 && diff[0].before && diff[0].before !== '—') {
+      return 'puts ' + String(diff[0].label || 'it').toLowerCase() + ' back to ' + diff[0].before;
+    }
+    var seen = {}, out = [], rest = 0;
+    actions.forEach(function (a) {
+      var row = UNDO_TABLE[a.type]; if (!row) return;
+      if (a.type === 'profiles/suppress' && a.payload && a.payload.idx && a.payload.idx.length) { rest += a.payload.idx.length; return; }
+      var t = row[1];
+      if (!seen[t]) { seen[t] = 1; out.push(t); }
+    });
+    if (rest) out.unshift('lets ' + rvNum(rest) + ' ' + (rest === 1 ? 'person' : 'people') + ' be messaged again');
+    return out.length ? out.slice(0, 3).join(' and ') : 'restores what it changed';
+  }
+  function rvAssemble(level, detail, recipients, extra) {
+    var label = UNDO_LABEL[level], text, after;
+    if (level === 'final') {
+      label = recipients ? 'Can’t be undone: messages go out to about ' + rvNum(recipients) + ' people' : 'Can’t be undone: messages go out as soon as it is approved';
+      text = label + '. ' + detail;
+      after = 'Messages already sent can’t be recalled. Undo stops later sends.';
+    } else if (level === 'until-send') {
+      text = label + '. ' + detail;
+      after = 'Undo it from here until the first send.';
+    } else {
+      text = label + '. ' + detail;
+      after = 'To undo, press Undo. ' + detail;
+    }
+    return Object.assign({ level: level, label: label, detail: detail, text: text, after: after, recipients: recipients || 0 }, extra || {});
+  }
+  function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  // reversibility(world, proposal) -> { level, label, detail, text, after, recipients }
+  C.reversibility = function (world, p) {
+    var acts = (p && p.actions) || [], level = 'undo', recipients = 0, live = false, sent = false, draftish = false;
+    var fb = p && p.target && p.target.kind === 'campaign' ? p.target.id : null;
+    acts.forEach(function (a) {
+      var eff = rvEffect(a), c = rvCampaignOf(world, a, fb), st = c ? c.status : null, lv = 'undo';
+      if (!eff) return;
+      if (eff === 'reach') {
+        if (st === 'live') { lv = 'final'; recipients += rvReach(world, a, c, acts); live = true; }
+        else lv = 'until-send';
+      } else if (a.type === 'campaign/create') { lv = 'until-send'; draftish = true; }
+      else if (st === 'live' && eff === 'setting') sent = true;
+      if (UNDO_RANK[lv] > UNDO_RANK[level]) level = lv;
+    });
+    var restores = rvRestores(acts, p && p.diff);
+    var detail;
+    if (level === 'final') {
+      detail = 'Undo stops later sends; anything already delivered stays delivered.';
+    } else if (level === 'until-send') {
+      detail = draftish ? 'It makes a draft only; nothing sends until you schedule it.' : 'Nothing has gone out yet. Undo ' + restores + '.';
+    } else {
+      detail = 'Undo ' + restores + '.' + (sent ? ' Messages already sent stay sent.' : '');
+    }
+    if (p && p.risk === 'high') detail += ' Undoing a high-risk change needs a second person to confirm.';
+    return rvAssemble(level, detail, level === 'final' ? recipients : 0, { live: live });
+  };
+
+  // askReversibility(world, mission, ask) -> same shape, for a goal decision (mission ask), judged by the answer that moves forward.
+  C.askReversibility = function (world, m, ask) {
+    var kind = (ask && ask.kind) || 'info', d = (m && m.data) || {}, fix = (ask && ask.fix) || {}, ov = fix.overrides || {};
+    var c = world && world.campaigns && d.campaignId ? world.campaigns.byId[d.campaignId] : null;
+    var money = function (n) { return '$' + rvNum(n); };
+    if (kind === 'launch') {
+      var n = c ? rvAudience(world, c) : 0;
+      return rvAssemble('until-send', 'Nothing sends until you schedule it in Campaigns' + (n ? '; scheduling reaches about ' + rvNum(n) + ' people, and those messages can’t be recalled' : '') + '.', 0);
+    }
+    if (kind === 'guardrail') {
+      var what = ov.budget ? 'lowers the draft’s budget to ' + money(ov.budget) : ov.leadChannel ? 'leads with ' + ov.leadChannel : ov.widen ? 'widens the audience to the best-scoring one' : fix.ignore ? 'continues past the flagged check, which must still pass before it can be scheduled' : 'adjusts the draft';
+      return rvAssemble('until-send', cap1(what) + '. It changes the draft only; nothing sends until you schedule it. “Stop here” pauses the goal and you can resume it.', 0);
+    }
+    if (kind === 'offer') return rvAssemble('until-send', 'The offer is set on the draft messages only; nothing sends until you schedule the campaign.', 0);
+    if (kind === 'extend') {
+      return rvAssemble('undo', 'Undo restores the previous end date in the campaign. Messages sent on the extra days stay sent.', 0);
+    }
+    if (kind === 'behind') return rvAssemble('undo', 'Nothing changes by itself; raising the budget is a separate edit you can set back in the campaign.', 0);
+    if (kind === 'goal-template') return rvAssemble('undo', 'It rebuilds the plan only. Nothing sends; steer the goal to change the type again.', 0);
+    if (kind === 'goal-field') return rvAssemble('undo', 'It sets the ' + (ask.field === 'deadline' ? 'deadline' : 'target') + ' on the goal only. Nothing sends; steer the goal to change it.', 0);
+    return rvAssemble('undo', 'Nothing sends because of this answer.', 0);
+  };
+
   /* ================= missions (docs/AGENTIC.md) =================
      State lives in world.missions {byId, order}. Logic is in MC.missions (js/core/missions.js) and MC.lead; these are the
      typed, validated entry points. User actions are logged and replayed; the engine applies the same actions with origin
@@ -2374,4 +2554,73 @@
   // The work pulse (docs/AGENTIC.md "Execution"): one step of mission work, logged so replay reproduces it exactly. Payload is empty;
   // the tick is the log stamp. It does not move the world clock.
   missionAction('work', 'Run mission work', ['user'], function () { return 'Missions did a round of work'; });
+  /* ================= Phase 1 lane B: autonomy policy and Stop everything =================
+     policy/set {scope: 'workspace' | goalId, key, value}: what agents may do without asking (see MC.guardrails.POLICY_KEYS).
+     A goal value of null clears that goal's override so it follows the workspace again.
+     workspace/freeze {on, reason}: Stop everything / Resume. Needs the approve permission. */
+  function GR() { return MC.guardrails; }
+  C.define('policy/set', {
+    by: ['user'],
+    label: 'Set what agents may do without asking',
+    entity: function (p) { return p.scope && p.scope !== 'workspace' ? feedEntity('mission', p.scope) : undefined; },
+    validate: function (world, p, ctx) {
+      var ws = !p || p.scope === 'workspace';
+      var re = ws ? roleErr(ctx, 'settings', 'change the workspace policy') : roleErr(ctx, 'approve', 'change what agents may do'); if (re) return re;
+      if (!ws && !(world.missions && world.missions.byId[p.scope])) return 'That goal no longer exists.';
+      var k = GR().policyKey(p.key);
+      if (!k) return 'Unknown setting ' + p.key + '.';
+      if (p.value === null) return ws ? 'The workspace default needs a value.' : null;
+      if (k.kind === 'bool') return typeof p.value === 'boolean' ? null : 'Choose yes or ask first.';
+      return isInt(p.value) && p.value >= 0 && p.value <= 100000 ? null : 'Daily spend must be a whole dollar amount from 0 to 100,000.';
+    },
+    reduce: function (world, p, ctx) {
+      var P = world.policy || { workspace: {}, goals: {} };
+      var ws = p.scope === 'workspace';
+      var cur = assign({}, ws ? P.workspace : (P.goals || {})[p.scope]);
+      if (p.value === null) delete cur[p.key]; else cur[p.key] = p.value;
+      var goals = assign({}, P.goals);
+      if (!ws) { if (Object.keys(cur).length) goals[p.scope] = cur; else delete goals[p.scope]; }
+      world.policy = { workspace: ws ? cur : assign({}, P.workspace), goals: goals, ver: (P.ver || 0) + 1, updatedBy: ctx.origin, updatedTick: ctx.tick };
+    },
+    inverse: function () { return []; },
+    describe: function (world, p) {
+      var k = GR().policyKey(p.key), where = p.scope === 'workspace' ? 'the workspace' : 'this goal';
+      if (p.value === null) return 'You set ' + where + ' back to the workspace default for “' + (k ? k.label : p.key) + '”';
+      if (k && k.kind === 'money') return 'You set agents to spend up to ' + MC.fmt.money(p.value) + ' a day without asking on ' + where;
+      return 'You ' + (p.value ? 'let agents' : 'asked agents to ask before they') + ' ' + (k ? k.plain.charAt(0).toLowerCase() + k.plain.slice(1) : p.key) + (p.value ? ' without asking' : '') + ' on ' + where;
+    }
+  });
+
+  C.define('workspace/freeze', {
+    by: ['user'],
+    label: 'Stop or resume everything',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'stop or resume everything'); if (re) return re;
+      if (!p || typeof p.on !== 'boolean') return 'Say whether to stop or resume.';
+      var on = GR().frozen(world);
+      if (p.on && on) return 'Everything is already stopped.';
+      if (!p.on && !on) return 'Nothing is stopped.';
+      if (p.reason !== undefined && p.reason !== null && (typeof p.reason !== 'string' || p.reason.length > 200)) return 'Keep the reason under 200 characters.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var f = world.freeze || {};
+      if (p.on) {
+        world.freeze = { on: true, since: ctx.tick, reason: cleanNote(p.reason) || '', by: ctx.by || null, last: f.last || null };
+        return;
+      }
+      // Resume: nothing missed is replayed silently. Sends and mission steps carry on from now; suggestions held while stopped go back
+      // to the review queue, and what was held is recorded on freeze.last so the app can list it.
+      var sum = GR().freezeSummary(world), held = GR().heldProposals(world);
+      held.forEach(function (id) {
+        var x = prop(world, id);
+        if (x) putProposal(world, assign({}, x, { held: false, reason: 'Held while everything was stopped. Review it now.' }));
+      });
+      world.freeze = { on: false, since: null, reason: '', by: null,
+        last: { from: f.since, to: ctx.tick, reason: f.reason || '', by: f.by || null, resumedBy: ctx.by || null, released: { sends: sum.sends, steps: sum.steps, proposals: held.length } } };
+    },
+    inverse: function () { return []; },
+    describe: function (world, p) { return p.on ? 'You stopped everything' + (cleanNote(p.reason) ? ': ' + cleanNote(p.reason) : '') : 'You resumed everything'; }
+  });
 })();

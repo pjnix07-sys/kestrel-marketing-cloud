@@ -296,6 +296,17 @@
   function undoEq(a, b) {
     return (a ? a.ok : null) === (b ? b.ok : null) && (a ? a.reason : null) === (b ? b.reason : null);
   }
+  /* Reversible or not, shown before approval (MC.catalog.reversibility / askReversibility; table in docs/AGENTIC.md).
+     info = { level: 'undo' | 'until-send' | 'final', label, detail, after }. */
+  function undoInfoEq(a, b) { return (a ? a.text : null) === (b ? b.text : null); }
+  function UndoNote(p) {
+    var i = p.info;
+    if (!i) return null;
+    var final = i.level === 'final';
+    return html`<p className=${'ag-undo is-' + i.level} data-undo=${i.level} style=${{ fontSize: 12, lineHeight: 1.4, color: final ? 'var(--warn)' : 'var(--ink-2)', overflowWrap: 'anywhere' }}>
+      <strong style=${{ fontWeight: 600, color: final ? 'var(--warn)' : 'var(--ink)' }}>${i.label}.</strong> ${i.detail}
+    </p>`;
+  }
   function campaignIdOf(pr, variants) {
     var t = pr.target || {};
     if (t.kind === 'campaign') return t.id;
@@ -365,6 +376,10 @@
       if (!q || (q.status !== 'applied' && q.status !== 'auto')) return null;
       return MC.runtime && typeof MC.runtime.undoCheck === 'function' ? MC.runtime.undoCheck(w, id) : { ok: true };
     }, undoEq);
+    var undoInfo = useSel(function (w) {
+      var q = w.proposals && w.proposals.byId ? w.proposals.byId[id] : null;
+      return q && MC.catalog && typeof MC.catalog.reversibility === 'function' ? MC.catalog.reversibility(w, q) : null;
+    }, undoInfoEq);
     var ms = React.useState(false), menuOpen = ms[0], setMenu = ms[1];
     var es = React.useState(null), err = es[0], setErr = es[1];
     var cardRef = React.useRef(null);
@@ -443,12 +458,15 @@
     var footer;
     if (pending) {
       var expires = fin(pr.expiresTick) ? Math.max(0, pr.expiresTick - tick) : null;
-      footer = html`<div style=${{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      footer = html`<div style=${{ display: 'grid', gap: 8 }}>
+        <${UndoNote} info=${undoInfo} />
+        <div style=${{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <${Btn} kind="primary" onClick=${approve}>Approve<//>
         <${Btn} raw=${true} kind="secondary" aria-expanded=${menuOpen ? 'true' : 'false'} data-ag-dismiss="true" onClick=${function () { if (menuOpen) closeMenu(false); else setMenu(true); }}>Dismiss <span aria-hidden="true">▾</span><//>
         ${!compact && (camp || (pr.target && (pr.target.kind === 'segment' || pr.target.kind === 'variant')))
           ? html`<${Btn} kind="ghost" onClick=${openTarget}>${camp ? 'Open campaign' : (pr.target.kind === 'segment' ? 'Open segment' : 'Open variant')}<//>` : null}
         ${expires != null ? html`<span style=${{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-3)' }}>${'Expires in ' + (expires > 24 ? Math.round(expires / 24) + (Math.round(expires / 24) === 1 ? ' day' : ' days') : expires + 'h')}</span>` : null}
+        </div>
       </div>`;
     } else if (pr.status === 'applied' || pr.status === 'auto') {
       var canUndo = !undoState || undoState.ok;
@@ -461,7 +479,8 @@
             ${!compact && camp ? html`<${Btn} kind="ghost" onClick=${openTarget}>Open campaign<//>` : null}
           </span>
         </div>
-        ${!canUndo && undoState && undoState.reason ? html`<p style=${{ margin: 0, fontSize: 12, color: 'var(--ink-2)' }}>${undoState.reason}</p>` : null}
+        ${!canUndo && undoState && undoState.reason ? html`<p style=${{ margin: 0, fontSize: 12, color: 'var(--ink-2)' }}>${undoState.reason}</p>`
+          : (undoInfo && undoInfo.after ? html`<p data-undo-after="true" style=${{ margin: 0, fontSize: 12, color: 'var(--ink-2)' }}>${undoInfo.after}</p>` : null)}
       </div>`;
     } else {
       var note = pr.status === 'stale' && pr.reason ? pr.reason : (STATUS_NOTE[pr.status] || pr.status);
@@ -779,6 +798,7 @@
   MC.ui.AllocationBar = AllocationBar;
   MC.ui.ImpactBadge = ImpactBadge;
   MC.ui.TraceView = TraceView;
+  MC.ui.UndoNote = UndoNote;
   MC.ui.AgentPulse = AgentPulse;
   MC.ui.AutonomyControl = AutonomyControl;
   MC.ui.AgentMark = AgentMark;

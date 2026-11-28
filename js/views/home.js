@@ -156,20 +156,29 @@
     try { ms = X.missionsOf(w, t.kind, t.id); } catch (e) { ms = null; }
     return ms && ms[0] ? ms[0] : null;
   }
+  // Reversible or not, before the answer (MC.catalog.reversibility / askReversibility), and one line after it.
+  function UndoLine(p) { var C = ui('UndoNote'); return C && p.info ? html`<${C} info=${p.info} />` : null; }
+  function reversal(fn) { try { return MC.catalog && typeof fn === 'function' ? fn() : null; } catch (e) { return null; } }
+  function confirmToast(text, proposalId) {
+    try { MC.uiStore.addToast({ text: text, tone: 'good', actions: proposalId ? [{ label: 'Undo', kind: 'undo', proposalId: proposalId }] : [] }); } catch (e) { /* shell not ready */ }
+  }
   function AskRow(p) {
     var React = window.React, es = React.useState(null), msg = es[0], setMsg = es[1], a = p.ask, m = p.m, im = a.impact || {};
+    var undoInfo = reversal(function () { return MC.catalog.askReversibility(p.world || MC.store.getState(), m, a); });
     var can = true;
     try { can = MC.catalog.can(MC.uiStore.getState().persona, 'approve'); } catch (e) { can = true; }
     function answer(o) {
       var r = null;
       try { r = MC.missions.answer(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
       setMsg(r && r.ok === false ? (r.error || 'That answer did not go through.') : null);
+      if (r && r.ok !== false && undoInfo) confirmToast('Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail));
     }
     return html`<li className="dec-row" data-ask=${a.id}>
       <p className="dec-from"><${Mark} id=${a.agentId} size=${13} /> ${agentName(a.agentId)} ${DOT} <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${trunc(m.goalText, 64)}</a></p>
       <h3 className="dec-q">${a.question}</h3>
       ${a.why ? html`<p className="dec-why">${a.why}</p>` : null}
       ${(im.lo || im.hi) ? html`<p className="dec-imp">If approved: <b>${num(im.lo)} to ${num(im.hi)}</b>${im.metric ? ' ' + im.metric : ''}</p>` : null}
+      <${UndoLine} info=${undoInfo} />
       <div className="dec-act" role="group" aria-label="Your answer">${(a.options || EMPTY).map(function (o) {
         return html`<button key=${o} type="button" className=${cx('dec-btn', o === a.default && 'is-default')} disabled=${!can} onClick=${function () { answer(o); }}>${o}</button>`;
       })}</div>
@@ -179,18 +188,21 @@
   // One line per proposal: what, who, why in a sentence. Low-risk ones can be approved here; the rest open in Approvals.
   function PropRow(p) {
     var React = window.React, es = React.useState(null), msg = es[0], setMsg = es[1], x = p.p;
+    var undoInfo = reversal(function () { return MC.catalog.reversibility(p.world || MC.store.getState(), x); });
     var can = true;
     try { can = MC.catalog.can(MC.uiStore.getState().persona, 'approve'); } catch (e) { can = true; }
     function approve() {
       var r = null;
       try { r = MC.store.dispatch({ type: 'proposal/approve', payload: { id: x.id } }); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
       setMsg(r && r.ok === false ? (r.error || 'That did not go through.') : null);
+      if (r && r.ok !== false) confirmToast('Approved: ' + trunc(x.title, 80) + '. ' + (undoInfo ? undoInfo.after : ''), x.id);
     }
     var quick = can && x.risk === 'low';
     return html`<li className="dec-row dec-prop" data-proposal=${x.id}>
       <p className="dec-from"><${Mark} id=${x.agentId} size=${13} /> ${agentName(x.agentId)}${x.risk ? ' ' + DOT + ' ' + x.risk + ' risk' : ''}</p>
       <h3 className="dec-q dec-q--sm">${x.title}</h3>
       ${x.rationale ? html`<p className="dec-why">${trunc(x.rationale, 140)}</p>` : null}
+      <${UndoLine} info=${undoInfo} />
       <div className="dec-act">
         ${quick ? html`<button type="button" className="dec-btn is-default" onClick=${approve}>Approve</button>` : null}
         <button type="button" className="dec-btn" onClick=${function () { go('approvals'); }}>${quick ? 'Details' : 'Review'}</button>
@@ -210,8 +222,8 @@
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
       <h2 id="hm-dec-h" className="hm-h">Waiting on you${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
       ${n ? html`<ul className="dec-list">
-        ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} />`; })}
-        ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} />`; })}
+        ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}
+        ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} world=${w} />`; })}
       </ul>
       ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in Approvals</a></p>` : null}`
       : html`<p className="hm-quiet">Nothing is waiting on you. Agents ask here when a choice is yours to make.</p>`}
