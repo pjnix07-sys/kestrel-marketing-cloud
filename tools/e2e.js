@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -74,6 +74,7 @@ const warn = (n, d, p) => report('WARN', n, d, p);
 const check = (n, ok, d, p) => report(ok ? 'PASS' : 'FAIL', n, d === undefined ? (ok ? 'ok' : 'failed') : d, p);
 
 /* ------------------------------ browser contexts ------------------------------ */
+const API_ORIGIN = 'https://kestrel-marketing-cloud.onrender.com';   // MC.config.apiBase: only the settings group may reach it, and only through an in-memory stub
 const externals = [];           // every non-localhost request that is not api.anthropic.com
 const FORBIDDEN = [/kestrel/i, /sim day/i, /simulat/i, /\bseeds?\b/i, /\bticks?\b/i, /\bmissions?\b/i, /teammate/i];
 /* [hash, ui route, h1 prefix (null = a goal sentence)] */
@@ -88,12 +89,14 @@ async function newCtx(o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: o.viewport || { width: 1440, height: 900 }, serviceWorkers: 'block' });
   ctx.__stub = o.stub || null;
+  ctx.__api = o.api || null;
   await ctx.clock.setFixedTime(o.date || PIN);
   await ctx.route('**/*', route => {
     const req = route.request();
     let u; try { u = new URL(req.url()); } catch (e) { return route.abort(); }
     if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return route.continue();
     if (u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
+    if (ctx.__api && u.origin === API_ORIGIN) return ctx.__api(route);
     if (u.hostname === 'api.anthropic.com') return ctx.__stub ? ctx.__stub(route) : route.fulfill({ status: 500, body: '{}' });
     externals.push(req.method() + ' ' + req.url());
     return route.abort();
@@ -192,7 +195,7 @@ async function secBoot() {
 }
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
-const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents']];
+const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
 const RAIL_HASH = { agents: 'team' };
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
@@ -201,11 +204,11 @@ async function secShell() {
   try {
     const { page, w } = await openApp(ctx, 'home');
     const rail = await page.$$eval('nav.rail a.rail-item', els => els.map(e => ({ id: e.id, name: e.getAttribute('aria-label'), href: e.getAttribute('href'), tip: (e.querySelector('.rail-tip') || {}).textContent, text: e.innerText.replace(/\s+/g, ' ').trim() })));
-    await check('rail: Home, Goals, Approvals, Campaigns, Audiences, Content, Results, Agents in that order, each a link', JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
+    await check('rail: Home, Goals, Approvals, Campaigns, Audiences, Content, Results, Agents and Settings (9 links) in that order, each a link', rail.length === 9 && JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
     const asks0 = await expectedAsks(page);
     await check('rail: every item has an accessible name and a tooltip with the same name', rail.every((r, i) => (r.name || '').indexOf(RAIL[i][1]) === 0 && (r.tip || '').indexOf(RAIL[i][1]) === 0), rail.map(r => r.name + '/' + r.tip).join(' | '), page);
-    const btns = await page.evaluate(() => ['app-new-goal', 'app-search-btn', 'app-help', 'app-connect-btn', 'app-more'].map(id => { const e = document.getElementById(id); return { id, tag: e && e.tagName, name: e && e.getAttribute('aria-label'), inRail: !!(e && e.closest('nav.rail')) }; }));
-    await check('rail: New goal, Search, Help, Connect Claude and Settings are named buttons in the rail', btns.every(b => b.tag === 'BUTTON' && b.name && b.inRail) && /New goal/.test(btns[0].name) && /Search/.test(btns[1].name) && /^Help/.test(btns[2].name) && /Claude/.test(btns[3].name) && /^Settings/.test(btns[4].name), btns.map(b => b.name).join(' | '), page);
+    const btns = await page.evaluate(() => ['app-new-goal', 'app-search-btn', 'app-help', 'app-connect-btn'].map(id => { const e = document.getElementById(id); return { id, tag: e && e.tagName, name: e && e.getAttribute('aria-label'), inRail: !!(e && e.closest('nav.rail')) }; }));
+    await check('rail: New goal, Search, Help and Connect Claude are named buttons in the rail', btns.every(b => b.tag === 'BUTTON' && b.name && b.inRail) && /New goal/.test(btns[0].name) && /Search/.test(btns[1].name) && /^Help/.test(btns[2].name) && /Claude/.test(btns[3].name), btns.map(b => b.name).join(' | '), page);
     await check('rail: the labels are not drawn until asked for (icons only)', rail.every(r => r.text === '' || /^\d+$/.test(r.text) || r.text === RAIL.find(x => 'rail-' + x[0] === r.id)[1]) && (await tipState(page, 'rail-campaigns')).visibility === 'hidden', 'tip hidden at rest', page);
     /* hover and keyboard focus show the name */
     await page.mouse.move(700, 450);
@@ -267,22 +270,35 @@ async function secShell() {
     const dets = () => page.$$eval('details.mc-details', els => els.map(e => e.open));
     const d0 = await dets();
     await check('settings: in Simple (the default) every advanced disclosure is closed', d0.length >= 9 && d0.every(o => o === false) && (await page.evaluate(() => MC.uiStore.getState().detail || 'simple')) === 'simple', `${d0.length} disclosures, open: ${d0.filter(Boolean).length}`, page);
-    await page.click('#app-more');
-    await page.waitForSelector('#app-more-menu', { state: 'visible' });
-    const menu = await page.evaluate(() => ({ theme: !!document.querySelector('#app-more-menu [aria-label=Theme]'), detail: !!document.getElementById('app-more-detail'), persona: !!document.getElementById('app-more-persona'), reset: !!document.getElementById('app-more-restart'), text: document.getElementById('app-more-menu').innerText.replace(/\s+/g, ' ') }));
-    await check('settings: the popover holds theme, detail level, persona, the sample-workspace label and reset', menu.theme && menu.detail && menu.persona && menu.reset && /Detail level/.test(menu.text) && /Sample workspace/.test(menu.text), menu.text.slice(0, 160), page);
-    await page.click('#app-more-detail >> text=Detailed');
+    await page.click('#rail-settings');
+    await page.waitForSelector('#st-nav-appearance', { state: 'visible' });
+    await page.click('#st-nav-appearance');
+    await page.waitForSelector('#st-detail', { state: 'visible' });
+    const menu = await page.evaluate(() => ({ theme: !!document.getElementById('st-theme'), detail: !!document.getElementById('st-detail'), h1: document.querySelectorAll('h1').length, text: document.querySelector('.st').innerText.replace(/\s+/g, ' ') }));
+    await check('settings: Appearance and detail (on the Settings page, no popover) holds theme and detail level, and says Sample workspace', menu.theme && menu.detail && menu.h1 === 1 && /Detail level/.test(menu.text) && /sample workspace/i.test(menu.text) && (await page.locator('#app-more, #app-more-menu').count()) === 0, menu.text.slice(0, 160), page);
+    await page.click('#st-detail >> text=Detailed');
+    await page.waitForTimeout(400);
+    const checkedTxt = await page.evaluate(() => { const e = document.querySelector('#st-detail [aria-checked=true]'); return e ? e.textContent.trim() : null; });
+    await page.click('#rail-agents');
+    await page.waitForSelector('.tm-settings-wrap');
     await page.waitForTimeout(400);
     const d1 = await dets();
-    await check('settings: Detailed opens every advanced disclosure', d1.length === d0.length && d1.every(o => o === true) && (await page.evaluate(() => MC.uiStore.getState().detail)) === 'detailed' && (await page.getAttribute('#app-more-detail [aria-checked=true]', 'id')) !== null, `${d1.filter(Boolean).length} of ${d1.length} open`, page);
-    await page.click('#app-more-detail >> text=Simple');
+    await check('settings: Detailed opens every advanced disclosure', d1.length === d0.length && d1.every(o => o === true) && (await page.evaluate(() => MC.uiStore.getState().detail)) === 'detailed' && /Detailed/.test(checkedTxt || ''), `${d1.filter(Boolean).length} of ${d1.length} open, checked "${checkedTxt}"`, page);
+    await page.click('#rail-settings');
+    await page.click('#st-nav-appearance');
+    await page.waitForSelector('#st-detail');
+    await page.click('#st-detail >> text=Simple');
     await page.waitForTimeout(400);
+    await page.click('#rail-agents');
+    await page.waitForSelector('.tm-settings-wrap');
+    await page.waitForTimeout(300);
     const d2 = await dets();
     await check('settings: Simple closes them again', d2.every(o => o === false), `${d2.filter(Boolean).length} open`, page);
-    await page.click('#app-more-detail >> text=Detailed');
+    await page.click('#rail-settings');
+    await page.click('#st-nav-appearance');
+    await page.waitForSelector('#st-detail');
+    await page.click('#st-detail >> text=Detailed');
     await page.waitForTimeout(300);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
     await page.click('#rail-missions');
     await page.click('.gl-row .gl-title a');
     await page.waitForSelector('.mr-activity');
@@ -345,11 +361,18 @@ async function secShell() {
     await check('phone 390: the Approvals page opens from the bar, marked current', (await routeNow(page)) === 'approvals' && (await page.getAttribute('#bbar-approvals', 'aria-current')) === 'page', await routeNow(page), page);
     await page.click('#app-menu-btn');
     await page.waitForSelector('#app-menu-nav-campaigns', { state: 'visible' });
-    const sheet = await page.evaluate(() => ({ nav: [...document.querySelectorAll('[id^=app-menu-nav-]')].map(e => e.id.replace('app-menu-nav-', '') + '=' + e.getAttribute('href') + ':' + e.innerText.replace(/\s+/g, ' ').trim()), detail: !!document.getElementById('app-menu-detail'), help: !!document.getElementById('app-menu-take-tour'), reset: !!document.getElementById('app-menu-restart') }));
-    await check('phone 390: the Menu sheet lists every section by name, plus Settings and Getting started', RAIL.every(([r, l]) => sheet.nav.some(x => x.indexOf(r + '=#' + (RAIL_HASH[r] || r) + ':' + l) === 0)) && sheet.detail && sheet.help && sheet.reset, sheet.nav.join(' | '), page);
-    await page.click('#app-menu-detail >> text=Detailed');
+    const sheet = await page.evaluate(() => ({ nav: [...document.querySelectorAll('[id^=app-menu-nav-]')].map(e => e.id.replace('app-menu-nav-', '') + '=' + e.getAttribute('href') + ':' + e.innerText.replace(/\s+/g, ' ').trim()), help: !!document.getElementById('app-menu-take-tour') }));
+    await check('phone 390: the Menu sheet lists every section by name, plus Settings and Getting started', RAIL.every(([r, l]) => sheet.nav.some(x => x.indexOf(r + '=#' + (RAIL_HASH[r] || r) + ':' + l) === 0)) && sheet.help, sheet.nav.join(' | '), page);
+    await page.click('#app-menu-nav-settings');
+    await page.waitForSelector('#st-pick-sel', { state: 'visible' });
+    await page.selectOption('#st-pick-sel', 'appearance');
+    await page.waitForSelector('#st-detail', { state: 'visible' });
+    await page.click('#st-detail >> text=Detailed');
     await page.waitForTimeout(250);
-    await check('phone 390: the detail level can be set from the Menu sheet', (await page.evaluate(() => MC.uiStore.getState().detail)) === 'detailed', 'detailed', page);
+    await check('phone 390: the detail level can be set on the Settings page (section picker, opened from the Menu sheet)', (await page.evaluate(() => MC.uiStore.getState().detail)) === 'detailed' && (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)), 'detailed', page);
+    await page.click('#bbar-home');
+    await page.click('#app-menu-btn');
+    await page.waitForSelector('#app-menu-nav-agents', { state: 'visible' });
     await page.click('#app-menu-nav-agents');
     await page.waitForFunction(() => MC.uiStore.getState().route === 'agents', null, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(500);
@@ -827,12 +850,14 @@ async function secNoTheatre() {
     const h1 = await page.evaluate(() => JSON.stringify(MC.store.getState().missions));
     await check('no-theatre: a paused engine leaves the goals untouched (no timers moving things)', h0 === h1, h0 === h1 ? 'unchanged over 2.5 s' : 'goals changed with the engine paused', page);
     /* the rail, its Settings and Help popovers and the Approvals page are chrome too */
-    await page.click('#app-more');
-    await page.waitForSelector('#app-more-menu', { state: 'visible' });
-    s = await scan();
-    bad = s.names.filter(x => PLAYBACK.test(x.n));
-    await check('no-theatre: nothing in the Settings popover is a playback control', !bad.length, bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : 'clean', page);
-    await page.keyboard.press('Escape');
+    for (const sec of ['workspace', 'appearance', 'connections', 'agents']) {
+      await page.evaluate(h => { location.hash = h; }, '#settings/' + sec);
+      await page.waitForSelector('#st-sec-' + sec + ', [data-section=' + sec + ']');
+      s = await scan();
+      const plain = s.text.replace(/fiscal year starts in/gi, 'fiscal year begins');   // a settings label, not a countdown
+      bad = s.names.filter(x => PLAYBACK.test(x.n));
+      await check('no-theatre: nothing in Settings > ' + sec + ' is a playback control or countdown', !bad.length && !COUNTDOWN.test(plain), bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : (plain.match(COUNTDOWN) || ['clean'])[0], page);
+    }
     await page.click('#app-help');
     await page.waitForSelector('#app-help-menu', { state: 'visible' });
     s = await scan();
@@ -1093,13 +1118,276 @@ async function secConsistency() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== 9. Settings page, workspaces and the (stubbed) backend ============================== */
+const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['compliance', 'Compliance and sending'],
+  ['measurement', 'Measurement'], ['usage', 'Usage'], ['notifications', 'Notifications'], ['agents', 'Agents and safety'], ['reset', 'Reset sample workspace']];
+const WS_ID = '3f2b8c1e-5d4a-4b7e-9c61-0a1b2c3d4e5f';
+const WS_TOKEN = 'mcw_S3cretOwnerToken_9f8e7d6c5b4a39281706';
+const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0123456789abcdef';
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
+/* an in-memory stand-in for the backend; log holds every request that reached it (the live service is never contacted) */
+function makeBackend() {
+  const log = [], state = { connections: [], workspace: { name: 'Acme Outfitters', settings: {}, role: 'owner' } };
+  const days = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.UTC(2026, 10, i - 1)).toISOString().slice(0, 10), orders: 2, revenue: 100 }));
+  const providers = [
+    { id: 'shopify', name: 'Shopify', fields: [{ key: 'shop', label: 'Shop domain', secret: false, help: 'your-store.myshopify.com' }, { key: 'access_token', label: 'Admin API access token', secret: true }] },
+    { id: 'resend', name: 'Resend (email)', fields: [{ key: 'api_key', label: 'API key', secret: true }] },
+    { id: 'twilio', name: 'Twilio SMS', fields: [{ key: 'account_sid', label: 'Account SID', secret: false }, { key: 'auth_token', label: 'Auth token', secret: true }] }];
+  const send = (route, status, body) => route.fulfill({ status, headers: Object.assign({ 'content-type': 'application/json' }, CORS), body: JSON.stringify(body) });
+  async function handle(route) {
+    const req = route.request(), u = new URL(req.url()), m = req.method(), p = u.pathname;
+    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    let body = null; try { body = req.postDataJSON(); } catch (e) { body = null; }
+    log.push({ method: m, path: p, auth: req.headers()['authorization'] || '', body });
+    if (m === 'POST' && p === '/api/workspaces') return send(route, 200, { workspace: { id: WS_ID, name: body && body.name, created_at: '2026-11-26T10:00:00Z' }, token: WS_TOKEN });
+    if (m === 'POST' && p === '/api/site/inspect') return send(route, 200, { title: 'Acme Outfitters | Trail gear', description: 'Gear for the trail.', siteName: 'Acme Outfitters', colors: ['#0a5c36', '#f2b134'], logo: '', headings: ['Trail gear that lasts', 'Shop packs', 'Shop boots'],
+      textSample: 'We make packs and boots for people who like long days outside. Everything is repaired, not replaced. Our guides are written plainly, with no hype and no jargon, so you can pick the right kit fast.', links: ['https://acme.example/collections/packs', 'https://acme.example/collections/boots'] });
+    if (p === '/api/workspace') { if (m === 'PATCH' && body && body.settings) state.workspace.settings = Object.assign({}, state.workspace.settings, body.settings); return send(route, 200, Object.assign({ id: WS_ID }, state.workspace)); }
+    if (m === 'POST' && p === '/api/profiles/import') return send(route, 200, { created: (body && body.rows ? body.rows.length : 0), updated: 0, skipped: 0 });
+    if (m === 'GET' && p === '/api/providers') return send(route, 200, providers);
+    if (m === 'GET' && p === '/api/connections') return send(route, 200, state.connections);
+    if (m === 'POST' && p === '/api/connections/twilio') {
+      state.connections = [{ id: 'conn-tw-1', provider: 'twilio', status: 'connected', hint: 'SID ending abcd', last_sync_at: null, last_error: null }];
+      return send(route, 200, state.connections[0]);
+    }
+    if (m === 'GET' && p === '/api/summary') return send(route, 200, { counts: { profiles: 1250, orders: 340, events: 4000, connections: state.connections.length }, revenue_by_day: days, freshness: { sources: [{ source: 'csv', kind: 'import', n: 1250, last_at: '2026-11-26T09:00:00Z' }], connections: [] } });
+    if (m === 'GET') return send(route, 200, {});
+    return send(route, 200, {});
+  }
+  return { handle, log, state };
+}
+const callsTo = (be, method, path) => be.log.filter(r => r.method === method && r.path === path);
+const SEC_SEL = id => '#st-sec-' + id + ', .sd[data-section="' + id + '"]';
+
+async function secSettings() {
+  /* --- 1. every section in the sample workspace, desktop --- */
+  let ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'settings');
+    const reg = await page.evaluate(() => MC.settings.list().map(x => x.id + ':' + x.label));
+    await check('settings: the registry holds the eleven sections in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
+    const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
+    await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(SECTIONS.map(x => x[1] + '=#settings/' + x[0])), nav.join(' | '), page);
+    w.take();
+    for (const [id] of SECTIONS) {
+      await page.evaluate(h => { location.hash = h; }, '#settings/' + id);
+      await page.waitForSelector(SEC_SEL(id), { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      const info = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), on: [...document.querySelectorAll('.st-nav a[aria-current=page]')].map(e => e.getAttribute('href')),
+        sel: (document.getElementById('st-pick-sel') || {}).value, body: (document.querySelector('.st-body') || {}).innerText || '', page: (document.querySelector('.st') || {}).innerText || '', route: MC.uiStore.getState().route,
+        h2: [...document.querySelectorAll('.st-body h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), railOn: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join() }));
+      const errs = w.take(), bad = [];
+      if (info.h1.length !== 1 || info.h1[0] !== 'Settings') bad.push('h1 ' + JSON.stringify(info.h1));
+      if (info.route !== 'settings' || info.railOn !== 'rail-settings') bad.push('route ' + info.route + ' rail ' + info.railOn);
+      if (info.on.join() !== '#settings/' + id) bad.push('current link ' + info.on.join());
+      if (info.sel !== id) bad.push('picker ' + info.sel);
+      if (!info.h2.length) bad.push('no section heading');
+      if (info.body.length < 40) bad.push('section empty');
+      if (!/sample/i.test(info.page)) bad.push('not labelled Sample');
+      if (id !== 'appearance' && !/sample/i.test(info.body)) bad.push('section body does not say Sample');
+      const hit = FORBIDDEN.find(re => re.test(info.page)); if (hit) bad.push('forbidden word ' + hit + ': ' + (info.page.match(hit) || [''])[0]);
+      if (errs.length) bad.push(errs.join(' / '));
+      await check('settings: ' + id + ' renders in the sample workspace (one h1, heading "' + (info.h2[0] || '').slice(0, 30) + '", Sample labelled, deep link current, no errors)', !bad.length, bad.join(' | ') || 'ok', page);
+    }
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* --- 2. phone: every section fits at 390 --- */
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(ctx, 'settings');
+    const res = [];
+    for (const [id] of SECTIONS) {
+      await page.evaluate(h => { location.hash = h; }, '#settings/' + id);
+      await page.waitForSelector(SEC_SEL(id), { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const o = await page.evaluate(() => ({ ov: document.documentElement.scrollWidth - window.innerWidth, h1: document.querySelectorAll('h1').length, pick: (() => { const e = document.getElementById('st-pick-sel'); return !!e && e.getBoundingClientRect().width > 0; })() }));
+      res.push(Object.assign({ id }, o));
+    }
+    const bad = res.filter(r => r.ov > 1 || r.h1 !== 1 || !r.pick);
+    await check('settings: phone 390: every section fits (no sideways overflow), has one h1 and the section picker', !bad.length, bad.map(r => r.id + ' overflow ' + r.ov + ' h1=' + r.h1 + ' picker=' + r.pick).join(' | ') || `${res.length} sections`, page);
+    const errs = w.take();
+    await check('settings: phone 390: no console errors', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* --- 3. sample: Connections, role, Stop everything, reset (all on the page, not a popover) --- */
+  ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'settings/connections');
+    await page.waitForSelector('li.sd-conn[data-provider=shopify]');
+    const cards = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' '), btns: [...e.querySelectorAll('button')].map(b => ({ t: b.textContent.trim(), d: b.disabled })) })));
+    const conn = ['shopify', 'resend', 'twilio'].map(id => cards.find(c => c.id === id));
+    await check('settings: Connections in the sample shows Shopify, Resend and Twilio as connected sample sources', conn.every(c => c && /Connected \(sample\)/.test(c.text) && /Sample/.test(c.text) && /\d/.test(c.text)), conn.map(c => c && c.id + ': ' + c.text.slice(0, 70)).join(' | '), page);
+    await check('settings: in the sample every connection action is disabled (writes are off)', conn.every(c => c.btns.length >= 3 && c.btns.every(b => b.d)) && cards.every(c => c.btns.every(b => b.d)), conn.map(c => c.id + ':' + c.btns.map(b => b.t + (b.d ? '(off)' : '')).join('/')).join(' | '), page);
+    await check('settings: Connections points to Workspace for real tools and lists Meta and Google Ads as coming next', /Create your workspace in Workspace/.test((await page.innerText('.sd')).replace(/\s+/g, ' ')) && cards.filter(c => /Coming next/.test(c.text)).length === 2, cards.map(c => c.id).join(','), page);
+
+    await page.evaluate(h => { location.hash = h; }, '#settings/people');
+    await page.waitForSelector('#st-persona');
+    const before = await page.evaluate(() => MC.uiStore.getState().persona || 'admin');
+    const opts = await page.$$eval('#st-persona option', os => os.map(o => o.value));
+    const other = opts.find(v => v !== before && v !== 'admin') || opts.find(v => v !== before);
+    await page.selectOption('#st-persona', other);
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => MC.uiStore.getState().persona);
+    const roleTxt = (await page.innerText('.app-persona')).replace(/\s+/g, ' ');
+    await check('settings: the role switch (People and access) changes the viewing role and says what it can do', after === other && after !== before && /can /.test(roleTxt), `${before} -> ${after}: ${roleTxt.slice(0, 100)}`, page);
+    await page.selectOption('#st-persona', 'admin');
+    await page.waitForTimeout(200);
+
+    await page.evaluate(h => { location.hash = h; }, '#settings/agents');
+    await page.waitForSelector('#st-stop');
+    await check('settings: Agents and safety holds Stop everything and the workspace autonomy defaults', /Stop everything/.test(await page.innerText('#st-stop')) && /without asking/i.test(await page.innerText('.st-body')), (await page.innerText('.st-body')).replace(/\s+/g, ' ').slice(0, 140), page);
+    await page.click('#st-stop');
+    await page.waitForTimeout(400);
+    const frozen = await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()));
+    await check('settings: Stop everything freezes the workspace from the Settings page, and the button becomes Resume', frozen === true && /Resume/.test(await page.innerText('#st-stop')), 'frozen ' + frozen, page);
+    await page.click('#st-stop');
+    await page.waitForTimeout(400);
+    await check('settings: Resume lifts the freeze', (await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()))) === false, 'resumed', page);
+
+    await page.evaluate(h => { location.hash = h; }, '#settings/reset');
+    await page.waitForSelector('#st-reset');
+    await page.click('#st-reset');
+    await page.waitForSelector('#st-reset-confirm', { state: 'visible' });
+    await check('settings: Reset sample workspace asks for confirmation first', /clears every change/.test(await page.innerText('#st-reset-confirm')), 'confirm shown', page);
+    await page.click('#st-reset-confirm-no');
+    await page.waitForTimeout(200);
+    await check('settings: cancelling the reset keeps the button and changes nothing', (await page.locator('#st-reset').count()) === 1 && (await page.locator('#st-reset-confirm').count()) === 0, 'cancelled', page);
+    await page.evaluate(() => MC.store.dispatch({ type: 'workspace/freeze', payload: { on: true, reason: 'e2e' } }));
+    const was = await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()));
+    await page.click('#st-reset');
+    await page.click('#st-reset-confirm-yes');
+    await page.waitForSelector('#st-reset', { timeout: 20000 });
+    await page.waitForTimeout(300);
+    const rs = await page.evaluate(() => ({ was: null, frozen: MC.guardrails.frozen(MC.store.getState()), ready: !!document.querySelector('h1#page-title'), route: MC.uiStore.getState().route, toast: /back to where it started/.test(document.body.innerText) }));
+    await check('settings: confirming the reset restores the sample workspace (the freeze made before it is gone) and the page keeps working', was === true && rs.frozen === false && rs.ready && rs.route === 'settings' && rs.toast, JSON.stringify(Object.assign(rs, { was })), page);
+    const errs = w.take();
+    await check('settings: no console errors across Connections, role, Stop and reset', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* --- 4. a real workspace, with the backend stubbed --- */
+  const be = makeBackend();
+  ctx = await newCtx({ api: be.handle });
+  try {
+    const { page, w } = await openApp(ctx, 'settings/workspace');
+    await page.click('#st-create-ws');
+    await page.fill('#st-iv-name', 'Acme Outfitters');
+    await page.fill('#st-iv-url', 'https://acme.example');
+    await page.click('#st-iv-go');
+    await page.waitForSelector('#st-brand-h', { timeout: 10000 });
+    const created = callsTo(be, 'POST', '/api/workspaces');
+    await check('settings real: creating the workspace posts its name once, without a token', created.length === 1 && created[0].body && created[0].body.name === 'Acme Outfitters' && !created[0].auth, JSON.stringify(created.map(c => c.body)), page);
+    const tok = await page.evaluate(id => ({ stored: localStorage.getItem('mc.ws.' + id + '.token'), others: Object.keys(localStorage).filter(k => /token/i.test(k) && k !== 'mc.ws.' + id + '.token'), list: localStorage.getItem('mc.workspaces.v1') || '' }), WS_ID);
+    const leak = await page.evaluate(t => ({ dom: document.documentElement.outerHTML.includes(t), href: location.href.includes(t), session: JSON.stringify(sessionStorage).includes(t), values: [...document.querySelectorAll('input,textarea')].some(e => e.value.includes(t)), title: document.title.includes(t) }), WS_TOKEN);
+    await check('settings real: the owner token is stored only under mc.ws.<id>.token and never in the DOM, the URL or other storage', tok.stored === WS_TOKEN && !tok.others.length && !tok.list.includes(WS_TOKEN) && !Object.values(leak).some(Boolean), JSON.stringify({ stored: !!tok.stored, others: tok.others, leak }), page);
+    const insp = callsTo(be, 'POST', '/api/site/inspect');
+    await check('settings real: interview step 1 asks the backend to inspect the site, signed with the token', insp.length === 1 && insp[0].body.url === 'https://acme.example' && insp[0].auth === 'Bearer ' + WS_TOKEN, JSON.stringify(insp.map(i => i.body)), page);
+    const card = await page.evaluate(() => ({ h: document.getElementById('st-brand-h').textContent, facts: document.querySelector('.st-decide .st-facts').innerText.replace(/\s+/g, ' '), sw: document.querySelectorAll('.st-decide .st-swatch').length }));
+    await check('settings real: the decision card asks "Use these?" with the brand name, colours, voice and categories the agents found', /Use these\?/.test(card.h) && /Acme Outfitters/.test(card.facts) && /#0a5c36/i.test(card.facts) && /#f2b134/i.test(card.facts) && card.sw === 2 && /Voice\s+\S.{15,}/.test(card.facts) && /Categories\s+.*(pack|boot)/i.test(card.facts), JSON.stringify(card).slice(0, 260), page);
+    await page.click('.st-decide button:has-text("Edit")');
+    const ed = await page.evaluate(() => ({ n: document.getElementById('st-b-name').value, c: document.getElementById('st-b-colors').value }));
+    await check('settings real: the decision card can be edited before accepting', ed.n === 'Acme Outfitters' && /#0a5c36/.test(ed.c), JSON.stringify(ed), page);
+    await page.click('.st-decide button:has-text("Done editing")');
+    await page.click('#st-brand-use');
+    await page.waitForSelector('#st-iv-csv-file', { state: 'attached', timeout: 8000 });
+    const patch = callsTo(be, 'PATCH', '/api/workspace');
+    const brand = patch[0] && patch[0].body && patch[0].body.settings && patch[0].body.settings.brand;
+    await check('settings real: accepting the card PATCHes settings.brand (name, colours, voice) to /api/workspace', patch.length === 1 && patch[0].auth === 'Bearer ' + WS_TOKEN && brand && brand.brandName === 'Acme Outfitters' && brand.colors.includes('#0a5c36') && brand.colors.includes('#f2b134') && brand.voice.length > 10, JSON.stringify(brand).slice(0, 200), page);
+
+    const csv = 'Email,First name,Marketing consent\nann@example.com,Ann,yes\nbo@example.com,Bo,no\ncy@example.com,Cy,yes\n';
+    await page.setInputFiles('#st-iv-csv-file', { name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.waitForSelector('#st-iv-csv-go');
+    const map = await page.$$eval('.st-map-row', rows => rows.map(r => r.querySelector('label').textContent.trim() + '|' + (r.querySelector('select') ? r.querySelector('select').value : '?')));
+    await check('settings real: the CSV step parses the file and matches Email, First name and the consent column', map.length === 3 && map[0] === 'Email|email' && map[1] === 'First name|attr' && map[2] === 'Marketing consent|consent', map.join(' ; '), page);
+    await page.click('#st-iv-csv-go');
+    await page.waitForSelector('.st-import[role=status]', { timeout: 8000 });
+    const imps = callsTo(be, 'POST', '/api/profiles/import');
+    const all = imps.flatMap(i => i.body.rows.map(r => ({ r, consent: i.body.consent })));
+    const ann = all.find(x => x.r.email === 'ann@example.com'), bo = all.find(x => x.r.email === 'bo@example.com');
+    await check('settings real: the import posts every row to /api/profiles/import, consent only for the rows marked yes', all.length === 3 && ann && ann.r.first_name === 'Ann' && ann.consent && ann.consent.email === 'subscribed' && bo && !(bo.consent && bo.consent.email) && imps.every(i => i.auth === 'Bearer ' + WS_TOKEN), JSON.stringify(imps.map(i => ({ n: i.body.rows.length, c: i.body.consent }))), page);
+    await check('settings real: the import result is shown plainly', /3 customers added/.test(await page.innerText('.st-import')), (await page.innerText('.st-import')).replace(/\s+/g, ' '), page);
+    await page.click('#st-iv-next');
+    await page.click('#st-iv-connect');
+    await page.waitForSelector('li.sd-conn[data-provider=twilio]', { timeout: 10000 });
+    const act = await page.evaluate(() => ({ active: localStorage.getItem('mc.ws.active'), ws: MC.uiStore.getState().workspace, hash: location.hash }));
+    await check('settings real: finishing the interview opens the new workspace on its Connections section', act.active === WS_ID && act.ws === WS_ID && act.hash === '#settings/connections', JSON.stringify(act), page);
+
+    /* Connections */
+    const provs = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' ') })));
+    await check('settings real: Connections lists the stubbed providers (Shopify, Resend, Twilio), not sample sources', provs.map(p => p.id).join() === 'shopify,resend,twilio' && provs.every(p => /Not connected/.test(p.text)) && !/sample/i.test(provs.map(p => p.text).join(' ')), provs.map(p => p.id + ': ' + p.text.slice(0, 40)).join(' | '), page);
+    await page.click('li.sd-conn[data-provider=twilio] button:has-text("Connect Twilio")');
+    await page.waitForSelector('#sd-c-twilio-auth_token');
+    const types = await page.evaluate(() => ({ sid: document.getElementById('sd-c-twilio-account_sid').type, auth: document.getElementById('sd-c-twilio-auth_token').type, ac: document.getElementById('sd-c-twilio-auth_token').autocomplete }));
+    await check('settings real: the Twilio form hides the secret (password field, no autofill)', types.auth === 'password' && types.sid === 'text' && types.ac !== 'on', JSON.stringify(types), page);
+    await page.fill('#sd-c-twilio-account_sid', TW_SID);
+    await page.fill('#sd-c-twilio-auth_token', TW_AUTH);
+    await page.click('li.sd-conn[data-provider=twilio] button:has-text("Save and check")');
+    await page.waitForSelector('li.sd-conn[data-provider=twilio]:has-text("SID ending abcd")', { timeout: 8000 });
+    await page.waitForTimeout(300);
+    const tw = callsTo(be, 'POST', '/api/connections/twilio');
+    await check('settings real: Save posts the credentials once to /api/connections/twilio with the token', tw.length === 1 && tw[0].body.credentials.account_sid === TW_SID && tw[0].body.credentials.auth_token === TW_AUTH && tw[0].auth === 'Bearer ' + WS_TOKEN, JSON.stringify(Object.keys((tw[0] && tw[0].body) || {})), page);
+    const sec = await page.evaluate(([a, b]) => { const h = document.documentElement.outerHTML, st = JSON.stringify(localStorage) + JSON.stringify(sessionStorage); return { dom: h.includes(b) || h.includes(a), vals: [...document.querySelectorAll('input,textarea')].filter(e => e.value.includes(b) || e.value.includes(a)).length, store: st.includes(b) || st.includes(a), url: location.href.includes(b) || location.href.includes(a), text: document.querySelector('li.sd-conn[data-provider=twilio]').innerText.replace(/\s+/g, ' '), inputs: document.querySelectorAll('li.sd-conn[data-provider=twilio] form').length }; }, [TW_SID, TW_AUTH]);
+    await check('settings real: after saving, the form is gone and the credentials are nowhere: not in the DOM, inputs, storage or URL', !sec.dom && !sec.vals && !sec.store && !sec.url && sec.inputs === 0, JSON.stringify({ dom: sec.dom, vals: sec.vals, store: sec.store, inputs: sec.inputs }), page);
+    await check('settings real: the connected card shows only the masked hint', /SID ending abcd/.test(sec.text) && !sec.text.includes(TW_AUTH), sec.text.slice(0, 120), page);
+    await page.click('li.sd-conn[data-provider=twilio] button:has-text("Replace credentials")');
+    await page.waitForSelector('#sd-c-twilio-auth_token');
+    const re = await page.evaluate(() => ({ a: document.getElementById('sd-c-twilio-auth_token').value, s: document.getElementById('sd-c-twilio-account_sid').value }));
+    await check('settings real: reopening the form never shows the stored credentials back (empty fields)', re.a === '' && re.s === '', JSON.stringify(re), page);
+    await page.click('li.sd-conn[data-provider=twilio] button:has-text("Cancel")');
+
+    /* real Home + empty states */
+    await page.click('#st-open-home');
+    await page.waitForSelector('.st-realhome .st-rh-hero:not([role=status])', { timeout: 8000 });
+    const home = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), hero: document.querySelector('.st-rh-hero').textContent.replace(/\s+/g, ' '), next: (document.querySelector('.st-rh-next') || {}).innerText || '', fern: /Fernway/.test(document.getElementById('app-main').innerText), railOn: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join() }));
+    await check('settings real: Home shows the numbers from /api/summary (customers, orders, 30-day revenue)', home.h1.length === 1 && home.h1[0] === 'Home' && /1,250 customers/.test(home.hero) && /60 orders/.test(home.hero) && /\$3,000/.test(home.hero) && !home.fern && home.railOn === 'rail-home', home.hero, page);
+    await check('settings real: Home says what to do next, in plain words', /Next/.test(home.next) && /Set your first goal/.test(home.next), home.next.replace(/\s+/g, ' ').slice(0, 150), page);
+    const chrome = await page.evaluate(() => ({ goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn'), badge: !!document.querySelector('#rail-approvals .rail-badge'), lbl: document.getElementById('rail-approvals').getAttribute('aria-label') }));
+    await check('settings real: a real workspace hides New goal, Search and the Approvals badge', !chrome.goal && !chrome.search && !chrome.badge && !/waiting/.test(chrome.lbl), JSON.stringify(chrome), page);
+    await page.click('#rail-campaigns');
+    await page.waitForSelector('.st-empty');
+    const emp = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), text: document.getElementById('app-main').innerText.replace(/\s+/g, ' ') }));
+    await check('settings real: Campaigns shows the honest empty state and none of the Fernway data', emp.h1.join() === 'Campaigns' && /This workspace has no campaigns yet/.test(emp.text) && !/Fernway/.test(emp.text), emp.text.slice(0, 160), page);
+    const others = [];
+    for (const r of ['missions', 'audiences', 'content', 'analytics', 'agents', 'approvals']) {
+      await page.click('#rail-' + r);
+      await page.waitForSelector('.st-empty', { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(150);
+      const t = await page.evaluate(() => ({ empty: !!document.querySelector('.st-empty'), fern: /Fernway/.test(document.getElementById('app-main').innerText), h1: document.querySelectorAll('h1').length }));
+      if (!t.empty || t.fern || t.h1 !== 1) others.push(r + JSON.stringify(t));
+    }
+    await check('settings real: Goals, Audiences, Content, Results, Agents and Approvals are honest empty pages too', !others.length, others.join(' | ') || 'six empty states', page);
+    const unsigned = be.log.filter(r => r.path !== '/api/workspaces' && r.auth !== 'Bearer ' + WS_TOKEN);
+    await check('settings real: every backend call after creation carries the owner token, and only the stub saw them', !unsigned.length && be.log.length >= 8, unsigned.map(r => r.method + ' ' + r.path).join(', ') || be.log.length + ' calls', page);
+
+    /* back to Sample */
+    await page.click('#rail-settings');
+    await page.click('#st-nav-workspace');
+    await page.waitForSelector('#st-open-sample');
+    await page.click('#st-open-sample');
+    await page.waitForTimeout(500);
+    await page.click('#rail-campaigns');
+    await page.waitForSelector('.v-campaigns', { timeout: 8000 });
+    const back = await page.evaluate(() => ({ ws: MC.uiStore.getState().workspace, empty: !!document.querySelector('.st-empty'), text: document.getElementById('app-main').innerText.length, goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn'), badge: !!document.querySelector('#rail-approvals .rail-badge') }));
+    await check('settings real: switching back to Sample restores Fernway (campaigns, New goal, Search, the Approvals badge)', back.ws === 'sample' && !back.empty && back.text > 200 && back.goal && back.search && back.badge, JSON.stringify(back), page);
+    await page.click('#rail-home');
+    await page.waitForSelector('.v-home');
+    await check('settings real: Sample Home is the Fernway Home again', !(await page.locator('.st-realhome').count()) && (await page.locator('.v-home').count()) === 1, 'v-home', page);
+    const errs = w.take();
+    await check('settings real: no console errors through the whole real-workspace flow', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings]];
   for (const [n, f] of secs) await section(n, f);
-  await check('network: no request left localhost (except stubbed api.anthropic.com)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
+  await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
   srv.close();
   const secs2 = ((Date.now() - T_START) / 1000).toFixed(1);

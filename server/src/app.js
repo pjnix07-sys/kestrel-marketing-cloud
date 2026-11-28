@@ -20,7 +20,7 @@ const ATTR_MODELS = ['last_click', 'first_click', 'linear', 'time_decay', 'posit
 function validateSettings(cur, b, err) {
   const out = {}, bad = m => err(400, m);
   if (b === null || typeof b !== 'object' || Array.isArray(b)) throw bad('settings must be an object');
-  const known = ['timezone', 'currency', 'locale', 'fiscalYearStart', 'attribution', 'holdoutPct', 'notifications', 'preferenceTopics'];
+  const known = ['timezone', 'currency', 'locale', 'fiscalYearStart', 'attribution', 'holdoutPct', 'notifications', 'preferenceTopics', 'legalFooter', 'postalAddress', 'brand'];
   for (const k of Object.keys(b)) if (!known.includes(k)) throw bad('Unknown setting: ' + k);
   if (b.timezone !== undefined) {
     try { new Intl.DateTimeFormat('en', { timeZone: String(b.timezone) }); } catch (e) { throw bad('timezone is not a valid time zone'); }
@@ -56,6 +56,19 @@ function validateSettings(cur, b, err) {
     if (n.digest !== undefined) { if (!['off', 'daily', 'weekly'].includes(n.digest)) throw bad('notifications.digest must be off, daily or weekly'); o.digest = n.digest; }
     out.notifications = o;
   }
+  if (b.brand !== undefined) {
+    const br = b.brand;
+    if (!br || typeof br !== 'object' || Array.isArray(br) || JSON.stringify(br).length > 8000) throw bad('brand must be an object under 8 KB');
+    const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+    out.brand = { brandName: str(br.brandName, 120), voice: str(br.voice, 2000),
+      colors: Array.isArray(br.colors) ? br.colors.filter(c => /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8) : [],
+      categories: Array.isArray(br.categories) ? br.categories.filter(c => typeof c === 'string').map(c => c.slice(0, 60)).slice(0, 20) : [] };
+  }
+  ['legalFooter', 'postalAddress'].forEach(k => {
+    if (b[k] === undefined) return;
+    if (typeof b[k] !== 'string' || b[k].length > 1000) throw bad(k + ' must be text of at most 1000 characters');
+    out[k] = b[k].trim();
+  });
   if (b.preferenceTopics !== undefined) {
     const t = b.preferenceTopics; if (!Array.isArray(t) || t.length > 20) throw bad('preferenceTopics must be a list of up to 20 topics');
     const ids = new Set();
@@ -236,7 +249,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
     // ---- connections
     api.get('/api/providers', async () => connectors.all().filter(p => !(production && p.id === 'demo'))
-      .map(p => ({ id: p.id, name: p.name, fields: p.fields, domains: !!p.domains, sendTest: !!p.sendTest })));
+      .map(p => ({ id: p.id, name: p.name, fields: p.fields, domains: !!p.domains, sendTest: !!p.sendTest, comingNext: !!p.comingNext })));
     api.get('/api/connections', async (req) =>
       (await pool.query('SELECT id,provider,status,hint,last_sync_at,last_error FROM connections WHERE workspace_id=$1 ORDER BY provider', [req.ws])).rows);
     api.post('/api/connections/:provider', async (req) => {

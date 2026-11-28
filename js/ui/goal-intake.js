@@ -95,6 +95,9 @@
   MC.ui.GoalIntake = function GoalIntake(p) {
     var React = R(), U = MC.ui;
     var ts = React.useState(''), text = ts[0], setText = ts[1];
+    // A goal suggested elsewhere (e.g. Settings → Data: "checkout_started has no flow") arrives as uiStore.goalPrefill.
+    var prefill = MC.hooks.useUi(function (s) { return s.goalPrefill || null; });
+    React.useEffect(function () { if (prefill) { setText(String(prefill)); MC.uiStore.set({ goalPrefill: null }); } }, [prefill]);
     var bs = React.useState(null), budget = bs[0], setBudget = bs[1];
     var cs = React.useState(Object.keys(CH_NAME)), chans = cs[0], setChans = cs[1];
     var ss = React.useState('compose'), stage = ss[0], setStage = ss[1];

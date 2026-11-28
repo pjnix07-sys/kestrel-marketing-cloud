@@ -66,7 +66,8 @@
   var LAZY = {
     missions: { js: 'mission', css: 'mission' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
     audiences: { js: 'audiences', css: 'audiences' }, analytics: { js: 'analytics', css: 'analytics' },
-    agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' }
+    agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' },
+    settings: { js: 'settings', css: 'settings' }   // also draws Home and the empty pages while a real workspace is open (MC.real)
   };
   var lazyState = {}, lazySubs = [], lazyVer = 0;
   function lazyNotify() { lazyVer++; lazySubs.slice().forEach(function (fn) { try { fn(lazyVer); } catch (e) { report(e); } }); }
@@ -138,8 +139,8 @@
     document.addEventListener('pointerdown', function () { d.setAttribute('data-input', 'pointer'); }, true);
   })();
 
-  var TITLES = { missions: 'Goals', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
-  function openGoal() { setUi({ drawer: 'goal' }); }
+  var TITLES = { settings: 'Settings', missions: 'Goals', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
+  function openGoal() { if (!isReal()) setUi({ drawer: 'goal' }); }
   var THEMES = [
     { value: 'system', label: 'System', icon: 'monitor', ariaLabel: 'System theme' },
     { value: 'light', label: 'Light', icon: 'sun', ariaLabel: 'Light theme' },
@@ -153,6 +154,8 @@
   function selRoute(s) { return s.route; }
   function selDrawer(s) { return s.drawer; }
   function selTheme(s) { return s.theme; }
+  function selWorkspace(s) { return s.workspace || 'sample'; }   // 'sample' or a real workspace id (js/core/api.js)
+  function isReal() { return (MC.uiStore.getState().workspace || 'sample') !== 'sample'; }
   function selMissions(w) { return w ? w.missions : null; }
   function selMissionFocus(s) { return s.missionFocus || null; }
   // One Asks count everywhere: MC.metrics.asks (docs/CONSISTENCY.md section 1).
@@ -257,7 +260,7 @@
      programmatic navigation sets state and uses pushState (no hashchange round trip), and back/forward or a typed
      hash is reconciled by applyHash(). #home (or no hash) is Home; #approvals is the Approvals page. */
   var storeGo = MC.nav.go;
-  if (MC.nav.ROUTES) ['missions', 'approvals'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
+  if (MC.nav.ROUTES) ['missions', 'approvals', 'settings'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
   function navTo(route, focusPatch, hash) {
     MC.uiStore.set(function (s) {
       var out = { route: route };
@@ -279,6 +282,12 @@
       navTo('missions', null, id ? 'missions/' + encodeURIComponent(id) : 'missions');
       return;
     }
+    if (route === 'settings') {
+      var sec = typeof focus === 'string' ? focus : (focus && typeof focus === 'object' && focus.section) || null;
+      setUi({ missionFocus: null, drawer: null, settingsSection: sec });
+      navTo('settings', null, sec ? 'settings/' + encodeURIComponent(sec) : 'settings');
+      return;
+    }
     if (route === 'team' || route === 'agents') { navTo('agents', focus, 'team'); return; }
     storeGo(route, focus);
   };
@@ -288,6 +297,12 @@
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
+    if (r === 'settings') {
+      var sec = null;
+      try { sec = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { sec = null; }
+      MC.uiStore.set({ route: 'settings', missionFocus: null, settingsSection: sec });
+      return;
+    }
     if (r === 'missions') {
       var id = null;
       try { id = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { id = null; }
@@ -321,6 +336,7 @@
     { route: 'analytics', label: 'Results', icon: 'analytics' },
     { route: 'agents', label: 'Agents', icon: 'agents' }
   ];
+  var SETTINGS_ITEM = { route: 'settings', label: 'Settings', icon: 'settings' };
   var DETAILS = [{ value: 'simple', label: 'Simple' }, { value: 'detailed', label: 'Detailed' }];
   function selDetailLevel(s) { return s.detail || 'simple'; }
 
@@ -329,8 +345,9 @@
   function RailLink(p) {
     var route = useUi(selRoute);
     var n = useSel(selAskCount) || 0;
+    var real = useUi(selWorkspace) !== 'sample';
     var on = route === p.item.route || (p.item.route === 'home' && route === 'home');
-    var count = p.item.count ? n : 0;
+    var count = p.item.count && !real ? n : 0;
     var label = p.item.label + (count ? ', ' + count + ' waiting' : '');
     return html`<a href=${'#' + (p.item.route === 'agents' ? 'team' : p.item.route)} id=${'rail-' + p.item.route}
         className=${cx('rail-item', on && 'is-on')} aria-label=${label} aria-current=${on ? 'page' : null}
@@ -356,6 +373,7 @@
     return html`<${Seg} id=${p.id || 'app-detail'} label="Detail level" size="sm" block=${!!p.block} options=${DETAILS} value=${level}
       onChange=${function (v) { setUi({ detail: v }); }} />`;
   }
+  MC.ui.ThemeControl = ThemeControl; MC.ui.DetailControl = DetailControl;   // used by the Settings page (js/views/settings.js)
 
   /* ---------------- Stop everything: the banner on every page (Phase 1) ---------------- */
   function FreezeBanner() {
@@ -382,30 +400,11 @@
     </section>`;
   }
 
-  function SettingsContent(p) {
-    var SC = ui('StopControl');
-    return html`<div className="app-menu app-settings">
-      <h2 className="app-menu-heading">Settings</h2>
-      ${SC ? html`<div className="app-menu-row app-menu-row--stack app-menu-stop"><span className="app-menu-row-label">In an emergency</span>
-        <${SC} id=${(p.idp || 'app-set') + '-stop'} size="sm" />
-        <span className="app-menu-note">Holds every send and every agent step until you resume. Suggestions still queue.</span></div>` : null}
-      <div className="app-menu-row"><span className="app-menu-row-label">Theme</span><${ThemeControl} id=${(p.idp || 'app-set') + '-theme'} /></div>
-      <div className="app-menu-row app-menu-row--stack"><span className="app-menu-row-label">Detail level</span><${DetailControl} id=${(p.idp || 'app-set') + '-detail'} />
-        <span className="app-menu-note">Simple keeps advanced figures and controls one click away. Detailed opens them everywhere.</span></div>
-      <div className="app-menu-row app-menu-persona"><${PersonaSwitch} id=${(p.idp || 'app-set') + '-persona'} /></div>
-      <div className="app-menu-row app-menu-row--stack">
-        <span className="app-menu-row-label">Workspace</span>
-        <span className="app-tenant"><span className="app-tenant-name">Fernway Outfitters</span> <span className="app-tenant-note">Sample workspace</span></span>
-      </div>
-      <${ResetItem} id=${(p.idp || 'app') + '-restart'} onDone=${p.onDone} />
-    </div>`;
-  }
-
   function HelpContent(p) {
     return html`<div className="app-menu app-help">
       <h2 className="app-menu-heading">Help</h2>
       <button type="button" className="app-menu-item" id=${(p.idp || 'app') + '-take-tour'} onClick=${function () { p.onDone(); startTour(); }}><span>Getting started</span></button>
-      <button type="button" className="app-menu-item" onClick=${function () { p.onDone(); openGoal(); }}><span>Set a new goal</span></button>
+      ${useUi(selWorkspace) === 'sample' ? html`<button type="button" className="app-menu-item" onClick=${function () { p.onDone(); openGoal(); }}><span>Set a new goal</span></button>` : null}
       <dl className="app-keys">
         <div><dt><kbd className="app-kbd">/</kbd> or <kbd className="app-kbd">Ctrl K</kbd></dt><dd>Search everything</dd></div>
         <div><dt><kbd className="app-kbd">Ctrl Enter</kbd></dt><dd>Start a goal from the goal box</dd></div>
@@ -442,6 +441,7 @@
   }
 
   function Rail() {
+    var real = useUi(selWorkspace) !== 'sample';
     return html`<nav className="rail" aria-label="Main">
       <a className="rail-mark" href="#home" aria-label="Marketing Cloud, Home" onClick=${function (e) { e.preventDefault(); go('home'); }}>
         <svg viewBox="0 0 64 64" width="26" height="26" fill="none" aria-hidden="true">
@@ -452,13 +452,13 @@
         </svg>
         <${RailTip}>Marketing Cloud<//>
       </a>
-      <${RailButton} id="app-new-goal" icon="plus" label="New goal" className="rail-new" onClick=${openGoal} />
+      ${real ? null : html`<${RailButton} id="app-new-goal" icon="plus" label="New goal" className="rail-new" onClick=${openGoal} />`}
       <div className="rail-group">${NAV.map(function (it) { return html`<${RailLink} key=${it.route} item=${it} />`; })}</div>
       <div className="rail-group rail-foot">
-        <${RailButton} id="app-search-btn" icon="search" label="Search" tip="Search ( / )" onClick=${openSearch} />
+        ${real ? null : html`<${RailButton} id="app-search-btn" icon="search" label="Search" tip="Search ( / )" onClick=${openSearch} />`}
         <${RailPop} id="app-help" icon="help" label="Help" width=${300} render=${function (close) { return html`<${HelpContent} onDone=${close} />`; }} />
         <${ClaudeRailButton} />
-        <${RailPop} id="app-more" icon="settings" label="Settings" width=${340} render=${function (close) { return html`<${SettingsContent} idp="app-more" onDone=${close} />`; }} />
+        <${RailLink} item=${SETTINGS_ITEM} />
       </div>
     </nav>`;
   }
@@ -467,10 +467,11 @@
   function BottomBar() {
     var route = useUi(selRoute), drawer = useUi(selDrawer);
     var n = useSel(selAskCount) || 0;
+    var real = useUi(selWorkspace) !== 'sample';
     return html`<nav className="bbar" aria-label="Main">
       ${NAV.filter(function (it) { return BOTTOM.indexOf(it.route) >= 0; }).map(function (it) {
         var on = route === it.route && drawer !== 'menu';
-        var count = it.count ? n : 0;
+        var count = it.count && !real ? n : 0;
         return html`<a key=${it.route} href=${'#' + it.route} id=${'bbar-' + it.route} className=${cx('bbar-item', on && 'is-on')} aria-current=${on ? 'page' : null}
             aria-label=${it.label + (count ? ', ' + count + ' waiting' : '')} onClick=${function (e) { e.preventDefault(); go(it.route); }}>
           <${Icon} name=${it.icon} size=${20} />${count ? html`<span className="rail-badge num" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : null}
@@ -495,30 +496,6 @@
       <${AsksPanel} />
     </section>`;
   }
-
-  function ResetItem(p) {
-    var cf = useState(false), confirm = cf[0], setConfirm = cf[1];
-    var bs = useState(false), busy = bs[0], setBusy = bs[1];
-    var IC = ui('InlineConfirm');
-    function restart() {
-      setBusy(true);
-      var done = function () { setBusy(false); p.onDone(); if (MC.uiStore.clearToasts) MC.uiStore.clearToasts(); };
-      try {
-        var r = MC.engine && typeof MC.engine.restart === 'function' ? MC.engine.restart(MC.SEED) : null;
-        if (r && typeof r.then === 'function') r.then(done, function (e) { report(e); done(); }); else done();
-      } catch (e) { report(e); done(); }
-    }
-    if (confirm && IC) {
-      return html`<${IC} id="app-restart-confirm" tone="crit" busy=${busy}
-        message="Reset the sample data? This clears every change you and the agents have made."
-        confirmLabel="Reset" cancelLabel="Cancel" onConfirm=${restart} onCancel=${function () { setConfirm(false); }} />`;
-    }
-    return html`<button type="button" className="app-menu-item" id=${p.id || 'app-restart'} disabled=${!(MC.engine && MC.engine.restart)}
-        onClick=${function () { setConfirm(true); }}><span>Reset sample data${ELL}</span></button>`;
-  }
-
-
-
 
   /* ---------------- approvals drawer ---------------- */
   var RISKS = [{ value: 'low', label: 'Low risk' }, { value: 'medium', label: 'Medium risk' }, { value: 'high', label: 'High risk' }];
@@ -846,6 +823,7 @@
         var cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'k' || e.key === 'K');
         var slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target);
         if (!cmdK && !slash) return;
+        if (isReal()) return;   // search reads the sample world
         var d = MC.uiStore.getState().drawer;
         if (d && d !== 'search') return;
         e.preventDefault();
@@ -894,20 +872,22 @@
   function MenuContent() {
     var route = useUi(selRoute);
     var n = useSel(selAskCount) || 0;
+    var real = useUi(selWorkspace) !== 'sample';
     function closeMenu() { setUi({ drawer: null }); }
     return html`<div className="app-menu-sheet">
       <section className="app-menu-section" aria-label="Sections">
         <ul className="app-menu-list">
-          <li><button type="button" className="app-menu-item app-menu-new" id="app-menu-new-goal" onClick=${openGoal}><${Icon} name="plus" size=${18} /><span>New goal</span></button></li>
+          ${real ? null : html`<li><button type="button" className="app-menu-item app-menu-new" id="app-menu-new-goal" onClick=${openGoal}><${Icon} name="plus" size=${18} /><span>New goal</span></button></li>`}
           ${NAV.map(function (a) {
             return html`<li key=${a.route}><a href=${'#' + (a.route === 'agents' ? 'team' : a.route)} id=${'app-menu-nav-' + a.route} className=${cx('app-menu-item', route === a.route && 'is-on')}
-                onClick=${function (e) { e.preventDefault(); closeMenu(); go(a.route); }}><${Icon} name=${a.icon} size=${18} /><span>${a.label}${a.count && n ? ' (' + n + ')' : ''}</span></a></li>`;
+                onClick=${function (e) { e.preventDefault(); closeMenu(); go(a.route); }}><${Icon} name=${a.icon} size=${18} /><span>${a.label}${a.count && n && !real ? ' (' + n + ')' : ''}</span></a></li>`;
           })}
-          <li><button type="button" className="app-menu-item" onClick=${function () { closeMenu(); openSearch(); }}><${Icon} name="search" size=${18} /><span>Search</span></button></li>
+          <li><a href="#settings" id="app-menu-nav-settings" className=${cx('app-menu-item', route === 'settings' && 'is-on')}
+              onClick=${function (e) { e.preventDefault(); closeMenu(); go('settings'); }}><${Icon} name="settings" size=${18} /><span>Settings</span></a></li>
+          ${real ? null : html`<li><button type="button" className="app-menu-item" onClick=${function () { closeMenu(); openSearch(); }}><${Icon} name="search" size=${18} /><span>Search</span></button></li>`}
         </ul>
       </section>
       <section className="app-menu-section" aria-label="Connect Claude"><${ConnectButton} /></section>
-      <section className="app-menu-section"><${SettingsContent} idp="app-menu" onDone=${closeMenu} /></section>
       <section className="app-menu-section"><${HelpContent} idp="app-menu" onDone=${closeMenu} /></section>
     </div>`;
   }
@@ -963,17 +943,20 @@
     </section>`;
   }
 
+  function RealRoute(p) { var V = MC.real.View; return html`<${V} route=${p.route} />`; }
   function ViewHost(p) {
     var rs = useState(0), reloads = rs[0], setReloads = rs[1];
     useLazyVersion();
-    var status = p.route === 'approvals' ? 'ready' : lazyStatus(p.route);
-    var View = p.route === 'approvals' ? ApprovalsPage : (MC.views && typeof MC.views[p.route] === 'function' ? MC.views[p.route] : null);
+    var real = useUi(selWorkspace) !== 'sample' && p.route !== 'settings';   // a real workspace: Home and honest empty pages (js/views/settings.js, MC.real)
+    var key = real ? 'settings' : p.route;
+    var status = p.route === 'approvals' && !real ? 'ready' : lazyStatus(key);
+    var View = real ? (MC.real && MC.real.View ? RealRoute : null) : (p.route === 'approvals' ? ApprovalsPage : (MC.views && typeof MC.views[p.route] === 'function' ? MC.views[p.route] : null));
     // If the missions view can't load, the legacy Command Center stands in rather than a dead end.
     if (p.route === 'missions' && !View && status === 'error' && MC.views && typeof MC.views.home === 'function') { View = MC.views.home; status = 'ready'; }
     var was = useRef(status);
     useEffect(function () {
-      if (status === 'loading') loadLazy(p.route);
-    }, [p.route, status, reloads]);
+      if (status === 'loading') loadLazy(key);
+    }, [key, status, reloads]);
     useEffect(function () {
       // The heading the skeleton showed was replaced by the real one: put focus back on it if it was lost.
       if (was.current === 'loading' && status === 'ready') {
@@ -983,9 +966,9 @@
       was.current = status;
     }, [status]);
     if (status === 'loading') return html`<${Skeleton} title=${TITLES[p.route] || 'Loading'} status=${'Loading ' + (TITLES[p.route] || 'this view') + '…'} />`;
-    if (status === 'error') return html`<${Unbuilt} route=${p.route} failed=${true} onRetry=${function () { delete lazyState[p.route]; setReloads(reloads + 1); lazyNotify(); }} />`;
-    return html`<${ErrorBoundary} key=${p.route + ':' + reloads} onReload=${function () { setReloads(reloads + 1); }}>
-      ${View ? html`<${View} />` : html`<${Unbuilt} route=${p.route} />`}
+    if (status === 'error') return html`<${Unbuilt} route=${p.route} failed=${true} onRetry=${function () { delete lazyState[key]; setReloads(reloads + 1); lazyNotify(); }} />`;
+    return html`<${ErrorBoundary} key=${p.route + ':' + (real ? 'real' : 'x') + ':' + reloads} onReload=${function () { setReloads(reloads + 1); }}>
+      ${View ? html`<${View} route=${p.route} />` : html`<${Unbuilt} route=${p.route} />`}
     <//>`;
   }
 
@@ -1114,7 +1097,7 @@
     }
     MC.store.subscribe(function () {
       var w = MC.store.getState();
-      if (!w || !w.meta) return;
+      if (!w || !w.meta || isReal()) return;   // the sample world's agents are not this workspace's
       var t = w.meta.tick;
       if (lastTick === null || t < lastTick) {   // first world or a reset
         lastTick = t; seenTop = topId(w); pending = [];
@@ -1157,6 +1140,7 @@
 
   /* ---------------- guided first run (js/views/tour.js, loaded only when it can start) ---------------- */
   function tourEligible() {
+    if (isReal()) return false;
     try { if (navigator.webdriver && !window.MC_TOUR_FORCE) return false; } catch (e) { /* ignore */ }
     var h = String(window.location.hash || '').replace(/^#/, '');
     if (h && h !== 'home' && h !== 'missions') return false;
@@ -1176,6 +1160,7 @@
   function App() {
     var boot = useBoot();
     var ready = useSel(selReady);
+    var realWs = useUi(selWorkspace) !== 'sample';
     var rawRoute = useUi(selRoute) || 'missions';
     var route = rawRoute;
     var drawer = useUi(selDrawer);
@@ -1217,8 +1202,8 @@
       <button type="button" className="app-skip" onClick=${focusMain}>Skip to content</button>
       ${compact ? null : html`<${Rail} />`}
       <main id="app-main" className=${cx('app-main', 'app-main--' + route)} tabIndex="-1">
-        ${ready ? html`<${FreezeBanner} />` : null}
-        ${ready ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
+        ${ready && !realWs ? html`<${FreezeBanner} />` : null}
+        ${ready || realWs ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
         <${DevCheck} />
       </main>
       ${Drawer ? html`<${Drawer} id="approvals-drawer" open=${drawer === 'approvals'} onClose=${closeDrawer} title="Asks" width=${480}>
