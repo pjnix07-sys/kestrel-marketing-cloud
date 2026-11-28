@@ -1616,8 +1616,8 @@
       <${MessageLoad} campaign=${c} segCount=${s ? s.count : 0} />
       ${/* Phase 4b (lane E): who gets this, and the next 14 days for this audience (js/views/eligibility.js) */ ''}
       ${MC.eligibility && c.status !== 'completed' ? h`<${Panel} id="cmp-eligibility" title="Who gets this" sub="Your audience, cut step by step down to the people who will be sent it.">
-          <${MC.eligibility.Mount} part="Funnel" spec=${{ campaignId: c.id }} />
-          ${s ? h`<${ui('Details')} id="cmp-collisions" summary="Messages in the next 14 days"><${MC.eligibility.Mount} part="Collisions" who=${{ segmentId: s.id }} days=${14} /><//>` : null}
+          <${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ campaignId: c.id }} />
+          ${s ? h`<${ui('Details')} id="cmp-collisions" summary="Messages in the next 14 days"><${MC.eligibility.Mount} part="Collisions" bare=${true} who=${{ segmentId: s.id }} days=${14} /><//>` : null}
         <//>` : null}
       ${(c.include || EMPTY).length ? h`<${Panel} id="cmp-include" title="Also included" sub="Extra segments whose members join this campaign.">
           <ul className="cm-rows">${c.include.map(function (sid) {

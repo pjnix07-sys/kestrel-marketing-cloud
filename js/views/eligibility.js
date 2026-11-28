@@ -90,7 +90,7 @@
     return h`<section className="el el-funnel" aria-labelledby=${'el-t-' + (f.subject.id)}>
       <div className="el-head">
         <div>
-          <h3 className="el-h" id=${'el-t-' + f.subject.id}>Who gets this</h3>
+          <h3 className=${p.bare ? 'el-sr' : 'el-h'} id=${'el-t-' + f.subject.id}>Who gets this</h3>
           <p className="el-sentence" id=${'el-sentence-' + f.subject.id}>${f.sentence}${f.shifted ? ' ' + num(f.shifted) + ' will go at a different hour because of quiet hours.' : ''}</p>
         </div>
         ${chans.length > 1 ? h`<div className="el-chan" role="group" aria-label="Channel">${chans.map(function (x) {
@@ -149,7 +149,7 @@
     var picked = sel === null ? null : s.days.filter(function (d) { return d.day === sel; })[0];
     return h`<section className="el el-cal" aria-labelledby=${'el-c-' + key.length}>
       <div className="el-head"><div>
-        <h3 className="el-h" id=${'el-c-' + key.length}>${person ? 'Next ' + days + ' days' : 'Messages in the next ' + days + ' days'}</h3>
+        <h3 className=${p.bare ? 'el-sr' : 'el-h'} id=${'el-c-' + key.length}>${person ? 'Next ' + days + ' days' : 'Messages in the next ' + days + ' days'}</h3>
         <p className="el-sentence">${s.sentence}${s.who.sampled ? ' Based on a sample of this audience.' : ''}</p>
       </div></div>
       ${s.fixes.length ? h`<ul className="el-notes" aria-label="Ways to fix it">${s.fixes.map(function (f) {

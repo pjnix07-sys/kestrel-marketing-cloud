@@ -72,6 +72,17 @@ function adv(MC, n) { let w = MC.store.getState(); for (let i = 0; i < n; i++) M
   check('schedule is deterministic', JSON.stringify(sp) === JSON.stringify(EL.schedule(w, { personIdx: person }, 14)));
   check('schedule handles bad input and no history', !EL.schedule(w, {}).ok && !EL.schedule(w, { personIdx: 99999999 }).ok && EL.schedule(w, { personIdx: 0 }, 7).days.length === 7);
 
+  /* ---- collisions come with fixes that are real, undoable actions ---- */
+  {
+    const w0 = MC.store.getState();
+    const hit = w0.segments.order.map(sid => EL.schedule(w0, { segmentId: sid }, 14)).filter(x => x.ok && x.collisions.length && x.fixes.length)[0];
+    check('some audience collides, with a plain sentence and fixes', !!hit && /stack up/.test(hit.sentence) && hit.fixes.every(f => f.label && f.type && f.payload), hit && hit.sentence);
+    if (hit) {
+      const f1 = hit.fixes[hit.fixes.length - 1], inv = MC.catalog.inverse(w0, { type: f1.type, payload: f1.payload }), r = MC.store.dispatch({ type: f1.type, payload: f1.payload });
+      check('a fix applies as a logged action and undoes', r && r.ok && inv.length > 0 && inv.every(a => MC.store.dispatch(a).ok), r && r.error);
+    }
+  }
+
   /* ---- plan holds are enforced in the send path ---- */
   w = MC.store.getState();
   const live = w.campaigns.order.filter(id => w.campaigns.byId[id].status === 'live' && !w.campaigns.byId[id].program)[0];

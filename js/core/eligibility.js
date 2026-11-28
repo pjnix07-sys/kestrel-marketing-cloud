@@ -466,6 +466,6 @@
     if (er[0]) return h`<p role="alert">${er[0]}</p>`;
     if (!ready) return h`<p className="el-muted">Loading…</p>`;
     var V = MC.views.eligibility[p.part || 'Funnel'];
-    return h`<${V} spec=${p.spec} who=${p.who} days=${p.days} />`;
+    return h`<${V} spec=${p.spec} who=${p.who} days=${p.days} bare=${p.bare} />`;
   };
 })();
