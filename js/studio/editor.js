@@ -71,6 +71,29 @@
     return d;
   };
 
+  // Phase 6 M5 (Phase 5 follow-up): "Design" from a message starts from that message's own blocks, not the generic starter.
+  // fromMessage(world, messageId, channel, tokens, opts) -> a design: the brand header, then the message's image, headline, body, offer,
+  // button (its call to action), claims and sign-off as studio nodes, then the legal footer. Returns null when the message is gone.
+  function esc(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  S.fromMessage = function (world, messageId, channel, tokens, opts) {
+    var K = MC.content, M = Mo(), m = world && K && K.message ? K.message(world, messageId) : null;
+    if (!m) return null;
+    var t = tokens || M.brandTokens(world), r = K.resolve(world, m, channel || 'email'), P = r.parts, d = M.create('email', t, Object.assign({ name: m.name }, opts || {}));
+    var kids = [];
+    if (P.image && P.image.imageId) kids.push(M.make('image', { props: { imageId: P.image.imageId, alt: P.image.alt || '' } }, t));
+    if (P.headline) kids.push(M.make('heading', { props: { html: M.sanitiseInline(esc(P.headline)), level: 1 } }, t));
+    if (P.body) kids.push(M.make('text', { props: { html: M.sanitiseInline(esc(P.body)) } }, t));
+    if (P.offer && P.offer.text) kids.push(M.make('offer', { props: { text: P.offer.text, code: '', ends: '' } }, t));
+    if (P.productId) kids.push(M.make('product', { props: { productId: P.productId, showPrice: true } }, t));
+    if (P.cta) kids.push(M.make('button', { props: { label: P.cta, href: '{link}' } }, t));
+    (P.claims || []).forEach(function (c) { if (c) kids.push(M.make('text', { props: { html: M.sanitiseInline(esc(c)) }, style: { fontSize: 12, color: t.colors.muted }, bind: { color: 'colors.muted' } }, t)); });
+    if (P.signoff) kids.push(M.make('text', { props: { html: M.sanitiseInline(esc(P.signoff)) } }, t));
+    d = add(d, builtin('header').build(t, world));
+    d = add(d, M.make('section', { name: 'Message', style: { padding: '32px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: kids }, t));
+    d = add(d, builtin('footer').build(t, world));
+    return d;
+  };
+
   /* ======================= history ======================= */
   function histReducer(st, a) {
     if (a.type === 'commit') {
@@ -132,6 +155,7 @@
     var init = React.useMemo(function () {
       var d = null;
       if (p.designId) { var rec = world.content && world.content.designs && world.content.designs.byId[p.designId]; if (rec) d = M.fromJSON(clone(rec)); }
+      if (!d && p.messageId && !p.pageId) d = S.fromMessage(world, p.messageId, p.channel, M.brandTokens(world), p.name ? { name: p.name } : null);   // Phase 6 M5: the message's own blocks
       if (!d) d = S.starter(p.kind || 'email', M.brandTokens(world), world, { name: p.name || '' });
       return d;
     }, []);

@@ -7,6 +7,8 @@
   'use strict';
   var MC = window.MC = window.MC || {};
   var SIM = MC.sim = MC.sim || {};
+  var LG = MC.ledger;   // Phase 6 M1: per-person history; js/core/ledger.js loads before this file
+  var ledgerCtx = null;   // the world and campaign index a journey exit is recorded against (set where the journey runs)
 
   var assign = Object.assign;
 
@@ -484,11 +486,12 @@
     var P = world.profiles, n = P.n;
     var E = ensureEnroll(world, c.id);
     var bits = audienceBits(world, c, cache);
-    var entry = entryIndex(c), hold = holdoutOf(world, c), fnv = U().fnv1a, count = 0;
+    var entry = entryIndex(c), hold = holdoutOf(world, c), fnv = U().fnv1a, count = 0, ai = LG ? LG.campIdx(world, c.id) : -1;
     for (var i = 0; i < n; i++) {
       if (!bits[i] || E.step[i] !== -1) continue;
       E.step[i] = entry; E.due[i] = tick;
       E.ctl[i] = (fnv(P.id[i] + '|' + c.id) % 100) < hold ? 1 : 0;
+      if (LG) LG.enrolled(world, i, ai, tick, entry);   // Phase 6 M1
       count++;
     }
     E.entered += count;
@@ -592,8 +595,10 @@
       hits.push(k);
       if (tt >= lastT) { lastT = tt; last = k; }
     }
+    attributeModels(world, i, rev, t, e);   // Phase 6 lane M3: the other attribution models and lookback windows (read in js/core/experiments.js)
     if (!hits.length) return;
     var cdL = campDay(e, all[P.touchC[last]]), chL = chs[P.touchCh[last]] || 'email';
+    if (LG) LG.credit(world, i, P.touchC[last], P.touchCh[last], P.touchT[last], t, rev);   // Phase 6 M1: the order lands on the message that got the credit
     cdL.attrLast[chL] = (cdL.attrLast[chL] || 0) + rev;
     var share = rev / hits.length;
     for (var h = 0; h < hits.length; h++) {
@@ -601,6 +606,45 @@
       cd.attrLin[ch] = (cd.attrLin[ch] || 0) + share;
     }
   }
+
+  /* Phase 6 lane M3: attribution models side by side. For each lookback window (1, 3, 7, 14, 30 days) the order's revenue is shared over
+     the touches inside it under five models: last, first, linear, position (40% first, 40% last, 20% between), decay (7-day half-life).
+     Stored per campaign-day as cd.attrM[windowDays][model][channel] = dollars. Every model shares the same revenue, so totals never change. */
+  var ATTR_WINDOWS = [24, 72, 168, 336, 720];
+  function attributeModels(world, i, rev, t, e) {
+    var P = world.profiles, all = world.campaigns.all || world.campaigns.order, chs = CH().ALL, tc = [];
+    var start = P.tPtr[i] % 8, j, k;
+    for (j = 0; j < 8; j++) {
+      k = i * 8 + ((start + j) % 8);
+      var c = P.touchC[k];
+      if (c < 0 || c >= all.length || P.touchT[k] > t) continue;
+      tc.push({ cid: all[c], ch: chs[P.touchCh[k]] || 'email', t: P.touchT[k], o: j });
+    }
+    if (!tc.length) return;
+    tc.sort(function (a, b) { return (a.t - b.t) || (a.o - b.o); });
+    for (var w = 0; w < ATTR_WINDOWS.length; w++) {
+      var hs = [];
+      for (j = 0; j < tc.length; j++) if (t - tc[j].t <= ATTR_WINDOWS[w]) hs.push(tc[j]);
+      var n = hs.length;
+      if (!n) continue;
+      var wl = [], wf = [], wp = [], wd = [], sd = 0, h;
+      for (h = 0; h < n; h++) {
+        wl.push(h === n - 1 ? 1 : 0); wf.push(h === 0 ? 1 : 0);
+        wp.push(n === 1 ? 1 : (n === 2 ? 0.5 : (h === 0 || h === n - 1 ? 0.4 : 0.2 / (n - 2))));
+        var dw = Math.pow(0.5, (t - hs[h].t) / 168); wd.push(dw); sd += dw;
+      }
+      var wk = String(ATTR_WINDOWS[w] / 24), set = { last: wl, first: wf, position: wp };
+      for (h = 0; h < n; h++) {
+        var cd = campDay(e, hs[h].cid), am = cd.attrM || (cd.attrM = {}), wm = am[wk] || (am[wk] = { last: {}, first: {}, linear: {}, position: {}, decay: {} }), ch = hs[h].ch;
+        if (wl[h]) wm.last[ch] = (wm.last[ch] || 0) + rev;
+        if (wf[h]) wm.first[ch] = (wm.first[ch] || 0) + rev;
+        wm.linear[ch] = (wm.linear[ch] || 0) + rev / n;
+        wm.position[ch] = (wm.position[ch] || 0) + rev * wp[h];
+        wm.decay[ch] = (wm.decay[ch] || 0) + rev * wd[h] / sd;
+      }
+    }
+  }
+  SIM.ATTR_WINDOW_DAYS = [1, 3, 7, 14, 30];
 
   // Books an order on the profile; returns 1 when it reactivates a lapsed customer.
   function bookOrder(world, i, rev, d) {
@@ -670,6 +714,7 @@
     E.step[i] = entry; E.due[i] = t; E.flags[i] = 0;
     E.ctl[i] = (fnv(P.id[i] + '|' + c.id) % 100) < hold ? 1 : 0;
     E.pEnter[i] = t; E.eLog.push(t); E.entered++;
+    if (LG) LG.enrolled(world, i, LG.campIdx(world, c.id), t, entry);   // Phase 6 M1
   }
   // Event programs: take in the people whose trigger came due in (pCursor, t].
   function programEvents(world, c, t, cache) {
@@ -707,6 +752,7 @@
       }
       for (o = 0; o < others.length; o++) {   // this program is stronger: the weaker one lets go of the person
         others[o].E.step[i] = -2; others[o].E.exited = (others[o].E.exited || 0) + 1;
+        if (LG && others[o].c) LG.exited(world, i, LG.campIdx(world, others[o].c.id), t, 'rule');   // Phase 6 M1
         if (others[o].E.pStat) pstat(others[o].E, 'bumped');
       }
       enterProgram(world, c, E, i, t, entry, hold, fnv);
@@ -797,6 +843,7 @@
     jdwell(E, steps, i, t);
     if (credit) { var st = jstat(E, credit.id); if (!(E.flags[i] & 4)) st.dropped++; jbump(st.why, why); }
     E.step[i] = -2; E.exited++;
+    if (LG && ledgerCtx) LG.exited(ledgerCtx.w, i, ledgerCtx.a, t, why === 'goal' ? 'goal' : why === 'dead' ? 'dead' : why === 'finished' ? 'end' : 'other');   // Phase 6 M1
   }
   // An order by someone inside a journey: credit the step they are on; leave when the journey exits on order.
   function journeyOrdered(world, E, c, i) {
@@ -806,7 +853,7 @@
     jx(E, t);
     E.ev[i] |= 4;
     if (!(E.flags[i] & F_CONV)) { E.flags[i] |= F_CONV; jstat(E, steps[k].id).converted++; }
-    if (c.journey.exitOnOrder && (c.status === 'live' || c.status === 'paused')) jleave(E, steps, i, 'goal', t, k);
+    if (c.journey.exitOnOrder && (c.status === 'live' || c.status === 'paused')) { if (LG) ledgerCtx = { w: world, a: LG.campIdx(world, c.id) }; jleave(E, steps, i, 'goal', t, k); }
   }
   SIM.journeyHistMedian = function (hist) {
     var tot = 0, b;
@@ -830,6 +877,7 @@
     var P = world.profiles, LP = (world.latent && world.latent.profiles) || {}, g = world.guardrails || {};
     var f = F(), chIdx = CH().IDX, BIT = CH().BIT;
     var e = dayEntry(world, d), cd = campDay(e, c.id), allIdx = allIndex(world, c.id);
+    if (LG) ledgerCtx = { w: world, a: allIdx };   // Phase 6 M1: journey exits below are recorded against this campaign
     var uh = universalHoldoutBits(world);
     var quiet = g.quiet || { start: 21, end: 8, channels: ['sms', 'push'] };
     var freqCap = g.freqCap || { email: 4, sms: 2, push: 5 };
@@ -936,12 +984,14 @@
         add(facts, f.DELIV, 1);
         if (CPL) { planLog(CPL, 1, 1); planLedger(world, CPL, i, 0, d); }
         pushTouch(world, i, allIdx, ci, t);
+        var lk = LG ? LG.message(world, i, allIdx, ci, t, v) : -1;   // Phase 6 M1: per-person history (js/core/ledger.js), no random draws
         var ph = LP.ph ? LP.ph[i] : 12, engI = LP.eng ? LP.eng[i] : 0;
         var dc = dcirc(h, ph), hourFit = Math.exp(-(dc * dc) / 8);
         var pOpen = ch === 'sms' ? CONST.smsOpen
           : sig(CONST.a[ch] + CONST.engW * engI + Lv.qo + (dq ? dq.o : 0) + CONST.hourW * (hourFit - 0.5) - CONST.fatW * Fi);
         if (rng.float() < pOpen) {
           add(facts, f.OPEN, 1);
+          if (lk >= 0) LG.mark(world, lk, 'open', t);
           if (CPL) { planLog(CPL, 2, 1); planLedger(world, CPL, i, 3, d); }
           hrs[24 + h] += 1;
           if (P.openHr[i * 24 + h] < 255) P.openHr[i * 24 + h]++;
@@ -953,6 +1003,7 @@
           var pClick = sig(CONST.b[ch] + Lv.qc + (dq ? dq.c : 0) + CONST.affW * Math.log(5 * aff) + CONST.cfW * Math.log(cf));
           if (rng.float() < pClick) {
             add(facts, f.CLICK, 1);
+            if (lk >= 0) LG.mark(world, lk, 'click', t);
             if (CPL) { planLog(CPL, 3, 1); planLedger(world, CPL, i, 1, d); }
             if (P.eng[eb + 2] < 65535) P.eng[eb + 2]++;
             E.flags[i] |= 2;

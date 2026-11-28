@@ -75,6 +75,7 @@
       var tot = null;
       c.channels.forEach(function (ch) {
         if (MC.CH.OWNED.indexOf(ch) < 0 || (c.channelPaused && c.channelPaused[ch])) return;
+        if (MC.experiments && MC.experiments.holdsSplit(world, cid, ch)) return;   // Phase 6 M3: a running test holds its split steady
         var live = MC.catalog.variantsOf(world, cid, ch).filter(eligible);
         if (live.length < 2) return;
         if (!tot) tot = campaignTotals(world, cid, today);

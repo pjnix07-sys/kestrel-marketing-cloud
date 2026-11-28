@@ -739,6 +739,7 @@
           var ni = old[s] ? idx[old[s].id] : undefined;
           if (ni === undefined) {
             en.step[i] = -2; en.exited = (en.exited || 0) + 1;
+            if (MC.ledger) MC.ledger.exited(world, i, MC.ledger.campIdx(world, p.id), ctx.tick, 'other');   // Phase 6 M1: per-person history
             if (en.stat) { en.stat._removed = (en.stat._removed || 0) + 1; }   // counted in "why people left"
           } else en.step[i] = ni;
         }
@@ -994,7 +995,7 @@
           var sx = en.step[i];
           if (sx < 0) continue;
           var ni = old[sx] ? idx[old[sx].id] : undefined;
-          if (ni === undefined) { en.step[i] = -2; en.exited = (en.exited || 0) + 1; } else en.step[i] = ni;
+          if (ni === undefined) { en.step[i] = -2; en.exited = (en.exited || 0) + 1; if (MC.ledger) MC.ledger.exited(world, i, MC.ledger.campIdx(world, p.id), ctx.tick, 'other'); } else en.step[i] = ni;   // Phase 6 M1: ledger
         }
         U().bump(world, 'enroll');
       }
@@ -3178,6 +3179,189 @@
     }
   });
   if (C.UNDO_TABLE) C.UNDO_TABLE['campaign/setDates'] = ['setting', 'restores the previous dates'];
+  /* ================= Phase 6 lane M5: plan scenarios, pacing alert rules, saved list views =================
+     world.plan.scenarios = [{id, name, envelopes:{goalOrCampaignId: dollars}, quarterBudget|null, tick}] (a scenario never changes the plan until applied);
+     world.plan.alerts = {over, under} (pacing percent bounds that raise an alert); world.savedViews = {order, byId:{id:{id, list, name, state, tick, by}}}
+     (a saved filter, sort and column set for one list; state is plain data, see js/core/views-state.js).
+     plan/saveScenario {name, envelopes, quarterBudget?}  plan/setScenarioEnvelope {id, rowId, amount}  plan/removeScenario {id}
+     plan/applyScenario {id} (sets the envelopes and quarter budget the scenario holds)  plan/setAlertRules {over, under}
+     view/save {list, name, state, id?}  view/remove {id} */
+  function scenarios(world) { return planOf(world).scenarios || []; }
+  function envMapErr(world, m) {
+    if (!isObj(m)) return 'Missing budgets.';
+    var ks = sortedKeys(m);
+    if (ks.length > 40) return 'That is too many goals for one scenario.';
+    for (var i = 0; i < ks.length; i++) {
+      if (!envelopeTarget(world, ks[i])) return 'A goal in this scenario no longer exists.';
+      if (!(isNum(m[ks[i]]) && m[ks[i]] >= 0 && m[ks[i]] <= 10000000)) return 'A goal budget must be zero or more.';
+    }
+    return null;
+  }
+  function roundMap(m) { var o = {}; sortedKeys(m).forEach(function (k) { o[k] = Math.round(m[k]); }); return o; }
+  function scnOf(world, id) { return scenarios(world).filter(function (s) { return s.id === id; })[0] || null; }
+  function putScenarios(world, list, ctx) { putPlan(world, { scenarios: list }, ctx); }
+
+  C.define('plan/saveScenario', {
+    by: ['user'],
+    label: 'Save a plan scenario',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'save plan scenarios'); if (re) return re;
+      if (!isObj(p)) return 'Missing scenario.';
+      if (typeof p.name !== 'string' || !p.name.trim()) return 'Give the scenario a name.';
+      if (p.name.length > 40) return 'Names are limited to 40 characters.';
+      var ee = envMapErr(world, p.envelopes); if (ee) return ee;
+      if (p.quarterBudget !== undefined && p.quarterBudget !== null && !(isNum(p.quarterBudget) && p.quarterBudget >= 0 && p.quarterBudget <= 100000000)) return 'The quarter budget must be zero or more.';
+      if (scenarios(world).length >= 6) return 'Six scenarios is the limit. Remove one first.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'sc-' + nextSeq(world);
+      putScenarios(world, scenarios(world).concat([{ id: id, name: p.name.trim(), envelopes: roundMap(p.envelopes), quarterBudget: isNum(p.quarterBudget) ? Math.round(p.quarterBudget) : null, tick: ctx.tick }]), ctx);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'plan/removeScenario', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You saved the plan scenario “' + (p && p.name) + '”'; }
+  });
+
+  C.define('plan/setScenarioEnvelope', {
+    by: ['user'],
+    label: 'Change a scenario budget',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'change plan scenarios'); if (re) return re;
+      if (!isObj(p) || !scnOf(world, p.id)) return 'That scenario no longer exists.';
+      if (!envelopeTarget(world, p.rowId)) return 'That goal no longer exists.';
+      if (p.amount === null) return null;
+      return isNum(p.amount) && p.amount >= 0 && p.amount <= 10000000 ? null : 'A goal budget must be zero or more.';
+    },
+    reduce: function (world, p, ctx) {
+      putScenarios(world, scenarios(world).map(function (s) {
+        if (s.id !== p.id) return s;
+        var e = assign({}, s.envelopes);
+        if (p.amount === null) delete e[p.rowId]; else e[p.rowId] = Math.round(p.amount);
+        return assign({}, s, { envelopes: e });
+      }), ctx);
+    },
+    inverse: function (world, p) {
+      var s = scnOf(world, p.id), cur = s ? s.envelopes[p.rowId] : undefined;
+      return [{ type: 'plan/setScenarioEnvelope', payload: { id: p.id, rowId: p.rowId, amount: cur === undefined ? null : cur } }];
+    },
+    describe: function (world, p) {
+      var s = scnOf(world, p.id);
+      return p.amount === null ? 'You set “' + envelopeName(world, p.rowId) + '” in “' + (s ? s.name : 'a scenario') + '” back to its current budget'
+        : 'You set “' + envelopeName(world, p.rowId) + '” to ' + planMoney(p.amount) + ' in the scenario “' + (s ? s.name : '') + '”';
+    }
+  });
+
+  C.define('plan/removeScenario', {
+    by: ['user'],
+    label: 'Remove a plan scenario',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'change plan scenarios'); if (re) return re;
+      return p && scnOf(world, p.id) ? null : 'That scenario is already gone.';
+    },
+    reduce: function (world, p, ctx) { putScenarios(world, scenarios(world).filter(function (s) { return s.id !== p.id; }), ctx); },
+    inverse: function (world, p) {
+      var s = scnOf(world, p.id);
+      return s ? [{ type: 'plan/saveScenario', payload: { name: s.name, envelopes: s.envelopes, quarterBudget: s.quarterBudget } }] : [];
+    },
+    describe: function (world, p) { var s = scnOf(world, p.id); return 'You removed the plan scenario “' + (s ? s.name : 'a scenario') + '”'; }
+  });
+
+  C.define('plan/applyScenario', {
+    by: ['user'],
+    label: 'Use a plan scenario',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change goal budgets'); if (re) return re;
+      var s = p && scnOf(world, p.id);
+      if (!s) return 'That scenario no longer exists.';
+      return envMapErr(world, s.envelopes);
+    },
+    reduce: function (world, p, ctx) {
+      var s = scnOf(world, p.id), P = planOf(world), E = assign({}, P.envelopes), TC = assign({}, P.touched);
+      sortedKeys(s.envelopes).forEach(function (k) { E[k] = s.envelopes[k]; TC[k] = ctx.tick; });
+      putPlan(world, s.quarterBudget === null ? { envelopes: E, touched: TC } : { envelopes: E, touched: TC, quarterBudget: s.quarterBudget }, ctx);
+    },
+    inverse: function (world, p) {
+      var s = scnOf(world, p.id), P = planOf(world), out = [];
+      if (!s) return out;
+      sortedKeys(s.envelopes).forEach(function (k) { out.push({ type: 'plan/setEnvelope', payload: { id: k, amount: P.envelopes[k] === undefined ? null : P.envelopes[k] } }); });
+      if (s.quarterBudget !== null) out.push({ type: 'plan/setQuarter', payload: { budget: P.quarterBudget === undefined ? null : P.quarterBudget } });
+      return out;
+    },
+    describe: function (world, p) { var s = scnOf(world, p.id); return 'You made the plan scenario “' + (s ? s.name : '') + '” the plan'; }
+  });
+
+  C.define('plan/setAlertRules', {
+    by: ['user'],
+    label: 'Set pacing alert rules',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change pacing alerts'); if (re) return re;
+      if (!isObj(p) || !isInt(p.over) || !isInt(p.under)) return 'Pick both limits.';
+      if (p.over < 101 || p.over > 300) return 'Overspending alerts start between 101% and 300% of plan.';
+      if (p.under < 10 || p.under > 99) return 'Underspending alerts start between 10% and 99% of plan.';
+      return null;
+    },
+    reduce: function (world, p, ctx) { putPlan(world, { alerts: { over: p.over, under: p.under } }, ctx); },
+    inverse: function (world) { var a = planOf(world).alerts || { over: 115, under: 85 }; return [{ type: 'plan/setAlertRules', payload: { over: a.over, under: a.under } }]; },
+    describe: function (world, p) { return 'You set pacing alerts to start above ' + p.over + '% or below ' + p.under + '% of plan'; }
+  });
+
+  function viewsOf(world) { return world.savedViews || { order: [], byId: {} }; }
+  var VIEW_LISTS = ['campaigns', 'audiences', 'content', 'approvals', 'reports'];
+  C.VIEW_LISTS = VIEW_LISTS;
+  function viewStateErr(s) {
+    if (!isObj(s)) return 'Missing view.';
+    if (JSON.stringify(s).length > 2000) return 'That view is too large to save.';
+    return null;
+  }
+  C.define('view/save', {
+    by: ['user'],
+    label: 'Save a list view',
+    entity: function () { return undefined; },
+    validate: function (world, p) {
+      if (!isObj(p) || VIEW_LISTS.indexOf(p.list) < 0) return 'Unknown list.';
+      if (typeof p.name !== 'string' || !p.name.trim()) return 'Give the view a name.';
+      if (p.name.length > 40) return 'Names are limited to 40 characters.';
+      var se = viewStateErr(p.state); if (se) return se;
+      var V = viewsOf(world);
+      if (p.id !== undefined && !V.byId[p.id]) return 'That view no longer exists.';
+      if (p.id === undefined && V.order.filter(function (id) { return V.byId[id].list === p.list; }).length >= 12) return 'Twelve saved views per list is the limit. Remove one first.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var V = viewsOf(world), byId = assign({}, V.byId), order = V.order.slice(), id = p.id;
+      if (id === undefined) { id = 'vw-' + nextSeq(world); order.push(id); ctx.created.push(id); }
+      byId[id] = { id: id, list: p.list, name: p.name.trim(), state: JSON.parse(JSON.stringify(p.state)), tick: ctx.tick, by: ctx.by || null };
+      world.savedViews = { order: order, byId: byId };
+    },
+    inverse: function (world, p) {
+      if (p.id === undefined) return [{ type: 'view/remove', payload: { id: '$created:0' } }];
+      var v = viewsOf(world).byId[p.id];
+      return v ? [{ type: 'view/save', payload: { id: v.id, list: v.list, name: v.name, state: v.state } }] : [];
+    },
+    describe: function (world, p) { return 'You saved the ' + p.list + ' view “' + (p && p.name) + '”'; }
+  });
+  C.define('view/remove', {
+    by: ['user'],
+    label: 'Remove a saved view',
+    entity: function () { return undefined; },
+    validate: function (world, p) { return p && viewsOf(world).byId[p.id] ? null : 'That view is already gone.'; },
+    reduce: function (world, p) {
+      var V = viewsOf(world), byId = assign({}, V.byId); delete byId[p.id];
+      world.savedViews = { order: V.order.filter(function (x) { return x !== p.id; }), byId: byId };
+    },
+    inverse: function (world, p) {
+      var v = viewsOf(world).byId[p.id];
+      return v ? [{ type: 'view/save', payload: { list: v.list, name: v.name, state: v.state } }] : [];
+    },
+    describe: function (world, p) { var v = viewsOf(world).byId[p.id]; return 'You removed the saved view “' + (v ? v.name : '') + '”'; }
+  });
+
   /* ================= offers and codes (Phase 4, lane B) =================
      world.offers = { byId, order, settings, declined } (js/core/offers.js). Offers are made, edited and given codes only here; a campaign
      points at one with campaign/setOffer (which also sets the old campaign.offer value the simulator and the message copy read).
@@ -3582,5 +3766,235 @@
     C.UNDO_TABLE['studio/moduleRemove'] = ['content', 'brings the saved section back'];
     C.UNDO_TABLE['studio/review'] = ['setting', 'removes the review note'];
     C.UNDO_TABLE['studio/setLog'] = ['setting', 'restores the note'];
+  }
+  /* ================= Phase 6 lane M3: experiments and measurement settings (js/core/experiments.js) =================
+     world.experiments = { order: [id], byId: {} } is created by the first experiment action; world.measure = { ver, lookbackDays, model } by measure/set.
+     experiment/create {question, kind, hypothesis, target, variants, control, split, primary, guardrails, mde, alpha, power, plan}  a draft test card
+     experiment/start {id}     moves a draft to running: sets the planned split on the campaign channel (the old split is kept) and starts counting from the next full day
+     experiment/decide {id, decision: ship|keep|stop, variantId?}  the one decision at the end. ship needs a winner the readout supports; stop puts the old split back
+     experiment/restore {id, exp, campaignId?, channel?, alloc?}   internal inverse of the three above
+     measure/set {lookbackDays?, model?, holdoutPct?}  the attribution lookback and model, and (sample workspace only) the holdout share */
+  function xsl(world) { return world.experiments || { order: [], byId: {} }; }
+  function xput(world, exp) {
+    var s = xsl(world), byId = assign({}, s.byId), order = s.order.slice();
+    byId[exp.id] = exp;
+    if (order.indexOf(exp.id) < 0) order.push(exp.id);
+    world.experiments = { order: order, byId: byId };
+  }
+  function xdel(world, id) {
+    var s = xsl(world), byId = assign({}, s.byId);
+    delete byId[id];
+    world.experiments = { order: s.order.filter(function (x) { return x !== id; }), byId: byId };
+  }
+  function xname(world, id) { var x = xsl(world).byId[id]; return x ? x.question : id; }
+  function xRole(ctx, what) { return roleErr(ctx, 'approve', what); }
+  function setChannelAlloc(world, cid, ch, alloc, ctx) {
+    var c = camp(world, cid), al = assign({}, c.alloc), patch;
+    if (alloc) al[ch] = assign({}, alloc); else delete al[ch];
+    patch = { alloc: al };
+    if (ctx.user) { var ca = assign({}, c.ctl && c.ctl.alloc); if (alloc) ca[ch] = assign({}, alloc); else delete ca[ch]; patch.ctl = assign({}, c.ctl, { alloc: ca }); }
+    putCampaign(world, stamp(c, ctx, patch));
+  }
+  function xState(x) { return x ? U().clone(x) : null; }
+  var X_PRIMARY = ['click_rate', 'conversion_rate', 'open_rate', 'revenue_per_person'];
+
+  C.define('experiment/create', {
+    by: ['user', 'agent:*'],
+    label: 'Add a test',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      if (!isObj(p)) return 'Missing test details.';
+      if (typeof p.question !== 'string' || p.question.trim().length < 6) return 'Write the question the test answers.';
+      if (p.question.length > 160) return 'Keep the question under 160 characters.';
+      if (p.hypothesis !== undefined && (typeof p.hypothesis !== 'string' || p.hypothesis.length > 300)) return 'Keep the hypothesis under 300 characters.';
+      if (p.kind !== 'variants' && p.kind !== 'holdout') return 'A test compares variants or measures a holdout.';
+      if (!isObj(p.target) || !camp(world, p.target.campaignId)) return 'Pick a campaign for the test.';
+      if (!(isNum(p.mde) && p.mde >= 0.01 && p.mde <= 1)) return 'The smallest change worth finding is 1% to 100%.';
+      if (xsl(world).order.length >= 40) return 'That is a lot of tests. Remove some first.';
+      if (p.kind === 'holdout') return null;
+      var c = camp(world, p.target.campaignId), ch = p.target.channel;
+      if (CH().OWNED.indexOf(ch) < 0 || c.channels.indexOf(ch) < 0) return 'Pick an email, SMS or push channel this campaign uses.';
+      if (!Array.isArray(p.variants) || p.variants.length < 2 || p.variants.length > 6) return 'A test compares two to six variants.';
+      for (var i = 0; i < p.variants.length; i++) {
+        var v = variant(world, p.variants[i]);
+        if (!v || v.campaignId !== c.id || v.channel !== ch) return 'A variant in this test is not on this channel.';
+        if (p.variants.indexOf(p.variants[i]) !== i) return 'A variant appears twice.';
+      }
+      if (p.variants.indexOf(p.control) < 0) return 'Pick which variant is the one to beat.';
+      if (!isObj(p.split)) return 'Missing split.';
+      var sum = 0;
+      for (var j = 0; j < p.variants.length; j++) { var s = p.split[p.variants[j]]; if (!(isNum(s) && s > 0)) return 'Every variant needs a share of the traffic.'; sum += s; }
+      if (Math.abs(sum - 1) > 0.01) return 'The shares must add up to 100%.';
+      if (X_PRIMARY.indexOf(p.primary) < 0 || !MC.experiments || !MC.experiments.METRICS[p.primary]) return 'Pick the result that decides the test.';
+      if (MC.experiments.METRICS[p.primary].channels.indexOf(ch) < 0) return MC.experiments.METRICS[p.primary].name + ' is not measured on ' + chLabel(ch) + '.';
+      if (!Array.isArray(p.guardrails) || p.guardrails.some(function (g) { return !MC.experiments.METRICS[g] || g === p.primary; })) return 'Unknown guardrail.';
+      if (MC.experiments.active(world, c.id, ch)) return 'This channel already has a test.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'x-' + nextSeq(world);
+      var exp = { id: id, question: p.question.trim(), kind: p.kind, hypothesis: (p.hypothesis || '').trim(), target: { campaignId: p.target.campaignId, channel: p.kind === 'holdout' ? null : p.target.channel },
+        variants: p.kind === 'holdout' ? [] : p.variants.slice(), control: p.kind === 'holdout' ? null : p.control, split: p.kind === 'holdout' ? {} : assign({}, p.split),
+        primary: p.primary, guardrails: (p.guardrails || []).slice(), mde: p.mde, alpha: isNum(p.alpha) ? p.alpha : 0.05, power: isNum(p.power) ? p.power : 0.8,
+        plan: isObj(p.plan) ? assign({}, p.plan) : null, status: 'draft', createdTick: ctx.tick, createdBy: ctx.by || ctx.origin, startTick: null, endTick: null, priorAlloc: null, decision: null, ver: 1 };
+      xput(world, exp);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'experiment/restore', payload: { id: '$created:0', exp: null } }]; },
+    describe: function (world, p) { return 'You added the test “' + (p && p.question) + '”'; }
+  });
+
+  C.define('experiment/start', {
+    by: ['user', 'agent:*'],
+    label: 'Start a test',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = xRole(ctx, 'start tests'); if (re) return re;
+      var x = xsl(world).byId[p && p.id];
+      if (!x) return 'That test no longer exists.';
+      if (x.status !== 'draft') return 'This test has already started.';
+      var c = camp(world, x.target.campaignId);
+      if (!c) return 'The campaign for this test is gone.';
+      if (x.kind === 'holdout') return c.status === 'draft' ? 'The campaign has not started, so there is nothing to measure yet.' : null;
+      if (c.status !== 'live') return 'The campaign is ' + c.status + '. A test starts while it is live.';
+      if (c.channelPaused && c.channelPaused[x.target.channel]) return chLabel(x.target.channel) + ' is paused on this campaign.';
+      for (var i = 0; i < x.variants.length; i++) { var v = variant(world, x.variants[i]); if (!v || v.status !== 'live') return 'Variant ' + (v ? v.name : '') + ' is not live, so it can not take traffic.'; }
+      var o = xsl(world).order;
+      for (var k = 0; k < o.length; k++) { var y = xsl(world).byId[o[k]]; if (y.id !== x.id && y.status === 'running' && y.kind === 'variants' && y.target.campaignId === c.id && y.target.channel === x.target.channel) return 'Another test is already running on this channel.'; }
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = xsl(world).byId[p.id], c = camp(world, x.target.campaignId), prior = null;
+      if (x.kind === 'variants') {
+        prior = c.alloc[x.target.channel] ? assign({}, c.alloc[x.target.channel]) : null;
+        var a = {};
+        variantsOf(world, c.id, x.target.channel).forEach(function (v) { a[v.id] = 0; });
+        x.variants.forEach(function (id) { a[id] = x.split[id]; });
+        setChannelAlloc(world, c.id, x.target.channel, a, ctx);
+      }
+      xput(world, assign({}, x, { status: 'running', startTick: ctx.tick, priorAlloc: prior, ver: x.ver + 1 }));
+    },
+    inverse: function (world, p) {
+      var x = xsl(world).byId[p.id];
+      if (!x) return [];
+      var c = camp(world, x.target.campaignId), out = { id: x.id, exp: xState(x) };
+      if (x.kind === 'variants' && c) { out.campaignId = c.id; out.channel = x.target.channel; out.alloc = c.alloc[x.target.channel] ? assign({}, c.alloc[x.target.channel]) : null; }
+      return [{ type: 'experiment/restore', payload: out }];
+    },
+    describe: function (world, p) { return 'You started the test “' + xname(world, p.id) + '”'; }
+  });
+
+  C.define('experiment/decide', {
+    by: ['user'],
+    label: 'Decide a test',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = xRole(ctx, 'decide tests'); if (re) return re;
+      var x = xsl(world).byId[p && p.id];
+      if (!x) return 'That test no longer exists.';
+      if (x.status !== 'running') return 'Only a running test can be decided.';
+      if (['ship', 'keep', 'stop'].indexOf(p.decision) < 0) return 'Choose ship, keep running or stop.';
+      if (p.decision === 'ship') {
+        if (x.kind !== 'variants') return 'Only a test of variants can ship a winner.';
+        var r = MC.experiments.readout(world, x);
+        if (!r || r.state !== 'winner' || r.winner !== p.variantId) return 'There is no winner yet. A test can only ship a variant once every variant has its planned sample and the range clears zero.';
+      }
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = xsl(world).byId[p.id], r = MC.experiments.readout(world, x), note = { tick: ctx.tick, kind: p.decision, by: ctx.by || ctx.origin, state: r ? r.state : null };
+      if (p.decision === 'keep') { xput(world, assign({}, x, { checks: (x.checks || []).concat([note]).slice(-12), ver: x.ver + 1 })); return; }
+      var res = { state: r ? r.state : null, headline: r ? r.headline : '', tick: ctx.tick };
+      if (x.kind === 'variants') {
+        if (p.decision === 'ship') {
+          var a = {};
+          variantsOf(world, x.target.campaignId, x.target.channel).forEach(function (v) { a[v.id] = v.id === p.variantId ? 1 : 0; });
+          setChannelAlloc(world, x.target.campaignId, x.target.channel, a, ctx);
+        } else if (x.priorAlloc && allocSum(x.priorAlloc) > 0) {
+          setChannelAlloc(world, x.target.campaignId, x.target.channel, x.priorAlloc, ctx);
+        }
+      }
+      xput(world, assign({}, x, { status: p.decision === 'ship' ? 'decided' : 'stopped', endTick: ctx.tick, decision: { kind: p.decision, variantId: p.variantId || null, tick: ctx.tick }, result: res, ver: x.ver + 1 }));
+    },
+    inverse: function (world, p) {
+      var x = xsl(world).byId[p.id];
+      if (!x) return [];
+      var c = camp(world, x.target.campaignId), out = { id: x.id, exp: xState(x) };
+      if (x.kind === 'variants' && c) { out.campaignId = c.id; out.channel = x.target.channel; out.alloc = c.alloc[x.target.channel] ? assign({}, c.alloc[x.target.channel]) : null; }
+      return [{ type: 'experiment/restore', payload: out }];
+    },
+    describe: function (world, p) {
+      var w = { ship: 'shipped the winner of', keep: 'kept running', stop: 'stopped' }[p.decision] || 'decided';
+      return 'You ' + w + ' the test “' + xname(world, p.id) + '”';
+    }
+  });
+
+  C.define('experiment/restore', {
+    by: ['user', 'agent:*'],
+    label: 'Restore a test',
+    entity: function () { return undefined; },
+    validate: function (world, p) {
+      if (!isObj(p) || typeof p.id !== 'string') return 'Missing test.';
+      if (p.exp !== null && !isObj(p.exp)) return 'Missing test state.';
+      if (p.campaignId !== undefined && !camp(world, p.campaignId)) return 'The campaign is gone.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      if (p.campaignId !== undefined && p.channel) setChannelAlloc(world, p.campaignId, p.channel, p.alloc && allocSum(p.alloc) > 0 ? p.alloc : null, ctx);
+      if (p.exp === null) xdel(world, p.id); else xput(world, assign({}, p.exp, { ver: ((xsl(world).byId[p.id] || p.exp).ver || 0) + 1 }));
+    },
+    inverse: function (world, p) {
+      var x = xsl(world).byId[p.id], c = p.campaignId !== undefined ? camp(world, p.campaignId) : null, out = { id: p.id, exp: xState(x) };
+      if (c) { out.campaignId = c.id; out.channel = p.channel; out.alloc = c.alloc[p.channel] ? assign({}, c.alloc[p.channel]) : null; }
+      return [{ type: 'experiment/restore', payload: out }];
+    },
+    describe: function (world, p) { return p.exp === null ? 'You removed a test' : 'You put the test “' + (p.exp.question || p.id) + '” back as it was'; }
+  });
+
+  C.define('measure/set', {
+    by: ['user'],
+    label: 'Change measurement settings',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'settings', 'change measurement settings'); if (re) return re;
+      if (!isObj(p) || !sortedKeys(p).length) return 'Nothing to change.';
+      var ks = sortedKeys(p);
+      for (var i = 0; i < ks.length; i++) if (['lookbackDays', 'model', 'holdoutPct'].indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be set here.';
+      if (p.lookbackDays !== undefined && [1, 3, 7, 14, 30].indexOf(p.lookbackDays) < 0) return 'The lookback is 1, 3, 7, 14 or 30 days.';
+      if (p.model !== undefined && ['last', 'first', 'linear', 'position', 'decay'].indexOf(p.model) < 0) return 'Unknown attribution model.';
+      if (p.holdoutPct !== undefined) {
+        if (world.meta && world.meta.real) return 'This workspace sets its holdout in Settings, Measurement.';
+        if (!(isInt(p.holdoutPct) && p.holdoutPct >= 1 && p.holdoutPct <= 20)) return 'The holdout is 1 to 20 percent.';
+      }
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var m = world.measure || { ver: 0, lookbackDays: null, model: null }, patch = {};
+      if (p.lookbackDays !== undefined) patch.lookbackDays = p.lookbackDays;
+      if (p.model !== undefined) patch.model = p.model;
+      world.measure = assign({}, m, patch, { ver: (m.ver || 0) + 1, updatedTick: ctx.tick });
+      if (p.holdoutPct !== undefined) world.meta = assign({}, world.meta, { universalHoldoutPct: p.holdoutPct });
+    },
+    inverse: function (world, p) {
+      var m = world.measure || {}, prior = {};
+      if (p.lookbackDays !== undefined) prior.lookbackDays = m.lookbackDays || 7;
+      if (p.model !== undefined) prior.model = m.model || 'last';
+      if (p.holdoutPct !== undefined) prior.holdoutPct = (world.meta && isNum(world.meta.universalHoldoutPct)) ? world.meta.universalHoldoutPct : 5;
+      return Object.keys(prior).length ? [{ type: 'measure/set', payload: prior }] : [];
+    },
+    describe: function (world, p) {
+      var bits = [];
+      if (p.lookbackDays !== undefined) bits.push('the attribution lookback to ' + p.lookbackDays + (p.lookbackDays === 1 ? ' day' : ' days'));
+      if (p.model !== undefined) bits.push('the attribution model');
+      if (p.holdoutPct !== undefined) bits.push('the holdout to ' + p.holdoutPct + '%');
+      return 'You set ' + (bits.join(' and ') || 'the measurement settings');
+    }
+  });
+  if (C.UNDO_TABLE) {
+    C.UNDO_TABLE['experiment/create'] = ['create', 'removes the test'];
+    C.UNDO_TABLE['experiment/start'] = ['setting', 'puts the earlier traffic split back'];
+    C.UNDO_TABLE['experiment/decide'] = ['setting', 'puts the test and the traffic split back'];
+    C.UNDO_TABLE['experiment/restore'] = ['setting', 'puts the test back as it was'];
+    C.UNDO_TABLE['measure/set'] = ['setting', 'restores the previous measurement settings'];
   }
 })();

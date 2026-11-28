@@ -64,6 +64,7 @@
     if (h === 0) MC.sim.dayRoll(world, d);
     MC.sim.step(world, t);
     if (MC.runtime && typeof MC.runtime.runDue === 'function') MC.runtime.runDue(world, t);
+    if (MC.reports && typeof MC.reports.tick === 'function') MC.reports.tick(world, t);   // Phase 6 lane M2: scheduled digests (does nothing unless one is due this hour)
     // Daily mission work (check-in, re-plan, resume) rides the world clock. Mission STEPS run on the work pulse; only the
     // catch-up region (ticks up to meta.seedTarget, generated unlogged in both live boot and replay) runs them per tick.
     if (MC.missions && !(MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world))) {   // Stop everything holds mission work too

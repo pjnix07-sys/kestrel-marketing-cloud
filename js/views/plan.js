@@ -322,6 +322,133 @@
     </section>`;
   }
 
+  /* ---------------- Phase 6 lane M5: scenarios, budget by channel and month, pacing ---------------- */
+  function scnRange(res) {
+    var r = res.row;
+    if (res.status === 'unknown') return r.state === 'upcoming' ? 'Not started' : 'Not enough data yet';
+    if (r.state === 'done') return P_fmt(r, res.mid);
+    return P_fmt(r, res.lo) + ' to ' + P_fmt(r, res.hi);
+  }
+  var SCN_WORD = { on: 'on target', maybe: 'could miss', miss: 'short of target', unknown: '' };
+  function ScnEnvelope(p) {
+    var vs = R().useState(p.value), v = vs[0], setV = vs[1], NI = ui('NumberInput');
+    R().useEffect(function () { setV(p.value); }, [p.value]);
+    return h`<${NI} id=${p.id} size="sm" value=${v} min=${0} step=${100} prefix="$" aria-label=${p.label}
+      onChange=${function (x) { setV(x); }} onBlur=${function () { var n = Math.round(+v || 0); if (n !== Math.round(p.value)) p.onSave(n); }} />`;
+  }
+  function Scenarios(p) {
+    var w = p.d.w, P = MC.plan, rows = p.d.rows, st = p.d.st, scs = st.scenarios;
+    var es = R().useState(null), msg = es[0], setMsg = es[1];
+    var active = rows.filter(function (r) { return r.state !== 'done'; });
+    var cur = P.scenario(w, null, rows);
+    function envNow() { var o = {}; rows.forEach(function (r) { o[r.id] = Math.round(r.envelope); }); return o; }
+    function add(from) {
+      var base = from ? { envelopes: Object.assign({}, from.envelopes), quarterBudget: from.quarterBudget } : { envelopes: envNow(), quarterBudget: p.d.pool.assumed ? null : p.d.pool.total };
+      var n = scs.length + 1, name = from ? from.name + ' copy' : 'Scenario ' + String.fromCharCode(64 + n);
+      var r = dispatch('plan/saveScenario', { name: name.slice(0, 40), envelopes: base.envelopes, quarterBudget: base.quarterBudget });
+      setMsg(r.ok ? null : { tone: 'crit', text: r.error });
+    }
+    function use(s) {
+      var r = dispatch('plan/applyScenario', { id: s.id });
+      setMsg(r.ok ? { tone: 'good', text: '“' + s.name + '” is now the plan. Campaign budgets are unchanged: use the Planner’s suggestion or edit them to match.' } : { tone: 'crit', text: r.error });
+    }
+    var results = scs.map(function (s) { return { s: s, r: P.scenario(w, s, rows) }; });
+    return h`<section className="pl-section" aria-labelledby="pl-scn-h" id="pl-scenarios">
+      <div className="pl-sec-head"><h2 className="pl-h2" id="pl-scn-h">Scenarios</h2>
+        <div className="pl-actions"><${Btn} kind=${scs.length ? 'secondary' : 'primary'} size="sm" id="pl-scn-new" disabled=${!active.length || scs.length >= 6} onClick=${function () { add(null); }}>Try another split<//></div></div>
+      <p className="pl-sentence">${!active.length ? 'Scenarios appear once a goal is running.' : scs.length ? 'Change the budgets in a scenario to see how every goal’s range moves. Nothing changes in the plan until you use one.'
+        : 'Copy the plan, change what each goal may spend, and see the forecast range for each goal side by side before you commit.'}</p>
+      ${scs.length ? h`<div className="pl-scn-wrap k-scroll-x"><table className="pl-table pl-scn" id="pl-scn-table"><caption className="k-sr">Budget and forecast range for each goal, current plan and scenarios</caption>
+        <thead><tr><th scope="col">Goal</th>
+          <th scope="col" className="num"><span className="pl-scn-name">Current plan</span></th>
+          ${results.map(function (x) {
+            return h`<th scope="col" className="num" key=${x.s.id}><span className="pl-scn-name">${x.s.name}<span className="pl-scn-tools">
+              <button type="button" className="pl-link" onClick=${function () { use(x.s); }} id=${'pl-scn-use-' + x.s.id}>Use this plan</button>
+              <button type="button" className="pl-link" onClick=${function () { add(x.s); }} disabled=${scs.length >= 6}>Duplicate</button>
+              <button type="button" className="pl-link" onClick=${function () { dispatch('plan/removeScenario', { id: x.s.id }); }}>Remove</button></span></span></th>`;
+          })}</tr></thead>
+        <tbody>${active.map(function (r) {
+          var c0 = cur.results.filter(function (z) { return z.id === r.id; })[0];
+          return h`<tr key=${r.id}><th scope="row">${r.short}<span className="pl-scn-sub">Target ${P_fmt(r, r.target)} ${r.unit}</span></th>
+            <td className="num">${money(c0.envelope, true)}<span className="pl-scn-sub"><span className=${'is-' + c0.status}>${scnRange(c0)}${SCN_WORD[c0.status] ? ', ' + SCN_WORD[c0.status] : ''}</span></span></td>
+            ${results.map(function (x) {
+              var z = x.r.results.filter(function (q) { return q.id === r.id; })[0];
+              return h`<td className="num" key=${x.s.id}><${ScnEnvelope} id=${'pl-scn-' + x.s.id + '-' + r.id} label=${x.s.name + ': budget for ' + r.short} value=${z.envelope} onSave=${function (n) { var rr = dispatch('plan/setScenarioEnvelope', { id: x.s.id, rowId: r.id, amount: n }); if (!rr.ok) setMsg({ tone: 'crit', text: rr.error }); }} />
+                <span className="pl-scn-sub"><span className=${'is-' + z.status}>${scnRange(z)}${SCN_WORD[z.status] ? ', ' + SCN_WORD[z.status] : ''}</span></span></td>`;
+            })}</tr>`;
+        })}</tbody>
+        <tfoot><tr><th scope="row">Assigned</th><td className="num">${money(cur.allocated, true)}</td>${results.map(function (x) { return h`<td className="num" key=${x.s.id}>${money(x.r.allocated, true)}${x.r.free !== null ? h`<span className="pl-scn-sub">${x.r.free < 0 ? money(-x.r.free, true) + ' over the quarter budget' : money(x.r.free, true) + ' left'}</span>` : null}</td>`; })}</tr>
+        <tr><th scope="row">Goals on target</th><td className="num">${cur.hit} of ${active.length}</td>${results.map(function (x) { return h`<td className="num" key=${x.s.id}>${x.r.hit} of ${active.length}</td>`; })}</tr></tfoot>
+        </table></div>
+        ${results.length ? h`<p className="pl-muted" id="pl-scn-sum">${results.map(function (x) { return P.compareText(cur, x.r, 'the current plan', x.s.name); }).join(' ')}</p>` : null}
+        <${ui('Details')} id="pl-scn-how" summary="How the ranges are worked out" open=${false}><p className="pl-muted">Results grow more slowly than spend, so a goal’s forecast moves with its budget to the power of ${MC.plan.ELASTICITY}, starting from the forecast for what its campaigns hold today. “On target” means even the low end of the range reaches the target. A goal with no results yet shows “Not enough data yet” instead of a guess.</p><//>` : null}
+      ${msg ? h`<p className=${cx('pl-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
+    </section>`;
+  }
+
+  function cellWord(c) {
+    if (c.future) return 'Planned';
+    if (c.pacing === null) return c.past ? 'Finished' : 'Too early to read';
+    var pct = Math.round(c.pacing * 100);
+    return pct + '% of plan so far';
+  }
+  function BudgetGrid(p) {
+    var w = p.d.w, P = MC.plan, grid = P.grid(w), rules = grid.rules, read = P.pacingRead(w, grid);
+    var ds = R().useState(null), done = ds[0], setDone = ds[1], es = R().useState(null), err = es[0], setErr = es[1];
+    var rs = R().useState({ over: rules.over, under: rules.under }), rv = rs[0], setRv = rs[1], NI = ui('NumberInput'), Field = ui('Field');
+    var alertKey = {};
+    read.alerts.forEach(function (a) { alertKey[a.channel + '|' + a.cell.fromDay] = a.kind; });
+    function apply(pr) {
+      var w2 = world(), undo = [], bad = null;
+      pr.actions.forEach(function (a) { MC.catalog.inverse(w2, a, { origin: 'user' }).forEach(function (x) { undo.unshift(x); }); });
+      MC.store.batch(function () {
+        pr.actions.forEach(function (a) { if (bad) return; var r = dispatch(a.type, a.payload); if (!r.ok) bad = r.error; });
+        if (bad) undo.forEach(function (a) { dispatch(a.type, a.payload); });
+      });
+      if (bad) { setErr(bad); return; }
+      setErr(null); setDone({ headline: pr.headline, undo: undo });
+    }
+    function undoIt() {
+      var bad = null;
+      MC.store.batch(function () { done.undo.forEach(function (a) { var r = dispatch(a.type, a.payload); if (!r.ok && !bad) bad = r.error; }); });
+      if (bad) setErr(bad); else setDone({ undone: true });
+    }
+    var any = grid.channels.length > 0, pr = read.proposal;
+    return h`<section className="pl-section" aria-labelledby="pl-grid-h" id="pl-budget-grid">
+      <div className="pl-sec-head"><h2 className="pl-h2" id="pl-grid-h">Budget by channel and month</h2></div>
+      <p className="pl-sentence">${!any ? 'No campaign holds budget in ' + grid.quarter.label + ' yet.' : read.alerts.length ? read.alerts.length + (read.alerts.length === 1 ? ' channel is' : ' channels are') + ' off pace this month.' : 'Every channel is within its pacing limits this month.'}</p>
+      ${any ? h`<div className="k-scroll-x"><table className="pl-table pl-grid" id="pl-grid-table"><caption className="k-sr">Spent against planned budget by channel and month, with pacing and projected end of month</caption>
+        <thead><tr><th scope="col">Channel</th>${grid.quarter.months.map(function (m) { return h`<th scope="col" className="num" key=${m.label}>${m.name || m.label}</th>`; })}</tr></thead>
+        <tbody>${grid.channels.map(function (ch) {
+          return h`<tr key=${ch}><th scope="row">${MC.CH.LABEL[ch]}</th>${grid.cells[ch].map(function (c) {
+            var k = alertKey[ch + '|' + c.fromDay];
+            return h`<td key=${c.fromDay} className=${cx('num', c.cur && 'is-cur', k && 'is-' + k)}>
+              <span className="pl-cell-main">${c.future ? money(c.planned, true) + ' planned' : money(c.actual, true) + ' of ' + money(c.planned, true)}</span>
+              <span className="pl-cell-sub">${cellWord(c)}</span>
+              ${c.cur ? h`<span className="pl-cell-sub">Heading for ${money(c.projected, true)}</span>` : null}
+              ${k ? h`<span className="pl-cell-sub pl-cell-flag">${k === 'over' ? 'Spending too fast' : 'Spending too slowly'}</span>` : null}</td>`;
+          })}</tr>`;
+        })}</tbody></table></div>` : null}
+      ${read.lines.length ? h`<div className="pl-card" id="pl-pacing"><p className="pl-eyebrow">Pacing, explained by Planner</p>
+        ${read.lines.map(function (l, i) { return h`<p className="pl-sentence" key=${i}>${l}</p>`; })}
+        ${pr && !done ? h`<h3 className="pl-h3">${pr.headline}</h3><p className="pl-sentence">${pr.why}</p>
+          <div className="k-scroll-x"><table className="pl-table pl-diff" aria-label="What would change"><thead><tr><th scope="col">Campaign</th><th scope="col">Channel</th><th scope="col" className="num">Budget now</th><th scope="col" className="num">After</th></tr></thead>
+          <tbody>${pr.diff.map(function (d) { return h`<tr key=${d.campaignId + d.channel}><th scope="row">${d.campaign}</th><td>${MC.CH.LABEL[d.channel]}</td><td className="num">${money(d.before)}</td><td className="num">${money(d.after)} <span className="pl-muted">(${d.after > d.before ? '+' : '-'}${money(Math.abs(d.after - d.before))})</span></td></tr>`; })}</tbody></table></div>
+          <div className="pl-actions"><${Btn} kind="primary" id="pl-pace-apply" onClick=${function () { apply(pr); }}>Apply this move<//></div>` : null}
+        ${done ? h`<p className="pl-msg is-good" role="status">${done.undone ? 'Put back. The budgets are as they were.' : 'Done: ' + done.headline + '. '}${done.undone ? null : h`<button type="button" className="pl-link" id="pl-pace-undo" onClick=${undoIt}>Undo</button>`}</p>` : null}
+        ${err ? h`<p className="pl-msg is-crit" role="alert">${err}</p>` : null}</div>` : null}
+      <${ui('Details')} id="pl-alert-rules" summary=${'Alert rules (above ' + rules.over + '% or below ' + rules.under + '% of plan)'} open=${false}>
+        <p className="pl-muted">A channel raises an alert when its spend so far this month is past either limit, once at least $100 was due. Planner then explains why and may propose a move.</p>
+        <div className="pl-rules">
+          <${Field} id="pl-rule-over" label="Alert above, % of plan"><${NI} id="pl-rule-over" value=${rv.over} min=${101} max=${300} step=${5} suffix="%" onChange=${function (x) { setRv(Object.assign({}, rv, { over: x })); }} /><//>
+          <${Field} id="pl-rule-under" label="Alert below, % of plan"><${NI} id="pl-rule-under" value=${rv.under} min=${10} max=${99} step=${5} suffix="%" onChange=${function (x) { setRv(Object.assign({}, rv, { under: x })); }} /><//>
+          <${Btn} kind="secondary" size="sm" id="pl-rule-save" onClick=${function () { var r = dispatch('plan/setAlertRules', { over: Math.round(+rv.over), under: Math.round(+rv.under) }); setErr(r.ok ? null : r.error); }}>Save rules<//>
+        </div>
+        <p className="pl-muted">${P.state(w).alerts.over}% and ${P.state(w).alerts.under}% are saved.</p>
+      <//>
+    </section>`;
+  }
+
   /* ---------------- executive view ---------------- */
   function Executive(p) {
     var w = p.d.w, P = MC.plan, mon = P.monthly(w), BC = MC.charts && MC.charts.BarChart;
@@ -373,6 +500,8 @@
           : h`<p className="pl-muted">When you give the agents a goal, it shows up here with its budget.</p>`}
         ${finished.length ? h`<${ui('Details')} id="pl-finished" summary=${'Finished this quarter (' + finished.length + ')'} open=${false}><ol className="pl-goals">${finished.map(function (r) { return h`<${GoalRow} key=${r.id} row=${r} />`; })}</ol><//>` : null}
       </section>
+      <${Scenarios} d=${d} />
+      <${BudgetGrid} d=${d} />
       <${Calendar} d=${d} />
       <${Executive} d=${d} />
     </section>`;
