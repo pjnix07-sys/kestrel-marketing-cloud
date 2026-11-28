@@ -24,10 +24,12 @@
 
   /* ---------------- team personas and roles (a synthetic team; proves the governance model) ---------------- */
   var PERSONAS = [
-    { id: 'admin', name: 'Dana Whitfield', role: 'Admin', perms: ['approve', 'copy', 'legal', 'schedule', 'check', 'submit', 'settings'] },
+    { id: 'admin', name: 'Dana Whitfield', role: 'Admin', perms: ['approve', 'copy', 'review', 'legal', 'schedule', 'check', 'submit', 'settings'] },
     { id: 'manager', name: 'Marcus Oyelaran', role: 'Campaign manager', perms: ['approve', 'schedule', 'check', 'submit'] },
     { id: 'content', name: 'Priya Raman', role: 'Content lead', perms: ['copy', 'check', 'submit'] },
-    { id: 'legal', name: 'Elena Castellanos', role: 'Legal and brand approver', perms: ['approve', 'copy', 'legal', 'check', 'submit'] },
+    { id: 'legal', name: 'Elena Castellanos', role: 'Legal and brand approver', perms: ['approve', 'copy', 'review', 'legal', 'check', 'submit'] },
+    // Phase 5 lane K: a reviewer approves or returns content ('review') but does not write it ('copy').
+    { id: 'reviewer', name: 'Jun Okafor', role: 'Reviewer', perms: ['review', 'check', 'submit'] },
     { id: 'analyst', name: 'Theo Lindqvist', role: 'Analyst', perms: [] }
   ];
   C.PERSONAS = PERSONAS;
@@ -128,8 +130,10 @@
     var err = def.validate ? def.validate(world, p, ctx) : null;
     if (err) return { ok: false, error: err };
     var inv = def.inverse ? (def.inverse(world, p, ctx) || []) : [];
+    var htok = MC.history ? MC.history.begin(world, action, ctx) : null;   // version history (js/core/history.js)
     var res = def.reduce(world, p, ctx);
     if (typeof res === 'string') return { ok: false, error: res };
+    if (htok) MC.history.end(world, htok, ctx, substitute(inv, ctx.created));
     return { ok: true, created: ctx.created.slice(), inverse: substitute(inv, ctx.created), info: ctx.info };
   };
 
@@ -1692,10 +1696,16 @@
         if (!x) return 'That ' + label + ' no longer exists.';
         if (REVIEWS.indexOf(p.review) < 0) return 'Unknown review state.';
         if (x.retired || x.archived) return 'Retired ' + label + 's can’t be reviewed.';
-        if (x.review === p.review) return 'This ' + label + ' is already ' + p.review.replace('_', ' ') + '.';
+        // An approval belongs to one version (approvedVer): after an edit it no longer counts and can be given again (Phase 5 lane K).
+        if (x.review === p.review && !(p.review === 'approved' && x.approvedVer !== undefined && x.approvedVer < x.ver)) return 'This ' + label + ' is already ' + p.review.replace('_', ' ') + '.';
         var e;
-        if (p.review === 'approved' || p.review === 'changes') { e = roleErr(ctx, 'copy', 'approve or return content'); if (e) return e; }
-        else { e = roleErr(ctx, 'submit', 'change review state'); if (e) return e; }
+        if (p.review === 'approved' || p.review === 'changes') {
+          // Reviewers and anyone who can write copy may approve or return content (Phase 5 lane K); claims go through Legal.
+          if (ctx.user && ctx.by && !C.can(ctx.by, 'copy') && !C.can(ctx.by, 'review')) { e = roleErr(ctx, 'review', 'approve or return content'); if (e) return e; }
+          if (p.review === 'approved' && ctx.user && ctx.by && !C.can(ctx.by, 'legal') && MC.history && MC.history.legalFlags(world, ent, x).length) {
+            return 'This has a claim nobody has approved. It needs the Legal and brand approver.';
+          }
+        } else { e = roleErr(ctx, 'submit', 'change review state'); if (e) return e; }
         if (p.note !== undefined && p.note !== null && typeof p.note !== 'string') return 'The note must be text.';
         if (type === 'message/setReview' && p.review === 'approved') {
           var ids = KC().blockIdsOf(x);
@@ -1708,7 +1718,7 @@
         return null;
       },
       reduce: function (world, p, ctx) {
-        var x = getter(world, p.id), nx = touch(x, ctx, { review: p.review }, false);
+        var x = getter(world, p.id), nx = touch(x, ctx, p.review === 'approved' ? { review: p.review, approvedVer: x.ver } : { review: p.review }, false);
         nx.history = (x.history || []).concat([{ ver: x.ver, kind: 'review', review: p.review, by: ctx.by || 'user', tick: ctx.tick, note: cleanNote(p.note) }]).slice(-30);
         putContent(world, ent === 'block' ? 'blocks' : 'messages', nx);
       },
@@ -3360,5 +3370,217 @@
     C.UNDO_TABLE['offer/setSettings'] = ['setting', 'restores the previous margin guardrail'];
     C.UNDO_TABLE['offer/decline'] = ['setting', 'reopens the suggestion'];
     C.UNDO_TABLE['campaign/setOffer'] = ['setting', 'restores the previous offer'];
+  }
+
+  /* ================= brand book (Phase 5, lane J): voice, preferred words, approved claims, required wording =================
+     One slice, world.brandBook (read with MC.brand.get, which supplies the defaults); the approved claims that have not expired
+     are mirrored into guardrails.brand.claims because MC.copy.check reads them there. Banned words stay a guardrail. */
+  function roleErr(ctx, perm, what) { return C.can && ctx.user && !C.can(ctx.by, perm) ? 'Your role can’t ' + what + '.' : null; }
+  C.define('brand/update', {
+    by: ['user'],
+    label: 'Update brand book',
+    entity: function () { return { kind: 'brand', id: 'brand' }; },
+    validate: function (world, p, ctx) {
+      var e = MC.brand.patchError(p && p.patch); if (e) return e;
+      var k = Object.keys(p.patch);
+      if (k.indexOf('claims') >= 0 || k.indexOf('disclaimers') >= 0) { e = roleErr(ctx, 'legal', 'change approved claims or required wording'); if (e) return e; }
+      return roleErr(ctx, 'copy', 'change the brand book');
+    },
+    reduce: function (world, p, ctx) {
+      var cur = world.brandBook || {}, nb = assign({}, cur), d = U().clone(p.patch);
+      Object.keys(d).forEach(function (k) { nb[k] = d[k]; });
+      nb.ver = (cur.ver || 0) + 1; nb.updatedBy = ctx.origin; nb.updatedTick = ctx.tick;
+      if (d.confirmed === true) { nb.confirmedBy = ctx.origin; nb.confirmedTick = ctx.tick; }
+      world.brandBook = nb;
+      // The copy checks read approved claims from the guardrails, so the live (not expired) ones go there.
+      if (d.claims) {
+        var live = d.claims.filter(function (c) { return MC.brand.claimState(c, world).state !== 'expired'; }).map(function (c) {
+          var o = { id: c.id, text: c.text, source: c.source || '' }; if (c.match) o.match = c.match.slice(); return o;
+        });
+        var g = world.guardrails || {};
+        world.guardrails = assign({}, g, { brand: assign({}, g.brand, { claims: live }) });
+      }
+    },
+    inverse: function (world, p) {
+      var cur = MC.brand.get(world), prior = {};
+      Object.keys(p.patch).forEach(function (k) { prior[k] = k === 'confirmed' ? !!cur.confirmed : U().clone(cur[k]); });
+      return [{ type: 'brand/update', payload: { patch: prior } }];
+    },
+    describe: function (world, p) {
+      var k = Object.keys(p.patch);
+      if (p.patch.confirmed === true) return 'You confirmed how your brand sounds';
+      if (k.length === 1) return 'You updated the brand book (' + ({ voiceNote: 'voice', pillars: 'voice pillars', pairs: 'do and don’t examples', preferred: 'preferred words', claims: 'approved claims', disclaimers: 'required wording', confirmed: 'review' }[k[0]] || k[0]) + ')';
+      return 'You updated the brand book';
+    }
+  });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['brand/update'] = ['setting', 'restores the previous brand book'];
+
+  /* ================= content studio (Phase 5b): designs and saved sections =================
+     world.content.designs and world.content.modules ({byId, order}); documents are described in js/studio/model.js (MC.studio.model).
+     studio/save {design, restoreId?} | studio/attach {id, to:{kind:'message'|'page', id, channel?}} | studio/remove {id, removed?}
+     studio/moduleSave {module:{name, node, brandLocked?}} | studio/moduleUpdate {id, node} (swaps every copy in every design) | studio/moduleRemove {id}
+     studio/review {id, prompt, accepted[], rejected[]} (the agent edits a person accepted or rejected, kept on the design). */
+  function SM() { return MC.studio && MC.studio.model; }
+  function dslice(world, k) { var c = cslice(world); return c[k] || { byId: {}, order: [] }; }
+  function dput(world, k, ent) {
+    var c = cslice(world), s = dslice(world, k), byId = assign({}, s.byId), o = {};
+    byId[ent.id] = ent; o[k] = { byId: byId, order: s.order.indexOf(ent.id) < 0 ? s.order.concat([ent.id]) : s.order };
+    world.content = assign({}, c, o);
+  }
+  function dname(world, id) { var d = dslice(world, 'designs').byId[id]; return d ? (d.name || SM().KIND_LABEL[d.kind]) : id; }
+  function dErr(world, id) { var d = dslice(world, 'designs').byId[id]; return d ? null : 'That design no longer exists.'; }
+  function cleanDesign(doc) { return SM() ? SM().fromJSON(doc) : null; }
+  C.define('studio/save', {
+    by: ['user'], label: 'Save design',
+    entity: function (p, created) { return { kind: 'design', id: (p && p.design && p.design.id) || (created && created[0]) || 'design' }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs'); if (e) return e;
+      if (!SM()) return 'The studio is not loaded.';
+      if (!isObj(p) || !isObj(p.design)) return 'Missing design.';
+      var d = cleanDesign(p.design); if (!d) return 'This is not a design.';
+      var bad = SM().validate(d).filter(function (i) { return i.level === 'error'; })[0];
+      if (bad) return bad.text;
+      if (p.restoreId !== undefined) return typeof p.restoreId === 'string' && !dslice(world, 'designs').byId[p.restoreId] ? null : 'That design already exists.';
+      if (d.id && !dslice(world, 'designs').byId[d.id]) return 'That design no longer exists.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var d = cleanDesign(p.design), restore = typeof p.restoreId === 'string', cur = d.id && dslice(world, 'designs').byId[d.id];
+      if (restore) { ctx.created.push(p.restoreId); dput(world, 'designs', assign({}, d, { id: p.restoreId })); return; }
+      var id = cur ? cur.id : 'ds-' + nextSeq(world);
+      if (!cur) ctx.created.push(id);
+      dput(world, 'designs', assign({}, d, { id: id, version: (cur ? cur.version : 0) + 1, attached: cur ? cur.attached : undefined, agentLog: cur ? cur.agentLog : undefined, savedTick: ctx.tick, savedBy: actorOf(ctx) }));
+    },
+    inverse: function (world, p) {
+      var cur = p.design && p.design.id && dslice(world, 'designs').byId[p.design.id];
+      return cur ? [{ type: 'studio/save', payload: { design: U().clone(cur) } }] : [{ type: 'studio/remove', payload: { id: '$created:0' } }];
+    },
+    describe: function (world, p) { return 'You saved the design “' + ((p.design && p.design.name) || 'Untitled') + '”'; }
+  });
+  C.define('studio/attach', {
+    by: ['user'], label: 'Attach design',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); if (e) return e;
+      var t = p.to;
+      if (t === null) return null;
+      if (!isObj(t) || ['message', 'page'].indexOf(t.kind) < 0 || typeof t.id !== 'string') return 'Pick a message or a landing page.';
+      if (t.kind === 'message' && !cmsg(world, t.id)) return 'That message no longer exists.';
+      if (t.kind === 'page' && !pg(world, t.id)) return 'That page no longer exists.';
+      return null;
+    },
+    reduce: function (world, p) {
+      var d = dslice(world, 'designs').byId[p.id], n = assign({}, d);
+      if (p.to === null) delete n.attached; else n.attached = { kind: p.to.kind, id: p.to.id, channel: p.to.channel || null };
+      dput(world, 'designs', n);
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return [{ type: 'studio/attach', payload: { id: p.id, to: (d && d.attached) || null } }]; },
+    describe: function (world, p) { return p.to ? 'You attached the design “' + dname(world, p.id) + '”' : 'You detached the design “' + dname(world, p.id) + '”'; }
+  });
+  C.define('studio/remove', {
+    by: ['user'], label: 'Remove design',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) { return roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); },
+    reduce: function (world, p) {
+      var s = dslice(world, 'designs'), byId = assign({}, s.byId); delete byId[p.id];
+      world.content = assign({}, cslice(world), { designs: { byId: byId, order: s.order.filter(function (x) { return x !== p.id; }) } });
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return d ? [{ type: 'studio/save', payload: { design: U().clone(d), restoreId: p.id } }] : []; },
+    describe: function (world, p) { return 'You removed the design “' + dname(world, p.id) + '”'; }
+  });
+  function modErr(node) { if (!isObj(node) || !SM() || !SM().TYPES[node.type]) return 'Pick a section to save.'; return null; }
+  C.define('studio/moduleSave', {
+    by: ['user'], label: 'Save section',
+    entity: function (p, created) { return { kind: 'module', id: (created && created[0]) || 'module' }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'save sections'); if (e) return e;
+      if (!isObj(p) || !isObj(p.module)) return 'Missing section.';
+      if (!p.module.name || typeof p.module.name !== 'string' || !p.module.name.trim()) return 'Give the section a name.';
+      if (p.module.brandLocked) { e = roleErr(ctx, 'legal', 'lock a section to the brand'); if (e) return e; }
+      return modErr(p.module.node);
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'md-' + nextSeq(world); ctx.created.push(id);
+      dput(world, 'modules', { id: id, name: p.module.name.trim().slice(0, 60), node: U().clone(p.module.node), brandLocked: !!p.module.brandLocked, ver: 1, createdTick: ctx.tick, author: actorOf(ctx) });
+    },
+    inverse: function () { return [{ type: 'studio/moduleRemove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You saved the section “' + ((p.module && p.module.name) || '') + '”'; }
+  });
+  function swapModule(node, mod) {
+    if (!isObj(node)) return node;
+    if (node.module === mod.id) {
+      var fresh = U().clone(mod.node); fresh.id = node.id; fresh.module = mod.id; fresh.moduleVer = mod.ver; if (mod.brandLocked) fresh.lock = 'brand';
+      var n = { seq: 0 };   // keep inner ids stable: they are renumbered by position under this node's id
+      (function rename(x, pre) { (x.children || []).forEach(function (c, i) { c.id = pre + '.' + i; rename(c, c.id); }); })(fresh, node.id);
+      return fresh;
+    }
+    if (!node.children) return node;
+    return assign({}, node, { children: node.children.map(function (c) { return swapModule(c, mod); }) });
+  }
+  C.define('studio/moduleUpdate', {
+    by: ['user'], label: 'Update saved section',
+    entity: function (p) { return { kind: 'module', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var m = dslice(world, 'modules').byId[p && p.id];
+      if (!m) return 'That saved section no longer exists.';
+      if (m.brandLocked) { var e = roleErr(ctx, 'legal', 'edit a section locked to the brand'); if (e) return e; }
+      return roleErr(ctx, 'copy', 'save sections') || modErr(p.node);
+    },
+    reduce: function (world, p, ctx) {
+      var m = dslice(world, 'modules').byId[p.id], nm = assign({}, m, { node: U().clone(p.node), ver: m.ver + 1, updatedTick: ctx.tick });
+      if (p.name) nm.name = String(p.name).trim().slice(0, 60) || m.name;
+      dput(world, 'modules', nm);
+      var ds = dslice(world, 'designs');
+      ds.order.forEach(function (id) {
+        var d = ds.byId[id], root = swapModule(d.root, nm);
+        if (root !== d.root) dput(world, 'designs', assign({}, d, { root: root, version: d.version + 1 }));
+      });
+    },
+    inverse: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return m ? [{ type: 'studio/moduleUpdate', payload: { id: p.id, node: U().clone(m.node), name: m.name } }] : []; },
+    describe: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return 'You updated the saved section “' + (m ? m.name : p.id) + '” everywhere it is used'; }
+  });
+  C.define('studio/moduleRemove', {
+    by: ['user'], label: 'Remove saved section',
+    entity: function (p) { return { kind: 'module', id: p && p.id }; },
+    validate: function (world, p, ctx) { return dslice(world, 'modules').byId[p && p.id] ? roleErr(ctx, 'copy', 'save sections') : 'That saved section no longer exists.'; },
+    reduce: function (world, p) {
+      var s = dslice(world, 'modules'), byId = assign({}, s.byId); delete byId[p.id];
+      world.content = assign({}, cslice(world), { modules: { byId: byId, order: s.order.filter(function (x) { return x !== p.id; }) } });
+    },
+    inverse: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return m ? [{ type: 'studio/moduleSave', payload: { module: { name: m.name, node: U().clone(m.node), brandLocked: m.brandLocked } } }] : []; },
+    describe: function () { return 'You removed a saved section'; }
+  });
+  C.define('studio/review', {
+    by: ['user'], label: 'Review agent edit',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); if (e) return e;
+      if (typeof p.prompt !== 'string' || !Array.isArray(p.accepted) || !Array.isArray(p.rejected)) return 'Missing review.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var d = dslice(world, 'designs').byId[p.id], log = (d.agentLog || []).concat([{ tick: ctx.tick, prompt: p.prompt.slice(0, 200), accepted: p.accepted.slice(0, 30).map(String), rejected: p.rejected.slice(0, 30).map(String), source: p.source === 'claude' ? 'claude' : 'rules' }]);
+      dput(world, 'designs', assign({}, d, { agentLog: log.slice(-20) }));
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return [{ type: 'studio/setLog', payload: { id: p.id, log: U().clone((d && d.agentLog) || []) } }]; },
+    describe: function (world, p) { return 'You reviewed an agent edit on “' + dname(world, p.id) + '” (' + p.accepted.length + ' accepted, ' + p.rejected.length + ' rejected)'; }
+  });
+  C.define('studio/setLog', {
+    by: ['user'], label: 'Restore agent edit log',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p) { return dErr(world, p && p.id) || (Array.isArray(p.log) ? null : 'Missing log.'); },
+    reduce: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; dput(world, 'designs', assign({}, d, { agentLog: p.log })); },
+    inverse: function () { return []; },
+    describe: function () { return 'You undid an agent edit review'; }
+  });
+  if (C.UNDO_TABLE) {
+    C.UNDO_TABLE['studio/save'] = ['content', 'restores the previous design'];
+    C.UNDO_TABLE['studio/attach'] = ['setting', 'restores the previous attachment'];
+    C.UNDO_TABLE['studio/remove'] = ['content', 'brings the design back'];
+    C.UNDO_TABLE['studio/moduleSave'] = ['create', 'removes the saved section'];
+    C.UNDO_TABLE['studio/moduleUpdate'] = ['content', 'restores the section in every design'];
+    C.UNDO_TABLE['studio/moduleRemove'] = ['content', 'brings the saved section back'];
+    C.UNDO_TABLE['studio/review'] = ['setting', 'removes the review note'];
+    C.UNDO_TABLE['studio/setLog'] = ['setting', 'restores the note'];
   }
 })();

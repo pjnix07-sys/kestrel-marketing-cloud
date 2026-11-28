@@ -167,6 +167,83 @@ Same rules: agent-first (agents check and propose, you decide), Simple by defaul
 
 **Phase 7 (new): usability and collaboration** — D13 to D18, after Phase 6.
 
+## Full depth everywhere (Nov 28, user direction: "content editing should work like an actual design and editing tool including
+## script, html, css editing; reporting should allow a marketer to create a custom report and dashboard, etc.")
+Every area gets the depth a specialist expects from a dedicated tool, while staying agent-first (agents can do any of it from a
+sentence and propose; you can always take the controls) and Simple by default (the power tools open on demand).
+
+Decisions taken (tensions surfaced to the user):
+- **Script in email is not possible** (email clients strip JavaScript). Email gets visual + HTML/CSS editing with email-safe
+  linting (inlining, table layouts where needed, client support warnings). **HTML/CSS/JS** editing applies to landing pages,
+  web banners and in-app content, and user code always runs **sandboxed**: in the editor inside a sandboxed iframe without
+  same-origin access; when published, served with `Content-Security-Policy: sandbox allow-scripts …` so it can never reach the
+  app, the API or other workspaces.
+- **Dashboards vs the "no KPI-tile walls" rule:** user-built dashboards are allowed; tiles follow the dataviz skill (charts with
+  context; a single-number tile always carries its comparison and trend). The app's own pages stay free of tile walls.
+
+| # | Area | Full depth | Phase |
+|---|---|---|---|
+| F1 | **Content studio** | A real design tool for email, landing pages, web and in-app: drag-and-drop canvas (sections, columns, blocks), layers panel, spacing/typography/colour controls bound to brand tokens, per-device overrides (desktop/tablet/phone), undo/redo, saved sections and modules, image tools (crop, resize, focal point), accessibility lint; **code mode** with an HTML/CSS (and JS for web) editor with syntax highlighting, live preview, import HTML, email-safe lint and CSS inlining; switch between visual and code without losing work; device preview and preview check built in; agents edit on request ("make the hero shorter, move the offer up") as a reviewable diff | 5b |
+| F2 | **Custom reports** | Report builder: pick metrics and dimensions (campaign, goal, channel, audience, angle, offer, program, day/week/month), filters, date range and compare period, chart type (chosen by the dataviz form heuristic, overridable), table view; save, schedule (email digest), export CSV/PDF, share link; "Build me a report on…" from a sentence by Insight Analyst | 6 |
+| F3 | **Custom dashboards** | Arrange saved reports and charts in a grid; per-dashboard filters (date, goal, channel); refresh live; share and schedule; templates (CMO weekly, channel manager, lifecycle) | 6 |
+| F4 | **Audience query editor** | Besides the plain builder: an advanced query view (readable expression language over attributes, events and orders with time windows), validation, live counts, reusable snippets | 7 |
+| F5 | **Journey canvas** | Free-form canvas editing (drag steps, connect branches, zoom/pan, minimap), comments on steps, copy/paste between journeys | 7 |
+| F6 | **Custom agents and rules** | Write your own agent instructions and rules (brand do's, approval thresholds, schedules) per agent; test them on past data before turning on | 7 |
+| F7 | **Automation and developer tools** | Webhooks out (events to your systems), inbound API with tokens, custom event and attribute definitions (data model editor), an activity/API log | 7 |
+
+### Full depth, area by area (applies to the whole app; F1–F7 above were examples)
+Benchmark for each area: what a specialist would expect from the best dedicated tool for that job. Agent-first and Simple by
+default still hold: the agent can do it from a sentence and proposes; the full controls are one step away.
+
+| # | Area | Full depth to add | Phase |
+|---|---|---|---|
+| F8 | **Home** | Personal home you can arrange (pin goals, reports, approvals, programs); "since you were last here" digest; per-role default layouts (CMO, channel manager, lifecycle, content) | 7 |
+| F9 | **Goals** | Goal templates; sub-goals and milestones; dependencies between goals; goal-level experiments and holdouts; full plan editing (add/remove/reorder steps, reassign agents); goal history and post-mortem report | 6–7 |
+| F10 | **Plan** | Multiple scenarios side by side; budget by channel × month grid; fiscal-year views; import/export of plans; approvals of plan changes by role | 6 |
+| F11 | **Approvals** | Filters, sort and saved views; delegation and out-of-office; SLA timers per role (informational, no countdown pressure); approval rules editor (who approves what above which thresholds); audit trail per decision | 7 |
+| F12 | **Campaigns** | Bulk edit; cloning with mapping; campaign templates and naming conventions; multi-language variants; per-channel scheduling (send-time per channel, throttling, batching); seed lists; A/B/n and multivariate set-up; holdout per campaign; ROI calculator; deep calendar (week/month/quarter, swimlanes by channel/goal) | 5b–7 |
+| F13 | **Journeys and programs** | Canvas (F5); version history with live-version diff; A/B test at any step; goal and exit events; frequency rules per program; re-entry analytics; simulation over a historical window ("what would have happened last month") | 7 |
+| F14 | **Offers** | Code pools import/export; stacking rules; per-channel exclusivity; budget caps on discount spend; redemption fraud signals (shared code abuse); offer calendar | 7 |
+| F15 | **Audiences** | Query editor (F4); lookalikes from a seed audience; predictive audiences (likely to buy/churn in N days) with thresholds; audience sync to ad platforms (when connected); size over time; composition charts (region, value, channel reachability, consent); export with field picker; audience comparison | 6–7 |
+| F16 | **Customer view** | Full event stream with search; per-message exact version received; merge/split identities; manual consent edits with proof; notes; GDPR export/erase from the profile | 6–7 |
+| F17 | **Content** | Studio (F1); content calendar by channel; content sets and campaigns' content kits; dynamic product feeds and recommendations blocks; snippet library; rich text with tables, lists, emoji policy per brand (off by default); global find & replace across blocks with preview | 5b–7 |
+| F18 | **Brand** | Multiple brands/sub-brands per workspace; tone presets per audience; claims evidence uploads; legal approval records; brand compliance report over time | 7 |
+| F19 | **Assets** | Folders and collections; usage map (where each image is used); bulk upload and tagging; version replace that updates every use; rights alerts | 7 |
+| F20 | **Results** | Report builder (F2), dashboards (F3); attribution model comparison side by side; cohort and retention builder; funnel builder from events; anomaly rules and alerts; experiment library with power calculator; drill-down to people (D11); data freshness and lineage per number | 6 |
+| F21 | **Agents** | Custom instructions and rules (F6); per-agent performance and cost reports; replay a decision with today's rules; sandbox mode (agent proposes only, scored against what happened); schedules and quiet periods per agent; Claude model choice per agent and spend cap | 7 |
+| F22 | **Settings and admin** | SSO/SAML-ready people model, custom roles with permission matrix, IP allowlist (server), data retention policies, workspace export/import, audit log export and webhook stream, multiple workspaces management, billing and usage limits | 7 |
+| F23 | **Connections and data** | Field mapping editor per connector; sync schedules; backfill; error queue with retry; webhook inspector (last payloads); custom events/attributes (F7); CSV import templates and saved mappings | 6–7 |
+| F24 | **Search and navigation** | Command actions (D13); recent items; favourites; deep links to any state (filters, tabs, selections); keyboard navigation everywhere | 7 |
+| F25 | **Help** | Contextual help per screen, glossary (D16), guided walkthroughs per role, "ask the agent how to…" | 7 |
+| F26 | **Mobile** | Full approvals, goal status, steering and previews on phone; push notifications for decisions (when installed as an app) | 7 |
+
+Build order: Phase 5 (base content lanes, running) → **Phase 5b: content studio (F1)** → Phase 6 measurement with **F2/F3** → Phase 7
+usability, collaboration and power tools (D13–D18, F4–F7).
+
+## Research-backed requirements (Nov 28)
+Five research reports set the bar for each area (docs/research/*.md) and the cross-app UX standard (docs/UX-STANDARD.md).
+Every phase spec from here on lists the "must" requirements from the matching report and its acceptance checks. The most
+important, by phase:
+- **Phase 5 / 5b (content):** inline lint with one-click fixes; agent edits as block-level diffs accepted per change; brand score
+  always with line reasons and a rewrite; where-used for modules and assets with update-all or detach; approvals anchored to a
+  version with block comments and "changed since you looked"; fallbacks required for every merge field; visual/code round-trip
+  never loses work.
+- **Phase 6 (measurement):** one governed metric dictionary used by reports, dashboards, agents and natural-language answers;
+  report builder with live preview and a plain-sentence title; "build me a report" shows its reading as editable chips;
+  drill any point to people and save as audience; experiments with a plain power calculator, SRM check and no winner when
+  under-powered; as-of time and lineage on every number; attribution models side by side with the spread as the headline;
+  digests that skip unchanged weeks.
+- **Phase 6–7 (lifecycle and audiences):** one entry panel per program; one cap-and-priority model with visible "skipped (cap)"
+  events; journey publish guard; audience builder with live count, sample people and a round-trip query view; consent ledger
+  and preference centre with one-click unsubscribe; deliverability health page; predictive/lookalike audiences shown honestly;
+  sync log.
+- **Phase 6–7 (campaigns and planning):** unified calendar with an undated planned lane; channel × month budget grid with pacing
+  and agent-explained reallocation; plain-language offer builder with stacking and caps; controlled UTM vocabulary with a link
+  audit; generated launch checklist with waive-with-reason; anchored comments; notification inbox with done/snooze.
+- **Phase 7 (platform):** decision-card standard everywhere; per-action autonomy dial; undo-first for low-risk work; escalate
+  instead of guess; policy matrix with "can they?" preview; audit log naming agents with diffs; connection health and schema
+  drift handling; palette that runs actions; WCAG 2.2 AA gate and two-tap phone approvals; scoped API keys and a webhook log.
+
 ## How we will build it
 Same harness as before: the lead prototypes each new surface on real state and looks at it first; Sonnet workers
 build lanes with strict file ownership; every phase ends with e2e, smoke (identical twice), missions, metrics,
@@ -180,8 +257,9 @@ content, affinity, agent-eval and a live check with screenshots.
 | 3 Lifecycle | programs + coverage map · journey editor · caps/quiet hours/segmentation | L |
 | 4 Plan and campaigns | Plan + budget allocation · offers/codes · landing pages/links/channels · readiness/forecast/rollout/review · device previews · D1–D6 (4b) | L |
 | 5 Content | create + assets · brand book + scoring · review workflow + versions · templates/personalisation/locales · D7–D10 | L |
-| 6 Measurement | experiments · reports + CMO brief · why-did-this-move + cohorts + data health · D11–D12 | L |
-| 7 Usability and collaboration | command palette actions + shortcuts · bulk actions · comments · checklist, glossary, notifications, accessibility | M |
+| 5b Content studio | canvas + layers + tokens · code mode (HTML/CSS/JS, sandboxed) · email-safe lint/inlining · agent edits as diffs | L |
+| 6 Measurement | experiments · report builder + dashboards (F2–F3) + CMO brief · why-did-this-move + cohorts + data health · D11–D12 | L |
+| 7 Usability, collaboration, power tools | command actions + shortcuts · bulk · comments · checklist, glossary, notifications, accessibility · query editor, journey canvas, custom agents, webhooks/API/data model (F4–F7) | L |
 
 Every new world object (offer, program, event, connection, consent record, experiment, report) is a logged catalog
 action with deterministic replay, read through `MC.metrics`/selectors, and visible through `MC.ui.Xref` links.

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Preview sandbox</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src https: data:; font-src https: data:; media-src https: data:; connect-src https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<!-- Content Studio preview sandbox (js/studio/sandbox.js). The app loads this page in an iframe with sandbox="allow-scripts" and
+     never allow-same-origin, so the page has an opaque origin: it cannot read the app's storage, cookies, DOM or API. The only
+     thing it does is wait for the app to post the design to draw, once, and write it into itself. -->
+</head><body><script>
+(function () {
+  var done = false, timer = null;
+  function ping() { if (!done) { try { parent.postMessage({ mcSandbox: 'ready' }, '*'); } catch (e) {} } }
+  window.addEventListener('message', function (e) {
+    if (done || e.source !== parent || !e.data || e.data.mcSandbox !== 'render' || typeof e.data.html !== 'string') return;
+    done = true; clearInterval(timer);
+    document.open(); document.write(e.data.html); document.close();
+    function size() { try { parent.postMessage({ mcSandbox: 'size', h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0) }, '*'); } catch (x) {} }
+    setTimeout(function () { try { parent.postMessage({ mcSandbox: 'drawn' }, '*'); } catch (x) {} size(); }, 0);
+    window.addEventListener('load', size); setTimeout(size, 400);
+  });
+  ping(); timer = setInterval(ping, 150); setTimeout(function () { clearInterval(timer); }, 8000);
+})();
+</script></body></html>

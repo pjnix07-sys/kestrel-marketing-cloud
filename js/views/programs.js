@@ -131,8 +131,12 @@
       ${msg ? h`<p className=${cx('pg-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
       ${/* Phase 4b lane G (D4): test a person against this program's journey */ MC.ui.JourneyTest ? h`<${MC.ui.Details} id=${'pg-test-' + c.id} summary="Test a person: walk someone through this program">
         <${MC.ui.JourneyTest} campaign=${c} id=${'pg-test-body-' + c.id} /><//>` : null}
+      ${/* Phase 5 lane K (D8): who changed this program or its journey, with restore */ ''}
+      <${HistoryMount} id=${c.id} />
     </div>`;
   }
+
+  function HistoryMount(p) { return MC.views.History ? h`<${MC.views.History} kind="campaign" id=${p.id} label="Version history" />` : null; }
 
   function ProgramRow(p) {
     var c = p.c, PR = MC.programs, w = world(), st = PR.stats(w, c), dsc = PR.describe(c.program), open = R().useState(!!p.open), isOpen = open[0], setOpen = open[1];

@@ -900,6 +900,7 @@
     makeSegments(w);
     makeCampaigns(w, st.seed);
     makeContent(w);
+    if (MC.history && MC.history.seedReviews) MC.history.seedReviews(w);   // lane K: a few real reviews in the history
   }
   function phaseHistory(st) {
     makeHistory(st.world, st.seed);
@@ -1181,6 +1182,8 @@
     w.real = { outbox: [], refs: {}, seen: {}, sentTotals: {}, nextOb: 0, asOf: asOf ? Date.parse(asOf) || 0 : 0 };
     // A connected workspace starts with the recommended daily caps and quiet hours in each person's own time zone.
     if (MC.guardrails && MC.guardrails.CAPS_RECOMMENDED) w.guardrails = Object.assign({}, w.guardrails, { caps: Object.assign({}, MC.guardrails.CAPS_RECOMMENDED) });
+    // Phase 5 lane J: a real workspace starts with no approved claims (the sample's belong to the sample); the brand book adds them.
+    w.guardrails = Object.assign({}, w.guardrails, { brand: Object.assign({}, w.guardrails.brand, { claims: [] }) });
     MC.util.bump(w, 'profiles', 'metrics', 'enroll', 'segCounts');
     return w;
   };

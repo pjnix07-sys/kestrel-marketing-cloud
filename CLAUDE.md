@@ -24,6 +24,8 @@ docs/DESIGN-DIRECTION.md (visual language). Charts follow the dataviz skill (val
     icons, emoji, KPI-tile walls. Navigation is the minimal icon rail (names on hover/focus; bottom bar on phones), per
     the user's Nov 28 direction; no labelled sidebar of objects, no top bar.
 11. Dead simple first: one plain sentence and one primary action per page; advanced material in MC.ui.Details.
+12. Meet docs/UX-STANDARD.md (15 rules with acceptance checks) and build each area to the best-in-breed requirements in
+    docs/research/*.md: full depth like a dedicated tool, easy by default.
 
 ## Engineering
 Static, no build: classic-script IIFEs on window.MC, React 18 + htm from vendor/, asset URLs carry ?v=MC.BUILD (bump

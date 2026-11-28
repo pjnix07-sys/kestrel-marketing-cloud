@@ -179,12 +179,14 @@ function suite(MC, w, label) {
 
   /* ---- (g) asks: one count ---- */
   const ak = M.asks(w);
-  eq(L('asks count'), ak.count, ak.missionAsks.length + ak.proposals.length);
+  eq(L('asks count'), ak.count, ak.missionAsks.length + ak.proposals.length + ak.reviews);   // content waiting for review is in the same queue (Phase 5 lane K)
   eq(L('openProposals selector'), S.openProposals(w).length, ak.proposals.length); eq(L('missionAsks selector'), S.missionAsks(w).length, ak.missionAsks.length);
   check(L('every counted proposal is pending and not superseded'), ak.proposals.every(p => p.status === 'pending' && !p.supersededBy));
   check(L('every counted ask is open on a live mission'), ak.missionAsks.every(a => a.ask.status === 'open' && w.missions.byId[a.missionId].status !== 'done' && w.missions.byId[a.missionId].status !== 'stopped'));
   let ind = 0; (w.proposals.open || []).forEach(id => { const p = w.proposals.byId[id]; if (p && p.status === 'pending' && !p.supersededBy) ind++; });
   Object.values(w.missions.byId).forEach(m => { if (m.status !== 'done' && m.status !== 'stopped') (m.asks || []).forEach(a => { if (a.status === 'open') ind++; }); });
+  Object.values((w.content && w.content.messages && w.content.messages.byId) || {}).forEach(m => { if (m.review === 'in_review' || (m.review === 'approved' && m.approvedVer !== undefined && m.approvedVer < m.ver)) ind++; });
+  Object.values((w.content && w.content.blocks && w.content.blocks.byId) || {}).forEach(b => { if (b.review === 'in_review') ind++; });
   eq(L('independent count of asks'), ak.count, ind);
   eq(L('byMission adds up'), Object.keys(ak.byMission).reduce((a, k) => a + ak.byMission[k], 0), ak.missionAsks.length + ak.proposals.filter(p => p.missionId).length);
 

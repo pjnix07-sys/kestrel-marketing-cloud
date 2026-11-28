@@ -163,6 +163,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
   // ---- public landing pages (Phase 4 lane C): no token; GET /p/:ws/:slug renders a published page with a strict CSP
   require('./pages').mount(app, { pool });
+  // ---- image assets (Phase 5 lane I): public GET /a/:ws/:id (see server/src/assets.js); uploads are in the token scope below
+  require('./assets').mountPublic(app, { pool });
 
   // ---- authenticated scope
   await app.register(async (api) => {
@@ -463,7 +465,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       const c = conns.find(x => { const p = connectors.get(x.provider); return p && p.sendTest && (!b.channel || !p.channels || p.channels.includes(channel)); });
       if (!c) throw err(400, 'No connected provider can send this test');
       const p = connectors.get(c.provider);
-      let r; try { r = await p.sendTest(ctxFor(req), credsOf(c), c.config || {}, { to, subject: b.subject, body: b.body }); } catch (e) { r = { ok: false, error: shortErr(e) }; }
+      let r; try { r = await p.sendTest(ctxFor(req), credsOf(c), c.config || {}, { to, subject: b.subject, body: b.body, html: typeof b.html === 'string' && b.html.length <= 200000 ? b.html : undefined }); } catch (e) { r = { ok: false, error: shortErr(e) }; }
       await pool.query('INSERT INTO sends(id,workspace_id,channel,message_ref,status,provider_id,meta) VALUES($1,$2,$3,$4,$5,$6,$7)', [uuid(), req.ws, channel, 'test', r.ok ? 'sent' : 'failed', r.providerId || null, JSON.stringify({ provider: c.provider, error: r.ok ? null : r.error })]);
       await A(req, 'send.test', c.id, `${channel} test via ${c.provider}: ${r.ok ? 'sent' : 'failed'}`);
       return { ok: !!r.ok, provider: c.provider, providerId: r.providerId || null, error: r.ok ? null : (r.error || 'Send failed') };
@@ -480,6 +482,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     });
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr });
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
+    require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)
     api.get('/api/audit', async (req) => {
       const limit = Math.min(parseInt(req.query.limit) || 50, 200); const p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
       if (req.query.cursor) { p.push(req.query.cursor); w += ` AND id < $${p.length}`; }

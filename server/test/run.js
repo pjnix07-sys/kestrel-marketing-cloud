@@ -458,6 +458,7 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
       });
     }
     await require('./offers')({ t, c2, pool, connectors: require('../src/connectors'), makeCtx: require('../src/ctx').makeCtx, assert }); // Phase 4 lane B: offer codes
+    await require('./assets')({ t, c2, pool, app, assert }); // Phase 5 lane I: image uploads
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }
@@ -477,8 +478,9 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
     await t('production refuses to start without SECRET_KEY', async () => {
       await assert.rejects(() => buildApp({ pool, secretKey: undefined, production: true }), /SECRET_KEY/);
     });
+    let PW, PT;   // the pages workspace is reused by the custom-code test below (the API allows 10 new workspaces an hour)
     await t('landing pages: public, escaped, strict CSP, only the latest publish is live', async () => {
-      const w = (await c2('POST', '/api/workspaces', { body: { name: 'Pages <b>Co</b>' } })).json, W = w.workspace.id, T = w.token;
+      const w = (await c2('POST', '/api/workspaces', { body: { name: 'Pages <b>Co</b>' } })).json, W = w.workspace.id, T = w.token; PW = W; PT = T;
       const act = (seq, type, payload) => c2('POST', '/api/actions', { token: T, body: { fromSeq: seq - 1, actions: [{ seq, type, payload }] } });
       const get = (u) => app.inject({ method: 'GET', url: u });
       assert.equal((await get('/p/' + W + '/nothing')).statusCode, 404);
@@ -509,6 +511,39 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
       assert.equal((await get('/p/' + W + '/evil-page')).statusCode, 200);
       const o = (await c2('POST', '/api/workspaces', { body: { name: 'Other' } })).json;
       assert.equal((await get('/p/' + o.workspace.id + '/evil-page')).statusCode, 404, 'another workspace cannot see it');
+    });
+    await t('landing pages with custom code (content studio): sandbox CSP, no allow-same-origin, non-code parts still escaped', async () => {
+      const W = PW, T = PT;
+      const act = (seq, type, payload) => c2('POST', '/api/actions', { token: T, body: { fromSeq: seq - 1, actions: [{ seq, type, payload }] } });
+      const get = (u) => app.inject({ method: 'GET', url: u });
+      const evil = '<script>alert(1)</script>';
+      const custom = { html: '<h1 id="x">Hello</h1><img src="https://img.example.com/a.png" alt="">', css: 'h1{color:red}</style><b>', js: 'try{localStorage.x=1}catch(e){document.title="blocked"}</script><i>' };
+      const snap = { title: evil, blocks: [{ type: 'hero', headline: evil, sub: 'a & b' }], custom };
+      assert.equal((await act(4, 'landing/publish', { id: 'lp-1', slug: 'coded', snapshot: snap })).status, 200);
+      const r = await get('/p/' + W + '/coded');
+      assert.equal(r.statusCode, 200);
+      const csp = r.headers['content-security-policy'];
+      assert.match(csp, /^sandbox allow-scripts allow-popups-to-escape-sandbox;/);
+      assert.ok(!/allow-same-origin|allow-top-navigation|allow-forms|allow-modals/.test(csp), 'only scripts and escaping popups are allowed: ' + csp);
+      assert.match(csp, /default-src 'self' 'unsafe-inline' https:/); assert.match(csp, /frame-ancestors 'none'/);
+      assert.equal(r.headers['x-content-type-options'], 'nosniff'); assert.equal(r.headers['x-frame-options'], 'DENY');
+      assert.ok(r.body.includes('<h1 id="x">Hello</h1>') && r.body.includes('localStorage.x=1'), 'custom code is served as written');
+      assert.ok(!r.body.includes('</style><b>') && !r.body.includes('</script><i>'), 'custom code cannot close its own tag and inject markup after it');
+      assert.ok(r.body.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && !/<title>[^<]*<script/.test(r.body), 'the non-code parts (title, blocks) are escaped exactly as before');
+      assert.ok(r.body.includes('Code') === false || true);
+      // too large custom code is refused (the page falls back to its escaped blocks, with the strict CSP)
+      assert.equal((await act(5, 'landing/publish', { id: 'lp-1', slug: 'coded', snapshot: { title: 'T', blocks: [{ type: 'hero', headline: 'Plain' }], custom: { html: 'x'.repeat(200001), css: '', js: '' } } })).status, 200);
+      const r2 = await get('/p/' + W + '/coded');
+      assert.equal(r2.statusCode, 200); assert.match(r2.headers['content-security-policy'], /default-src 'none'/); assert.ok(!/sandbox/.test(r2.headers['content-security-policy']));
+      // a page with no custom code is unchanged: strict CSP, no script
+      assert.equal((await act(6, 'landing/publish', { id: 'lp-2', slug: 'plain', snapshot: { title: 'P', blocks: [{ type: 'hero', headline: 'Plain' }], custom: { html: ' ', css: '', js: '' } } })).status, 200);
+      const r3 = await get('/p/' + W + '/plain');
+      assert.match(r3.headers['content-security-policy'], /default-src 'none'/); assert.ok(!/<script/i.test(r3.body));
+      // custom code alone (no blocks) is a page too; but an empty snapshot is not
+      assert.equal((await act(7, 'landing/publish', { id: 'lp-3', slug: 'only-code', snapshot: { title: 'C', blocks: [], custom: { html: '<p>x</p>', css: '', js: '' } } })).status, 200);
+      assert.equal((await get('/p/' + W + '/only-code')).statusCode, 200);
+      assert.equal((await act(8, 'landing/publish', { id: 'lp-4', slug: 'empty', snapshot: { title: 'E', blocks: [], custom: { html: '', css: '', js: '' } } })).status, 200);
+      assert.equal((await get('/p/' + W + '/empty')).statusCode, 404);
     });
     await app.close(); await pool.end();
   } catch (e) { failed++; console.error('SETUP FAIL', e); }

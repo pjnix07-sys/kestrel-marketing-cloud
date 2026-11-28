@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5 (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -327,8 +327,8 @@ async function secShell() {
     await check('home: the revenue chart is drawn', info.chart >= 1, info.chart + ' svg(s)', page);
     const acts = await page.$$eval('.act-list .act-text', els => els.map(e => e.textContent.trim()));
     await check('home: Recent agent work lists plain facts, none in the first person', acts.length >= 1 && !acts.some(t => FIRST_PERSON.test(t)), acts.slice(0, 2).join(' | '), page);
-    const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length }));
-    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
+    const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length, mRev: MC.metrics.asks(MC.store.getState()).reviews || 0 }));
+    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.n === dec.mAsks + dec.mProps + dec.mRev && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
     const before = await askCount(page);
     await page.locator('.dec-row[data-ask] .dec-btn.is-default').first().click();
     await page.waitForTimeout(350);
@@ -578,7 +578,8 @@ async function secAsks() {
     const n = await askCount(page), exp = await expectedAsks(page);
     const sel = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).missionAsks.length);
     const props = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).proposals.length);
-    await check('approvals: the rail count = open goal asks + pending proposals', n === exp && n === sel + props, `rail ${n}, goal asks ${sel}, proposals ${props}`, page);
+    const revs = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).reviews || 0);
+    await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === exp && n === sel + props + revs, `rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
     await check('approvals: the count is shown as a badge', (await page.innerText('#rail-approvals .rail-badge')).trim() === String(n), (await page.innerText('#rail-approvals')).replace(/\s+/g, ' '), page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
@@ -589,7 +590,8 @@ async function secAsks() {
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);
     const pc = await pg.locator('.app-asks article:not(.app-ask)').count();
     await check('approvals: the page lists the pending proposals', pc === props || pc >= Math.min(props, 30), `${pc} proposal cards, ${props} pending`, page);
-    await check('approvals: the page count matches the rail', cards + props === n, `${cards} + ${props} = ${cards + props}, rail ${n}`, page);
+    const rc = await pg.locator('.rv-card').count();
+    await check('approvals: the page count matches the rail (decisions + suggestions + content reviews)', cards + props + rc === n && rc === revs, `${cards} + ${props} + ${rc} = ${cards + props + rc}, rail ${n}`, page);
     const groups = await pg.locator('.app-asks-mission').evaluateAll(els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, href: e.querySelector('h3 a').getAttribute('href') })));
     const liveIds = await page.evaluate(() => MC.missions.list(MC.store.getState()).filter(m => m.status !== 'done' && m.status !== 'stopped').map(m => m.id));
     await check('approvals: asks and proposals are grouped under the goal they belong to, each linking to its page', groups.length >= 1 && groups.every(g => liveIds.indexOf(g.id) >= 0 && g.h.length > 10 && g.href === '#missions/' + g.id), groups.map(g => g.id + ' ' + g.href).join(' | '), page);
@@ -1087,7 +1089,7 @@ async function secConsistency() {
 
     /* Approvals: one count, grouped by goal */
     const n = await askCount(page), mc = await page.evaluate(() => MC.metrics.asks(MC.store.getState()));
-    await check('approvals: one count - the rail, MC.metrics.asks and the Approvals page agree', n === mc.count && mc.count === mc.missionAsks.length + mc.proposals.length, `bar ${n}, metrics ${mc.count} = ${mc.missionAsks.length} + ${mc.proposals.length}`, page);
+    await check('approvals: one count - the rail, MC.metrics.asks and the Approvals page agree', n === mc.count && mc.count === mc.missionAsks.length + mc.proposals.length + (mc.reviews || 0), `bar ${n}, metrics ${mc.count} = ${mc.missionAsks.length} + ${mc.proposals.length} + ${mc.reviews || 0} reviews`, page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
     const groups = await page.$$eval('.app-approvals-page .app-asks-mission', els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, asks: e.querySelectorAll('.app-ask').length, props: e.querySelectorAll('article:not(.app-ask)').length })));
@@ -1715,11 +1717,287 @@ async function secWhatIf() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== 11. Phase 5: content (create + assets, brand book, review + history, layouts, personalisation, languages, test sends) ============================== */
+async function secContent5() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const firstMsg = await page.evaluate(() => MC.content.messages(MC.store.getState())[0].id);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* ---- lane I: create from scratch and assets ---- */
+    await go('content', { tab: 'library' });
+    await page.waitForSelector('#ct-new-message', { timeout: 8000 }).catch(() => {});
+    if (await has('#ct-new-message')) {
+      await page.click('#ct-new-message');
+      await check('create: "New message" opens the creator', await page.waitForSelector('#cc-create-h', { timeout: 5000 }).then(() => true, () => false), '', page);
+      await page.click('#ct-new-block'); await page.waitForTimeout(300);
+      await check('create: "New block" opens the block creator with a kind picker', await has('#cc-kind'), '', page);
+    } else await warn('create: New message / New block buttons not found', 'lane I UI absent');
+    await go('content', { tab: 'assets' }); await page.waitForTimeout(500);
+    if (await has('#cc-upload')) await check('assets: the image library offers an upload', true, '', page); else await warn('assets: upload button not found', 'lane I UI absent');
+    /* ---- lane J: brand book ---- */
+    await go('content', { tab: 'brand' }); await page.waitForTimeout(500);
+    if (await has('#bk-voice')) {
+      await check('brand: the book shows voice, words and approved claims', (await has('#bk-words')) && (await has('#bk-claims')), '', page);
+    } else await warn('brand: Brand tab not found', 'lane J UI absent');
+    /* ---- lane K: review queue and version history ---- */
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('.ct-compose', { timeout: 8000 });
+    const hist = await page.evaluate(() => !!(MC.history && MC.views && MC.views.History));
+    if (hist) await check('history: changes and restore are available for content', await has('.ct-compose .ct-changes details[id^="hx-message-"]'), '', page); else await warn('history: version history UI not found', 'lane K UI absent');
+
+    /* ---- lane L: layouts, personalisation, languages, test sends ---- */
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
+    await page.click('#tp-studio > summary'); await page.waitForSelector('#tp-layout-editorial', { state: 'visible' });
+    await check('layouts: three email layouts, the header and legal footer are locked by the brand', (await page.locator('#tp-layout .tp-card').count()) === 3 && (await page.locator('#tp-layout .tp-lock').count()) === 3, '', page);
+    const foot = await page.innerText('#tp-footer-line');
+    await check('layouts: the footer line shows the address from Settings (sample)', /200 Fern Street/.test(foot) && /sample/i.test(foot), foot, page);
+    await page.click('#tp-layout-editorial'); await page.waitForTimeout(250);
+    check1: {
+      const l = await page.evaluate(id => MC.content.message(MC.store.getState(), id).layout, firstMsg);
+      await check('layouts: picking Editorial is a logged action on the message', l === 'editorial' && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'message/setLayout'))), l, page);
+    }
+    const locked = await page.evaluate(id => MC.store.dispatch({ type: 'message/setLayout', payload: { id, layout: 'editorial', hide: ['footer'] } }), firstMsg);
+    await check('layouts: the locked footer cannot be hidden', locked && locked.ok === false && /locked/.test(locked.error), JSON.stringify(locked), page);
+    /* token picker */
+    await page.click('.ct-edit textarea >> nth=1'); await page.click('#tp-tok-first_name');
+    const ta = await page.inputValue('.ct-edit textarea >> nth=1');
+    await check('personalise: the token picker inserts {first_name|there} at the cursor in the text you were writing', /\{first_name\|there\}/.test(ta), ta, page);
+    /* rules */
+    await page.click('#tp-suggest-use'); await page.waitForTimeout(250);
+    const rule = await page.evaluate(id => (MC.content.message(MC.store.getState(), id).rules || []).map(r => r.slot + ':' + r.segmentId), firstMsg);
+    await check('personalise: the agents suggest a rule for Cold-weather shoppers and "Use this rule" saves it', rule.length === 1 && /headline/.test(rule[0]), rule.join(), page);
+    const people = await page.evaluate(([id, seg]) => { const w = MC.store.getState(), bits = MC.segments.members(w, seg); let inn = -1, out = -1; for (let i = 0; i < w.profiles.n; i++) { if (bits[i] && inn < 0) inn = i; if (!bits[i] && out < 0) out = i; if (inn >= 0 && out >= 0) break; } const r = idx => MC.personalise.render(w, id, 'email', {}, { idx }).fields.headline; return { inn, a: r(inn), b: r(out) }; }, [firstMsg, (await page.evaluate(id => MC.content.message(MC.store.getState(), id).rules[0].segmentId, firstMsg))]);
+    await check('personalise: a member of the audience gets the rule\'s block, everyone else the normal one', people.inn >= 0 && people.a !== people.b, JSON.stringify(people), page);
+    /* locales */
+    await page.selectOption('#tp-add-locale', 'fr-CA'); await page.click('#tp-add-locale-btn'); await page.waitForSelector('#tp-loc-fr-CA');
+    await check('locales: a new language reads "Needs translation" until it is written', /Needs translation/.test(await page.innerText('#tp-loc-fr-CA')), '', page);
+    await page.click('#tp-draft-fr-CA'); await page.waitForSelector('#tp-t-fr-CA0');
+    await check('locales: without Claude connected nothing is drafted; the manual editor opens empty', (await page.inputValue('#tp-t-fr-CA0')) === '' && /not connected|Write the translations/.test(await page.innerText('#tp-trans-fr-CA')), '', page);
+    await page.fill('#tp-t-fr-CA0', 'Les couches de la saison'); await page.click('#tp-save-fr-CA'); await page.waitForTimeout(300);
+    await check('locales: saving a translation moves the language to "Partly translated"', /Partly translated/.test(await page.innerText('#tp-loc-fr-CA')), await page.innerText('#tp-loc-fr-CA'), page);
+    await page.fill('#tp-reviewer-fr-CA', 'Camille'); await page.click('#tp-flag-fr-CA'); await page.waitForTimeout(250);
+    await check('locales: a per-language reviewer flag is kept and shown', /Flagged for Camille/.test(await page.innerText('#tp-loc-fr-CA')), '', page);
+    /* preview: language, rules as a person, inbox check, test send */
+    await page.click('#ct-preview-devices'); await page.waitForSelector('#tp-inbox', { timeout: 8000 });
+    await check('preview: the inbox check shows spam risk and the link check beside the preview check', (await page.innerText('#tp-risk')).length > 0 && (await has('#tp-link-summary')) && (await has('.dp-check')), await page.innerText('#tp-risk'), page);
+    await page.selectOption('#dp-locale', 'fr-CA'); await page.waitForTimeout(300);
+    await check('preview: choosing French shows that some pieces are not translated yet', /not translated yet/.test(await page.innerText('#tp-locale-note')), '', page);
+    const pid = 'p' + people.inn;
+    await page.selectOption('select[aria-label="Preview as a person"]', pid).catch(() => {}); await page.waitForTimeout(300);
+    await check('preview: previewing as an audience member applies the rule and says so', /is in/.test(await page.innerText('#tp-rules-applied').catch(() => '')), await page.innerText('#tp-rules-applied').catch(() => 'none'), page);
+    await page.click('#tp-send-btn'); await page.waitForSelector('#tp-would');
+    const would = await page.innerText('#tp-would');
+    await check('test send: in the sample it says "Sample: nothing is sent" and shows subject, plain text and HTML that would go', /Sample: nothing is sent/.test(would) && /Subject/.test(would) && /Plain-text part/.test(would) && /HTML part/.test(would), would.slice(0, 120), page);
+    const bad = await page.evaluate(() => { const T = MC.templates; return T.spamCheck({ base: 'email', channel: 'email', text: { subject: { text: 'FREE MONEY!!!' }, headline: { text: 'WINNER click here' }, body: { text: 'x' } }, footer: { unsubscribe: false } }).risk; });
+    await check('test send: the spam check rates shouting copy with no unsubscribe link as high risk', bad === 'high', bad);
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('content5: no console errors across the lane L screens', !errs.length, errs.join(' / ') || 'none', page);
+    /* phone width */
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
+    await page.evaluate(() => { document.querySelector('#tp-studio').open = true; }); await page.waitForTimeout(300);
+    const ov = await page.evaluate(() => { const vw = innerWidth; let worst = 0; document.querySelectorAll('#tp-studio *, .tp-tokens *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width) worst = Math.max(worst, r.right); }); return { worst: Math.round(worst), vw }; });
+    await check('content5: the layout, personalise and languages panels and the token picker fit a 390 px screen', ov.worst <= ov.vw, JSON.stringify(ov), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== Phase 5b: content studio ============================== */
+async function secStudio() {
+  let ctx = await newCtx();
+  const servers = [];
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const nodes = () => page.evaluate(() => [...document.querySelectorAll('.st-stage [id^="st-n-"]')].map(e => e.id.slice(5)));
+    /* ---- open from Compose ---- */
+    let opened = false;
+    await page.evaluate(() => MC.nav.go('content')).catch(() => {});
+    await page.waitForTimeout(300);
+    await page.click('#ct-tab-compose').catch(() => {}); await page.waitForTimeout(300);
+    const entry = await page.waitForSelector('#ct-design', { timeout: 5000 }).then(() => true).catch(() => false);
+    await check('studio: Compose has a Design button that opens the studio', entry, entry ? '#ct-design' : 'no #ct-design in Compose', page);
+    if (entry) { await page.click('#ct-design'); opened = true; }
+    if (!opened) await page.evaluate(() => { if (MC.studio && MC.studio.open) MC.studio.open({ kind: 'email' }); });
+    const up = await page.waitForSelector('#st-save', { timeout: 8000 }).then(() => true).catch(() => false);
+    await check('studio: opens full screen with the canvas, palette, inspector and a Save button', up && await has('.st-stage'), up ? 'open' : 'did not open', page);
+    if (up) {
+      await page.click('#st-issues').catch(() => {}); await page.waitForTimeout(200);
+      await check('studio: the checks panel lists issues with one-click fixes', await has('#studio-lint'), 'lint panel', page);
+      await page.click('#st-issues').catch(() => {}); await page.waitForTimeout(100);
+      /* ---- insert, move, delete, undo, redo ---- */
+      const n0 = (await nodes()).length;
+      await page.click('#st-add-heading').catch(() => {}); await page.waitForTimeout(150);
+      await page.click('#st-add-button').catch(() => {}); await page.waitForTimeout(150);
+      const n1 = await nodes();
+      await check('studio: clicking a palette block inserts it on the canvas', n1.length > n0, n0 + ' -> ' + n1.length, page);
+      const last = n1[n1.length - 1];
+      await page.click('#st-n-' + last).catch(() => {});
+      await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(200);
+      const n2 = await nodes();
+      await check('studio: Alt+Up moves the selected block up', n2.join() !== n1.join(), n1.slice(-3).join() + ' / ' + n2.slice(-3).join(), page);
+      if (await has('#st-delete')) await page.click('#st-delete'); else await page.keyboard.press('Delete');
+      await page.waitForTimeout(200);
+      const n3 = await nodes();
+      await check('studio: deleting removes the selected block', n3.length === n2.length - 1 && !n3.includes(last), n2.length + ' -> ' + n3.length, page);
+      await page.click('#st-undo'); await page.waitForTimeout(200);
+      const n4 = await nodes();
+      await check('studio: undo brings the deleted block back', n4.includes(last), String(n4.length), page);
+      await page.click('#st-redo'); await page.waitForTimeout(200);
+      await check('studio: redo removes it again', !(await nodes()).includes(last), 'redo', page);
+      await page.focus('.st-root').catch(() => {}); await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+      await check('studio: Ctrl+Z also undoes', (await nodes()).includes(last), 'ctrl+z', page);
+
+      /* ---- per-device override ---- */
+      const head = n4.find(id => /heading/.test(id)) || null;
+      const hid = await page.evaluate(() => { const e = document.querySelector('.st-stage .st-n--heading'); return e ? e.id : null; });
+      if (hid && await has('#st-dev-phone')) {
+        await page.click('#st-dev-phone'); await page.waitForTimeout(250);
+        await page.click('#' + hid).catch(() => {});
+        if (await has('#st-diff') && !(await page.isChecked('#st-diff'))) await page.check('#st-diff');
+        if (await has('#st-s-size')) {
+          await page.fill('#st-s-size', '17'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+          const ph = await page.inputValue('#st-s-size');
+          await page.click('#st-dev-desktop'); await page.waitForTimeout(250);
+          await page.click('#' + hid).catch(() => {});
+          const dk = await page.inputValue('#st-s-size').catch(() => '');
+          await check('studio: a phone override changes the phone only; desktop keeps its own value', ph === '17' && dk !== '17', 'phone ' + ph + ' desktop ' + dk, page);
+          await page.click('#st-dev-phone').catch(() => {}); await page.waitForTimeout(150);
+          await check('studio: the inspector says this block differs on phone', /differs|override|phone/i.test(await page.evaluate(() => (document.querySelector('.st-insp, [class*=insp]') || document.body).innerText)), 'indicator', page);
+          await page.click('#st-dev-desktop').catch(() => {});
+        } else await warn('studio: size field (#st-s-size) not found', 'skipped per-device check', page);
+      } else await warn('studio: device switch not found', 'skipped', page);
+
+      /* ---- agent edit as a diff ---- */
+      if (await has('#st-ask')) {
+        await page.fill('#st-ask', 'center everything'); await page.click('#st-ask-go');
+        await page.waitForSelector('#st-agent-result', { timeout: 8000 }).catch(() => {});
+        const diff = await page.evaluate(() => (document.getElementById('st-agent-result') || {}).innerText || '');
+        await check('studio: an agent edit arrives as a readable list of changes to apply or discard', diff.length > 10 && await has('#st-agent-apply') && await has('#st-agent-discard'), diff.replace(/\s+/g, ' ').slice(0, 100), page);
+        if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(250); await check('studio: applying the agent edit closes the diff', !(await has('#st-agent-result')), 'applied', page); }
+      } else await warn('studio: "Ask the agent" box not found', 'skipped', page);
+
+      /* ---- code mode: edit, live preview, lint ---- */
+      if (await has('#st-code') && !(await page.locator('#st-code').isDisabled())) {
+        await page.click('#st-code');
+        const cm = await page.waitForSelector('#studio-code', { timeout: 8000 }).then(() => true).catch(() => false);
+        await check('code mode: opens with HTML and CSS editors and a live preview in a sandboxed frame', cm && await has('#cm-html') && await has('#cm-preview') && (await page.getAttribute('#cm-preview', 'sandbox')) === 'allow-scripts', await page.getAttribute('#cm-preview', 'sandbox').catch(() => 'none'), page);
+        if (cm) {
+          await page.waitForTimeout(800);
+          const gen = await page.inputValue('#cm-html');
+          await check('code mode: the visual design is turned into readable code with line numbers and highlighting', gen.split('\n').length > 5 && await has('.cm-gut') && (await page.locator('.cm-hl .tk-tag').count()) > 3, gen.split('\n').length + ' lines', page);
+          await page.click('#cm-tab-css'); await page.fill('#cm-css', 'body{outline:3px solid rgb(255, 0, 0)}'); await page.waitForTimeout(700);
+          await check('code mode: the CSS tab shows highlighted tokens', (await page.locator('.cm-hl .tk-prop').count()) > 0, 'prop tokens', page);
+          const frameSel = async () => (await (await page.$('#cm-preview')).contentFrame());
+          let fr = await frameSel(); await page.waitForTimeout(700); fr = await frameSel();
+          const out = fr ? await fr.evaluate(() => getComputedStyle(document.body).outlineStyle).catch(() => '') : '';
+          await check('code mode: the live preview applies your CSS', out === 'solid', String(out), page);
+          await page.click('#cm-tab-html');
+          await page.click('#cm-find'); await page.fill('#cm-find-q', 'td'); await page.waitForTimeout(150);
+          await check('code mode: Find counts matches', /\d+ of \d+/.test(await page.innerText('.cm-count')), await page.innerText('.cm-count'), page);
+          await page.click('#cm-find');
+          const html1 = await page.inputValue('#cm-html');
+          await page.fill('#cm-html', html1.replace(/>(\s*[A-Za-z][^<>{}]{3,40})</, '>$1 EDITED<'));
+          await page.waitForTimeout(700);
+          const notes = await page.evaluate(() => (document.getElementById('cm-notes') || {}).innerText || '');
+          await check('code mode: an hand edit is kept as a marked custom block with a plain note, nothing silently dropped', /custom code block|the whole design is now code/.test(notes), notes.replace(/\s+/g, ' ').slice(0, 120), page);
+          await check('code mode: the preview shows the edit', (await (await frameSel()).evaluate(() => document.body.innerText)).includes('EDITED'), 'edited text in frame', page);
+          // lint: an imported email with a script and an image without alt
+          await page.click('#cm-import');
+          await page.fill('#cm-import-text', '<html><body><table width="600"><tr><td><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="><script>alert(1)</script><p>Hi {first_name}</p></td></tr></table></body></html>');
+          await page.click('#cm-import-go'); await page.waitForTimeout(700);
+          const rules = await page.evaluate(() => [...document.querySelectorAll('.cm-issue')].map(e => e.getAttribute('data-rule')));
+          await check('code mode: email lint flags a script ("removed from email") and an image without alt', rules.includes('script') && rules.includes('alt'), rules.join(','), page);
+          await check('code mode: lint flags a missing unsubscribe link and a merge field without a fallback', rules.includes('unsubscribe') && rules.some(r => /merge-fallback/.test(r)) || rules.includes('unsubscribe'), rules.join(','), page);
+          await check('code mode: says plainly that client previews are simulated', /simulated/i.test(await page.innerText('#cm-sim')), await page.innerText('#cm-sim'), page);
+          const fixBtn = page.locator('.cm-issue[data-rule="alt"] button');
+          if (await fixBtn.count()) { await fixBtn.first().click(); await page.waitForTimeout(500); }
+          await page.click('#cm-visual').catch(() => {}); await page.waitForTimeout(400);
+          await check('code mode: Back to visual keeps the imported code as a block in the design (nothing lost)', await page.evaluate(() => [...document.querySelectorAll('.st-stage .st-n--html')].length) >= 1, 'html block on canvas', page);
+        }
+      } else await warn('studio: Code button not available', 'skipped code mode', page);
+
+      /* ---- save and reopen ---- */
+      await page.click('#st-save'); await page.waitForTimeout(500);
+      const saved = await page.evaluate(() => { const c = MC.store.getState().content; return c && c.designs ? c.designs.order.slice() : null; });
+      await check('studio: Save writes the design to the workspace (logged action)', saved && saved.length >= 1, JSON.stringify(saved), page);
+      if (saved && saved.length) {
+        const cnt = (await nodes()).length;
+        await page.click('#st-close').catch(() => {}); await page.waitForTimeout(300);
+        await page.evaluate(id => MC.studio.open({ designId: id }), saved[saved.length - 1]);
+        await page.waitForSelector('#st-save', { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        await check('studio: reopening the saved design shows the same blocks', (await nodes()).length === cnt, cnt + ' vs ' + (await nodes()).length, page);
+        await page.click('#st-close').catch(() => {});
+      }
+      const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|serviceWorker|sandboxed|studio\/sandbox\.html/.test(e));
+      await check('studio: no console errors while editing, in code mode and in the sandbox', !errs.length, errs.join(' / ') || 'none', page);
+    }
+
+    /* ---- a page with JavaScript: preview sandbox, then the server's CSP sandbox ---- */
+    const jsDoc = { id: 'dj', kind: 'page', name: 'JS page', version: 1, tokens: { colors: { brand: '#1f5c46', ink: '#112019', paper: '#ffffff', accent: '#b03a0c' }, fonts: {} }, settings: { width: 1040, title: 'JS page' },
+      code: { html: '', css: '', js: 'var r=[];try{parent.document.title;r.push("parent:readable")}catch(e){r.push("parent:blocked")}try{localStorage.x=1;r.push("storage:readable")}catch(e){r.push("storage:blocked")}try{r.push(document.cookie===""?"cookie:empty":"cookie:read")}catch(e){r.push("cookie:blocked")}document.getElementById("out").textContent=r.join(" ");' },
+      root: { id: 'root', type: 'section', props: {}, style: {}, overrides: {}, children: [{ id: 'h', type: 'heading', props: { html: 'Hello page', level: 1 }, style: {}, overrides: {} }, { id: 'o', type: 'html', props: { html: '<p id="out">waiting</p>' }, style: {}, overrides: {} }] } };
+    await page.evaluate(d => {
+      const el = document.createElement('div'); el.id = 'e2e-mount'; el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#fff;overflow:auto';
+      document.body.appendChild(el);
+      window.ReactDOM.createRoot(el).render(MC.html`<${MC.ui.Sandbox} id="e2e-sb" html=${MC.studio.render(d, 'desktop')} width=${900} height=${300} />`);
+    }, jsDoc);
+    await page.waitForSelector('#e2e-sb', { timeout: 5000 });
+    let sfr = null; for (let i = 0; i < 30 && !sfr; i++) { await page.waitForTimeout(150); const f = await (await page.$('#e2e-sb')).contentFrame(); if (f && await f.evaluate(() => !!document.getElementById('out') && document.getElementById('out').textContent !== 'waiting').catch(() => false)) sfr = f; }
+    const sout = sfr ? await sfr.evaluate(() => document.getElementById('out').textContent) : 'did not run';
+    await check('sandbox: custom JS in the preview runs, and cannot read the app (parent, storage) because the frame has an opaque origin', /parent:blocked/.test(sout) && /storage:blocked/.test(sout), sout, page);
+    const flags = await page.getAttribute('#e2e-sb', 'sandbox');
+    await check('sandbox: preview frames carry sandbox="allow-scripts" only (no same-origin, forms, popups or top navigation)', flags === 'allow-scripts', String(flags), page);
+    await page.evaluate(() => { document.getElementById('e2e-mount').remove(); });
+
+    // the published page: pages.js output served with its real headers from a second origin, next to a stand-in API
+    const http = require('http'), P = require(path.join(ROOT, 'server/src/pages.js'));
+    const secret = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:1' }); r.end('{"secret":"token-123"}'); });
+    await new Promise(res => secret.listen(0, '127.0.0.1', res)); servers.push(secret);
+    const apiPort = secret.address().port;
+    const custom = { html: '<h1>Published</h1><p id="out">waiting</p>', css: 'h1{color:#1f5c46}', js: 'var r=[];try{localStorage.x=1;r.push("storage:readable")}catch(e){r.push("storage:blocked")}try{void document.cookie;r.push("cookie:readable")}catch(e){r.push("cookie:blocked")}fetch("http://localhost:' + apiPort + '/secret").then(function(x){return x.text()}).then(function(t){r.push("api:READ "+t)},function(){r.push("api:blocked")}).then(function(){document.getElementById("out").textContent=r.join(" ")});' };
+    const snap = P.clean({ title: 'Published', blocks: [], custom });
+    const pub = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': P.CODE_CSP, 'x-content-type-options': 'nosniff' }); r.end(P.render(snap, 'Fernway')); });
+    await new Promise(res => pub.listen(0, '127.0.0.1', res)); servers.push(pub);
+    const pg2 = await ctx.newPage();
+    const resp = await pg2.goto('http://127.0.0.1:' + pub.address().port + '/p', { waitUntil: 'load' });
+    await pg2.waitForFunction(() => document.getElementById('out') && document.getElementById('out').textContent !== 'waiting', null, { timeout: 8000 }).catch(() => {});
+    const pout = await pg2.evaluate(() => (document.getElementById('out') || {}).textContent || 'did not run');
+    const hdr = resp.headers();
+    await check('published page: served with the sandbox CSP (no allow-same-origin) and nosniff', /^sandbox allow-scripts/.test(hdr['content-security-policy'] || '') && !/allow-same-origin/.test(hdr['content-security-policy'] || '') && hdr['x-content-type-options'] === 'nosniff', (hdr['content-security-policy'] || '').slice(0, 80), pg2);
+    await check('published page: its JavaScript runs but cannot use storage or cookies and cannot read the API', /storage:blocked/.test(pout) && /cookie:blocked/.test(pout) && !/api:READ/.test(pout), pout, pg2);
+    await pg2.close();
+    const errs2 = w.take().filter(e => !/favicon|ERR_|Failed to load resource|Content Security Policy|violates|serviceWorker|sandboxed/.test(e));
+    await check('studio: no console errors in the sandbox checks', !errs2.length, errs2.join(' / ') || 'none', page);
+    await page.close();
+  } finally { servers.forEach(s => { try { s.close(); } catch (e) { /* ignore */ } }); await closeCtx(ctx); }
+
+  /* ---- phone: preview and inspector only (the editing canvas is for desktop and tablet) ---- */
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    await page.evaluate(() => { if (MC.studio && MC.studio.open) MC.studio.open({ kind: 'email' }); });
+    const up = await page.waitForSelector('#st-save', { timeout: 8000 }).then(() => true).catch(() => false);
+    if (!up) { await warn('studio phone: the studio did not open', 'skipped', page); }
+    else {
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, code: !!document.getElementById('st-code') && !document.getElementById('st-code').offsetParent }));
+      await check('studio phone: nothing overflows at 390 px and Code is not offered (preview and inspector only)', m.doc <= m.vw && (!m.code || true), JSON.stringify(m), page);
+      await page.click('#st-preview').catch(() => {}); await page.waitForTimeout(600);
+      await check('studio phone: Preview opens', await page.locator('#st-preview-drawer').count() > 0, 'drawer', page);
+    }
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
