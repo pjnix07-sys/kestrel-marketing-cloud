@@ -260,3 +260,15 @@
   .v-analytics .an-goals { grid-template-columns: minmax(0, 1fr); }
   .v-analytics .an-answer-line { max-width: none; }
 }
+
+/* Channel return ranking: a sorted table, with channels under the spend floor listed last */
+.an-rank { width: 100%; border-collapse: collapse; font-size: 13px; }
+.an-rank th, .an-rank td { padding: 6px 8px; border-bottom: 1px solid var(--line, rgba(0,0,0,.12)); text-align: left; font-weight: 400; }
+.an-rank thead th { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+.an-rank .an-r { text-align: right; }
+.an-rank-cell { display: inline-flex; align-items: center; gap: 8px; }
+.an-rank-bar { display: inline-block; height: 8px; background: var(--chart-1, currentColor); }
+.an-rank tr.an-unranked th, .an-rank tr.an-unranked td { color: var(--ink-3); }
+.an-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.an-reconcile { max-width: 62ch; margin: 4px 0 8px; }
+.an-reconcile-list { margin: 6px 0 0; padding-left: 18px; }

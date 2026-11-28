@@ -741,3 +741,5 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
 
 /* Page headings take focus after navigation as a reading position, not a control: no ring (beats per-view rules). */
 h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
+.mc-details, .mc-details-body { min-width: 0; max-width: 100%; }
+.mc-details-body { overflow-x: auto; }

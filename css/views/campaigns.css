@@ -404,3 +404,12 @@
 .cm-sends-all { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line, #D5DCD2); }
 .cm-sends-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; }
 .cm-sends-step { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; font-size: 13px; color: var(--ink); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong, #B4C0B5); }
+
+/* Goal and its canonical status in the detail header; the Xref line's own goal part is replaced by it. */
+.v-campaigns .cm-goalline { color: var(--ink-2); }
+.v-campaigns .cm-goalline a { color: inherit; }
+.v-campaigns .cm-goalline-st { font-weight: 600; color: var(--ink); }
+.v-campaigns .cm-goalline[data-tone="warn"] .cm-goalline-st { color: var(--warn-ink, #8A4B00); }
+.v-campaigns .cm-goalline[data-tone="good"] .cm-goalline-st { color: var(--good-ink, #1F6B3A); }
+.v-campaigns .cm-collide-fixes { margin-top: 8px; gap: 8px; flex-wrap: wrap; }
+.v-campaigns .cm-collide-fixes > * { max-width: 100%; white-space: normal; text-align: left; height: auto; }

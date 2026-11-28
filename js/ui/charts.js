@@ -505,7 +505,20 @@
       var showHover = hx != null && seen[hx];
       var hpx = showHover ? sx(hx) : 0;
       var railY = H - 10;
-      var evK = 0;
+      // Top labels (the forecast start and sale events) are placed in lanes so neighbours never overlap: each takes the first lane
+      // whose previous label ends before it starts; a label that fits no lane is dropped (its dotted line stays, the hover names it).
+      var topLabels = [];
+      if (fin(p.forecastFrom) && p.forecastFrom >= xd0 && p.forecastFrom <= xd1) topLabels.push({ x: sx(p.forecastFrom), text: p.forecastLabel || 'Forecast', strong: true, key: 'fc' });
+      markers.filter(function (m) { return m.kind === 'event' && m.x >= xd0 && m.x <= xd1; }).forEach(function (m) { topLabels.push({ x: sx(m.x), text: m.label || '', key: 'ev-' + m.x + '-' + (m.label || '') }); });
+      topLabels.sort(function (a, b) { return a.x - b.x; });
+      var laneEnd = [-1e9, -1e9, -1e9], laneOf = {};
+      topLabels.forEach(function (L) {
+        var w = textW(L.text, 10) + 8, rightSide = L.x + 3 + w <= x1 + 2;
+        for (var ln = 0; ln < laneEnd.length; ln++) {
+          if (rightSide && laneEnd[ln] <= L.x) { laneEnd[ln] = L.x + 3 + w; laneOf[L.key] = { lane: ln, anchor: 'start' }; return; }
+          if (!rightSide && laneEnd[ln] <= L.x - 3 - w) { laneEnd[ln] = L.x; laneOf[L.key] = { lane: ln, anchor: 'end' }; return; }
+        }
+      });
 
       var svg = html`<svg ref=${svgRef} role="group" aria-label=${ariaLabel} viewBox=${'0 0 ' + W + ' ' + H} width=${W} height=${H} style=${S.svg}
           onPointerMove=${onMove} onPointerLeave=${function () { setHx(null); }}>
@@ -524,7 +537,7 @@
         ${bandUp.length > 1 ? html`<path d=${bandPath(bandUp, bandDn)} style=${{ fill: 'var(--chart-band)', stroke: 'none' }} />` : null}
         ${fin(p.forecastFrom) && p.forecastFrom >= xd0 && p.forecastFrom <= xd1 ? html`<g>
             <line x1=${sx(p.forecastFrom)} x2=${sx(p.forecastFrom)} y1=${y0} y2=${y1} strokeWidth="1" strokeDasharray="3 3" style=${{ stroke: 'var(--ink-3)' }} />
-            <text x=${sx(p.forecastFrom) + (sx(p.forecastFrom) > x1 - 60 ? -4 : 4)} y=${y0 - 3} textAnchor=${sx(p.forecastFrom) > x1 - 60 ? 'end' : 'start'} style=${S.axisStrong}>${p.forecastLabel || 'Forecast'}</text>
+            ${laneOf.fc ? html`<text x=${sx(p.forecastFrom) + (laneOf.fc.anchor === 'end' ? -4 : 4)} y=${y0 + 10 + laneOf.fc.lane * 12} textAnchor=${laneOf.fc.anchor} style=${Object.assign({ paintOrder: 'stroke', stroke: 'var(--surface)', strokeWidth: 3 }, S.axisStrong)}>${p.forecastLabel || 'Forecast'}</text>` : null}
           </g>` : null}
         ${goal ? html`<g>
             <line x1=${x0} x2=${x1} y1=${sy(goal.y)} y2=${sy(goal.y)} strokeWidth="1" strokeDasharray="6 4" style=${{ stroke: 'var(--ink-2)' }} />
@@ -532,10 +545,10 @@
           </g>` : null}
         ${markers.filter(function (m) { return m.kind === 'event'; }).map(function (m) {
           if (m.x < xd0 || m.x > xd1) return null;
-          var x = sx(m.x), ly = y0 + 10 + (evK++ % 2) * 12, room = Math.max(4, Math.floor((x1 - x) / 6));
+          var x = sx(m.x), pl = laneOf['ev-' + m.x + '-' + (m.label || '')];
           return html`<g key=${'ev-' + m.x + '-' + (m.label || '')}>
             <line x1=${x} x2=${x} y1=${y0} y2=${y1} strokeWidth="1" strokeDasharray="1 3" style=${{ stroke: 'var(--ink-3)' }} />
-            <text x=${x + 3} y=${ly} style=${{ fill: 'var(--ink-3)', fontSize: 10 }}>${truncate(m.label, room)}</text>
+            ${pl ? html`<text x=${x + (pl.anchor === 'end' ? -3 : 3)} y=${y0 + 10 + pl.lane * 12} textAnchor=${pl.anchor} style=${{ fill: 'var(--ink-3)', fontSize: 10, paintOrder: 'stroke', stroke: 'var(--surface)', strokeWidth: 3 }}>${m.label}</text>` : html`<title>${m.label}</title>`}
           </g>`;
         })}
         ${series.map(function (s, si) {
@@ -546,7 +559,7 @@
           return html`<g key=${'s-' + (s.id || si)}>
             <path d=${linePath(pts)} fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray=${s.dashed ? '5 4' : null} style=${{ stroke: col }} />
             ${li >= 0 && !s.dashed ? html`<circle cx=${pts[li][0]} cy=${pts[li][1]} r="4" strokeWidth="2" style=${{ fill: col, stroke: 'var(--surface)' }} />` : null}
-            ${li >= 0 && !s.dashed && series.length <= 3 && pts[li][0] - x0 > 60 ? html`<text x=${pts[li][0]} y=${Math.max(y0 + 8, pts[li][1] - 10)} textAnchor="end" style=${{ fill: 'var(--ink)', fontSize: 11, fontWeight: 600 }}>${yf(s.points.filter(function (q) { return q && fin(q.x); })[li].y)}</text>` : null}
+            ${li >= 0 && !s.dashed && series.length <= 3 && pts[li][0] - x0 > 60 ? html`<text x=${pts[li][0]} y=${Math.max(y0 + 8, pts[li][1] - 10)} textAnchor="end" style=${{ fill: 'var(--ink)', fontSize: 11, fontWeight: 600, paintOrder: 'stroke', stroke: 'var(--surface)', strokeWidth: 3 }}>${yf(s.points.filter(function (q) { return q && fin(q.x); })[li].y)}</text>` : null}
           </g>`;
         })}
         ${markers.filter(function (m) { return m.kind === 'anomaly'; }).map(function (m) {
@@ -1247,7 +1260,7 @@
       var vals = [zero];
       rows.forEach(function (r) { vals.push(r.value); if (fin(r.lo)) vals.push(r.lo); if (fin(r.hi)) vals.push(r.hi); });
       var ex = extent(vals), t = niceTicks(ex[0], ex[1], Math.max(2, Math.floor(W / 120)));
-      var labW = clamp(Math.max.apply(null, rows.map(function (r) { return textW(r.label || r.key, 12); })) + 12, 60, W * 0.36);
+      var labW = clamp(Math.max.apply(null, rows.map(function (r) { return textW(r.label || r.key, 12); })) + 12, 60, W * 0.44);
       var valW = clamp(Math.max.apply(null, rows.map(function (r) { return textW(f(r.value), 11); })) + 14, 36, W * 0.2);
       var rowH = 34, mt = 4, mb = 22, Hh = mt + rows.length * rowH + mb;
       var sx = linScale(t.lo, t.hi, labW, W - valW), zx = sx(zero), hover = null, tx = 0, ty = 0;
@@ -1259,7 +1272,7 @@
         return html`<g key=${'d-' + r.key} className="ch-mark" ...${markProps(r.key, setHk, desc, typeof p.onSelect === 'function' ? function () { p.onSelect(r.key, r); } : null)}
             onClick=${function () { if (typeof p.onSelect === 'function') p.onSelect(r.key, r); }} style=${{ cursor: p.onSelect ? 'pointer' : 'default' }}>
           <rect x="0" y=${y} width=${W} height=${rowH} style=${{ fill: isH ? 'var(--surface-2)' : 'transparent' }} />
-          <text x=${labW - 10} y=${cy} textAnchor="end" dominantBaseline="central" style=${{ fill: 'var(--ink-2)', fontSize: 12 }}>${truncate(r.label || r.key, Math.floor((labW - 12) / 7))}</text>
+          <text x=${labW - 10} y=${cy} textAnchor="end" dominantBaseline="central" style=${{ fill: 'var(--ink-2)', fontSize: 12 }}><title>${r.label || r.key}</title>${truncate(r.label || r.key, Math.floor((labW - 12) / 6.2))}</text>
           <line x1=${lo} x2=${hi} y1=${cy} y2=${cy} strokeWidth="2" strokeLinecap="round" style=${{ stroke: c.c }} />
           <circle cx=${vx} cy=${cy} r="5" strokeWidth="2" style=${{ fill: c.c, stroke: 'var(--surface)' }} />
           <text x=${Math.max(hi, vx) + 10} y=${cy} dominantBaseline="central" style=${{ fill: 'var(--ink)', fontSize: 11, fontWeight: 600 }}>${f(r.value)}</text>

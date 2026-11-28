@@ -34,17 +34,26 @@
     return list.filter(function (m) { return m.status !== 'stopped'; });
   }
   function openAsksOf(m) { return (m.asks || EMPTY).filter(function (a) { return a.status === 'open'; }); }
+  // One status per goal, from MC.metrics.mission (band) plus the goal's own state.
   function statusOf(m) {
-    if (m.status === 'done') return { text: 'Done', tone: 'done' };
     if (m.status === 'stopped') return { text: 'Stopped', tone: 'idle' };
     if (m.status === 'paused') return { text: 'Paused', tone: 'idle' };
-    if (openAsksOf(m).length) return { text: 'Needs your decision', tone: 'ask' };
     var r = null;
     try { r = MC.metrics.mission(world(), m.id); } catch (e) { r = null; }
-    if (r && r.band === 'met') return { text: 'Ended, goal met', tone: 'done' };
-    if (r && r.band === 'missed') return { text: 'Ended, short of goal', tone: 'idle' };
-    if ((m.plan || EMPTY).some(function (s) { return s.status === 'working'; })) return { text: 'Working', tone: 'work' };
-    return { text: m.phase === 'monitoring' ? 'Tracking results' : 'Planning', tone: 'work' };
+    if (r && r.band === 'met') return { text: 'Met', tone: 'done' };
+    if (r && r.band === 'missed') return { text: 'Missed', tone: 'idle' };
+    if (openAsksOf(m).length) return { text: 'Needs your decision', tone: 'ask' };
+    var band = r ? r.band : 'early';
+    if (band === 'ahead') return { text: 'Ahead', tone: 'work' };
+    if (band === 'behind') return { text: 'Behind', tone: 'work' };
+    if (band === 'on') return { text: 'On pace', tone: 'work' };
+    return { text: 'Too early', tone: 'work' };
+  }
+  // "7 waiting: 1 decision, 6 suggestions" - one vocabulary for the queue.
+  function queueWords(snap) {
+    var d = snap ? (snap.missionAsks || EMPTY).length : 0, s = snap ? (snap.proposals || EMPTY).length : 0, n = d + s;
+    if (!n) return 'nothing waiting on you';
+    return n + ' waiting: ' + [d ? plural(d, 'decision', 'decisions') : '', s ? plural(s, 'suggestion', 'suggestions') : ''].filter(Boolean).join(', ');
   }
   function verdictText(m, r) {
     if (!r || m.status === 'stopped') return '';
@@ -124,7 +133,8 @@
   function recentFacts(w, goals, n) {
     var all = [];
     goals.forEach(function (m) { all = all.concat(factsOf(m)); });
-    all.sort(function (a, b) { return b.tick - a.tick; });
+    var isLive = function (f) { return f.mission.status !== 'done' && f.mission.status !== 'stopped' ? 1 : 0; };
+    all.sort(function (a, b) { return (isLive(b) - isLive(a)) || (b.tick - a.tick); });
     return all.slice(0, n);
   }
   function FactRow(p) {
@@ -198,13 +208,13 @@
     }
     var n = asks.length + props.length;
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
-      <h2 id="hm-dec-h" className="hm-h">Needs your decision${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
+      <h2 id="hm-dec-h" className="hm-h">Waiting on you${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
       ${n ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} />`; })}
         ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} />`; })}
       </ul>
       ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in Approvals</a></p>` : null}`
-      : html`<p className="hm-quiet">Nothing needs a decision. Agents ask here when a choice is yours to make.</p>`}
+      : html`<p className="hm-quiet">Nothing is waiting on you. Agents ask here when a choice is yours to make.</p>`}
     </section>`;
   }
 
@@ -214,7 +224,7 @@
     try { fc = MC.select.forecast(p.world, { month: true, metric: 'revenue' }); } catch (e) { fc = null; }
     if (!C || !fc || !(fc.actual || EMPTY).length) return html`<p className="hm-quiet">The revenue line appears once a full day of results is in.</p>`;
     var Ch = C.ForecastChart || C.LineChart;
-    return html`<${Ch} actual=${fc.actual} forecast=${fc.points} goal=${fc.goal} cumulative=${true} height=${220} yFormat="moneyCompact" label="Revenue" />`;
+    return html`<${Ch} actual=${fc.actual} forecast=${fc.points} goal=${fc.goal ? { value: fc.goal, label: 'Monthly plan ' + money(fc.goal, true) } : null} cumulative=${true} height=${220} yFormat="moneyCompact" label="Revenue" />`;
   }
 
   /* ======================= the page ======================= */
@@ -228,7 +238,7 @@
     goals.forEach(function (m) { try { var r = MC.metrics.mission(w, m.id); if (r) total += r.revenue || 0; } catch (e) { /* skip */ } });
     var facts = recentFacts(w, goals, 6), Btn = ui('Button');
     var hero = goals.length
-      ? money(total, true) + ' from your goals so far' + (waiting ? ' ' + DOT + ' ' + plural(waiting, 'decision', 'decisions') + ' waiting' : ' ' + DOT + ' nothing needs your decision')
+      ? money(total, true) + ' from your goals so far' + (waiting ? ' ' + DOT + ' ' + queueWords(snap) : ' ' + DOT + ' nothing waiting on you')
       : 'No goals yet';
     var newBtn = Btn ? html`<${Btn} kind="primary" onClick=${openGoalDrawer}>New goal<//>` : html`<button type="button" onClick=${openGoalDrawer}>New goal</button>`;
     return html`<section className="v-home" aria-label="Home">
@@ -263,6 +273,6 @@
     </section>`;
   }
 
-  MC.goalUi = { GoalRow: GoalRow, GoalRows: GoalRows, Progress: Progress, goalFacts: goalFacts, factsOf: factsOf, FactRow: FactRow, statusOf: statusOf, liveGoals: liveGoals, AskRow: AskRow, lcFirst: lcFirst };
+  MC.goalUi = { GoalRow: GoalRow, GoalRows: GoalRows, Progress: Progress, goalFacts: goalFacts, factsOf: factsOf, FactRow: FactRow, statusOf: statusOf, queueWords: queueWords, liveGoals: liveGoals, AskRow: AskRow, lcFirst: lcFirst };
   MC.views.home = Home;
 })();

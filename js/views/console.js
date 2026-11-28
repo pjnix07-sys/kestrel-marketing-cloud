@@ -1196,6 +1196,7 @@
     var rs = React.useState(!!p.auditId), showRuns = rs[0], setShowRuns = rs[1];
     var ps = React.useState(false), showParams = ps[0], setShowParams = ps[1];
     return html`<div className="tm-settings-body">
+      ${!on ? html`<p className="tm-note">Agents run on rules; connect Claude for written explanations and copy.</p>` : null}
       <div className="tm-settings-actions">
         <${Btn} kind="secondary" size="md" id=${'agents-' + id + '-run'} onClick=${runNow} disabled=${!def || st === 'queued'}>${st === 'queued' ? 'Queued' : 'Run now'}<//>
         <${Btn} kind="secondary" size="md" id=${'agents-' + id + '-pause'} onClick=${togglePause}>${paused ? 'Resume agent' : 'Pause agent'}<//>
@@ -1373,15 +1374,15 @@
     if (liveMissions) subBits.push(plural(liveMissions, 'goal') + ' in progress');
     if (working) subBits.push(plural(working, 'agent') + ' working');
     if (watching) subBits.push(plural(watching, 'agent') + ' watching');
-    if (asking) subBits.push(asking + (asking === 1 ? ' needs' : ' need') + ' your decision');
-    if (openCount) subBits.push(plural(openCount, 'suggestion') + ' to review');
+    var qs = null;
+    try { qs = MC.goalUi && MC.goalUi.queueWords ? MC.goalUi.queueWords(MC.metrics.asks(MC.store.getState())) : null; } catch (e) { qs = null; }
+    if (qs && qs.indexOf('waiting:') > 0) subBits.push(qs);
     var sub = subBits.length ? subBits.join(MID) : 'No goals in progress. Give the agents a goal to start.';
     return html`<section className="v-agents v-team">
       <header className="tm-head">
         <h1 id="page-title" tabIndex="-1" className="tm-title">Agents</h1>
         <p className="cn-sr" role="status" aria-live="polite">${roster.filter(function (r) { return r.awaiting; }).map(function (r) { return displayName(r) + ' is thinking' + ELL; }).join(' ')}</p>
         <p className="tm-sub num">${sub}</p>
-        ${!connected ? html`<p className="tm-sub tm-connect">Agents follow built-in rules for now. Connect Claude so they can explain their choices and write copy.</p>` : null}
         <nav className="tm-subnav" aria-label="Agents sections">
           ${SUBNAV.map(function (s) {
             var on = s.id === tab;

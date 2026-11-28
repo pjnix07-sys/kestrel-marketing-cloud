@@ -191,6 +191,15 @@
     try { if (window.localStorage) window.localStorage.setItem(PERSONA_KEY, id); } catch (e) { /* ignore */ }
     setUi({ persona: id });
   }
+  function roleLine(c) {
+    var p = c.perms || [], can = [];
+    if (p.indexOf('approve') >= 0) can.push('approve decisions');
+    if (p.indexOf('copy') >= 0) can.push('sign off copy');
+    if (p.indexOf('legal') >= 0) can.push('clear legal review');
+    if (p.indexOf('schedule') >= 0) can.push('schedule sends');
+    if (p.indexOf('settings') >= 0) can.push('change settings');
+    return can.length ? c.role + ' can ' + can.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : c.role + ' can view everything but not approve or change anything.';
+  }
   function PersonaSwitch(p) {
     var who = useUi(selPersona);
     var cur = MC.catalog.persona(who);
@@ -201,7 +210,7 @@
         ${MC.catalog.PERSONAS.map(function (x) { return html`<option key=${x.id} value=${x.id}>${x.name + ', ' + x.role}</option>`; })}
       </select></span>
       ${cur && cur.perms.indexOf('approve') < 0 ? html`<span className="app-persona-note">Read only: can't approve or schedule.</span>` : null}
-      <span className="app-persona-note app-persona-demo">Demo: switch roles to see approvals and sign-off rules.</span>
+      <span className="app-persona-note app-persona-demo">${cur ? roleLine(cur) : ''}</span>
     </div>`;
   }
   function canDo(perm) { return MC.catalog.can(MC.uiStore.getState().persona || 'admin', perm); }
@@ -443,12 +452,15 @@
     </nav>`;
   }
 
+  function queueLine() {
+    try { var w = MC.store.getState(); return MC.goalUi && MC.goalUi.queueWords ? MC.goalUi.queueWords(MC.metrics.asks(w)) : ''; } catch (e) { return ''; }
+  }
   function ApprovalsPage() {
     var n = useSel(selAskCount) || 0;
     return html`<section className="app-page app-approvals-page">
       <header className="app-page-head">
         <h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1>
-        <p className="app-page-lede">${n ? n + (n === 1 ? ' decision is' : ' decisions are') + ' waiting for you. Agents hold that work until you answer; everything else keeps running.'
+        <p className="app-page-lede">${n ? queueLine() + '. Agents hold decision work until you answer; everything else keeps running.'
           : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.'}</p>
       </header>
       <${AsksPanel} />

@@ -231,7 +231,7 @@ async function secShell() {
     }
     await check('rail: clicking an item opens it, and exactly that item is aria-current="page"', marks.every(m => m.ok), marks.map(m => m.route + ':' + m.on).join(' '), page);
     await page.click('#rail-missions');
-    await page.click('.gl-row a');
+    await page.click('.gl-row .gl-title a');
     await page.waitForFunction(() => /^#missions\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
     const onGoal = await page.$$eval('nav.rail [aria-current=page]', els => els.map(e => e.id));
     await check('rail: a goal page keeps Goals as the current item', onGoal.length === 1 && onGoal[0] === 'rail-missions', onGoal.join(','), page);
@@ -284,7 +284,7 @@ async function secShell() {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
     await page.click('#rail-missions');
-    await page.click('.gl-row a');
+    await page.click('.gl-row .gl-title a');
     await page.waitForSelector('.mr-activity');
     await page.waitForTimeout(300);
     const gd = await page.$$eval('.v-missions details.mc-details', els => els.map(e => e.open));
@@ -305,20 +305,21 @@ async function secShell() {
     const info = await page.evaluate(() => { const w = MC.store.getState(), live = MC.missions.list(w).filter(m => m.status !== 'stopped');
       return { hero: document.querySelector('.hm-hero').innerText.trim(), h2: [...document.querySelectorAll('.v-home h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), asks: MC.metrics.asks(w).count, goals: live.map(m => m.id), rows: [...document.querySelectorAll('.gl-row')].map(r => ({ id: r.dataset.goal, href: r.querySelector('a').getAttribute('href'), t: r.querySelector('a').textContent.trim() })),
         titles: Object.fromEntries(live.map(m => [m.id, m.goalText])), chart: document.querySelectorAll('#hm-rev-h ~ * svg, #hm-rev-h ~ svg, #hm-rev-h ~ div svg').length, newBtn: [...document.querySelectorAll('.hm-head button')].map(b => b.textContent.trim()) }; });
-    await check('home: the hero sentence names what the goals have made and the decisions waiting', /^\$[\d.,]+k? from your goals so far/.test(info.hero) && (info.asks ? info.hero.indexOf(info.asks + ' decision') > 0 : /nothing needs your decision/.test(info.hero)), info.hero, page);
-    await check('home: Goals, Revenue, Recent agent work and Needs your decision are on the page', ['Goals', 'Revenue this month', 'Recent agent work'].every(h => info.h2.some(x => x.indexOf(h) === 0)) && info.h2.some(x => /^Needs your decision/.test(x)), info.h2.join(' | '), page);
+    await check('home: the hero sentence names what the goals have made and the decisions waiting', /^\$[\d.,]+k? from your goals so far/.test(info.hero) && (info.asks ? info.hero.indexOf(info.asks + ' waiting') > 0 : /nothing waiting on you/.test(info.hero)), info.hero, page);
+    await check('home: Goals, Revenue, Recent agent work and Waiting on you are on the page', ['Goals', 'Revenue this month', 'Recent agent work'].every(h => info.h2.some(x => x.indexOf(h) === 0)) && info.h2.some(x => /^Waiting on you/.test(x)), info.h2.join(' | '), page);
     await check('home: every live goal is a row linking to its goal page', info.rows.length === info.goals.length && info.rows.every(r => r.href === '#missions/' + r.id && r.t === info.titles[r.id]), info.rows.map(r => r.href).join(' '), page);
     await check('home: the revenue chart is drawn', info.chart >= 1, info.chart + ' svg(s)', page);
     const acts = await page.$$eval('.act-list .act-text', els => els.map(e => e.textContent.trim()));
     await check('home: Recent agent work lists plain facts, none in the first person', acts.length >= 1 && !acts.some(t => FIRST_PERSON.test(t)), acts.slice(0, 2).join(' | '), page);
     const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length }));
-    await check('home: "Needs your decision" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
+    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
     const before = await askCount(page);
     await page.locator('.dec-row[data-ask] .dec-btn.is-default').first().click();
     await page.waitForTimeout(350);
     await check('home: answering a decision from Home resolves it and the rail count drops', (await askCount(page)) === before - 1 && (await page.locator('.dec-row[data-ask]').count()) === dec.asks - 1, `${before} -> ${await askCount(page)}`, page);
-    await page.click('.gl-row a');
+    await page.click('.gl-row .gl-title a');
     await page.waitForFunction(() => /^#missions\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForSelector('.mr-steer', { timeout: 6000 }).catch(() => {});
     await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#missions\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('.mr-steer').count()) === 1, await page.evaluate(() => location.hash), page);
     const errs = w.take();
     await check('home: no console errors', !errs.length, errs.join(' / ') || 'none', page);
@@ -370,7 +371,7 @@ async function secMissions() {
     const seeded = await page.evaluate(() => MC.missions.list(MC.store.getState()).map(m => ({ id: m.id, goal: m.goalText, live: m.status !== 'done' && m.status !== 'stopped' })));
     const rows = await page.$$eval('.gl-row', els => els.map(e => ({ id: e.dataset.goal, t: e.querySelector('.gl-title a').textContent.trim(), href: e.querySelector('.gl-title a').getAttribute('href'), status: e.querySelector('.gl-status').textContent.trim(), num: e.querySelector('.gl-num').textContent.trim() })));
     await check('goals: every seeded goal is a row that links to its goal page', seeded.length >= 2 && seeded.every(s => rows.some(r => r.id === s.id && r.t === s.goal && r.href === '#missions/' + s.id)), rows.map(r => r.t.slice(0, 28) + ' ' + r.href).join(' | '), page);
-    await check('goals: each row shows a status and progress against its target', rows.every(r => /(Working|Planning|Tracking results|Needs your decision|Done|Paused|Ended)/.test(r.status) && /\d.* of .*\d/.test(r.num)), rows.map(r => r.status + ' / ' + r.num).join(' | '), page);
+    await check('goals: each row shows a status and progress against its target', rows.every(r => /(On pace|Ahead|Behind|Too early|Met|Missed|Needs your decision|Paused|Stopped)/.test(r.status) && /\d.* of .*\d/.test(r.num)), rows.map(r => r.status + ' / ' + r.num).join(' | '), page);
     const sent = (await page.innerText('.mr-status')).replace(/\s+/g, ' ');
     const open = await page.evaluate(() => MC.missions.list(MC.store.getState()).reduce((n, m) => n + (m.status === 'done' || m.status === 'stopped' ? 0 : m.asks.filter(a => a.status === 'open').length), 0));
     await check('goals: the page sentence counts goals in progress and decisions that need you', /\d+ goals? in progress/.test(sent) && (open ? sent.indexOf(open + (open === 1 ? ' decision needs you' : ' decisions need you')) > 0 : true), sent, page);
@@ -544,7 +545,7 @@ async function secAsks() {
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
     const h1 = (await page.innerText('h1#page-title')).trim(), lede = (await page.innerText('.app-page-lede')).replace(/\s+/g, ' ');
-    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && lede.indexOf(n + (n === 1 ? ' decision is' : ' decisions are') + ' waiting') === 0 && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
+    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && lede.indexOf(n + ' waiting') === 0 && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
     const pg = page.locator('.app-approvals-page');
     const cards = await pg.locator('.app-ask').count();
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);

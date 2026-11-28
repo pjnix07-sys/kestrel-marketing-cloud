@@ -1203,7 +1203,7 @@
       <dl className="aud-facts">
         <div><dt>Orders</dt><dd className="num">${fmtNum(r.orders)}</dd></div>
         <div><dt>Spend</dt><dd className="num">${fmtMoney(r.spend)}</dd></div>
-        <div><dt>Last order</dt><dd className="num">${fin(r.lastOrderDays) ? r.lastOrderDays + ' days ago' : 'Never'}</dd></div>
+        <div><dt>Last order</dt><dd className="num">${fin(r.lastOrderDays) ? r.lastOrderDays + (r.lastOrderDays === 1 ? ' day ago' : ' days ago') : 'Never'}</dd></div>
         <div><dt>Top category</dt><dd>${r.topCategoryLabel || r.topCategory || DASH}</dd></div>
       </dl>
       <h3 className="aud-h3">Predictions</h3>

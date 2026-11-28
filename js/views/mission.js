@@ -131,8 +131,10 @@
   function fm(m, v) { return L().fmtMetric ? L().fmtMetric(m.objective.metric, v) : num(v); }
   function verdictOf(w, m, pr) {
     var o = m.objective, tone = pr.band || 'early', by = dayShort(o.by);
-    if (m.status === 'done') return { tone: 'on', text: 'Finished at ' + fm(m, pr.value) + ' of ' + fm(m, o.target) };
     if (m.status === 'stopped') return null;
+    var mr = metricsOf(w, m);
+    if (mr && (mr.band === 'met' || mr.band === 'missed') && mr.text) return { tone: mr.band === 'met' ? 'on' : 'behind', text: mr.text };
+    if (m.status === 'done') return { tone: 'on', text: 'Ended at ' + fm(m, pr.value) + ' of ' + fm(m, o.target) };
     if (!pr.hasCampaign && !fin(pr.forecast)) return { tone: 'early', text: 'No forecast yet. It appears once a campaign is planned.' };
     var range = fin(pr.lo) && fin(pr.hi) && pr.hi > pr.lo ? ' (' + fm(m, pr.lo) + ' to ' + fm(m, pr.hi) + ')' : '';
     var atMost = o.direction === 'atMost', of = ' of ' + fm(m, o.target);
@@ -404,15 +406,16 @@
     var Scene = MC.ui && MC.ui.Scene, vs = p.variants, v = vs.filter(function (x) { return x.channel === 'email'; })[0] || vs[0], f = v.fields || {};
     var isText = v.channel !== 'email';
     return html`<div className="mr-mail">
-      ${isText ? html`<div className="mr-sms">${vtext(v)}</div>` : html`
+      <p className="mr-msg-prev">Preview for a sample person, Sam</p>
+      ${isText ? html`<div className="mr-sms">${plainTokens(vtext(v))}</div>` : html`
         <div className="mr-m-bar">${p.brand}</div>
         ${Scene && f.imageId ? html`<${Scene} imageId=${f.imageId} style=${{ borderRadius: 0, height: 50, width: '100%', objectFit: 'cover' }} />` : null}
-        <p className="mr-m-h">${f.headline || f.subject}</p>
-        <p className="mr-m-b">${trunc(f.body, 110)}</p>
+        <p className="mr-m-h">${plainTokens(f.headline || f.subject)}</p>
+        <p className="mr-m-b">${trunc(plainTokens(f.body), 110)}</p>
         ${f.cta ? html`<span className="mr-m-cta">${f.cta}</span>` : null}`}
     </div>
     <ul className="mr-subs">${vs.slice(0, 4).map(function (x) {
-      return html`<li key=${x.id} className=${x.status === 'live' ? 'is-live' : ''}><b>${x.name}</b><em>${x.channel === 'sms' ? 'SMS' : x.channel}</em><span>${trunc(vtext(x), 46)}</span></li>`;
+      return html`<li key=${x.id} className=${x.status === 'live' ? 'is-live' : ''}><b>${x.name}</b><em>${x.channel === 'sms' ? 'SMS' : x.channel}</em><span>${trunc(plainTokens(vtext(x)), 46)}</span></li>`;
     })}</ul>`;
   }
   function journeyOrder(steps) {
@@ -427,7 +430,9 @@
     }
     return out;
   }
-  function plainTokens(t) { return String(t || '').replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return fb || n.replace(/_/g, ' '); }); }
+  // Previews fill merge tokens with a sample person's values (Sam), never the raw token name.
+  var SAMPLE = { first_name: 'Sam', product: 'the Ridgeline Jacket', offer: '15% off', link: 'fernway.example/shop' };
+  function plainTokens(t) { return String(t || '').replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return SAMPLE[n] || fb || n.replace(/_/g, ' '); }); }
   // The message a send step delivers: the campaign's live message on that channel and the words its channel version carries.
   function stepMessage(w, c, ch) {
     var K = MC.content, X = MC.xref, out = null;
@@ -442,7 +447,7 @@
     var c = p.camp, w = p.world;
     var steps = journeyOrder(c.journey && c.journey.steps || EMPTY).filter(function (s) { return s.type !== 'send' || !s.channel || c.channels.indexOf(s.channel) >= 0; });
     return html`<ol className="mr-jr">${steps.map(function (s) {
-      var sub = s.type === 'send' ? (MC.CH && MC.CH.LABEL ? MC.CH.LABEL[s.channel] || s.channel : s.channel) : s.type === 'wait' ? Math.round(s.waitH / 24 * 10) / 10 + ' days' : s.type === 'decide' ? 'Branches yes or no' : '';
+      var sub = s.type === 'send' ? (MC.CH && MC.CH.LABEL ? MC.CH.LABEL[s.channel] || s.channel : s.channel) : s.type === 'wait' ? (function (d) { return d + (d === 1 ? ' day' : ' days'); })(Math.round(s.waitH / 24 * 10) / 10) : s.type === 'decide' ? 'Branches yes or no' : '';
       var msg = s.type === 'send' && w ? stepMessage(w, c, s.channel) : null;
       return html`<li key=${s.id}><b>${s.label}</b>${sub ? html`<span>${sub}</span>` : null}
         ${msg ? html`<span className="mr-jr-msg"><${MC.ui.Xlink} kind="message" id=${msg.id}>${msg.name}<//>${msg.text ? html` ${DOT} “${msg.text}”` : null}</span>` : null}</li>`;
@@ -465,8 +470,9 @@
     var Scene = MC.ui && MC.ui.Scene, blocks = K.blockIdsOf(m).map(function (b) { return K.block(w, b); }).filter(Boolean);
     return html`<div className="mr-msg-art">
       <p className="mr-msg-name">${m.name}</p>
+      <p className="mr-msg-prev">Preview for a sample person, Sam</p>
       <ul className="mr-msg-blocks">${blocks.filter(function (b) { return b.kind !== 'image' && b.kind !== 'product'; }).slice(0, 5).map(function (b) {
-        return html`<li key=${b.id}><em>${K.KIND_LABEL[b.kind] || b.kind}</em><span>${trunc(K.textOf(b).replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return fb || n.replace(/_/g, ' '); }), 54)}</span></li>`;
+        return html`<li key=${b.id}><em>${K.KIND_LABEL[b.kind] || b.kind}</em><span>${trunc(plainTokens(K.textOf(b)), 54)}</span></li>`;
       })}</ul>
       <div className="mr-msg-vers" aria-label="Channel versions">${MSG_CH.map(function (ch) {
         if (p.channels && p.channels.indexOf(ch) < 0) return null;
@@ -475,7 +481,7 @@
         t = ch === 'email' ? (f.headline || f.subject) : ch === 'sms' ? f.sms : ch === 'push' ? (f.pushTitle + ' ' + f.pushBody) : f.socialHeadline;
         return html`<div key=${ch} className=${'mr-ver mr-ver-' + ch}><b>${(MC.CH && MC.CH.LABEL && MC.CH.LABEL[ch]) || ch}</b>
           ${Scene && f.imageId && (ch === 'email' || ch === 'web') ? html`<${Scene} imageId=${f.imageId} style=${{ borderRadius: 0, height: 22, width: '100%', objectFit: 'cover' }} />` : null}
-          <span>${trunc(String(t || '').replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return fb || n.replace(/_/g, ' '); }), 60)}</span></div>`;
+          <span>${trunc(plainTokens(t), 60)}</span></div>`;
       })}</div>
       <a className="mr-msg-open" href=${'#content'} onClick=${function () { try { MC.uiStore.setFocus('content', { messageId: id, variantId: null, tab: 'compose' }); } catch (e) { /* link still works */ } }}>Open in Content</a>
     </div>`;

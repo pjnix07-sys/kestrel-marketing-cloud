@@ -932,15 +932,45 @@
     });
   };
 
+  // A day that is expected to move the numbers: a campaign's scheduled start or a sale event (Black Friday). Returns a label or null.
+  SEL.expectedEvent = function (w, day) {
+    var ev = MC.time && MC.time.eventOn ? MC.time.eventOn(day) : null;
+    var evOk = !(MC.time && typeof MC.time.displayOffset === 'function' && MC.time.displayOffset() !== 0);
+    var order = w.campaigns.order;
+    for (var i = 0; i < order.length; i++) {
+      var c = camp(w, order[i]);
+      if (c && c.status !== 'draft' && Math.floor(c.startTick / 24) === day) return c.name + ' launched';
+    }
+    return ev && evOk ? ev.label : (ev ? ev.label : null);
+  };
+  var GOAL_WORD = { revenue: 'revenue', conversions: 'conversions', reactivation: 'win-back', engagement: 'clicks', launch: 'conversions' };
+  // A stored goal warning was true when written. Once the campaign is over it must say it ended, with the final number.
+  function restateEnded(w, x) {
+    var c = x.entity && x.entity.kind === 'campaign' ? camp(w, x.entity.id) : null;
+    if (!c || !c.goal || !(c.goal.target > 0) || !(c.status === 'completed' || c.endTick <= w.meta.tick)) return x;
+    var g = SEL.campaignGoal(w, c.id), money = c.goal.type === 'revenue';
+    var f = function (n) { return money ? MC.fmt.money(n, { compact: true }) : MC.fmt.num(Math.round(n)); };
+    var last = MC.fmt.dayLabel(Math.floor((c.endTick - 1) / 24)), met = g.value >= c.goal.target;
+    return assign({}, x, { severity: met ? 'info' : x.severity, ended: true,
+      title: c.name + ' ended ' + last + ' at ' + f(g.value) + ' of its ' + (GOAL_WORD[c.goal.type] || 'goal') + ' goal (' + MC.fmt.pct(g.value / c.goal.target, 0) + ')',
+      body: met ? 'The goal of ' + f(c.goal.target) + ' was met.' : f(c.goal.target - g.value) + ' short of the ' + f(c.goal.target) + ' goal.' });
+  }
   SEL.insights = function (w, o) {
     o = o || {};
-    return memo('insights', [w, w.insights], argKey(o), function () {
+    return memo('insights', [w, w.insights, w.campaigns, Math.floor(w.meta.tick / 24)], argKey(o), function () {
       var kinds = o.kinds && o.kinds.length ? o.kinds : null;
       return (w.insights || EMPTY).filter(function (x) {
         if (!o.includeDismissed && x.dismissed) return false;
         if (kinds && kinds.indexOf(x.kind) < 0) return false;
         if (o.entityId && !(x.entity && x.entity.id === o.entityId)) return false;
         return true;
+      }).map(function (x) {
+        if (x.kind === 'goal-risk') return restateEnded(w, x);
+        if (x.kind === 'anomaly') {
+          var d = Number(String(x.key || '').split('|')[3]), lab = isFinite(d) ? SEL.expectedEvent(w, d) : null;
+          if (lab && !x.expected) return assign({}, x, { expectedBy: lab });
+        }
+        return x;
       });
     });
   };
