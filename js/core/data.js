@@ -900,6 +900,7 @@
     makeSegments(w);
     makeCampaigns(w, st.seed);
     makeContent(w);
+    if (MC.history && MC.history.seedReviews) MC.history.seedReviews(w);   // lane K: a few real reviews in the history
   }
   function phaseHistory(st) {
     makeHistory(st.world, st.seed);

@@ -133,8 +133,12 @@
       var nm = str(pr.name && pr.name[i]).split(' ')[0];
       if (nm) out.push({ id: 'p' + i, label: nm + ' (audience member)', name: nm, idx: i });
     }
+    // Phase 5 lane L: members of audiences that a message's rules name, so the rules can be seen working
+    var xs = (P.extraPeople && P.extraPeople.list) || [];
+    xs.forEach(function (x) { if (pr && x.idx < pr.n && !out.some(function (o) { return o.idx === x.idx; })) out.push({ id: 'p' + x.idx, label: str(pr.name[x.idx]).split(' ')[0] + ' (' + x.label + ')', name: str(pr.name[x.idx]).split(' ')[0], idx: x.idx }); });
     return out;
   };
+  P.extraPeople = { list: [] };   // set by the preview before it asks for people (see DevicePreview)
   P.person = function (w, id) {
     var list = P.people(w, 40);
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
@@ -214,7 +218,10 @@
     if (ch === 'landing') return landingModel(w, spec);
     if (!fields && variant) { fields = variant.fields; offer = variant.offer; productId = variant.productId; }
     if (!fields && spec.messageId && K && has(K, 'render')) {
-      try { render = K.render(w, spec.messageId, base, spec.campaignId ? { campaignId: spec.campaignId } : {}); } catch (e) { render = { error: String((e && e.message) || e) }; }
+      // Phase 5 lane L: the chosen person's dynamic-content rules and the chosen language decide the blocks
+      var ropts = spec.campaignId ? { campaignId: spec.campaignId } : {};
+      if (spec.locale) ropts.locale = spec.locale;
+      try { render = MC.personalise && has(MC.personalise, 'render') ? MC.personalise.render(w, spec.messageId, base, ropts, spec.person || P.person(w, spec.personId || 'sam')) : K.render(w, spec.messageId, base, ropts); } catch (e) { render = { error: String((e && e.message) || e) }; }
       if (render.error) error = render.error; else { fields = render.fields; offer = render.offer; productId = render.productId; }
     }
     if (!fields) fields = {};
@@ -222,7 +229,9 @@
     var prod = productName(productId), offerText = (CP().OFFER_TEXT && CP().OFFER_TEXT[offer || 'none']) || '';
     var linkRaw = str(fields.link);
     var ctx = { name: person.name, product: prod, offer: offerText, link: linkRaw };
-    var m = { channel: ch, base: base, messageId: spec.messageId || (variant && variant.messageId) || null, variantId: variant ? variant.id : null,
+    var T5 = MC.templates, msg5 = spec.messageId && K && has(K, 'message') ? K.message(w, spec.messageId) : null;
+    var m = { rules: render && render.rules || null, locale: spec.locale || null, layoutSpec: T5 && msg5 ? T5.layoutSpec(w, msg5) : null, footerInfo: T5 && has(T5, 'footer') ? T5.footer(w) : null,
+      channel: ch, base: base, messageId: spec.messageId || (variant && variant.messageId) || null, variantId: variant ? variant.id : null,
       campaignId: spec.campaignId || (variant && variant.campaignId) || null, error: error, person: person, fields: fields, offer: offer || 'none', productId: productId || null,
       text: {}, unknown: [], missing: [], theme: assignDeep(P.THEME, spec.theme), footer: { unsubscribe: !(spec.footer && spec.footer.unsubscribe === false) },
       requireUtm: !!spec.requireUtm, variant: variant, brand: { name: 'Fernway Outfitters', short: 'Fernway', email: 'hello@fernway.co' }, world: w || null };
@@ -282,7 +291,8 @@
   // Email as the reader opens it: width of the message, and where the button lands against the first screen.
   P.layout.email = function (m, d) {
     var phone = d.kind === 'phone', cw = phone ? d.w : (d.kind === 'tablet' ? 520 : 600), pad = phone ? 20 : 32;
-    var imgH = m.image ? Math.round(cw / 1.6) : 0, hf = phone ? 24 : 28;
+    var heroMode = m.layoutSpec ? m.layoutSpec.hero : 'full';
+    var imgH = m.image && heroMode !== 'none' ? Math.round((heroMode === 'inset' ? cw - 2 * pad : cw) / 1.6) : 0, hf = phone ? 24 : 28;
     var head = m.text.headline ? m.text.headline.text : '', body = m.text.body ? m.text.body.text : '';
     var subj = m.text.subject ? m.text.subject.text : '';
     var top = phone ? 28 + lines(subj, 22, d.w - 40) * 27 + 14 + 62 : 0;      // subject block and sender row scroll with the message
@@ -507,15 +517,15 @@
     var dark = o.mode === 'dark', c = P.colours(m.theme, o.mode), lay = P.layout.email(m, d), phone = d.kind === 'phone';
     var vars = { '--em-bg': c.bg, '--em-text': c.text, '--em-head': c.heading, '--em-muted': c.muted, '--em-cta-bg': c.ctaBg, '--em-cta-text': c.ctaText, '--em-foot': c.footerBg, width: phone ? '100%' : lay.width };
     return h`<div className=${cx('dp-em', phone && 'is-phone')} style=${vars}>
-      <div className="dp-em-logo" style=${{ padding: '0 ' + lay.pad + 'px' }}>${logo(m, o, dark)}</div>
-      ${m.image ? h`<div className="dp-em-img">${pic(m, o, lay.imgH)}</div>` : null}
+      <div className="dp-em-logo" style=${{ padding: '0 ' + lay.pad + 'px', textAlign: m.layoutSpec && m.layoutSpec.align === 'left' ? 'left' : null }}>${logo(m, o, dark)}</div>
+      ${m.image && lay.imgH ? h`<div className=${cx('dp-em-img', m.layoutSpec && m.layoutSpec.hero === 'inset' && 'is-inset')} style=${m.layoutSpec && m.layoutSpec.hero === 'inset' ? { padding: '0 ' + lay.pad + 'px' } : null}>${pic(m, o, lay.imgH)}</div>` : null}
       <div className="dp-em-in" style=${{ padding: '24px ' + lay.pad + 'px 20px' }}>
         <h3 className="dp-em-h" style=${{ fontSize: phone ? 24 : 28 }}>${T(m.text.headline)}</h3>
         <p className="dp-em-p">${T(m.text.body)}</p>
         ${m.fields.cta ? h`<span className=${cx('dp-em-cta', phone && 'is-block')}>${T(m.text.cta)}</span>` : null}
       </div>
       <div className="dp-em-foot" style=${{ padding: '16px ' + lay.pad + 'px' }}>
-        <p>${m.brand.name}, 214 Alder Street, Bend, OR</p>
+        ${m.footerInfo ? h`<p>${m.footerInfo.legal ? m.footerInfo.legal + ' ' : ''}${m.footerInfo.address ? m.footerInfo.address : (m.footerInfo.source === 'sample' ? '' : h`<span className="dp-bad">No postal address in Settings</span>`)}</p>` : h`<p>${m.brand.name}</p>`}
         ${m.footer.unsubscribe ? h`<p><u>Unsubscribe</u> ${DOT} <u>Manage preferences</u></p>` : h`<p className="dp-bad">No unsubscribe link</p>`}
       </div>
     </div>`;
@@ -751,15 +761,20 @@
     var ss = React.useState(memo.surface), surface = ss[0], setSurface = ss[1];
     var fs = React.useState(memo.fit), fit = fs[0], setFit = fs[1];
     var sl = React.useState({}), sel = sl[0], setSel = sl[1];
+    var lc = React.useState(''), loc = lc[0], setLoc = lc[1];   // Phase 5 lane L: language of the preview ('' = English)
     var ref = React.useRef(null), width = MC.hooks.useWidth(ref) || 960;
     var devs = P.devices(ch), chosen = (sel[ch] || (detail === 'detailed' ? devs.map(function (d) { return d.id; }) : P.SIMPLE[ch] || [devs[0].id])).filter(function (id) { return P.device(ch, id); });
     if (!chosen.length) chosen = [devs[0].id];
+    var msgId5 = !isPage ? (p.messageId || (p.variant && p.variant.messageId)) : null;
+    var locs = msgId5 && MC.templates ? MC.templates.localesOf(w, msgId5) : [];
+    var msg5 = msgId5 ? MC.content.message(w, msgId5) : null;
+    P.extraPeople.list = msg5 && MC.personalise ? MC.personalise.previewPeople(w, msg5).map(function (x) { var sg = w.segments && w.segments.byId[x.segmentId]; return { idx: x.idx, label: sg ? sg.name : 'in the audience' }; }) : [];
     var person = P.person(w, pid);
-    var spec = { channel: ch, person: person, campaignId: p.campaignId, theme: p.theme, requireUtm: p.requireUtm };
+    var spec = { channel: ch, person: person, locale: loc && locs.indexOf(loc) >= 0 ? loc : null, campaignId: p.campaignId, theme: p.theme, requireUtm: p.requireUtm };
     if (isPage) spec.pageId = p.pageId;
     else if (p.variant && ch === p.variant.channel && !p.messageId) spec.variant = p.variant;
     else spec.messageId = p.messageId || (p.variant && p.variant.messageId);
-    var m = React.useMemo(function () { return P.model(w, spec); }, [w, ch, pid, p.messageId, p.pageId, p.variant, p.campaignId]);
+    var m = React.useMemo(function () { return P.model(w, spec); }, [w, ch, pid, loc, p.messageId, p.pageId, p.variant, p.campaignId]);
     var res = React.useMemo(function () { return P.check(m); }, [m]);
     function chan(c) { setCh(c); memo.chan = c; if (p.onChannel) p.onChannel(c); }
     function toggle(id) {
@@ -785,12 +800,15 @@
         ${showSurface ? h`<${Seg} id="dp-surface" size="sm" label="Where it shows" value=${surface} onChange=${function (v) { memo.surface = v; setSurface(v); }} options=${[{ value: 'lock', label: 'Lock screen' }, { value: 'shade', label: 'Banner and shade' }]} />` : null}
         <label className="dp-person"><span>Preview as</span><select value=${pid} onChange=${function (e) { memo.person = e.target.value; setPid(e.target.value); }} aria-label="Preview as a person">
           ${hasPeople.map(function (x) { return h`<option key=${x.id} value=${x.id}>${x.label}</option>`; })}</select></label>
+        ${locs.length ? h`<label className="dp-person"><span>Language</span><select id="dp-locale" value=${loc} onChange=${function (e) { setLoc(e.target.value); }} aria-label="Preview language"><option value="">English (US)</option>
+          ${locs.map(function (l) { return h`<option key=${l} value=${l}>${MC.templates.localeLabel(l)}</option>`; })}</select></label>` : null}
         <${Seg} id="dp-fit" size="sm" label="Zoom" value=${fit} onChange=${function (v) { memo.fit = v; setFit(v); }} options=${[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: 'Actual size' }]} />
       </div>
       ${more.length && Det ? h`<${Det} id="dp-more-formats" summary="More formats (in-app, direct mail)"><div className="dp-chips">${more.map(function (c) { return h`<${Chip} key=${c} size="sm" label=${chLabel(c)} checked=${ch === c} onChange=${function () { chan(c); }} />`; })}</div><//>` : null}
       ${m.person && m.person.id !== 'sam' ? h`<p className="dp-dim dp-asline">Previewing as ${m.person.label}. Merge tokens are filled; a ${h`<mark className="dp-fb">dotted underline</mark>`} marks a fallback used because a value was missing.</p>`
         : h`<p className="dp-dim dp-asline">Previewing as Sam, a sample person. A ${h`<mark className="dp-fb">dotted underline</mark>`} marks a fallback used because a value is missing; pick someone else above to see it.</p>`}
       <${CheckPanel} res=${res} m=${m} devices=${chosen} />
+      ${MC.ui.InboxCheck && !m.error ? h`<${MC.ui.InboxCheck} m=${m} w=${w} />` : null}
       <${Stats} m=${m} />
       <div className="dp-stagewrap" ref=${ref}>
         ${m.error ? h`<p className="dp-bad" role="alert">${m.error}</p>` : h`<div className=${cx('dp-stage', fit === 'actual' && 'is-actual', narrow && 'is-narrow')}>${list.map(function (d) {

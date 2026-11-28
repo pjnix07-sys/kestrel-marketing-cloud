@@ -365,6 +365,7 @@
       ${!r.error && !data ? h`<p className="ct-meta ct-sample">${K().SAMPLE_LABEL}</p>` : null}
       <p className="ct-ch-meta">${counts.length ? counts.map(function (c) { return h`<span key=${c.k} className=${c.over ? 'is-over' : ''}>${(CP().FIELD_LABEL || {})[c.k] || c.k} ${c.len}/${c.max}</span>`; }) : null}
         ${r.info && r.info.sms ? h`<span>${plural(r.info.sms.segments, 'segment')} ${DOT} ${r.info.sms.encoding}</span>` : null}</p>
+      ${!r.error && MC.ui.BrandScore ? h`<${MC.ui.BrandScore} variant=${{ channel: ch, fields: r.fields, offer: r.offer, productId: r.productId }} world=${p.w} />` : null}   ${/* lane J: brand score with the failing rule and a suggested edit */''}
       ${checks.length ? h`<ul className="ct-checks">${checks.map(function (x) { return h`<li key=${x.id} className=${'is-' + x.status}><b>${x.label}.</b> ${x.detail}</li>`; })}</ul>`
         : null}
       ${(r.checks || EMPTY).length && !r.error ? (function () {
@@ -719,7 +720,7 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
 
   // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
   var landingLoad = null;
@@ -743,12 +744,35 @@
     return h`<p className="ct-empty">${failed ? 'Could not load landing pages. Reload and try again.' : 'Loading landing pages' + ELL}</p>`;
   }
 
+  // Phase 5 lane I: create from scratch and the image library (js/views/content-create.js, css/views/content-create.css), loaded on first use.
+  var createLoad = null;
+  function loadCreate() {
+    if (MC.views.contentCreate && MC.views.contentCreate.Create) return Promise.resolve();
+    if (createLoad) return createLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    createLoad = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = 'js/views/content-create.js' + q; sc.onload = function () { resolve(); };
+      sc.onerror = function () { sc.remove(); createLoad = null; reject(new Error('Could not load this screen')); };
+      document.body.appendChild(sc);
+      if (!document.querySelector('link[data-lazy="content-create"]')) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/content-create.css' + q; l.setAttribute('data-lazy', 'content-create'); document.head.appendChild(l); }
+    });
+    return createLoad;
+  }
+  function CreateMount(p) {
+    var React = R(), st = React.useState(!!(MC.views.contentCreate && MC.views.contentCreate.Create)), ok = st[0], setOk = st[1], es = React.useState(false), failed = es[0], setFailed = es[1];
+    React.useEffect(function () { if (!ok) loadCreate().then(function () { setOk(true); }, function () { setFailed(true); }); }, [ok]);
+    if (ok) { var C = MC.views.contentCreate[p.what]; return h`<${C} ...${p} />`; }
+    return h`<p className="ct-empty">${failed ? 'Could not load this screen. Reload and try again.' : 'Loading' + ELL}</p>`;
+  }
+
   function ContentView() {
     var React = R();
     var focus = MC.hooks.useUi(function (s) { return s.focus && s.focus.content; }) || {};
     var ready = useSel(function (w) { return !!(w && w.content && w.content.messages); });
     var ts = React.useState(memo.tab), tab = ts[0], setTab0 = ts[1];
     var ms = React.useState(memo.msgId), msgId0 = ms[0], setMsg0 = ms[1];
+    var cr = React.useState(null), creating = cr[0], setCreating = cr[1];   // 'message' | 'block' | null (Phase 5 lane I)
     var wide = MC.hooks.useMedia ? MC.hooks.useMedia('(min-width: 720px)') : true;
     var fkey = [focus.messageId, focus.variantId, focus.tab, focus.blockId, focus.n].join('|');
     var kk = React.useState(0), kick = kk[0], setKick = kk[1];
@@ -764,6 +788,11 @@
       else if (focus.tab && TABS.some(function (t) { return t[0] === focus.tab; })) { memo.tab = focus.tab; setTab0(focus.tab); }
     }, [fkey, ready]);
     function setTab(t) { memo.tab = t; setTab0(t); }
+    function created(r) {
+      setCreating(null);
+      if (r.kind === 'message') openMessage(r.id);
+      else { memo.q = ''; memo.show = 'all'; memo.kind = ''; setTab('library'); setFocus({ blockId: r.id, n: Date.now() }); }
+    }
     function openMessage(id) { memo.msgId = id; setMsg0(id); setTab('compose'); setFocus({ messageId: id, variantId: null }); }
 
     var firstMsg = useSel(function (w) { return w.content && w.content.messages.order[0] || null; });
@@ -783,11 +812,14 @@
       <header className="ct-header">
         <div><h1 id="page-title" tabIndex="-1" className="ct-title">Content</h1>
         <p className="ct-sub" id="ct-sentence">${sentence}</p></div>
+        <div className="ct-actions"><${Btn} kind="primary" id="ct-new-message" onClick=${function () { setCreating(creating === 'message' ? null : 'message'); }}>New message<//>
+          <${Btn} kind="secondary" id="ct-new-block" onClick=${function () { setCreating(creating === 'block' ? null : 'block'); }}>New block<//></div>
         <div className="ct-tabs" role="tablist" aria-label="Content sections">${TABS.map(function (t, i) {
           return h`<button key=${t[0]} id=${'ct-tab-' + t[0]} type="button" role="tab" aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="ct-panel" tabIndex=${tab === t[0] ? 0 : -1}
             className=${cx('ct-tab', tab === t[0] && 'is-on')} onKeyDown=${function (e) { onKey(e, i); }} onClick=${function () { setTab(t[0]); }}>${t[1]}</button>`;
         })}</div>
       </header>
+      ${creating ? h`<${CreateMount} what="Create" kind=${creating} onClose=${function () { setCreating(null); }} onDone=${created} />` : null}
       <div id="ct-panel" role="tabpanel" aria-labelledby=${'ct-tab-' + tab}>
         ${!ready ? h`<p className="ct-empty">Loading content${ELL}</p>`
           : tab === 'library' ? h`<${Library} onOpenMessage=${openMessage} openBlock=${focus.blockId || null} openKey=${fkey + '|' + kick} />`
@@ -795,6 +827,8 @@
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
               <${Compose} msgId=${msgId} /></div>`
+          : tab === 'assets' ? h`<${CreateMount} what="Assets" />`
+          : tab === 'brand' ? (MC.views.brandBook ? h`<${MC.views.brandBook} />` : h`<p className="ct-empty">The brand book is not available.</p>`)
           : tab === 'landing' ? h`<${LandingMount} />`
           : h`<${Intelligence} />`}
       </div>
