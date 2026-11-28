@@ -1,0 +1,1 @@
+{"id":"d1","name":"mail.fernway.test","status":"verified","records":[{"record":"SPF","type":"TXT","name":"send","value":"v=spf1 include:amazonses.com ~all","status":"verified"},{"record":"DKIM","type":"CNAME","name":"resend._domainkey","value":"x.dkim.amazonses.com","status":"verified"}]}

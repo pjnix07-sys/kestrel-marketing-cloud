@@ -1,0 +1,16 @@
+CREATE TABLE IF NOT EXISTS workspaces(id uuid PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), settings jsonb NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS tokens(workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, hash text PRIMARY KEY, role text NOT NULL DEFAULT 'owner', created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz);
+CREATE TABLE IF NOT EXISTS connections(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, provider text NOT NULL, status text NOT NULL DEFAULT 'pending', config jsonb NOT NULL DEFAULT '{}', secret_enc bytea, hint text, last_sync_at timestamptz, last_error text, UNIQUE(workspace_id, provider));
+CREATE TABLE IF NOT EXISTS profiles(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, external_ids jsonb NOT NULL DEFAULT '{}', email text, phone text, attrs jsonb NOT NULL DEFAULT '{}', consent jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS profiles_ws_email ON profiles(workspace_id, lower(email));
+CREATE INDEX IF NOT EXISTS profiles_ws_phone ON profiles(workspace_id, phone);
+CREATE TABLE IF NOT EXISTS events(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, profile_id uuid, type text NOT NULL, at timestamptz NOT NULL DEFAULT now(), props jsonb NOT NULL DEFAULT '{}', source text);
+CREATE INDEX IF NOT EXISTS events_ws_at ON events(workspace_id, at DESC);
+CREATE TABLE IF NOT EXISTS orders(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, profile_id uuid, total numeric NOT NULL DEFAULT 0, at timestamptz NOT NULL DEFAULT now(), items jsonb NOT NULL DEFAULT '[]', source text, external_id text);
+CREATE UNIQUE INDEX IF NOT EXISTS orders_ext ON orders(workspace_id, source, external_id) WHERE external_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS consent_log(id bigserial PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, profile_id uuid, address text, channel text NOT NULL, status text NOT NULL, source text, at timestamptz NOT NULL DEFAULT now(), proof jsonb NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS suppressions(workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, channel text NOT NULL, address text NOT NULL, reason text, at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(workspace_id, channel, address));
+CREATE TABLE IF NOT EXISTS sends(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, channel text NOT NULL, profile_id uuid, message_ref text, status text, provider_id text, at timestamptz NOT NULL DEFAULT now(), meta jsonb NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS audit_log(id bigserial PRIMARY KEY, workspace_id uuid, actor text, action text NOT NULL, target text, at timestamptz NOT NULL DEFAULT now(), summary text);
+CREATE INDEX IF NOT EXISTS audit_ws ON audit_log(workspace_id, id DESC);
+CREATE TABLE IF NOT EXISTS jobs(id uuid PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, kind text NOT NULL, run_at timestamptz NOT NULL DEFAULT now(), status text NOT NULL DEFAULT 'queued', result jsonb);

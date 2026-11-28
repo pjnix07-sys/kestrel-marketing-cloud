@@ -1,0 +1,1 @@
+{"customers":[{"id":1,"email":"a@x.com","phone":null,"first_name":"Ann","last_name":"A","orders_count":2,"total_spent":"50.00","tags":"vip","default_address":{"city":"Austin","province":"Texas","country_code":"US"},"email_marketing_consent":{"state":"subscribed"},"sms_marketing_consent":{"state":"not_subscribed"}}]}
