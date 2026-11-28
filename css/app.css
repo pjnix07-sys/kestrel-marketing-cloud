@@ -780,3 +780,21 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .mr-ask .ag-undo, .app-ask .ag-undo { color: #B9C5BD !important; margin-top: 6px; }
 .mr-ask .ag-undo strong, .app-ask .ag-undo strong { color: #E6ECE7 !important; }
 .mr-ask .ag-undo.is-final, .app-ask .ag-undo.is-final, .mr-ask .ag-undo.is-final strong, .app-ask .ag-undo.is-final strong { color: #F2B26B !important; }
+
+
+/* =========================== autonomy policy and Stop everything (Phase 1) =========================== */
+.app-freeze { position: sticky; top: 0; z-index: 40; margin: calc(var(--space-4) * -1) calc(var(--app-gutter) * -1) 0; padding: var(--space-3) var(--app-gutter); background: var(--crit-soft); border-bottom: 2px solid var(--crit); color: var(--ink); }
+.app-shell.is-compact .app-freeze { margin-top: calc(var(--space-3) * -1); }
+.app-freeze-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.app-freeze-text { margin: 0; font-size: 15px; flex: 1 1 22rem; }
+.app-freeze-list { margin: 6px 0 4px; padding-left: 18px; font-size: 14px; }
+.app-menu-stop .app-menu-note { padding: 0; }
+.pol-editor { display: flex; flex-direction: column; gap: var(--space-2); }
+.pol-row .k-check { align-items: flex-start; }
+.pol-row--num { display: grid; grid-template-columns: max-content 9rem; justify-content: start; gap: 4px var(--space-3); align-items: center; }
+.pol-row--num .pol-hint { grid-column: 1 / -1; }
+.pol-num-label { font-size: 14px; color: var(--ink); }
+.pol-hint, .pol-note { margin: 0; font-size: 12px; color: var(--ink-3); }
+.pol-foot { padding-top: 2px; }
+.pol-pop { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.pol-pop-title { margin: 0; font-size: 15px; font-weight: 700; }

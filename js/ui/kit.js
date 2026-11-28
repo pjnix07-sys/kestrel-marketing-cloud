@@ -1196,7 +1196,13 @@
     return MC.fmt.stamp(since);
   };
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
-  U.heldLine = function (s) { return plural(s.sends, 'send') + ' and ' + plural(s.steps, 'agent step') + (s.sends + s.steps === 1 ? ' is' : ' are') + ' held'; };
+  U.heldLine = function (s) {
+    var bits = [];
+    if (s.sends) bits.push(plural(s.sends, 'send'));
+    if (s.steps) bits.push(plural(s.steps, 'agent step'));
+    if (!bits.length) return 'Nothing was in flight';
+    return bits.join(' and ') + (bits.length > 1 || s.sends + s.steps > 1 ? ' are' : ' is') + ' held';
+  };
   U.StopControl = function StopControl(p) {
     var html = H(), GR = MC.guardrails;
     var fz = MC.hooks.useShallow(function (w) { return { on: GR.frozen(w) }; });

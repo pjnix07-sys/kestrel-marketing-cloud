@@ -314,3 +314,13 @@
 .v-goals .gl-verdict.is-ahead, .v-goals .gl-verdict.is-on { color: var(--mc-moss); }
 .v-goals .gl-next a { color: var(--mc-ink); }
 @media (max-width: 1100px) { .v-missions .mr-main { grid-template-columns: minmax(0, 1fr); } .mr-side { padding-top: 24px; } }
+
+
+/* ---- autonomy policy strip (Phase 1) ---- */
+.pol-strip { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pol-strip-text { margin: 0; font-size: 14px; color: var(--ink); }
+.pol-strip-lead { font-weight: 600; }
+.pol-strip-ask { color: var(--ink-3); }
+.pol-strip-edit { flex: none; border: 0; background: transparent; color: var(--lake); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 6px 8px; min-height: 36px; }
+.pol-strip-edit:hover { text-decoration: underline; }
+.pol-strip-edit:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

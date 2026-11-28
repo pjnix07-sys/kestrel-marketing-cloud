@@ -386,7 +386,7 @@
     var SC = ui('StopControl');
     return html`<div className="app-menu app-settings">
       <h2 className="app-menu-heading">Settings</h2>
-      ${SC ? html`<div className="app-menu-row app-menu-row--stack app-menu-stop"><span className="app-menu-row-label">Stop everything</span>
+      ${SC ? html`<div className="app-menu-row app-menu-row--stack app-menu-stop"><span className="app-menu-row-label">In an emergency</span>
         <${SC} id=${(p.idp || 'app-set') + '-stop'} size="sm" />
         <span className="app-menu-note">Holds every send and every agent step until you resume. Suggestions still queue.</span></div>` : null}
       <div className="app-menu-row"><span className="app-menu-row-label">Theme</span><${ThemeControl} id=${(p.idp || 'app-set') + '-theme'} /></div>
@@ -1224,8 +1224,8 @@
       ${Drawer ? html`<${Drawer} id="approvals-drawer" open=${drawer === 'approvals'} onClose=${closeDrawer} title="Asks" width=${480}>
         <${AsksPanel} />
       <//>` : null}
-      ${Drawer ? html`<${Drawer} id="goal-drawer" open=${drawer === 'goal'} onClose=${closeDrawer} title="New goal" width=${440} initialFocus="#app-goal-text">
-        <${NewGoalPanel} />
+      ${Drawer ? html`<${Drawer} id="goal-drawer" open=${drawer === 'goal'} onClose=${closeDrawer} title="New goal" width=${440} initialFocus="#gi-text">
+        ${MC.ui && MC.ui.GoalIntake ? html`<${MC.ui.GoalIntake} onStarted=${function (id) { setUi({ drawer: null }); go('missions', id); }} onCancel=${closeDrawer} />` : html`<${NewGoalPanel} />`}
       <//>` : null}
       ${Drawer && MC.connect ? html`<${Drawer} id="connect-drawer" open=${drawer === 'connect'} onClose=${closeDrawer} title=${MC.connect.TITLE || 'Connect Claude'} initialFocus=${MC.connect.INITIAL_FOCUS} width=${400}>
         <${MC.connect.Panel} onClose=${closeDrawer} />

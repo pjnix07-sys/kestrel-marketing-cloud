@@ -246,7 +246,7 @@ async function secShell() {
     await check('rail: the count follows an answer without a reload', (await askCount(page)) === exp - 1 && (await expectedAsks(page)) === exp - 1, `${exp} -> ${await askCount(page)}`, page);
     /* a rail button opens things */
     await page.click('#app-new-goal');
-    await page.waitForSelector('#goal-drawer #app-goal-text', { state: 'visible' });
+    await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
     await check('rail: the New goal button opens the goal box', true, 'goal drawer open', page);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
@@ -488,9 +488,14 @@ async function secMissions() {
     const goal = 'Grow Trail runners by 300 sign-ups by Dec 20 with no SMS';
     const before = await page.evaluate(() => MC.missions.list(MC.store.getState()).length);
     await page.click('#app-new-goal');
-    await page.waitForSelector('#goal-drawer #app-goal-text', { state: 'visible' });
-    await page.fill('#app-goal-text', goal);
-    await page.click('#app-goal-go');
+    await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
+    await page.fill('#gi-text', goal);
+    await page.fill('#gi-budget', '2000');
+    await page.click('#gi-review');
+    await page.waitForSelector('#gi-start', { state: 'visible' });
+    const brief = (await page.innerText('#goal-drawer')).replace(/\s+/g, ' ');
+    await check('new goal: the brief-back restates the goal, budget ceiling and worst case before anything starts', /Trail runners/i.test(brief) && /\$2,000/.test(brief) && (await page.locator('#gi-worst').count()) === 1 && (await page.evaluate(() => MC.missions.list(MC.store.getState()).length)) === before, brief.slice(0, 200), page);
+    await page.click('#gi-start');
     await page.waitForFunction(g => MC.missions.list(MC.store.getState()).some(m => m.goalText === g), goal, { timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(400);
     const list = await page.evaluate(() => MC.missions.list(MC.store.getState()).map(m => m.id));
@@ -498,6 +503,16 @@ async function secMissions() {
     await check('new goal: the goal is created', !!nm && list.length === before + 1, nm ? nm.id + ' ' + nm.status : 'missing', page);
     if (!nm) return;
     await check('new goal: the drawer closes and the new goal page opens', (await page.locator('#goal-drawer').isVisible().catch(() => false)) === false && /#missions\/m-/.test(await page.evaluate(() => location.hash)) && (await page.innerText('h1#page-title')).trim() === goal, await page.evaluate(() => location.hash), page);
+    /* unbounded spend never starts silently */
+    await page.click('#app-new-goal');
+    await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
+    await page.fill('#gi-text', 'Grow revenue as much as you can this quarter, spend whatever it takes');
+    await page.click('#gi-review');
+    await page.waitForSelector('#gi-start', { state: 'visible' });
+    const ub = await page.evaluate(() => ({ dis: document.getElementById('gi-start').disabled, need: !!document.getElementById('gi-need'), txt: document.getElementById('goal-drawer').innerText }));
+    await check('new goal: "spend whatever it takes" becomes a question and Start stays off; the goal stays a revenue goal', ub.dis && ub.need && /revenue/i.test(ub.txt), ub.txt.replace(/\s+/g, ' ').slice(0, 220), page);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
     await check('new goal: the goal was understood (sign-ups, 300, no SMS)', nm.objective.metric === 'signups' && nm.objective.target === 300 && nm.objective.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms') && nm.brain === 'rules',
       JSON.stringify({ metric: nm.objective.metric, target: nm.objective.target, cons: nm.objective.constraints, brain: nm.brain }), page);
     const seen = new Set(nm.plan.map(s => s.status));
@@ -709,9 +724,12 @@ async function connectVia(page, key) {
 const stored = page => page.evaluate(() => ({ s: MC.ai.state(), l: localStorage.getItem('mc.ai.key'), se: sessionStorage.getItem('mc.ai.key') }));
 async function newGoalViaDrawer(page, goal) {
   await page.click('#app-new-goal');
-  await page.waitForSelector('#goal-drawer #app-goal-text', { state: 'visible' });
-  await page.fill('#app-goal-text', goal);
-  await page.click('#app-goal-go');
+  await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
+  await page.fill('#gi-text', goal);
+  if (!/\$\s?\d/.test(goal)) await page.fill('#gi-budget', '2000');
+  await page.click('#gi-review');
+  await page.waitForSelector('#gi-start:not([disabled])', { timeout: 20000 }).catch(() => {});
+  await page.click('#gi-start').catch(() => {});
   await page.waitForFunction(g => MC.missions.list(MC.store.getState()).some(m => m.goalText === g), goal, { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(400);
   return page.evaluate(g => { const m = MC.missions.list(MC.store.getState()).find(m => m.goalText === g); return m ? JSON.parse(JSON.stringify(m)) : null; }, goal);
