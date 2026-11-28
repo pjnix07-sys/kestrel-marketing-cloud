@@ -15,6 +15,26 @@
   function dispatch(type, payload) { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; }
   function rel(w, t) { return MC.fmt && MC.fmt.rel ? MC.fmt.rel(t, w.meta.tick) : ''; }
 
+  function anchorText(w, id) {
+    var b = MC.content && MC.content.block(w, id);
+    return b ? (MC.content.KIND_LABEL[b.kind] || 'block').toLowerCase() + ' “' + MC.content.textOf(b).slice(0, 48) + '”' : 'a block that was removed';
+  }
+
+  // What changed since this person last looked (their last comment or decision), as a short list with before and after.
+  function Since(p) {
+    var H = MC.history, who = persona(), m = p.m, w = p.w;
+    var seen = H.lastSeen(m, who);
+    if (seen === null || seen >= m.ver) return null;
+    var list = H.changedSince(w, m, seen);
+    if (!list.length) return null;
+    return h`<div className="rv-since" role="group" aria-label="Changed since you looked">
+      <p className="rv-since-h"><b>Changed since you looked</b> ${DOT} version ${seen} to ${m.ver}</p>
+      <ul className="rv-since-l">${list.map(function (x, i) {
+        return h`<li key=${i}>${H.who(x.by)} ${x.what} <span className="rv-cmeta">${DOT} ${rel(w, x.tick)}</span>
+          ${x.diff ? h`<span className="hx-change rv-sd"><span className="hx-before">${x.diff.a}</span><span className="hx-arrow" aria-hidden="true">→</span><span className="hx-after">${x.diff.b}</span></span>` : null}</li>`;
+      })}</ul></div>`;
+  }
+
   function Comment(p) {
     var c = p.c, H = MC.history, w = p.w, Btn = MC.ui && MC.ui.Button;
     var rs = R().useState(false), replying = rs[0], setReplying = rs[1];
@@ -27,6 +47,7 @@
     function resolve() { var r = dispatch('message/resolveComment', { id: p.messageId, commentId: c.id, resolved: !c.resolved }); if (!r.ok) setErr(r.error); }
     return h`<li className=${cx('rv-c', c.parent && 'is-reply', c.resolved && 'is-resolved')}>
       <p className="rv-cmeta"><b>${H.who(c.by)}</b> ${DOT} ${rel(w, c.tick)}${c.resolved ? ' ' + DOT + ' resolved' : ''}</p>
+      ${c.anchor ? h`<p className="rv-anchor">On ${anchorText(w, c.anchor)}</p>` : null}
       <p className="rv-text">${c.text}</p>
       ${!c.parent && Btn ? h`<span className="rv-ctools">
         <${Btn} kind="ghost" size="sm" onClick=${function () { setReplying(!replying); }}>Reply<//>
@@ -45,16 +66,23 @@
     var es = R().useState(null), err = es[0], setErr = es[1];
     var w = MC.store.getState();
     if (!m || !w) return null;
-    var thread = H.thread(m);
+    var thread = H.thread(m), as = R().useState(''), anchor = as[0], setAnchor = as[1];
+    var blocks = MC.content.blockIdsOf(m).map(function (id) { return MC.content.block(w, id); }).filter(Boolean);
     function send() {
-      var r = dispatch('message/comment', { id: m.id, text: txt });
+      var r = dispatch('message/comment', { id: m.id, text: txt, anchor: anchor || undefined });
       if (r.ok) { setTxt(''); setErr(null); } else setErr(r.error);
     }
     var can = MC.catalog.can(persona(), 'submit') || MC.catalog.can(persona(), 'review');
     return h`<div className="rv-thread-wrap">
+      ${m.review === 'approved' && m.approvedVer !== undefined ? h`<p className=${cx('rv-hint', H.staleApproval(m) && 'rv-stale')}>${H.staleApproval(m)
+        ? 'Approved at version ' + m.approvedVer + ', then edited. It is on version ' + m.ver + ' and needs review again.' : 'Approved at version ' + m.approvedVer + '.'}</p>` : null}
+      <${Since} m=${m} w=${w} />
       ${thread.length ? h`<ul className="rv-thread" aria-label="Comments">${thread.map(function (c) { return h`<${Comment} key=${c.id} c=${c} w=${w} messageId=${m.id} />`; })}</ul>`
         : h`<p className="rv-empty">No comments yet.</p>`}
       ${can ? h`<div className="rv-new"><label className="k-sr" htmlFor=${'rv-new-' + m.id}>Add a comment</label>
+        <label className="rv-hint" htmlFor=${'rv-an-' + m.id}>About</label>
+        <select id=${'rv-an-' + m.id} className="k-select" value=${anchor} onChange=${function (e) { setAnchor(e.target.value); }}>
+          <option value="">The whole message</option>${blocks.map(function (b) { return h`<option key=${b.id} value=${b.id}>${anchorText(w, b.id)}</option>`; })}</select>
         <textarea id=${'rv-new-' + m.id} className="rv-input" placeholder="Add a comment" value=${txt} maxLength="600" onChange=${function (e) { setTxt(e.target.value); }} />
         <span className="rv-actions">${Btn ? h`<${Btn} kind="secondary" size="sm" disabled=${!txt.trim()} onClick=${send}>Comment<//>` : null}</span></div>`
         : h`<p className="rv-hint">Your role can read comments but not add them.</p>`}
@@ -84,6 +112,8 @@
     return h`<li className="rv-card" data-review=${it.id}>
       <p className="rv-from">${(it.kind === 'message' ? 'Message' : (MC.content.KIND_LABEL[it.blockKind] || 'Block'))} ${DOT} sent by ${H.who(it.by)} ${DOT} ${rel(w, it.tick)}</p>
       <h3 className="rv-title">${it.name}</h3>
+      ${it.stale !== null ? h`<p className="rv-legal">Approved at version ${it.stale}, then edited. It is on version ${it.ver} and needs review again.</p>` : null}
+      ${it.kind === 'message' && MC.content.message(w, it.id) ? h`<${Since} m=${MC.content.message(w, it.id)} w=${w} />` : null}
       ${it.note ? h`<p className="rv-last">“${it.note}”</p>` : null}
       ${it.legal ? h`<p className="rv-legal"><b>Needs Legal.</b> ${it.flags[0].text}${it.flags.length > 1 ? ' (and ' + (it.flags.length - 1) + ' more)' : ''}</p>` : null}
       ${last ? h`<p className="rv-last">Latest comment, ${H.who(last.by)}: “${last.text}”</p>` : null}

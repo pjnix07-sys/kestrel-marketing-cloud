@@ -51,3 +51,10 @@
 .rv-ctools { display: flex; gap: var(--space-2); }
 .rv-new { display: flex; flex-direction: column; gap: var(--space-2); }
 .rv-empty { margin: 0; color: var(--ink-2); }
+
+.rv-anchor { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.rv-stale { color: var(--ink); font-weight: 600; }
+.rv-since { padding: var(--space-2) var(--space-3); background: var(--surface-2); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 4px; }
+.rv-since-h { margin: 0; font-size: var(--text-sm); }
+.rv-since-l { margin: 0; padding-left: 18px; font-size: var(--text-sm); display: flex; flex-direction: column; gap: 4px; }
+.rv-sd { display: grid; grid-template-columns: 1fr auto 1fr; }
