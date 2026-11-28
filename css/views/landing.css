@@ -32,7 +32,7 @@
 .lp-side { display: flex; flex-direction: column; gap: 12px; }
 .lp-addr code, .lp-utm { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; overflow-wrap: anywhere; }
 .lp-prev { border: 1px solid var(--line-strong); background: var(--panel); max-height: 520px; overflow: auto; }
-.lp-prev-sm { max-height: 240px; }
+.lp-prev-sm { max-height: 320px; }
 .lp-edit { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .lp-blocks { display: flex; flex-direction: column; gap: 0; border-top: 1px solid var(--line-strong); }
 .lp-block { border-bottom: 1px solid var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 8px; }
@@ -82,3 +82,11 @@ textarea.lp-in { resize: vertical; line-height: 1.4; padding: 8px; }
   .lp-cols { grid-template-columns: minmax(0, 1fr); }
   .lp-prev { max-height: 360px; }
 }
+
+.lp-items .k-btn, .lp-edit .lp-items .k-btn { align-self: flex-start; }
+
+.lp-table { min-width: 620px; }
+.lp-utm { white-space: normal; }
+.lp-page h2, .lp-page h3, .lp-page dt, .lp-page dd, .lp-page strong, .lp-page p, .lp-page li { color: #112019; }
+.lp-page .lp-p-price { color: #53645a; }
+.lp-page .lp-p-btn { color: #fff; }

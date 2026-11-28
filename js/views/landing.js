@@ -213,9 +213,10 @@
   /* ---------------- tab ---------------- */
   function LandingPages() {
     var React = R();
-    var w = MC.hooks.useSelect(function (x) { return x; });
+    var content = MC.hooks.useSelect(function (x) { return x && x.content; }), w = content ? world() : null;
+    MC.hooks.useSelect(function (x) { return x && x.campaigns; });
     var ks = React.useState(0), setKick = ks[1];
-    if (!w || !w.content) return h`<p className="lp-meta">Loading${ELL}</p>`;
+    if (!w || !content) return h`<p className="lp-meta">Loading${ELL}</p>`;
     var Det = MC.ui && MC.ui.Details;
     var pages = LD().pages(w), sugg = LD().suggestions(w).filter(function (s) { return !memo.dismissed[s.campaignId]; });
     var sel = pages.filter(function (x) { return x.id === memo.sel; })[0] || pages[0] || null;

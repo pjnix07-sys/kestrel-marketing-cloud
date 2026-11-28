@@ -2390,7 +2390,7 @@
   /* ================================================================
      View
      ================================================================ */
-  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }];
+  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }, { id: 'offers', label: 'Offers' }];
   var lastIndexMode = 'board';
 
   /* The Always-on tab (js/views/programs.js, css/views/programs.css) loads the first time it opens. */
@@ -2404,6 +2404,26 @@
       new Promise(function (ok) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/programs.css' + q; l.onload = ok; l.onerror = ok; document.head.appendChild(l); })
     ]);
     return programsLoad;
+  }
+  /* The Offers tab (js/views/offers.js, css/views/offers.css) loads the first time it opens. */
+  var offersLoad = null;
+  function loadOffers() {
+    if (MC.views.offers) return Promise.resolve();
+    if (offersLoad) return offersLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    offersLoad = Promise.all([
+      new Promise(function (ok, bad) { var sc = document.createElement('script'); sc.src = 'js/views/offers.js' + q; sc.onload = ok; sc.onerror = function () { offersLoad = null; bad(new Error('Could not load Offers')); }; document.body.appendChild(sc); }),
+      new Promise(function (ok) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/offers.css' + q; l.onload = ok; l.onerror = ok; document.head.appendChild(l); })
+    ]);
+    return offersLoad;
+  }
+  function OffersTab() {
+    var st = R().useState(!!MC.views.offers), ready = st[0], setReady = st[1], er = R().useState(null);
+    R().useEffect(function () { if (!ready) loadOffers().then(function () { setReady(true); }, function (e) { er[1](String(e.message || e)); }); }, [ready]);
+    if (er[0]) return h`<p className="cm-muted" role="alert">${er[0]}</p>`;
+    if (!ready) return h`<p className="cm-muted">Loading offers${ELL}</p>`;
+    var V = MC.views.offers;
+    return h`<${V} />`;
   }
   function AlwaysOnTab() {
     var st = R().useState(!!MC.views.programs), ready = st[0], setReady = st[1], er = R().useState(null);
@@ -2432,7 +2452,7 @@
       : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
         + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
         + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
-    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : h`<${Board} />`;
+    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">
         <div className="cm-head-titles">
@@ -2468,7 +2488,7 @@
     } else if (mode === 'detail' && focus.id) body = h`<${Detail} focus=${focus} backMode=${lastIndexMode} />`;
     else if (mode === 'planner') body = h`<${PlannerView} key=${'planner-' + (focus.id || 'new')} focus=${focus} />`;
     else {
-      var m = mode === 'list' || mode === 'calendar' || mode === 'always' ? mode : 'board';
+      var m = mode === 'list' || mode === 'calendar' || mode === 'always' || mode === 'offers' ? mode : 'board';
       lastIndexMode = m;
       body = h`<${Index} mode=${m} />`;
     }

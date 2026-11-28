@@ -298,6 +298,7 @@
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
+    if (r === 'plan') { MC.uiStore.set({ route: 'plan', missionFocus: null }); return; }
     if (r === 'settings') {
       var sec = null;
       try { sec = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { sec = null; }

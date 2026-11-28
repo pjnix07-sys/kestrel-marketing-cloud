@@ -163,7 +163,7 @@
 
   function ConnCard(p) {
     var React = R(), Ui = U();
-    var prov = p.provider, info = PROVIDER_INFO[prov.id] || {}, c = p.conn, sample = p.sample;
+    var prov = p.provider, info = PROVIDER_INFO[prov.id] || prov.info || {}, c = p.conn, sample = p.sample;
     var os = React.useState(false), open = os[0], setOpen = os[1];
     var ms = React.useState(''), msg = ms[0], setMsg = ms[1];
     var bs = React.useState(''), busy = bs[0], setBusy = bs[1];
@@ -237,6 +237,10 @@
     var conns = useLoad(function () { return sample ? null : api.get('/api/connections'); }, [ws.id, ws.kind]);
     var list = sample ? SAMPLE_PROVIDERS : (provs.data || []).filter(function (x) { return x.id !== 'demo'; });
     list = list.slice().sort(function (a, b) { var i = ORDER.indexOf(a.id), j = ORDER.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
+    // Channels that are planned but not connected (MC.data.CHANNELS_NEXT, Phase 4 lane C): listed as coming next.
+    list = list.concat(((MC.data && MC.data.CHANNELS_NEXT) || []).map(function (c) {
+      return { id: 'ch-' + c.id, name: c.label, fields: [], comingNext: true, info: { kind: c.kind, brings: c.brings, comingNext: true } };
+    }));
     var by = {}; (conns.data || []).forEach(function (c) { by[c.provider] = c; });
     var live = (conns.data || []).filter(function (c) { return c.status === 'connected'; }).length;
     var lead = sample ? 'Fernway’s store, email and SMS are connected as sample sources.'

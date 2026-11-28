@@ -161,7 +161,10 @@
       var union = (o.channels || []).length + (c.channels || []).length - shared;
       var w = 0.4 + (o.goal && o.goal.type === c.goal.type ? 0.3 : 0) + 0.3 * (union ? shared / union : 0);
       var lenAdj = Math.pow(daysOf(c) / daysOf(o), 0.35);   // a longer run earns more, but not in proportion
-      comps.push({ id: id, name: o.name, revenue: m.revenue, people: people, perPerson: m.revenue / people * lenAdj, weight: w });
+      // Revenue scales with both the audience and the spend: take the geometric mean of the two per-unit views.
+      var ppA = m.revenue / people, bud = o.budget && o.budget.total > 0 && c.budget && c.budget.total > 0 ? m.revenue / o.budget.total * (c.budget.total / size) : null;
+      var pp = bud && bud > 0 ? Math.sqrt(ppA * bud) : ppA;
+      comps.push({ id: id, name: o.name, revenue: m.revenue, people: people, perPerson: pp * lenAdj, weight: w });
     });
     if (!comps.length) return none(isReal(world)
       ? 'No finished campaign in this workspace yet, so there is nothing to base a forecast on. It appears after your first campaign completes.'
@@ -299,7 +302,9 @@
 
     // credited vs incremental
     if (rec && rec.ready && isNum(rec.incremental)) {
-      out.worked.push({ kind: 'incremental', text: money(m.revenue, true) + ' credited; about ' + money(rec.incremental, true) + ' of it was added by the campaign (range ' + money(rec.incrementalLo, true) + ' to ' + money(rec.incrementalHi, true) + ') against the held-out group.' });
+      out.worked.push({ kind: 'incremental', text: rec.incremental > 0
+        ? money(m.revenue, true) + ' credited; about ' + money(rec.incremental, true) + ' of it was added by the campaign (range ' + money(Math.max(0, rec.incrementalLo), true) + ' to ' + money(rec.incrementalHi, true) + ') against the held-out group.'
+        : money(m.revenue, true) + ' credited, but the held-out group did as well, so none of it can be shown to be added by the campaign.' });
       if (rec.band === 'unclear' || (isNum(rec.liftPct) && rec.liftPct <= 0)) out.next.push('The holdout did about as well, so test a different offer or message before sending this audience the same thing.');
     } else out.worked.push({ kind: 'incremental', text: money(m.revenue, true) + ' credited. ' + (rec ? rec.text.replace(/^.*?; /, '') : 'The holdout comparison needs more data.') });
 
