@@ -1,0 +1,72 @@
+# Backend (Phase 2 foundation; binding)
+
+Why: the user chose real connections (docs/GAPS-PLAN.md, Decisions). The static app stays on GitHub Pages; the sample
+workspace stays the deterministic in-browser world (demo, tests, replay). A **real workspace** talks to this backend.
+
+## Shape
+- `server/` in this repo: Node 22, Fastify 5, `pg` (Postgres 16). No build step; plain CommonJS. `server/package.json`
+  with `start` = `node src/index.js`, `test` = `node test/run.js`.
+- Render: the existing web service `kestrel-marketing-cloud` (srv-dc5dek0u01pc738c1gt0, free plan, autodeploy from
+  `main`) is re-pointed to `rootDir: server`, build `npm ci`, start `npm start`, health check `/health`. A Render
+  Postgres (free) provides `DATABASE_URL`. Server secrets (`SECRET_KEY` for credential encryption) are generated on
+  Render, never in the repo, chat or the cloud environment.
+- URL: https://kestrel-marketing-cloud.onrender.com (free plan sleeps; the app shows "Waking the backend…" up to 60 s).
+  The frontend reads the base URL from `MC.config.apiBase` (js/config.js).
+
+## Security model (prototype, single owner per workspace, no shared org)
+- `POST /api/workspaces` creates a workspace and returns an **owner token** once (random 32 bytes, stored hashed).
+  The browser keeps it (localStorage, per workspace). Every `/api/*` call sends `Authorization: Bearer <token>`.
+- Integration credentials are posted by the user's browser to the backend from Settings → Connections, encrypted at
+  rest with AES-256-GCM (`SECRET_KEY`), never returned to the browser (only masked hints), never logged.
+- CORS: only `https://pjnix07-sys.github.io` and `http://localhost:*`.
+- Webhooks are verified per provider (Shopify HMAC, Twilio signature, Resend/SendGrid signing where available).
+- Every write is appended to `audit_log` (workspace, actor, action, target, at, summary). Rate limit per token.
+
+## Data model (migrations in `server/migrations/*.sql`, applied at boot, idempotent)
+workspaces(id, name, created_at, settings jsonb) · tokens(workspace_id, hash, role, created_at, last_used_at) ·
+connections(id, workspace_id, provider, status, config jsonb, secret_enc bytea, hint, last_sync_at, last_error) ·
+profiles(id, workspace_id, external_ids jsonb, email, phone, attrs jsonb, consent jsonb, created_at, updated_at) ·
+events(id, workspace_id, profile_id, type, at, props jsonb, source) · orders(id, workspace_id, profile_id, total, at,
+items jsonb, source, external_id) · consent_log(workspace_id, profile_id, channel, status, source, at, proof jsonb) ·
+suppressions(workspace_id, channel, address, reason, at) · sends(id, workspace_id, channel, profile_id, message_ref,
+status, provider_id, at, meta jsonb) · audit_log(...) · jobs(id, workspace_id, kind, run_at, status, result jsonb).
+
+## API (JSON; all under /api; `:ws` implied by token)
+- `GET /health` · `POST /api/workspaces` · `GET/PATCH /api/workspace` (name, timezone, currency, locale, fiscal year).
+- Connections: `GET /api/connections` · `POST /api/connections/:provider` (credentials + config; verifies live, stores
+  encrypted) · `POST /api/connections/:id/test` · `POST /api/connections/:id/sync` · `DELETE /api/connections/:id`.
+- Data: `GET /api/profiles?q&limit&cursor` · `POST /api/profiles/import` (CSV rows from the browser) ·
+  `GET /api/events?type&since` · `POST /api/events` (server-side track) · `GET /api/orders` · `GET /api/summary`
+  (counts, revenue by day, freshness per source) · `GET /api/schema` (event types and attributes seen, with counts).
+- Compliance: `GET/POST /api/consent` · `GET/POST/DELETE /api/suppressions` · `POST /api/dsar` (export/erase a profile).
+- Sending: `POST /api/send/test` (email via Resend or SendGrid, SMS via Twilio) · `GET /api/sending/domains` (from the
+  email provider: SPF/DKIM status).
+- Audit: `GET /api/audit?limit&cursor`.
+- Webhooks (public, verified): `/hooks/shopify/:ws`, `/hooks/twilio/:ws` (STOP/HELP → suppression + consent log),
+  `/hooks/email/:provider/:ws` (bounce/complaint → suppression).
+
+## Connectors (first set; each: verify, sync, webhooks, test)
+| Provider | Credentials the user enters in Connections | Brings in |
+|---|---|---|
+| Shopify (dev store) | shop domain + Admin API access token (custom app) | customers, orders, products; webhooks orders/create, checkouts/create, customers/create |
+| Email: Resend or SendGrid | API key | test sends, domains and DNS status, bounces/complaints |
+| SMS: Twilio | Account SID + Auth Token (test credentials work) | test SMS, STOP/HELP keywords |
+| GA4 | property id + service-account JSON (Data API) | sessions, page views, conversions by day/source |
+| Ad platforms (Meta, Google Ads) | OAuth; listed as "coming next" in Connections with what they will bring | spend by campaign/day (later) |
+
+## Frontend (Phase 2 surfaces)
+- **Settings** (own rail icon, `#settings`): Workspace · Connections · Data (events, attributes, profiles import) ·
+  People and access (tokens/roles, audit log) · Compliance and sending (consent, suppressions, preference topics,
+  domains, DSAR) · Measurement · Usage (Claude calls per goal/agent, contacts, sends) · Notifications. The sample
+  workspace shows every section working on sample data, clearly labelled sample; a real workspace shows live data.
+- **Workspace switcher** in Settings → Workspace: "Sample: Fernway Outfitters" or "Your workspace" (create, by
+  interview: name, website URL → the backend fetches the page and agents propose brand name, colours, voice summary
+  and catalogue categories; customer CSV upload; then connections).
+- In a real workspace the engine runs in live mode: no synthetic customers or orders; profiles, orders and events come
+  from `/api`; sends go through `/api/send`; agents and missions work on that data with the same catalog actions.
+  (Full live-mode parity grows over Phases 3–6; Phase 2 delivers data in, consent, suppressions and test sends.)
+
+## Tests
+`server/test/run.js` against a throwaway local Postgres (pg_ctl in /usr/lib/postgresql/16/bin): workspace + token
+auth, encryption round trip and no secret ever returned, CORS, each connector's verify/sync/webhook against recorded
+fixtures (no live calls in tests), CSV import, consent/suppression from webhooks, audit entries.

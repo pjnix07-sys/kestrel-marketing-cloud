@@ -790,6 +790,12 @@
       }
       return res;
     }
+    if (ask.kind === 'policy') {
+      var skip = idx === 2 || (idx !== 1 && no);
+      res.steps[ask.stepId] = skip ? { status: 'skipped', note: 'You chose to skip it.' } : { status: 'queued', note: '' };
+      say(ask.agentId, 'did', skip ? 'Okay, skipping that step.' : (idx === 1 ? 'Okay, I will not ask about this again on this goal. Going ahead.' : 'Going ahead.'));
+      return res;
+    }
     if (ask.kind === 'launch') {
       if (no) say('lead', 'did', 'No problem. The draft stays ready in Campaigns whenever you want it.');
       else say('lead', 'did', 'The draft is in Campaigns. Before it can be scheduled it needs the launch checklist: test send, links, legal, consent and creative.');

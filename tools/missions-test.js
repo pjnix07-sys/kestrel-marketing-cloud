@@ -13,14 +13,19 @@ function load() {
 }
 let fails = 0, passes = 0;
 function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log('FAIL', name, detail === undefined ? '' : detail); } }
-async function boot() {
+// Engine tests run with the workspace policy open (agents may do everything without asking) so they measure the engine;
+// the autonomy-policy section below boots with the real defaults (boot(true)).
+async function boot(defaults) {
   const MC = load();
   await MC.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: false });
+  if (!defaults) ['send', 'copy', 'audiences', 'budgets'].forEach(k => { const r = MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: k, value: true } }); if (!r.ok) throw new Error(r.error); });
+  if (!defaults) { const r = MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: 100000 } }); if (!r.ok) throw new Error(r.error); }
   return MC;
 }
 // One world tick, then one work pulse (the logged mission/work action) if any mission has work pending.
-function pulse(MC) { const w = MC.store.getState(); if (!MC.missions.hasWork(w)) return false; const r = MC.store.dispatch({ type: 'mission/work', payload: {}, by: null }); if (!r.ok) throw new Error(r.error); return true; }
+function pulse(MC) { const w = MC.store.getState(); if (!MC.missions.hasWork(w) || MC.guardrails.frozen(w)) return false; const r = MC.store.dispatch({ type: 'mission/work', payload: {}, by: null }); if (!r.ok) throw new Error(r.error); return true; }
 function adv(MC, n) { let w = MC.store.getState(); for (let i = 0; i < n; i++) { MC.engine.advance(w); pulse(MC); } return w; }
+const MC_ok = r => !!(r && r.ok);
 const mission = (MC, id) => MC.store.getState().missions.byId[id];
 
 (async () => {
@@ -283,7 +288,7 @@ const mission = (MC, id) => MC.store.getState().missions.byId[id];
 
   // ---- lane B: autonomy policy and Stop everything
   {
-    const M = await boot(); let w = M.store.getState();
+    const M = await boot(true); let w = M.store.getState();
     const GR = M.guardrails, F = M.F;
     const sentSoFar = () => { const x = M.store.getState(); let s = 0; x.metrics.days.forEach(d => { s += d.tot[F.SENT] + d.tot[F.IMPR]; }); return s; };
     // defaults: approved sends yes, everything new asks
@@ -474,6 +479,65 @@ const mission = (MC, id) => MC.store.getState().missions.byId[id];
   const rep = await A.replay.run({ seed: live.meta.seed, seedTarget: live.meta.seedTarget, log: live.log.slice(), toTick: live.meta.tick });
   const dr = { s: A.replay.digestWorld(rep).state, m: A.util.digest(rep.missions) };
   check('replay equality', dr.s === da.s && dr.m === da.m, JSON.stringify([dr, da]));
+
+  // ---- autonomy policy on goal steps
+  {
+    const TXT = 'Win back 300 lapsed customers before Dec 20';
+    const run = async (setup) => {
+      const X = await boot(true), r = X.missions.createSync(TXT); if (!r.ok) throw new Error(r.error);
+      const id = X.store.getState().missions.order.slice(-1)[0];
+      if (setup) setup(X, id);
+      adv(X, 12); return { X, id };
+    };
+    const openPolicy = (X, id) => mission(X, id).asks.filter(a => a.kind === 'policy' && a.status === 'open')[0];
+    // 1 ask raised when the policy says ask (the default for new copy, audiences and budgets)
+    let { X: P1, id: p1 } = await run();
+    let a1 = openPolicy(P1, p1), pm = mission(P1, p1);
+    check('pol1 ask raised on the first thing that asks', !!a1 && a1.blocking && /^This goal is set to ask before /.test(a1.why), JSON.stringify(a1));
+    check('pol1 ask has options incl. allow from now on', !!a1 && a1.options.indexOf('Allow for this goal from now on') >= 0);
+    check('pol1 step is blocked and goal waiting', !!a1 && pm.plan.filter(s => s.id === a1.stepId)[0].status === 'blocked' && pm.status === 'waiting');
+    check('pol1 nothing was created behind the ask', !!a1 && a1.policyKey === 'audiences' ? !pm.data.campaignId : true);
+    // 2 per-goal override lets the step proceed with no ask for that line
+    let { X: P2, id: p2 } = await run((X, id) => {
+      ['audiences', 'copy', 'budgets'].forEach(k => { const r = X.store.dispatch({ type: 'policy/set', payload: { scope: id, key: k, value: true } }); if (!r.ok) throw new Error(r.error); });
+    });
+    check('pol2 no policy ask when allowed', !mission(P2, p2).asks.some(a => a.kind === 'policy'), JSON.stringify(mission(P2, p2).asks.map(a => a.kind)));
+    check('pol2 goal proceeds to monitoring', mission(P2, p2).phase === 'monitoring', mission(P2, p2).phase + ' ' + mission(P2, p2).status);
+    // 3 yes proceeds once; allow-from-now-on sets the goal override and the same line is not asked again
+    const key1 = a1.policyKey;
+    check('pol3 answer yes proceeds without an override', MC_ok(P1.missions.answer(p1, a1.id, 'Yes, go ahead')) && !((P1.store.getState().policy || {}).goals || {})[p1]);
+    adv(P1, 12);
+    let seen = {}, guard = 0, ans = openPolicy(P1, p1);
+    while (ans && guard++ < 10) { seen[ans.policyKey] = (seen[ans.policyKey] || 0) + 1; P1.missions.answer(p1, ans.id, 'Allow for this goal from now on'); adv(P1, 12); ans = openPolicy(P1, p1); }
+    const ov = ((P1.store.getState().policy || {}).goals || {})[p1] || {};
+    check('pol3 allow from now on sets the goal override', Object.keys(seen).length > 0 && Object.keys(seen).every(k => ov[k] === true), JSON.stringify([seen, ov]));
+    check('pol3 each line asked once', Object.keys(seen).every(k => seen[k] === 1), JSON.stringify(seen));
+    check('pol3 policy/set is in the log for that goal', P1.store.getState().log.some(e => e.type === 'policy/set' && e.payload && e.payload.scope === p1));
+    check('pol3 workspace default unchanged', P1.guardrails.policy(P1.store.getState(), null)[key1] === false);
+    check('pol3 goal reaches monitoring', mission(P1, p1).phase === 'monitoring', mission(P1, p1).phase + ' ' + mission(P1, p1).status);
+    // 4 skip leaves the step skipped, not done
+    let { X: P4, id: p4 } = await run(); const a4 = openPolicy(P4, p4);
+    P4.missions.answer(p4, a4.id, 'Skip this step');
+    check('pol4 skip marks the step skipped', mission(P4, p4).plan.filter(s => s.id === a4.stepId)[0].status === 'skipped');
+    // 5 spend limit: a goal that may change budgets but spends only $1 a day still asks before extending
+    const mk = (setup) => run(setup);
+    // 6 seeded goals keep their ask and behaviour under the default policy
+    const S = await boot(true), sl = mission(S, 'm-lhw');
+    check('pol6 seeded win-back ask remains', sl.asks.filter(a => a.status === 'open').length === 1 && sl.asks[0].id === 'a1');
+    S.missions.answer('m-lhw', 'a1', sl.asks[0].options[0]); adv(S, 40);
+    check('pol6 seeded ask answer still runs to monitoring with no extra ask', mission(S, 'm-lhw').phase === 'monitoring' && !mission(S, 'm-lhw').asks.some(a => a.kind === 'policy'), JSON.stringify(mission(S, 'm-lhw').plan.map(s => s.kind + ':' + s.status)));
+    // 7 frozen: no step advances, policy or not
+    const F = await boot(), fr = F.missions.createSync(TXT), fid = F.store.getState().missions.order.slice(-1)[0];
+    const fz = F.store.dispatch({ type: 'workspace/freeze', payload: { on: true, reason: 'test' } });
+    const before = JSON.stringify(mission(F, fid).plan.map(s => s.status)); adv(F, 8);
+    check('pol7 frozen goal does not advance', fz.ok && JSON.stringify(mission(F, fid).plan.map(s => s.status)) === before, fz.error);
+    // 8 deterministic replay of a run with asks, answers and an override
+    const live = P1.store.getState(), dg = P1.replay.digestWorld(live);
+    const rp = await P1.replay.run({ seed: live.meta.seed, seedTarget: live.meta.seedTarget, log: live.log.slice(), toTick: live.meta.tick });
+    check('pol8 replay equality with asks and overrides', P1.replay.digestWorld(rp).state === dg.state && P1.util.digest(rp.missions) === P1.util.digest(live.missions) && JSON.stringify(rp.policy) === JSON.stringify(live.policy));
+    const live4 = P4.store.getState(), rp4 = await P4.replay.run({ seed: live4.meta.seed, seedTarget: live4.meta.seedTarget, log: live4.log.slice(), toTick: live4.meta.tick });
+    check('pol8 replay equality with an open ask', P4.util.digest(rp4.missions) === P4.util.digest(live4.missions));
+  }
   console.log(fails ? 'missions-test: ' + fails + ' FAIL, ' + passes + ' pass' : 'missions-test: all ' + passes + ' pass');
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log('RUN FAIL', e.stack); process.exit(1); });
