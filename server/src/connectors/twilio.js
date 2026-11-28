@@ -11,6 +11,7 @@ const provider = {
   id: 'twilio',
   name: 'Twilio SMS',
   fetchImpl: null,
+  channels: ['sms'],
   fields: [
     { key: 'accountSid', label: 'Account SID', secret: false, help: 'Starts with AC' },
     { key: 'authToken', label: 'Auth token', secret: true, help: 'Test credentials work' },
@@ -28,8 +29,10 @@ const provider = {
     return { ok: true, hint: (r.json.friendly_name || 'Twilio') + ' (' + String(creds.accountSid).slice(0, 4) + '…' + String(creds.accountSid).slice(-4) + ', ' + (r.json.type || 'account') + ')', config: Object.assign({}, config, { accountType: r.json.type }) };
   },
   async sync() { return { counts: {} }; },
-  async sendTest(ctx, creds, config, { to, body }) {
+  async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, Object.assign({}, m, { statusCallback: config && config.publicUrl })); },
+  async sendTest(ctx, creds, config, { to, body, statusCallback }) {
     const p = new URLSearchParams({ To: to, Body: body || 'Test message from Marketing Cloud' });
+    if (statusCallback) p.set('StatusCallback', statusCallback);
     if (creds.messagingServiceSid) p.set('MessagingServiceSid', creds.messagingServiceSid); else p.set('From', creds.fromNumber);
     let r;
     try {
@@ -51,6 +54,11 @@ const provider = {
   },
   async webhook(ctx, req) {
     const b = req.body || {};
+    if (b.MessageSid && b.MessageStatus && b.Body === undefined) { // delivery status callback, not an inbound message
+      const st = { delivered: 'delivered', sent: 'sent', undelivered: 'failed', failed: 'failed' }[b.MessageStatus];
+      if (st && ctx.recordSendStatus) await ctx.recordSendStatus({ providerId: b.MessageSid, status: st });
+      return { status: 200, body: twiml(''), headers: { 'content-type': 'text/xml' } };
+    }
     const from = b.From, text = String(b.Body || '').trim().toUpperCase();
     const xml = { 'content-type': 'text/xml' };
     if (!from) return { status: 200, body: twiml(''), headers: xml };

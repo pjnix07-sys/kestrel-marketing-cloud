@@ -28,7 +28,7 @@ connections(id, workspace_id, provider, status, config jsonb, secret_enc bytea, 
 profiles(id, workspace_id, external_ids jsonb, email, phone, attrs jsonb, consent jsonb, created_at, updated_at) ·
 events(id, workspace_id, profile_id, type, at, props jsonb, source) · orders(id, workspace_id, profile_id, total, at,
 items jsonb, source, external_id) · consent_log(workspace_id, profile_id, channel, status, source, at, proof jsonb) ·
-suppressions(workspace_id, channel, address, reason, at) · sends(id, workspace_id, channel, profile_id, message_ref,
+suppressions(workspace_id, channel, address, reason, at) · actions(workspace_id, seq, type, payload, at, actor) · send_events · send_batches · sends(id, workspace_id, channel, profile_id, message_ref,
 status, provider_id, at, meta jsonb) · audit_log(...) · jobs(id, workspace_id, kind, run_at, status, result jsonb).
 
 ## API (JSON; all under /api; `:ws` implied by token)
@@ -41,6 +41,36 @@ status, provider_id, at, meta jsonb) · audit_log(...) · jobs(id, workspace_id,
 - Compliance: `GET/POST /api/consent` · `GET/POST/DELETE /api/suppressions` · `POST /api/dsar` (export/erase a profile).
 - Sending: `POST /api/send/test` (email via Resend or SendGrid, SMS via Twilio) · `GET /api/sending/domains` (from the
   email provider: SPF/DKIM status).
+- **Real workspace (Phase 3; migration 003)**. Settings via `PATCH /api/workspace` `{settings:{sendMode, seedList}}`:
+  `sendMode` is `test` (default) or `live`; `seedList` is up to 25 emails or phone numbers (normalised, de-duplicated).
+  Switching to `live` needs an owner token and at least one connected email or SMS sender (409 otherwise) and is audited
+  (`send.mode`, `send.seedlist`).
+  - `GET /api/snapshot?limit&cursor` builds the in-browser world. Columnar, paged by profile id (default 5000 per page, max
+    20000, hard cap 50000 profiles; follow `page.nextCursor`). Every page: `profiles` {id, emailHash (sha256 of
+    `workspaceId:email`), emailMasked, phoneMasked, name, region, createdAt, consent.{email,sms} and unsub.{email,sms}
+    as 0/1, attrs (non-sensitive subset)}, `orders` {count, spend, aov, firstDay, lastDay, topCategory}, `events`
+    {windowDays:60, types, counts[type][i]}. First page only: `workspace` {id, name, timezone, currency, locale, brand,
+    sendMode, seedCount}, `senders` (channels with a connected provider), `dailyRevenue` (60 days), `products`,
+    `categories`, `outcomesCursor`, `asOf`. Raw emails and phones are never included; address people by profile id.
+  - `GET /api/actions?since=&limit=` -> `{items:[{seq,type,payload,at}], seq, more}`; `POST /api/actions`
+    `{fromSeq, actions:[{seq,type,payload,at}]}` (max 500) appends to the workspace's action log. Seq is per workspace,
+    gap-free: the first action must be `current+1` and the rest consecutive; `fromSeq` is the client's last known seq (or
+    the first seq it sends). Anything else is `409 {error, seq, expected}` so the client reloads and replays. Writers are
+    serialised, so two racing posts of the same seq yield one 200 and one 409.
+  - `POST /api/send` `{channel: email|sms, messageRef, recipients:[profileId], content:{subject?, body, html?}, batchId?}`.
+    Server resolves addresses and drops unknown, no-address, unsubscribed, suppressed and no-consent profiles. In test mode
+    it ignores the people and sends once per seed-list address of that channel (subject prefixed `[Test]`), and the reply
+    says so (`substituted:true`, `seedRecipients`, `note`); with no seed address nothing is sent. Live mode sends to each
+    eligible person through the connected provider (`send`, defaulting to `sendTest`), 8 at a time. Caps per call: 500
+    recipients in test, 5000 live (413), 30 calls a minute. Reply: `{mode, substituted, counts:{requested, unknown,
+    noAddress, unsubscribed, suppressed, noConsent, eligible, sent, failed}, dropped:{...profile ids}, failedIds, note}`;
+    no addresses. Sends rows are written (seed sends have no profile id). A repeated `batchId` returns the first result
+    (`replayed:true`) and never sends twice.
+  - `GET /api/outcomes?since=cursor` -> `{cursor, orders:[{id,profileId,total,at,items}], events:[{profileId,type,at}],
+    sendUpdates:[{sendId,profileId,messageRef,channel,status,at}], more}`. Omit `since` to get a cursor at "now" (the
+    snapshot also carries one). Cursors are ingestion sequences, so backdated orders still arrive; follow `more`.
+    Send statuses (delivered, opened, clicked, bounced, complained, failed) come from Resend, SendGrid and Twilio webhooks
+    and only move forward (bounce, complaint and failure are final).
 - Audit: `GET /api/audit?limit&cursor`.
 - Webhooks (public, verified): `/hooks/shopify/:ws`, `/hooks/twilio/:ws` (STOP/HELP → suppression + consent log),
   `/hooks/email/:provider/:ws` (bounce/complaint → suppression).

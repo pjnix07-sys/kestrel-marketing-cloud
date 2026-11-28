@@ -166,7 +166,7 @@
     if ((q.channels || []).indexOf(ch) < 0 || !isNum(hour)) return null;
     return MC.time.inQuiet(hour, q) ? chName(ch) + ' at ' + hh(hour) + ' falls in quiet hours (' + hh(q.start) + '–' + hh(q.end) + ').' : null;
   }
-  G.define('quietHours', { label: 'Quiet hours', blocking: true, rule: 'SMS and push never send between 21:00 and 08:00.',
+  G.define('quietHours', { label: 'Quiet hours', blocking: true, rule: 'SMS and push never send between 21:00 and 08:00 in the recipient’s own time zone.',
     fn: function (world, p) {
       for (var k = 0; k < acts(p).length; k++) {
         var a = acts(p)[k], x = pl(a), msg = null;
@@ -455,7 +455,7 @@
         if (both && (!clash || both > clash.n)) clash = { n: both, name: o.name, ch: shared[0] };
       });
     }
-    if (clash) item('freqCap', 'Frequency cap', 'warn', fmtN(clash.n) + ' people are also in ' + clash.name + ' on ' + (clash.ch === 'sms' ? 'SMS' : clash.ch) + '; the 7-day cap will hold back some sends.');
+    if (clash) item('freqCap', 'Frequency cap', 'warn', fmtN(clash.n) + ' people are also in ' + clash.name + ' on ' + (clash.ch === 'sms' ? 'SMS' : clash.ch) + '; the daily and 7-day caps will hold back some sends.');
     else item('freqCap', 'Frequency cap', 'pass', 'No overlap with other running campaigns on the same channels.');
 
     // 8. start time
@@ -600,5 +600,84 @@
     (world.campaigns.order || []).forEach(function (cid) { var c = camp(world, cid); if (c && c.status === 'live') sends++; });
     var held = G.heldProposals(world), steps = heldSteps(world) + held.length;
     return { on: !!f.on, since: f.since === undefined ? null : f.since, reason: f.reason || '', by: f.by || null, sends: sends, steps: steps, proposals: held.length, last: f.last || null };
+  };
+  /* ================= Phase 3 (lane L3): daily caps and recipient-time-zone quiet hours =================
+     world.guardrails.caps = { marketing, lifecycle, tz } (all optional; see G.CAPS_DEFAULTS). A message is exempt when its campaign
+     is transactional; a campaign may override with c.cap = { perDay: n } or { exempt: true }. Counts are delivered touches today
+     (the per-profile touch ring), so the send path and the guard agent read one source. Pure functions of the world. */
+  G.CAPS_DEFAULTS = { marketing: 0, lifecycle: 0, tz: 'workspace' };
+  G.caps = function (world) {
+    var c = (world && world.guardrails && world.guardrails.caps) || {}, d = G.CAPS_DEFAULTS;
+    return { marketing: isNum(c.marketing) ? c.marketing : d.marketing, lifecycle: isNum(c.lifecycle) ? c.lifecycle : d.lifecycle,
+      tz: c.tz === 'recipient' ? 'recipient' : 'workspace' };
+  };
+  // 'transactional' | 'lifecycle' | 'marketing'
+  G.messageClass = function (c) {
+    if (!c) return 'marketing';
+    if (c.transactional || c.kind === 'transactional') return 'transactional';
+    return (c.program || c.kind === 'lifecycle') ? 'lifecycle' : 'marketing';
+  };
+  // Daily limit that applies to campaign c (0 = unlimited / exempt).
+  G.capLimit = function (world, c) {
+    var cls = G.messageClass(c);
+    if (cls === 'transactional') return 0;
+    if (c && c.cap) { if (c.cap.exempt) return 0; if (isNum(c.cap.perDay)) return c.cap.perDay; }
+    return G.caps(world)[cls];
+  };
+  // Context built once per campaign per tick: { limit, cls, clsOf[allIdx] }.
+  G.capContext = function (world, c) {
+    var all = world.campaigns.all || world.campaigns.order, clsOf = new Array(all.length);
+    for (var k = 0; k < all.length; k++) clsOf[k] = G.messageClass(camp(world, all[k]));
+    return { limit: G.capLimit(world, c), cls: G.messageClass(c), clsOf: clsOf };
+  };
+  // Messages of the same class delivered to profile i on day d (touch ring, newest 8).
+  G.sentToday = function (ctx, P, i, d) {
+    var n = 0, lo = d * 24, hi = lo + 24;
+    for (var j = 0; j < 8; j++) {
+      var k = i * 8 + j, c = P.touchC[k];
+      if (c < 0 || P.touchT[k] < lo || P.touchT[k] >= hi) continue;
+      if (ctx.clsOf[c] === ctx.cls) n++;
+    }
+    return n;
+  };
+  G.capHit = function (ctx, P, i, d) { return ctx.limit > 0 && G.sentToday(ctx, P, i, d) >= ctx.limit; };
+
+  // Time zones: whole-hour offsets from UTC by state (standard time), relative to the workspace zone.
+  var STATE_UTC = { WA: -8, OR: -8, CA: -8, NV: -8, ID: -7, UT: -7, CO: -7, MT: -7, WY: -7, NM: -7, AZ: -7, AK: -9, HI: -10,
+    IL: -6, MN: -6, WI: -6, TX: -6, TN: -6, IA: -6, MO: -6, KS: -6, NE: -6, OK: -6, LA: -6, AR: -6, MS: -6, AL: -6, ND: -6, SD: -6,
+    MI: -5, OH: -5, GA: -5, NC: -5, FL: -5, NY: -5, MA: -5, VT: -5, PA: -5, ME: -5, NH: -5, CT: -5, RI: -5, NJ: -5, VA: -5, WV: -5,
+    SC: -5, IN: -5, KY: -5, DC: -5, MD: -5, DE: -5 };
+  G.STATE_UTC = STATE_UTC;
+  G.workspaceUtc = function (world) {
+    var m = world && world.meta, q = world && world.guardrails && world.guardrails.quiet;
+    if (m && isNum(m.tzOffset)) return m.tzOffset;
+    if (q && isNum(q.wsUtc)) return q.wsUtc;
+    return -8;   // the sample workspace runs on Pacific Time
+  };
+  // Int8Array per profile: hours to add to a workspace hour to get that person's local hour (0 = unknown or workspace mode).
+  G.tzOffsets = function (world) {
+    var P = world.profiles, n = P.n, key = n + '|' + G.caps(world).tz + '|' + G.workspaceUtc(world);
+    var cache = world._tzOff;
+    if (cache && cache.key === key && cache.P === P) return cache.arr;
+    var arr = new Int8Array(n);
+    if (G.caps(world).tz === 'recipient') {
+      var ws = G.workspaceUtc(world), states = (MC.data && MC.data.STATES) || [], tbl = states.map(function (s) {
+        var id = typeof s === 'string' ? s : (s && (s.id || s.code)), u = STATE_UTC[id];
+        return u === undefined ? 0 : u - ws;
+      });
+      for (var i = 0; i < n; i++) arr[i] = P.state && P.state[i] < tbl.length ? tbl[P.state[i]] : 0;
+    }
+    world._tzOff = { key: key, P: P, arr: arr };
+    return arr;
+  };
+  G.localHour = function (hour, off) { return (((hour + off) % 24) + 24) % 24; };
+  // True when workspace hour `hour` falls in quiet hours for a person whose zone is `off` hours from the workspace.
+  G.inQuietFor = function (hour, off, quiet) { return MC.time.inQuiet(G.localHour(hour, off), quiet); };
+  // The workspace hour closest to `hour` that is outside quiet hours for that person.
+  G.clampHour = function (hour, off, quiet) {
+    var lh = G.localHour(hour, off);
+    if (!MC.time.inQuiet(lh, quiet)) return hour;
+    lh = lh < 12 ? quiet.end : (quiet.start + 23) % 24;
+    return G.localHour(lh, -off);
   };
 })();

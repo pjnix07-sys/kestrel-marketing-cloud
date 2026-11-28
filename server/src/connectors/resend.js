@@ -20,6 +20,7 @@ const provider = {
   id: 'resend',
   name: 'Resend (email)',
   fetchImpl: null,
+  channels: ['email'],
   verifySvix,
   fields: [
     { key: 'apiKey', label: 'API key', secret: true, help: 'From resend.com/api-keys (full access to list domains)' },
@@ -49,12 +50,13 @@ const provider = {
     return out;
   },
   async sync() { return { counts: {} }; },
-  async sendTest(ctx, creds, config, { to, subject, body }) {
+  async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
+  async sendTest(ctx, creds, config, { to, subject, body, html }) {
     if (!creds.fromAddress) return { ok: false, error: 'Add a from address first' };
     let r;
     try {
       r = await http(provider, 'https://api.resend.com/emails', { method: 'POST', headers: H(creds),
-        body: JSON.stringify({ from: creds.fromAddress, to: [to], subject: subject || 'Test email from Marketing Cloud', text: body || 'This is a test email.' }) });
+        body: JSON.stringify({ from: creds.fromAddress, to: [to], subject: subject || 'Test email from Marketing Cloud', text: body || 'This is a test email.', ...(html ? { html } : {}) }) });
     } catch (e) { return { ok: false, error: e.message }; }
     if (!r.ok) return { ok: false, error: (r.json && r.json.message) || 'Resend returned ' + r.status };
     return { ok: true, providerId: r.json.id };
@@ -62,6 +64,8 @@ const provider = {
   verifyWebhook(req, creds) { return verifySvix(req, creds && creds.webhookSecret); },
   async webhook(ctx, req) {
     const e = req.body || {};
+    const st = { 'email.sent': 'sent', 'email.delivered': 'delivered', 'email.bounced': 'bounced', 'email.complained': 'complained', 'email.opened': 'opened', 'email.clicked': 'clicked' }[e.type];
+    if (st && e.data && e.data.email_id && ctx.recordSendStatus) await ctx.recordSendStatus({ providerId: e.data.email_id, status: st });
     const to = e.data && (Array.isArray(e.data.to) ? e.data.to[0] : e.data.to);
     if (!to) return { status: 200, body: { ok: true } };
     if (e.type === 'email.bounced' || e.type === 'email.complained') {

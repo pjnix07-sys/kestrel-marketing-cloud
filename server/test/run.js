@@ -302,6 +302,161 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
       assert.ok(Date.now() - t0 < 3000);
       srv.close(); srv.closeAllConnections && srv.closeAllConnections();
     });
+    // ---- Phase 3 R1: real workspace endpoints
+    {
+      const demo = require('../src/connectors').get('demo');
+      const mkWs = async (name) => { const r = await c2('POST', '/api/workspaces', { body: { name } }); return { ws: r.json.workspace.id, tok: r.json.token }; };
+      const R = await mkWs('Real'); let rt = R.tok;
+      const G = (u, o) => c2('GET', u, { token: rt, ...(o || {}) }), P = (m, u, body, o) => c2(m, u, { token: rt, body, ...(o || {}) });
+      const rows = [
+        { email: 'Ann.Real@Example.com', phone: '+15550001111', first_name: 'Ann', last_name: 'Real', region: 'CA', note: 'ann.real@example.com' },
+        { email: 'bob.real@example.com', first_name: 'Bob', state: 'NY' },
+        { email: 'cy.nocons@example.com', first_name: 'Cy' },
+        { email: 'di.supp@example.com', first_name: 'Di' },
+        { email: 'ed.unsub@example.com', first_name: 'Ed' },
+        { email: 'fail.me@example.com', first_name: 'Fay' },
+      ];
+      await t('real: import fixtures and connect a sender', async () => {
+        await P('POST', '/api/profiles/import', { rows: rows.filter(r => !/nocons/.test(r.email)), consent: { email: 'subscribed', sms: 'subscribed' } });
+        await P('POST', '/api/profiles/import', { rows: rows.filter(r => /nocons/.test(r.email)) });
+        await P('POST', '/api/consent', { channel: 'email', status: 'unsubscribed', address: 'ed.unsub@example.com' });
+        await P('POST', '/api/suppressions', { channel: 'email', address: 'di.supp@example.com', reason: 'bounce' });
+      });
+      const idOf = async (email) => (await pool.query('SELECT id FROM profiles WHERE workspace_id=$1 AND lower(email)=$2', [R.ws, email.toLowerCase()])).rows[0].id;
+      await t('real: sendMode defaults to test; seedList validated; live needs owner and a sender', async () => {
+        let w = (await G('/api/workspace')).json; assert.equal(w.settings.sendMode, 'test'); assert.deepEqual(w.settings.seedList, []);
+        for (const bad of [{ sendMode: 'maybe' }, { seedList: 'a@b.co' }, { seedList: ['nope'] }, { seedList: Array.from({ length: 26 }, (_, i) => `s${i}@x.co`) }])
+          assert.equal((await P('PATCH', '/api/workspace', { settings: bad })).status, 400, JSON.stringify(bad).slice(0, 40));
+        let r = await P('PATCH', '/api/workspace', { settings: { sendMode: 'live' } });
+        assert.equal(r.status, 409); assert.match(r.json.message, /sender/);
+        r = await P('PATCH', '/api/workspace', { settings: { seedList: ['Seed@Team.com', 'seed@team.com', '+1 555 000 9999'] } });
+        assert.deepEqual(r.json.settings.seedList, ['seed@team.com', '+15550009999']);
+        r = await P('POST', '/api/connections/demo', { credentials: { api_key: 'k-real-1234' } }); assert.equal(r.json.status, 'connected');
+        const ed = (await P('POST', '/api/tokens', { label: 'ed', role: 'editor' })).json.token;
+        r = await P('PATCH', '/api/workspace', { settings: { sendMode: 'live' } }, { token: ed }); assert.equal(r.status, 403);
+        assert.equal((await G('/api/workspace')).json.settings.sendMode, 'test');
+      });
+      await t('real: test mode sends only to the seed list and says so; drops suppressed, unsubscribed, no-consent', async () => {
+        const ids = []; for (const e of ['ann.real@example.com', 'bob.real@example.com', 'cy.nocons@example.com', 'di.supp@example.com', 'ed.unsub@example.com']) ids.push(await idOf(e));
+        demo.sent.length = 0;
+        const r = await P('POST', '/api/send', { channel: 'email', messageRef: 'camp-1', recipients: [...ids, require('crypto').randomUUID()], content: { subject: 'Hi', body: 'Hello' } });
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        assert.equal(r.json.mode, 'test'); assert.equal(r.json.substituted, true);
+        assert.deepEqual({ ...r.json.counts }, { requested: 6, unknown: 1, noAddress: 0, unsubscribed: 1, suppressed: 1, noConsent: 1, eligible: 2, sent: 1, failed: 0 });
+        assert.equal(r.json.seedRecipients, 1); assert.match(r.json.note, /seed list/);
+        assert.deepEqual(demo.sent.map(m => m.to), ['seed@team.com']); assert.equal(demo.sent[0].subject, '[Test] Hi');
+        assert.ok(!JSON.stringify(r.json).includes('@')); // no addresses in the response
+        const sms = await P('POST', '/api/send', { channel: 'sms', messageRef: 'camp-sms', recipients: [ids[0], ids[1]], content: { body: 'yo' } });
+        assert.deepEqual(demo.sent.map(m => m.to), ['seed@team.com', '+15550009999']); assert.equal(sms.json.counts.noAddress, 1);
+        const rows = (await pool.query("SELECT profile_id, status FROM sends WHERE workspace_id=$1 AND message_ref='camp-1'", [R.ws])).rows;
+        assert.equal(rows.length, 1); assert.equal(rows[0].profile_id, null);
+      });
+      await t('real: test mode with no seed addresses sends nothing; validation and caps', async () => {
+        const id = await idOf('ann.real@example.com');
+        await P('PATCH', '/api/workspace', { settings: { seedList: ['+15550009999'] } });
+        demo.sent.length = 0;
+        let r = await P('POST', '/api/send', { channel: 'email', messageRef: 'x', recipients: [id], content: { body: 'b' } });
+        assert.equal(r.json.counts.sent, 0); assert.match(r.json.note, /seed list/); assert.equal(demo.sent.length, 0);
+        await P('PATCH', '/api/workspace', { settings: { seedList: ['seed@team.com'] } });
+        assert.equal((await P('POST', '/api/send', { channel: 'push', messageRef: 'x', recipients: [id], content: { body: 'b' } })).status, 400);
+        assert.equal((await P('POST', '/api/send', { channel: 'email', recipients: [id], content: { body: 'b' } })).status, 400);
+        assert.equal((await P('POST', '/api/send', { channel: 'email', messageRef: 'x', recipients: ['nope'], content: { body: 'b' } })).status, 400);
+        assert.equal((await P('POST', '/api/send', { channel: 'email', messageRef: 'x', recipients: [id] , content: {} })).status, 400);
+        const many = Array.from({ length: 501 }, () => require('crypto').randomUUID());
+        r = await P('POST', '/api/send', { channel: 'email', messageRef: 'x', recipients: many, content: { body: 'b' } }); assert.equal(r.status, 413);
+        assert.equal((await P('POST', '/api/send', { channel: 'email', messageRef: 'x', recipients: [id], content: { body: 'b' } }, { token: (await P('POST', '/api/tokens', { label: 'v', role: 'viewer' })).json.token })).status, 403);
+      });
+      await t('real: batchId makes a retried send idempotent', async () => {
+        const id = await idOf('ann.real@example.com'); demo.sent.length = 0;
+        const b = { channel: 'email', messageRef: 'idem', batchId: 'b1', recipients: [id], content: { body: 'b' } };
+        const a1 = await P('POST', '/api/send', b), a2 = await P('POST', '/api/send', b);
+        assert.equal(a1.json.counts.sent, 1); assert.equal(a2.json.replayed, true); assert.equal(demo.sent.length, 1);
+      });
+      await t('real: live mode sends to each eligible person, records sends and per-recipient failures', async () => {
+        let r = await P('PATCH', '/api/workspace', { settings: { sendMode: 'live' } }); assert.equal(r.status, 200); assert.equal(r.json.settings.sendMode, 'live');
+        const ids = []; for (const e of ['ann.real@example.com', 'bob.real@example.com', 'fail.me@example.com', 'ed.unsub@example.com']) ids.push(await idOf(e));
+        demo.sent.length = 0;
+        r = await P('POST', '/api/send', { channel: 'email', messageRef: 'live-1', recipients: ids, content: { subject: 'S', body: 'B' } });
+        assert.equal(r.json.mode, 'live'); assert.equal(r.json.substituted, false);
+        assert.equal(r.json.counts.sent, 2); assert.equal(r.json.counts.failed, 1); assert.equal(r.json.counts.unsubscribed, 1); assert.deepEqual(r.json.failedIds, [ids[2]]);
+        assert.deepEqual(demo.sent.map(m => m.to).sort(), ['ann.real@example.com', 'bob.real@example.com', 'fail.me@example.com']);
+        assert.ok(demo.sent.every(m => m.subject === 'S'));
+        const n = (await pool.query("SELECT count(*)::int n FROM sends WHERE workspace_id=$1 AND message_ref='live-1' AND profile_id IS NOT NULL", [R.ws])).rows[0].n; assert.equal(n, 3);
+        const au = (await G('/api/audit?limit=200')).json.items.map(a => a.action); assert.ok(au.includes('send.mode') && au.includes('send.bulk') && au.includes('send.seedlist'));
+        await P('PATCH', '/api/workspace', { settings: { sendMode: 'test' } });
+        assert.equal((await G('/api/workspace')).json.settings.sendMode, 'test');
+      });
+      await t('real: snapshot is columnar, paginates, and never contains a raw email or phone', async () => {
+        const ann = await idOf('ann.real@example.com');
+        await P('POST', '/api/events', { type: 'viewed_product', profile_id: ann, props: { sku: 'S1' } });
+        await P('POST', '/api/events', { type: 'viewed_product', profile_id: ann });
+        const ctx = require('../src/ctx').makeCtx(pool, R.ws);
+        await ctx.insertOrder({ profileId: ann, total: 30, at: new Date(Date.now() - 5 * 864e5).toISOString(), items: [{ title: 'Mug', category: 'Home', qty: 1 }], source: 't', externalId: 'o1' });
+        await ctx.insertOrder({ profileId: ann, total: 50, items: [{ title: 'Mug', category: 'Home' }, { title: 'Tee', category: 'Apparel' }, { title: 'Cap', category: 'Home' }], source: 't', externalId: 'o2' });
+        const s1 = await G('/api/snapshot?limit=4'); assert.equal(s1.status, 200);
+        assert.equal(s1.json.profiles.id.length, 4); assert.ok(s1.json.page.nextCursor);
+        const s2 = await G('/api/snapshot?limit=4&cursor=' + s1.json.page.nextCursor);
+        assert.equal(s2.json.profiles.id.length, 2); assert.equal(s2.json.page.nextCursor, null); assert.equal(s2.json.workspace, undefined);
+        const all = JSON.stringify([s1.json, s2.json]);
+        for (const raw of ['ann.real@example.com', 'bob.real@example.com', 'example.com/', '15550001111', '555000', 'Ann.Real']) assert.ok(!all.toLowerCase().includes(raw.toLowerCase()) || raw === 'example.com/', raw);
+        assert.ok(!/[\w.]+@[\w-]+\.\w+/.test(all.replace(/•••@[\w.-]+/g, '')), 'a raw email leaked');
+        const P1 = [s1.json.profiles, s2.json.profiles]; const flat = k => P1.flatMap(p => p[k]);
+        const i = flat('id').indexOf(ann), hash = flat('emailHash')[i];
+        assert.equal(hash, C.sha256(R.ws + ':ann.real@example.com')); assert.equal(flat('emailMasked')[i], 'a•••@example.com');
+        assert.equal(flat('name')[i], 'Ann Real'); assert.equal(flat('region')[i], 'CA');
+        assert.equal(P1[0].consent.email.concat(P1[1].consent.email)[i], 1);
+        const o = [s1.json.orders, s2.json.orders]; const oc = k => o.flatMap(x => x[k])[i];
+        assert.equal(oc('count'), 2); assert.equal(oc('spend'), 80); assert.equal(oc('aov'), 40); assert.equal(oc('topCategory'), 'Home');
+        assert.ok(oc('firstDay') < oc('lastDay'));
+        const ev = [s1.json.events, s2.json.events]; assert.deepEqual(s1.json.events.types, ['viewed_product']);
+        assert.equal(ev.flatMap(x => x.counts.viewed_product)[i], 2);
+        const un = [s1.json.profiles, s2.json.profiles].flatMap(p => p.unsub.email), em = [s1.json.profiles, s2.json.profiles].flatMap(p => p.emailMasked);
+        assert.equal(un[em.indexOf('e•••@example.com')], 1); assert.equal(un[em.indexOf('d•••@example.com')], 1);
+        const w = s1.json; assert.equal(w.workspace.sendMode, 'test'); assert.equal(w.workspace.seedCount, 1); assert.equal(w.dailyRevenue.length, 60);
+        assert.ok(w.categories.some(c => c.name === 'Home' && c.orders >= 3)); assert.ok(w.products.some(p => p.name === 'Mug'));
+        assert.ok(w.outcomesCursor); assert.deepEqual(w.senders, ['email', 'sms']);
+        assert.equal((await G('/api/snapshot?cursor=zzz')).status, 400);
+      });
+      await t('real: actions append with monotonic seq; gaps and duplicates are 409 with the current seq', async () => {
+        const a = (seq, type) => ({ seq, type: type || 'goal/start', payload: { n: seq }, at: '2026-11-28T10:00:00Z' });
+        assert.deepEqual((await G('/api/actions')).json, { items: [], seq: 0, more: false });
+        let r = await P('POST', '/api/actions', { fromSeq: 0, actions: [a(1), a(2)] }); assert.equal(r.status, 200); assert.equal(r.json.seq, 2);
+        r = await P('POST', '/api/actions', { fromSeq: 2, actions: [a(2)] }); assert.equal(r.status, 409); assert.equal(r.json.seq, 2); // duplicate
+        r = await P('POST', '/api/actions', { fromSeq: 2, actions: [a(4)] }); assert.equal(r.status, 409); assert.equal(r.json.seq, 2); // gap
+        r = await P('POST', '/api/actions', { fromSeq: 2, actions: [a(3), a(5)] }); assert.equal(r.status, 409); // gap inside the batch
+        r = await P('POST', '/api/actions', { fromSeq: 0, actions: [a(3)] }); assert.equal(r.status, 409); // stale client
+        r = await P('POST', '/api/actions', { fromSeq: 2, actions: [a(3, 'real/sent')] }); assert.equal(r.json.seq, 3);
+        const l = (await G('/api/actions?since=1')).json; assert.deepEqual(l.items.map(x => x.seq), [2, 3]); assert.equal(l.items[1].type, 'real/sent'); assert.deepEqual(l.items[0].payload, { n: 2 }); assert.equal(l.seq, 3);
+        assert.equal((await G('/api/actions?since=0&limit=2')).json.more, true);
+        // concurrent writers: exactly one wins
+        const rs = await Promise.all([P('POST', '/api/actions', { actions: [a(4)] }), P('POST', '/api/actions', { actions: [a(4, 'other')] })]);
+        assert.deepEqual(rs.map(x => x.status).sort(), [200, 409]);
+        assert.equal((await P('POST', '/api/actions', { actions: [] })).status, 400);
+        assert.equal((await P('POST', '/api/actions', { actions: [{ seq: 5 }] })).status, 400);
+        assert.equal((await P('POST', '/api/actions', { actions: [a(5)] }, { token: (await P('POST', '/api/tokens', { label: 'v2', role: 'viewer' })).json.token })).status, 403);
+        const other = await mkWs('Other real'); assert.equal((await c2('GET', '/api/actions', { token: other.tok })).json.seq, 0); // per workspace
+      });
+      await t('real: outcomes since a cursor: orders, events, send status updates', async () => {
+        const ann = await idOf('ann.real@example.com'), bob = await idOf('bob.real@example.com');
+        let r = await G('/api/outcomes'); assert.deepEqual([r.json.orders, r.json.events, r.json.sendUpdates], [[], [], []]); const c0 = r.json.cursor;
+        const ctx = require('../src/ctx').makeCtx(pool, R.ws);
+        await ctx.insertOrder({ profileId: bob, total: 12.5, at: '2020-01-01T00:00:00Z', items: [{ title: 'Pen' }], source: 't', externalId: 'o3' }); // backdated still arrives
+        await ctx.insertOrder({ profileId: null, total: 1, source: 't', externalId: 'o4' });
+        await ctx.insertEvent({ profileId: bob, type: 'opened_app' });
+        const sid = (await pool.query("SELECT provider_id FROM sends WHERE workspace_id=$1 AND message_ref='live-1' AND profile_id IS NOT NULL AND status='sent' ORDER BY provider_id LIMIT 1", [R.ws])).rows[0].provider_id;
+        assert.equal(await ctx.recordSendStatus({ providerId: sid, status: 'delivered' }), true);
+        await ctx.recordSendStatus({ providerId: sid, status: 'opened' }); await ctx.recordSendStatus({ providerId: sid, status: 'delivered' });
+        assert.equal((await pool.query('SELECT status FROM sends WHERE workspace_id=$1 AND provider_id=$2', [R.ws, sid])).rows[0].status, 'opened'); // never goes backwards
+        r = await G('/api/outcomes?since=' + c0); assert.equal(r.status, 200);
+        assert.equal(r.json.orders.length, 1); assert.equal(r.json.orders[0].profileId, bob); assert.equal(r.json.orders[0].total, 12.5); assert.deepEqual(r.json.orders[0].items, [{ title: 'Pen' }]);
+        assert.deepEqual(r.json.events.map(e => [e.profileId, e.type]), [[bob, 'opened_app']]);
+        assert.deepEqual(r.json.sendUpdates.map(u => u.status), ['delivered', 'opened', 'delivered']); assert.equal(r.json.sendUpdates[0].messageRef, 'live-1'); assert.equal(r.json.sendUpdates[0].channel, 'email');
+        const again = await G('/api/outcomes?since=' + r.json.cursor); assert.deepEqual([again.json.orders, again.json.events, again.json.sendUpdates], [[], [], []]);
+        assert.equal((await G('/api/outcomes?since=garbage')).status, 400);
+        await ctx.recordSendStatus({ providerId: sid, status: 'bounced' }); assert.equal((await pool.query('SELECT status FROM sends WHERE workspace_id=$1 AND provider_id=$2', [R.ws, sid])).rows[0].status, 'bounced');
+        assert.ok(ann);
+      });
+    }
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }

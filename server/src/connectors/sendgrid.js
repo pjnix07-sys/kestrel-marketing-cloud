@@ -21,6 +21,7 @@ const provider = {
   id: 'sendgrid',
   name: 'SendGrid (email)',
   fetchImpl: null,
+  channels: ['email'],
   verifyEcdsa,
   fields: [
     { key: 'apiKey', label: 'API key', secret: true, help: 'Needs Mail Send and Sender Authentication read access' },
@@ -46,13 +47,14 @@ const provider = {
     });
   },
   async sync() { return { counts: {} }; },
-  async sendTest(ctx, creds, config, { to, subject, body }) {
+  async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
+  async sendTest(ctx, creds, config, { to, subject, body, html }) {
     if (!creds.fromAddress) return { ok: false, error: 'Add a from address first' };
     let r;
     try {
       r = await http(provider, 'https://api.sendgrid.com/v3/mail/send', { method: 'POST', headers: H(creds), body: JSON.stringify({
         personalizations: [{ to: [{ email: to }] }], from: { email: creds.fromAddress }, subject: subject || 'Test email from Marketing Cloud',
-        content: [{ type: 'text/plain', value: body || 'This is a test email.' }] }) });
+        content: [{ type: 'text/plain', value: body || 'This is a test email.' }].concat(html ? [{ type: 'text/html', value: html }] : []) }) });
     } catch (e) { return { ok: false, error: e.message }; }
     if (r.status !== 202 && !r.ok) return { ok: false, error: (r.json && r.json.errors && r.json.errors[0] && r.json.errors[0].message) || 'SendGrid returned ' + r.status };
     return { ok: true, providerId: (r.headers && r.headers.get && r.headers.get('x-message-id')) || null };
@@ -61,6 +63,8 @@ const provider = {
   async webhook(ctx, req) {
     const events = Array.isArray(req.body) ? req.body : [];
     for (const e of events) {
+      const st = { delivered: 'delivered', bounce: 'bounced', spamreport: 'complained', open: 'opened', click: 'clicked', dropped: 'failed' }[e.event];
+      if (st && e.sg_message_id && ctx.recordSendStatus) await ctx.recordSendStatus({ providerId: e.sg_message_id, status: st });
       if (!e.email) continue;
       if (e.event === 'bounce' || e.event === 'dropped' && /bounce|invalid/i.test(e.reason || '') || e.event === 'spamreport') {
         await ctx.suppress({ channel: 'email', address: e.email, reason: e.event === 'spamreport' ? 'complaint' : 'bounce' });

@@ -9,6 +9,7 @@ const C = require('./crypto');
 const { makeCtx, normEmail, normPhone, uuid, CH_FIELD } = require('./ctx');
 const connectors = require('./connectors');
 const site = require('./site');
+const real = require('./realworld');
 
 const ORIGIN_OK = o => o === 'https://pjnix07-sys.github.io' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 const SETTINGS_KEYS = ['timezone', 'currency', 'locale', 'fiscal_year_start'];
@@ -20,7 +21,7 @@ const ATTR_MODELS = ['last_click', 'first_click', 'linear', 'time_decay', 'posit
 function validateSettings(cur, b, err) {
   const out = {}, bad = m => err(400, m);
   if (b === null || typeof b !== 'object' || Array.isArray(b)) throw bad('settings must be an object');
-  const known = ['timezone', 'currency', 'locale', 'fiscalYearStart', 'attribution', 'holdoutPct', 'notifications', 'preferenceTopics', 'legalFooter', 'postalAddress', 'brand'];
+  const known = ['timezone', 'currency', 'locale', 'fiscalYearStart', 'attribution', 'holdoutPct', 'notifications', 'preferenceTopics', 'legalFooter', 'postalAddress', 'brand', 'sendMode', 'seedList'];
   for (const k of Object.keys(b)) if (!known.includes(k)) throw bad('Unknown setting: ' + k);
   if (b.timezone !== undefined) {
     try { new Intl.DateTimeFormat('en', { timeZone: String(b.timezone) }); } catch (e) { throw bad('timezone is not a valid time zone'); }
@@ -64,6 +65,7 @@ function validateSettings(cur, b, err) {
       colors: Array.isArray(br.colors) ? br.colors.filter(c => /^#[0-9a-f]{3,8}$/i.test(c)).slice(0, 8) : [],
       categories: Array.isArray(br.categories) ? br.categories.filter(c => typeof c === 'string').map(c => c.slice(0, 60)).slice(0, 20) : [] };
   }
+  Object.assign(out, real.validateSend(b, err));
   ['legalFooter', 'postalAddress'].forEach(k => {
     if (b[k] === undefined) return;
     if (typeof b[k] !== 'string' || b[k].length > 1000) throw bad(k + ' must be text of at most 1000 characters');
@@ -172,7 +174,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
     api.get('/api/workspace', async (req) => {
       const r = await pool.query('SELECT id,name,created_at,settings FROM workspaces WHERE id=$1', [req.ws]);
-      return { ...r.rows[0], role: req.role };
+      const w = r.rows[0]; w.settings = { ...w.settings, sendMode: w.settings.sendMode === 'live' ? 'live' : 'test', seedList: w.settings.seedList || [] };
+      return { ...w, role: req.role };
     });
     api.patch('/api/workspace', async (req) => {
       const b = req.body || {}; const s = {};
@@ -183,9 +186,19 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       }
       const name = b.name !== undefined ? String(b.name).trim().slice(0, 120) : null;
       if (name === '') throw err(400, 'name cannot be empty');
+      const prev = (await pool.query('SELECT settings FROM workspaces WHERE id=$1', [req.ws])).rows[0].settings || {};
+      const wasLive = prev.sendMode === 'live';
+      if (s.sendMode === 'live' && !wasLive) { // going live is an explicit, owner-only decision with a working sender
+        if (req.role !== 'owner') throw err(403, 'Only an owner can switch to live sending');
+        const conns = (await pool.query("SELECT provider FROM connections WHERE workspace_id=$1 AND status='connected'", [req.ws])).rows;
+        if (!conns.some(c => { const p = connectors.get(c.provider); return p && p.channels && (p.send || p.sendTest); })) throw err(409, 'Connect an email or SMS sender before switching to live sending');
+      }
       const r = await pool.query('UPDATE workspaces SET name=COALESCE($2,name), settings=settings||$3::jsonb WHERE id=$1 RETURNING id,name,created_at,settings', [req.ws, name, JSON.stringify(s)]);
       await A(req, 'workspace.update', req.ws, 'Updated ' + Object.keys({ ...(name ? { name } : {}), ...s }).join(', '));
-      return r.rows[0];
+      if (s.sendMode && (s.sendMode === 'live') !== wasLive) await A(req, 'send.mode', req.ws, s.sendMode === 'live' ? 'Switched to live sending' : 'Switched back to test sending');
+      if (s.seedList) await A(req, 'send.seedlist', req.ws, 'Seed list set to ' + s.seedList.length + ' address' + (s.seedList.length === 1 ? '' : 'es'));
+      const w = r.rows[0]; w.settings = { ...w.settings, sendMode: w.settings.sendMode === 'live' ? 'live' : 'test', seedList: w.settings.seedList || [] };
+      return w;
     });
 
     // ---- people and access (owner only)
@@ -457,6 +470,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       }
       return out;
     });
+    real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr });
     api.get('/api/audit', async (req) => {
       const limit = Math.min(parseInt(req.query.limit) || 50, 200); const p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
       if (req.query.cursor) { p.push(req.query.cursor); w += ` AND id < $${p.length}`; }

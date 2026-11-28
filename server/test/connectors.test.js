@@ -212,6 +212,14 @@ test('meta and googleads are coming next', async () => {
   }
 });
 
+test('delivery status webhooks record send status', async () => {
+  const ctx = ctxMock(); ctx.statuses = []; ctx.recordSendStatus = async (x) => { ctx.statuses.push([x.providerId, x.status]); };
+  await resend.webhook(ctx, { body: { type: 'email.delivered', data: { email_id: 're1', to: ['a@x.com'] } } });
+  await sendgrid.webhook(ctx, { body: [{ event: 'open', email: 'a@x.com', sg_message_id: 'mid1.filter' }] });
+  const r = await twilio.webhook(ctx, { body: { MessageSid: 'SM1', MessageStatus: 'delivered', From: '+15550001' } });
+  assert.deepEqual(ctx.statuses, [['re1', 'delivered'], ['mid1.filter', 'opened'], ['SM1', 'delivered']]);
+  assert.equal(ctx.profiles.length, 0); assert.equal(r.status, 200); // a status callback is not an inbound message
+});
 test('every provider matches the contract', () => {
   for (const p of [shopify, twilio, resend, sendgrid, ga4, meta, googleads]) {
     for (const k of ['id', 'name', 'fields', 'verify', 'sync', 'webhook', 'verifyWebhook']) assert.ok(p[k], p.id + '.' + k);
