@@ -124,6 +124,53 @@
     return rows;
   }
 
+  /* ---------------- journey pacing (lane J) ----------------
+     A text or push that follows another message by less than a day is where people unsubscribe. The agent proposes the fix as a
+     journey diff: a longer wait (or a new one) before that step. It is always reviewed, because it changes what people get. */
+  var PACE_H = 24, PACE_TO = 48;
+  function pacingDrafts(world, out, trace) {
+    var J = MC.journey, C = world.campaigns, CONST = (MC.sim && MC.sim.CONST) || {}, rows = [];
+    if (!J) return;
+    (C.order || []).forEach(function (cid) {
+      var c = C.byId[cid];
+      if (!c || c.status !== 'live' || !c.journey || !c.journey.steps) return;
+      var E = world.enroll && world.enroll[cid], steps = c.journey.steps, m = J.byId(steps), hit = null;
+      steps.forEach(function (a) {
+        if (hit || a.type !== 'send') return;
+        var cur = m[a.next], waited = 0, waits = [], guard = 0;
+        while (cur && guard++ < 8 && (cur.type === 'wait' || cur.type === 'update')) { if (cur.type === 'wait') { waited += cur.waitH; waits.push(cur); } cur = m[cur.next]; }
+        if (cur && cur.type === 'send' && (cur.channel === 'sms' || cur.channel === 'push') && waited < PACE_H) hit = { a: a, b: cur, waits: waits, waited: waited };
+      });
+      if (!hit) return;
+      var entered = E && E.stat && E.stat[hit.b.id] ? E.stat[hit.b.id].entered : 0;
+      var next = J.clone(steps);
+      if (hit.waits.length) {
+        var last = hit.waits[hit.waits.length - 1];
+        next = next.map(function (x) { return x.id === last.id ? Object.assign({}, x, { waitH: Math.max(last.waitH, PACE_TO - (hit.waited - last.waitH)) }) : x; });
+      } else {
+        var w = J.newStep('wait', J.nextId(steps), null);
+        next = J.insertOn(next, hit.a.id, 'next', w);
+      }
+      var lines = J.diff(steps, next), est = entered * (CONST.unsubBase || 0.0012) * (CONST.unsubFat || 1.6);
+      rows.push({ campaign: c.name, step: J.title(hit.b), 'people reaching it': num(entered), result: est >= 0.2 ? 'Propose a longer wait' : 'Too few people to matter' });
+      if (!(est >= 0.2)) return;
+      var chText = chLower(hit.b.channel);
+      out.push({
+        kind: 'journey-pacing', risk: 'medium', mustQueue: true, horizon: 72,
+        target: { kind: 'campaign', id: cid },
+        title: 'Give people more time before the ' + chText + ' on ' + c.name,
+        rationale: num(entered) + ' people have reached “' + J.title(hit.b) + '”, which follows another message by ' + (hit.waited > 0 ? J.duration(hit.waited) : 'no wait at all') +
+          '. People who just got a message unsubscribe more often on the next one. A ' + J.duration(PACE_TO) + ' gap gives them room.',
+        evidence: [{ label: 'People who reached it', value: num(entered) }, { label: 'Gap now', value: hit.waited > 0 ? J.duration(hit.waited) : 'none' }],
+        impact: { metric: 'unsubs avoided', unit: '#', delta: Math.round(est * 10) / 10, lo: Math.round(est * 5) / 10, hi: Math.round(est * 15) / 10, horizonDays: 3 },
+        actions: [{ type: 'campaign/setJourney', payload: { id: cid, steps: next } }],
+        journeyDiff: { campaignId: cid, lines: lines },
+        diff: [{ label: 'Steps in the journey', before: String(steps.length), after: String(next.length) }]
+      });
+    });
+    if (rows.length) trace.push({ step: 'decide', text: 'Checked journeys for texts and pushes that follow another message within a day.', rows: rows });
+  }
+
   function decide(obs, ctx) {
     var prm = ctx.params, t = ctx.tick, proposals = [], trace = [], rows = [];
     var horizon = 72, until = t + Math.round(prm.cooldownDays * 24), restDays = prm.cooldownDays;
@@ -204,6 +251,8 @@
       });
     });
 
+    pacingDrafts(ctx.world, proposals, trace);
+
     // Worn-out content: a block the same people keep seeing is retired everywhere it runs, in one proposal.
     var tiredRows = tiredBlocks(ctx.world, proposals, trace);
     if (rows.length) trace.push({ step: 'decide', text: 'Scored each person’s chance of unsubscribing from how many messages they got recently and how engaged they are.', rows: rows });
@@ -224,13 +273,13 @@
       maxSuppressPct: { label: 'Max share rested', type: 'int', 'default': 15, min: 1, max: 30, step: 1, help: 'Never rest more than this percent of a campaign’s audience at once.' },
       unsubZ: { label: 'Spike sensitivity', type: 'float', 'default': 3, min: 2, max: 5, step: 0.5, help: 'How far above normal (in standard deviations) the unsubscribe rate must jump before suggesting a pause.' }
     },
-    emits: ['profiles/suppress', 'campaign/setChannelPaused', 'block/retire', 'message/setSlot', 'message/setOverride'],
+    emits: ['profiles/suppress', 'campaign/setChannelPaused', 'campaign/setJourney', 'block/retire', 'message/setSlot', 'message/setOverride'],
     guardrails: ['consent', 'maxSuppress', 'holdout', 'targetFresh'],
     notifyDefault: 'changes',
     materiality: { metric: 'unsubs avoided', min: 0.2 },
     horizon: 72,
     observe: observe,
     decide: decide,
-    risk: function (draft) { return draft.kind === 'pause-channel' ? 'high' : (draft.kind === 'retire-block' ? 'medium' : 'low'); }
+    risk: function (draft) { return draft.kind === 'journey-pacing' ? 'medium' : draft.kind === 'pause-channel' ? 'high' : (draft.kind === 'retire-block' ? 'medium' : 'low'); }
   });
 })();

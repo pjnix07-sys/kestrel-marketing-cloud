@@ -20,7 +20,7 @@
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
     'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign',
-    'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
+    'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
   };
   var RISK = {
     low: { label: 'Low risk', bg: 'var(--good-soft)', fg: 'var(--good)' },
@@ -364,6 +364,26 @@
     } catch (e) { /* announcements are best effort */ }
   }
 
+  /* ================= JourneyDiff (lane J) =================
+     What an agent wants to change in a journey, in plain sentences, plus who is inside the steps it touches right now. */
+  var JD_TAG = { add: { t: 'Adds', fg: 'var(--good)', bg: 'var(--good-soft)' }, remove: { t: 'Removes', fg: 'var(--crit)', bg: 'var(--crit-soft)' }, change: { t: 'Changes', fg: 'var(--ink-2)', bg: 'var(--surface-2)' } };
+  function JourneyDiff(p) {
+    var jd = p.diff || {}, lines = jd.lines || [], cid = jd.campaignId;
+    var stats = useSel(function (w) { return cid && MC.select && MC.select.journeyStats ? MC.select.journeyStats(w, cid) : null; });
+    var aff = MC.journey && stats ? MC.journey.affected(lines, stats) : { people: 0 };
+    if (!lines.length) return html`<span style=${{ fontSize: 13, color: 'var(--ink-3)' }}>No step changes.</span>`;
+    return html`<div className="ag-jdiff" style=${{ display: 'grid', gap: 6, minWidth: 0 }}>
+      <ul style=${{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4 }}>${lines.map(function (l, i) {
+        var tag = JD_TAG[l.op] || JD_TAG.change;
+        return html`<li key=${i} style=${{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 13, color: 'var(--ink)', overflowWrap: 'anywhere' }}>
+          <span style=${{ flex: 'none', fontSize: 11, fontWeight: 600, padding: '1px 6px', borderRadius: 4, color: tag.fg, background: tag.bg }}>${tag.t}</span>
+          <span>${l.text.replace(/^(Adds|Removes|Changes) /, function (m, v) { return v === 'Adds' ? 'Add ' : v === 'Removes' ? 'Remove ' : 'Change '; })}</span>
+        </li>`;
+      })}</ul>
+      ${aff.people > 0 ? html`<p style=${{ margin: 0, fontSize: 12, color: 'var(--ink-2)' }}><span className="num" style=${{ color: 'var(--ink)', fontWeight: 600 }}>${num(aff.people)}</span> ${aff.people === 1 ? 'person is' : 'people are'} in the steps this changes right now. It applies to people when they reach a changed step.</p>` : null}
+    </div>`;
+  }
+
   function ProposalCard(p) {
     var React = R();
     var id = p.id;
@@ -525,7 +545,8 @@
         <div style=${SEC}><p style=${SEC_LABEL}>Changes</p>
           <div style=${{ display: 'grid', gap: 8, minWidth: 0 }}>
             ${alloc ? html`<${AllocationBar} parts=${alloc.parts} previous=${alloc.previous} />` : null}
-            ${pr.diff && pr.diff.length ? html`<${DiffTable} rows=${pr.diff} />` : (alloc ? null : html`<span style=${{ fontSize: 13, color: 'var(--ink-3)' }}>No field changes listed.</span>`)}
+            ${pr.journeyDiff ? html`<${JourneyDiff} diff=${pr.journeyDiff} />` : null}
+            ${pr.journeyDiff ? null : pr.diff && pr.diff.length ? html`<${DiffTable} rows=${pr.diff} />` : (alloc ? null : html`<span style=${{ fontSize: 13, color: 'var(--ink-3)' }}>No field changes listed.</span>`)}
           </div>
         </div>
       </div>`}

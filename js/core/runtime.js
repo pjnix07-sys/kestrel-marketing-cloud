@@ -533,6 +533,7 @@
         realized: null, horizon: isNum(draft.horizon) ? draft.horizon : def.horizon, mustQueue: !!draft.mustQueue,
         appliedTick: null, postVer: null
       };
+      if (draft.journeyDiff) p.journeyDiff = U().clone(draft.journeyDiff);   // lane J: readable journey changes (MC.journey.diff)
       if (ai) {
         p.ai = ai.mode;
         if (draft._why) p.why = draft._why;

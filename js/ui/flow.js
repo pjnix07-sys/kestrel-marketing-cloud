@@ -35,6 +35,7 @@
     propensityAbove: 'Likely to buy?', bestChannel: 'Best channel'
   };
   function stepKicker(s) {
+    if (MC.journey && ['waitUntil', 'split', 'branch', 'update'].indexOf(s.type) >= 0) return MC.journey.kicker(s);   // lane J step types
     if (s.type === 'send') return 'Send · ' + chLabel(s.channel);
     if (s.type === 'wait') {
       var h = fin(s.waitH) ? s.waitH : 0;
@@ -51,6 +52,7 @@
   }
   function stepTitle(s) {
     if (s.label) return s.label;
+    if (MC.journey && ['waitUntil', 'split', 'branch', 'update'].indexOf(s.type) >= 0) return MC.journey.title(s).replace(/^an? /, '').replace(/^./, function (c) { return c.toUpperCase(); });
     if (s.type === 'decide') return RULE_LABEL[(s.rule || {}).kind] || 'Decision';
     if (s.type === 'send') return chLabel(s.channel) + ' message';
     if (s.type === 'entry') return 'Audience enters';
@@ -61,6 +63,7 @@
   function edgesOf(s) {
     var out = [];
     if (!s) return out;
+    if (MC.journey && MC.journey.drawEdges) return MC.journey.drawEdges(s).map(function (e) { return { to: e.to, kind: e.key, label: e.label }; });   // lane J: every link kind
     if (s.next) out.push({ to: s.next, kind: 'next', label: null });
     if (s.yes) out.push({ to: s.yes, kind: 'yes', label: 'Yes' });
     if (s.no) out.push({ to: s.no, kind: 'no', label: 'No' });
@@ -69,6 +72,7 @@
   }
   function edgePct(st, kind) {
     if (!st) return null;
+    if (st.branchPct && fin(st.branchPct[kind])) return st.branchPct[kind];
     if (kind === 'yes' && fin(st.yesPct)) return st.yesPct;
     if (kind === 'no' && fin(st.noPct)) return st.noPct;
     var b = st.branchPct;
@@ -197,7 +201,7 @@
         var s = g.byId[id], b = boxes[id], st = stats[id] || {}, tag = tags[id], isSel = sel === id;
         var statBits = [];
         if (fin(st.inStep)) statBits.push(num(st.inStep) + ' in step');
-        if (s.type === 'send' && fin(st.sentToday)) statBits.push(num(st.sentToday) + ' today');
+        if (s.type !== 'entry' && s.type !== 'exit' && fin(st.converted) && st.entered > 0) statBits.push(num(st.converted) + ' ordered');
         var statText = statBits.join(' · ');
         var label = 'Step ' + (li + 1) + ': ' + stepKicker(s) + ', ' + stepTitle(s) + (statText ? '. ' + statText : '') + (tag && tag.text ? '. ' + tag.text : '');
         function fire() { if (act) p.onSelect(id, s); }

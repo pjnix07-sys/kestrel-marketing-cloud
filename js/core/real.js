@@ -161,6 +161,7 @@
       if (pi === undefined) return;
       if (/unsub|complain/.test(tp)) { P.unsub[pi] |= /sms/.test(tp) ? 2 : 1; }
       else if (/view|visit|session/.test(tp) && P.visits30[pi] < 255) P.visits30[pi]++;
+      if (MC.programs) MC.programs.ingestEvent(world, pi, ev, tick);   // lane P: sign-ups, checkouts, browsing and birthdays can start always-on programs
     });
     (p.sendUpdates || []).forEach(function (u) {
       var meta = Rw.refs[u.messageRef], pi = idx[u.profileId], lv = LEVEL[u.status];

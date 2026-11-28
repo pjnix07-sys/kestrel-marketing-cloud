@@ -413,3 +413,27 @@
 .v-campaigns .cm-goalline[data-tone="good"] .cm-goalline-st { color: var(--good-ink, #1F6B3A); }
 .v-campaigns .cm-collide-fixes { margin-top: 8px; gap: 8px; flex-wrap: wrap; }
 .v-campaigns .cm-collide-fixes > * { max-width: 100%; white-space: normal; text-align: left; height: auto; }
+
+/* journey editor (lane J) */
+.v-campaigns .cm-journey-sum { margin: 0 0 var(--space-3); font-size: 14px; color: var(--ink-2); }
+.v-campaigns .cm-journey-sum strong { color: var(--ink); font-weight: 600; }
+.v-campaigns .cm-journey-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-3); }
+.v-campaigns .cm-journey-tools .k-select-wrap { min-width: 180px; }
+.v-campaigns .cm-checks { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.v-campaigns .cm-checks li { padding: 6px 10px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-2); overflow-wrap: anywhere; }
+.v-campaigns .cm-checks li.is-crit { background: var(--crit-soft); color: var(--crit); }
+.v-campaigns .cm-checks li.is-warn { background: var(--warn-soft); color: var(--ink); }
+.v-campaigns .cm-checks .cm-label { display: inline; margin-right: 6px; margin-bottom: 0; font-size: 12px; }
+.v-campaigns .cm-step-live { margin: 0; font-size: 13px; color: var(--ink-2); }
+.v-campaigns .cm-step-live strong { color: var(--ink); font-weight: 600; }
+.v-campaigns .cm-step-facts { display: flex; flex-direction: column; gap: var(--space-2); }
+.v-campaigns .cm-facts { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink-2); }
+.v-campaigns .cm-facts .num { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.v-campaigns .cm-dur { display: flex; gap: var(--space-2); align-items: center; }
+.v-campaigns .cm-dur .k-input-wrap, .v-campaigns .cm-dur .k-input--num { max-width: 110px; }
+.v-campaigns .cm-case { margin: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.v-campaigns .cm-case legend { font-size: 12px; font-weight: 600; color: var(--ink-3); padding: 0 6px; }
+.v-campaigns .cm-rule { display: flex; flex-direction: column; gap: var(--space-2); }
+.v-campaigns .cm-edges { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.v-campaigns .cm-edge { display: flex; flex-direction: column; gap: 4px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.v-campaigns .cm-step-actions { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }

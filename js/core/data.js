@@ -423,7 +423,8 @@
     { id: 's-gift', name: 'Gift givers', rule: { op: 'any', items: [C('orders', 'gte', 4), C('aov', 'gte', 120)] } },
     { id: 's-pnw', name: 'Pacific Northwest', rule: { op: 'all', items: [C('region', 'in', ['pnw'])] } },
     { id: 's-highltv', name: 'High predicted LTV', rule: { op: 'all', items: [C('ltv', 'gte', 480)] } },
-    { id: 's-new', name: 'New customers (90 days)', rule: { op: 'all', items: [C('tenureDays', 'lt', 90)] } }
+    { id: 's-new', name: 'New customers (90 days)', rule: { op: 'all', items: [C('tenureDays', 'lt', 90)] } },
+    { id: 's-email', name: 'Email subscribers', rule: { op: 'all', items: [C('canEmail', 'is', true)] } }   // entry audience of the always-on programs
   ];
   function tk(d, h) { return d * 24 + (h || 0); }
   D.CAMPAIGNS_SEED = [
@@ -434,7 +435,7 @@
     { id: 'c-lhw', name: 'Lapsed Hiker Win-back', status: 'live', goal: { type: 'reactivation', target: 75 }, start: 0, end: tk(26), segmentId: 's-lapsed',
       channels: ['email', 'sms', 'social'], tone: 'warm', offer: 'pct15', productFocus: 'p-trail-boot',
       budget: { email: 400, sms: 900, social: 4700 }, sendHour: { email: 10, sms: 12 }, created: tk(-10, 14), eventDay: null,
-      program: { trigger: 'No order in 120 days', exit: 'Places an order', reentryDays: 90 },
+      program: { trigger: { type: 'no_order', days: 120 }, reentry: { mode: 'days', days: 90 }, priority: 4, onConflict: 'skip', exit: { onOrder: true }, template: 'winback' },
       brief: 'Win back hikers who haven’t ordered in over 120 days with 15% off the Ridgeline Trail Boot. A text nudges anyone who skips the first email.' },
     { id: 'c-cks', name: 'Camp Kitchen Bundle', status: 'scheduled', goal: { type: 'conversions', target: 195 }, start: 10, end: tk(14), segmentId: 's-campers',
       channels: ['email', 'push', 'social'], tone: 'practical', offer: 'freeship', productFocus: 'p-camp-stove',
@@ -498,6 +499,37 @@
       order.push(s.id);
     });
     world.campaigns = { byId: cById, order: order, all: order.slice() };
+    world.variants = { byId: vById };
+  }
+
+  /* ---------------- seeded always-on programs (Phase 3, lane P) ----------------
+     Two lifecycle programs run from the start so the coverage map is meaningful: a welcome series on sign-up and a post-purchase
+     thank-you three days after an order. They are built from the same templates the Always-on tab and the Planner use
+     (js/core/programs.js) and added after the six campaigns, so nothing that came before changes its place. */
+  D.PROGRAMS_SEED = [['c-wel', 'welcome', 'Welcome series'], ['c-pop', 'post_purchase', 'Post-purchase thank-you']];
+  function makePrograms(world, seed) {
+    var PR = MC.programs, cs = world.campaigns, cById = Object.assign({}, cs.byId), order = cs.order.slice(), all = (cs.all || cs.order).slice(), vById = Object.assign({}, world.variants.byId);
+    D.PROGRAMS_SEED.forEach(function (x) {
+      var cid = x[0], pl = PR.draft(world, x[1], { name: x[2] }), spec = pl.campaign, alloc = {};
+      var vmap = {};
+      pl.variants.forEach(function (v, k) {
+        var letter = String.fromCharCode(97 + (k % 2)), vid = 'v-' + cid.slice(2) + '-' + v.channel + '-' + letter;
+        vmap[v.tmpId] = vid;
+        vById[vid] = { id: vid, campaignId: cid, channel: v.channel, name: v.name, status: 'live', ctlStatus: 'live', ver: 1, author: 'user', fields: v.fields, tone: v.tone, offer: v.offer,
+          productId: v.productId, createdTick: -24 * 7, predicted: { score: v.predicted.score, open: v.predicted.open, click: v.predicted.click }, updatedBy: 'user', updatedTick: -24 * 7 };
+      });
+      Object.keys(spec.alloc).forEach(function (ch) { alloc[ch] = {}; Object.keys(spec.alloc[ch]).forEach(function (t) { alloc[ch][vmap[t]] = spec.alloc[ch][t]; }); });
+      var sendHour = {};
+      MC.CH.OWNED.forEach(function (ch) { if (spec.channels.indexOf(ch) >= 0) sendHour[ch] = spec.sendHour[ch] !== undefined ? spec.sendHour[ch] : 10; });
+      cById[cid] = {
+        id: cid, name: spec.name, status: 'live', ver: 1, goal: clone(spec.goal), startTick: 0, endTick: 365 * 24, segmentId: spec.segmentId, suppress: [], include: [],
+        channels: spec.channels.slice(), productFocus: null, tone: spec.tone, offer: spec.offer, budget: clone(spec.budget), alloc: alloc, sendHour: sendHour, channelPaused: {},
+        journey: { steps: clone(spec.journey.steps) }, holdoutPct: 10, createdBy: 'user', brief: spec.brief, program: clone(spec.program), createdTick: -24 * 7, eventDay: null,
+        updatedBy: 'user', updatedTick: -24 * 7, ctl: { alloc: clone(alloc), sendHour: clone(sendHour), channelPaused: {} }
+      };
+      order.push(cid); all.push(cid);
+    });
+    world.campaigns = { byId: cById, order: order, all: all };
     world.variants = { byId: vById };
   }
 
@@ -861,7 +893,11 @@
     makeCampaigns(w, st.seed);
     makeContent(w);
   }
-  function phaseHistory(st) { makeHistory(st.world, st.seed); }
+  function phaseHistory(st) {
+    makeHistory(st.world, st.seed);
+    MC.programs.seedHistory(st.world, DAY0);   // lane P: 60 days of derived lifecycle events
+    makePrograms(st.world, st.seed);
+  }
   function phaseScores(st) {
     var w = st.world, F = MC.F;
     // hidden content taste per person (docs/CONSISTENCY.md section 3): derived from the final profile attributes; own rng fork
