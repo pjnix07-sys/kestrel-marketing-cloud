@@ -33,48 +33,53 @@
   // credited: revenue counted only where a campaign is credited (the same last-touch figure every campaign page shows).
   R.METRICS = [
     { id: 'revenue', label: 'Revenue', unit: 'money', series: 'revenue', good: 'up', plain: 'All store orders in the period.' },
-    { id: 'credited', label: 'Revenue credited to campaigns', unit: 'money', series: 'revenue', credited: true, good: 'up',
+    { id: 'revenue_credited', label: 'Revenue credited to campaigns', unit: 'money', series: 'revenue', credited: true, good: 'up',
       plain: 'Orders credited last-touch to a campaign within 7 days of a message or ad.' },
     { id: 'conversions', label: 'Conversions', unit: 'count', series: 'conversions', good: 'up', plain: 'Orders from people a campaign reached.' },
-    { id: 'react', label: 'Reactivations', unit: 'count', series: 'react', good: 'up', plain: 'Lapsed customers who ordered again after a campaign.' },
+    { id: 'reactivations', label: 'Reactivations', unit: 'count', series: 'react', good: 'up', plain: 'Lapsed customers who ordered again after a campaign.' },
     { id: 'sends', label: 'Messages sent', unit: 'count', series: 'sends', good: 'neutral', plain: 'Messages and ad impressions sent.' },
     { id: 'delivered', label: 'Delivered', unit: 'count', series: 'delivered', good: 'up', plain: 'Messages that arrived.' },
     { id: 'opens', label: 'Opens', unit: 'count', series: 'opens', good: 'up', plain: 'Messages opened.' },
     { id: 'clicks', label: 'Clicks', unit: 'count', series: 'clicks', good: 'up', plain: 'Clicks on a link in a message or ad.' },
     { id: 'unsubs', label: 'Unsubscribes', unit: 'count', series: 'unsubs', good: 'down', plain: 'People who opted out.' },
-    { id: 'cost', label: 'Spend', unit: 'money', series: 'cost', good: 'neutral', plain: 'Money spent on sending and ads.' },
+    { id: 'spend', label: 'Spend', unit: 'money', series: 'cost', good: 'neutral', plain: 'Money spent on sending and ads.' },
     { id: 'roas', label: 'Return on spend', unit: 'ratio', num: 'revenue', den: 'cost', credited: true, minDen: 100, good: 'up',
       plain: 'Credited revenue for every dollar spent.' },
     { id: 'ctr', label: 'Click rate', unit: 'rate', num: 'clicks', den: 'sends', minDen: 200, good: 'up', plain: 'Clicks per message sent.' },
-    { id: 'openRate', label: 'Open rate', unit: 'rate', num: 'opens', den: 'delivered', minDen: 200, good: 'up', plain: 'Opens per message delivered.' },
-    { id: 'convRate', label: 'Conversion rate', unit: 'rate', num: 'conversions', den: 'sends', minDen: 200, good: 'up', plain: 'Conversions per message sent.' },
-    { id: 'unsubRate', label: 'Unsubscribe rate', unit: 'rate', num: 'unsubs', den: 'delivered', minDen: 200, good: 'down', plain: 'Unsubscribes per message delivered.', dp: 2 }
+    { id: 'open_rate', label: 'Open rate', unit: 'rate', num: 'opens', den: 'delivered', minDen: 200, good: 'up', plain: 'Opens per message delivered.' },
+    { id: 'cvr', label: 'Conversion rate', unit: 'rate', num: 'conversions', den: 'sends', minDen: 200, good: 'up', plain: 'Conversions per message sent.' },
+    { id: 'unsub_rate', label: 'Unsubscribe rate', unit: 'rate', num: 'unsubs', den: 'delivered', minDen: 200, good: 'down', plain: 'Unsubscribes per message delivered.', dp: 2 }
   ];
   var METRIC_BY = {};
   R.METRICS.forEach(function (m) { METRIC_BY[m.id] = m; });
   // A metric entry as the builder shows it. MC.dict (lane M1) wins for name, definition, version, good direction and minimum sample.
-  function dictEntry(id) {
-    try {
-      var D = MC.dict;
-      if (D && typeof D.get === 'function') { var e = D.get(id); if (e && typeof e === 'object') return e; }
-    } catch (err) { /* the built-in table is the fallback */ }
+  function dictEntry(id, w) {
+    try { var D = MC.dict; if (D && typeof D.get === 'function') { var e = D.get(id, w || curWorld()); if (e && typeof e === 'object') return e; } } catch (err) { /* the built-in table is the fallback */ }
     return null;
   }
-  R.metric = function (id) {
+  function curWorld() { try { return MC.store && MC.store.getState ? MC.store.getState() : null; } catch (e) { return null; } }
+  R.metric = function (id, w) {
     var m = METRIC_BY[id];
     if (!m) return null;
-    var d = dictEntry(id);
+    var d = dictEntry(id, w);
     if (!d) return assign({ version: 1, from: 'built-in' }, m);
-    return assign({}, m, {
-      label: str(d.name || d.label) || m.label, plain: str(d.definition || d.plain || d.sentence) || m.plain,
-      version: isNum(d.version) ? d.version : (isNum(d.ver) ? d.ver : 1),
-      good: d.good || d.goodDirection || m.good,
-      minDen: isNum(d.minSample) ? d.minSample : (isNum(d.min) ? d.min : m.minDen), from: 'dictionary'
-    });
+    return assign({}, m, { label: str(d.name) || m.label, plain: str(d.definition) || m.plain, version: isNum(d.effVersion) ? d.effVersion : (isNum(d.version) ? d.version : 1),
+      good: d.good === 'flat' ? 'neutral' : (d.good || m.good), minDen: d.min && isNum(d.min.n) ? d.min.n : m.minDen, minText: d.min ? d.min.text : null, from: 'metric dictionary', formula: d.formula });
   };
   R.metricIds = function () { return R.METRICS.map(function (m) { return m.id; }); };
+  var LEGACY = { credited: 'revenue_credited', react: 'reactivations', cost: 'spend', openRate: 'open_rate', convRate: 'cvr', unsubRate: 'unsub_rate', orders: 'conversions' };
+  function mid(x) { return LEGACY[x] || x; }
   R.isMetric = function (id) { return !!METRIC_BY[id]; };
   R.metricLabel = function (id) { var m = R.metric(id); return m ? m.label : String(id); };
+  // Where a report's numbers come from (MC.dict.lineage), one entry per metric: { id, name, text, quality, path[], sources[] }.
+  R.lineage = function (w, spec) {
+    var out = [];
+    R.norm(spec).metrics.forEach(function (id) {
+      var l = null; try { l = MC.dict && MC.dict.lineage ? MC.dict.lineage(w, id, {}) : null; } catch (e) { l = null; }
+      if (l) out.push({ id: id, name: l.name, text: l.text, quality: l.quality, staleSince: l.staleSince, path: l.path || [], sources: l.sources || [] });
+    });
+    return out;
+  };
 
   function fmtMoney(n, compact) { return MC.fmt.money(n, { compact: compact !== false && Math.abs(n) >= 10000 }); }
   function fmtNum(n) { return MC.fmt.num(n, { compact: Math.abs(n) >= 10000 }); }
@@ -123,7 +128,7 @@
   R.norm = function (s) {
     var d = R.defaultSpec();
     if (!isObj(s)) return d;
-    var metrics = (Array.isArray(s.metrics) ? s.metrics : (s.metric ? [s.metric] : [])).filter(function (m, i, a) { return METRIC_BY[m] && a.indexOf(m) === i; }).slice(0, 3);
+    var metrics = (Array.isArray(s.metrics) ? s.metrics : (s.metric ? [s.metric] : [])).map(mid).filter(function (m, i, a) { return METRIC_BY[m] && a.indexOf(m) === i; }).slice(0, 3);
     var f = isObj(s.filters) ? s.filters : {};
     var rg = isObj(s.range) ? s.range : {};
     var range;
@@ -317,7 +322,7 @@
      rows[i] = { key, label, link, cells: { metricId: { v, p, n, thin, delta } } }; time dims also fill points (same shape, plus x). */
   R.run = function (w, specIn) {
     var spec = R.norm(specIn), rg = R.resolveRange(w, spec);
-    var res = { ok: true, empty: null, spec: spec, range: rg, notes: [], asOfDay: rg.asOfDay, asOfTick: spec.asOfDay !== null ? rg.asOfDay * 24 : w.meta.tick, metrics: spec.metrics.map(function (id) { return R.metric(id); }),
+    var res = { ok: true, empty: null, spec: spec, range: rg, notes: [], asOfDay: rg.asOfDay, asOfTick: spec.asOfDay !== null ? rg.asOfDay * 24 : w.meta.tick, metrics: spec.metrics.map(function (id) { return R.metric(id, w); }),
       rows: [], points: [], total: {}, timeDim: R.isTimeDim(spec.dim) };
     if (rg.days < 1) { res.empty = 'There are no complete days to report on yet. Check back tomorrow.'; return res; }
     var ids = filterIds(w, spec.filters);
@@ -331,7 +336,7 @@
     function cellsFor(f) {
       var out = {};
       spec.metrics.forEach(function (id) {
-        var m = METRIC_BY[id], comp = components(w, m, span.from, span.to, f);
+        var m = R.metric(id, w), comp = components(w, m, span.from, span.to, f);
         var cur = valueOf(m, comp, off, off + N - 1), prv = hasPrev ? valueOf(m, comp, 0, N - 1) : null;
         out[id] = { v: cur.v, n: cur.n, thin: cur.thin, p: prv ? prv.v : null, pn: prv ? prv.n : null, pthin: prv ? prv.thin : false, comp: comp };
       });
@@ -346,7 +351,7 @@
       bks.forEach(function (b) {
         var cells = {};
         spec.metrics.forEach(function (id) {
-          var m = METRIC_BY[id], comp = tot[id].comp, cur = valueOf(m, comp, off + b.i0, off + b.i1);
+          var m = R.metric(id, w), comp = tot[id].comp, cur = valueOf(m, comp, off + b.i0, off + b.i1);
           var prv = hasPrev && b.i0 >= 0 ? valueOf(m, comp, b.i0, b.i1) : null;
           cells[id] = { v: cur.v, n: cur.n, thin: cur.thin, p: prv && !b.partial ? prv.v : null };
         });
@@ -573,13 +578,13 @@
   /* ======================= "Build me a report on..." ======================= */
   var METRIC_WORDS = [
     ['return on ad spend', 'roas'], ['return on spend', 'roas'], ['roas', 'roas'],
-    ['unsubscribe rate', 'unsubRate'], ['unsub rate', 'unsubRate'], ['opt-out rate', 'unsubRate'], ['unsubscribes', 'unsubs'], ['unsubscribed', 'unsubs'], ['unsubs', 'unsubs'], ['opt-outs', 'unsubs'],
-    ['click rate', 'ctr'], ['click-through rate', 'ctr'], ['ctr', 'ctr'], ['open rate', 'openRate'],
-    ['conversion rate', 'convRate'], ['cvr', 'convRate'], ['reactivations', 'react'], ['reactivated', 'react'], ['win-backs', 'react'], ['winbacks', 'react'],
+    ['unsubscribe rate', 'unsub_rate'], ['unsub rate', 'unsub_rate'], ['opt-out rate', 'unsub_rate'], ['unsubscribes', 'unsubs'], ['unsubscribed', 'unsubs'], ['unsubs', 'unsubs'], ['opt-outs', 'unsubs'],
+    ['click rate', 'ctr'], ['click-through rate', 'ctr'], ['ctr', 'ctr'], ['open rate', 'open_rate'],
+    ['conversion rate', 'cvr'], ['cvr', 'cvr'], ['reactivations', 'reactivations'], ['reactivated', 'reactivations'], ['win-backs', 'reactivations'], ['winbacks', 'reactivations'],
     ['conversions', 'conversions'], ['conversion', 'conversions'], ['orders', 'conversions'],
     ['messages sent', 'sends'], ['emails sent', 'sends'], ['sends', 'sends'], ['sent', 'sends'], ['delivered', 'delivered'], ['opens', 'opens'], ['clicks', 'clicks'],
-    ['spend', 'cost'], ['cost', 'cost'], ['budget spent', 'cost'],
-    ['revenue credited to campaigns', 'credited'], ['credited revenue', 'credited'], ['campaign revenue', 'credited'], ['revenue credited', 'credited'],
+    ['spend', 'spend'], ['cost', 'spend'], ['budget spent', 'spend'],
+    ['revenue credited to campaigns', 'revenue_credited'], ['credited revenue', 'revenue_credited'], ['campaign revenue', 'revenue_credited'], ['revenue credited', 'revenue_credited'],
     ['all orders revenue', 'revenue'], ['store revenue', 'revenue'], ['total revenue', 'revenue'], ['overall revenue', 'revenue'], ['revenue', '?revenue'], ['sales', '?revenue']
   ];
   var DIM_WORDS = [
@@ -638,7 +643,7 @@
       var others = found.filter(function (m) { return m !== 'revenue'; });
       questions.unshift({ id: 'revenue', text: 'Which revenue do you mean?', options: [
         { label: 'All store orders (' + R.metric('revenue').plain + ')', patch: { metrics: ['revenue'].concat(others) } },
-        { label: 'Credited to campaigns (' + R.metric('credited').plain + ')', patch: { metrics: ['credited'].concat(others) } }] });
+        { label: 'Credited to campaigns (' + R.metric('revenue_credited').plain + ')', patch: { metrics: ['revenue_credited'].concat(others) } }] });
     }
     chips.push({ id: 'metric', kind: 'metric', source: found.length ? 'said' : 'default' });
     // breakdown
@@ -706,15 +711,12 @@
   R.digests = function (w) { return R.list(w, 'digests'); };
   R.reportTitle = function (w, rep) { return rep && rep.name ? rep.name : R.title(w, rep && rep.spec); };
   // Metrics in a saved report whose definition changed since it was saved.
-  R.changedDefs = function (rep) {
-    var out = [];
-    ((rep && rep.spec && rep.spec.metrics) || []).forEach(function (id) {
-      var saved = rep.defVer && rep.defVer[id], cur = (R.metric(id) || {}).version;
-      if (isNum(saved) && isNum(cur) && saved !== cur) out.push({ id: id, label: R.metricLabel(id), from: saved, to: cur });
-    });
-    return out;
+  R.changedDefs = function (w, rep) {
+    if (!rep || !rep.defVer) return [];
+    try { if (MC.dict && MC.dict.drift) return MC.dict.drift(w, rep.defVer).map(function (x) { return { id: x.id, label: x.name, from: x.from, to: x.to, text: x.text }; }); } catch (e) { /* fall through */ }
+    return [];
   };
-  R.defVersions = function (spec) { var o = {}; ((spec && spec.metrics) || []).forEach(function (id) { var m = R.metric(id); if (m) o[id] = m.version; }); return o; };
+  R.defVersions = function (w, spec) { var o = {}; ((spec && spec.metrics) || []).forEach(function (id) { var m = R.metric(id, w); if (m) o[id] = m.version; }); return o; };
   R.usedBy = function (w, kind, id) {
     var out = [];
     if (kind === 'reports') R.dashboards(w).forEach(function (d) { if (d.tiles.some(function (t) { return t.reportId === id; })) out.push({ kind: 'dashboard', id: d.id, name: d.name }); });
@@ -727,19 +729,19 @@
   R.DASH_TEMPLATES = [
     { id: 'cmo', name: 'CMO weekly', for: 'The whole business in a minute: what moved, where, and at what cost.', range: 7, tiles: [
       { title: 'Revenue, this week against last', spec: { metrics: ['revenue'], dim: 'day', compare: 'prev' }, span: 12 },
-      { title: 'Where revenue came from', spec: { metrics: ['credited'], dim: 'channel', compare: 'prev' }, span: 6 },
+      { title: 'Where revenue came from', spec: { metrics: ['revenue_credited'], dim: 'channel', compare: 'prev' }, span: 6 },
       { title: 'Return on spend by campaign', spec: { metrics: ['roas'], dim: 'campaign', compare: 'none' }, span: 6 },
       { title: 'Revenue by week, last 8 weeks', spec: { metrics: ['revenue'], dim: 'week', range: { days: 56 }, compare: 'none' }, span: 12, ignore: ['range'] } ] },
     { id: 'channel', name: 'Channel manager', for: 'Which channels earn their spend, and how each audience reacts.', range: 30, tiles: [
       { title: 'Return on spend by channel', spec: { metrics: ['roas'], dim: 'channel', compare: 'prev' }, span: 6 },
-      { title: 'Spend by channel', spec: { metrics: ['cost'], dim: 'channel', compare: 'prev' }, span: 6 },
+      { title: 'Spend by channel', spec: { metrics: ['spend'], dim: 'channel', compare: 'prev' }, span: 6 },
       { title: 'Click rate by day', spec: { metrics: ['ctr'], dim: 'day', compare: 'prev' }, span: 12 },
-      { title: 'Unsubscribes by channel', spec: { metrics: ['unsubRate'], dim: 'channel', compare: 'prev' }, span: 12 } ] },
+      { title: 'Unsubscribes by channel', spec: { metrics: ['unsub_rate'], dim: 'channel', compare: 'prev' }, span: 12 } ] },
     { id: 'lifecycle', name: 'Lifecycle', for: 'How the always-on programs compare with one-off campaigns.', range: 30, tiles: [
       { title: 'Conversions, programs against one-off campaigns', spec: { metrics: ['conversions'], dim: 'program', compare: 'prev' }, span: 6 },
-      { title: 'Revenue credited to programs and campaigns', spec: { metrics: ['credited'], dim: 'program', compare: 'prev' }, span: 6 },
+      { title: 'Revenue credited to programs and campaigns', spec: { metrics: ['revenue_credited'], dim: 'program', compare: 'prev' }, span: 6 },
       { title: 'Conversions by campaign', spec: { metrics: ['conversions'], dim: 'campaign', compare: 'prev' }, span: 12 },
-      { title: 'Unsubscribe rate by week', spec: { metrics: ['unsubRate'], dim: 'week', range: { days: 56 }, compare: 'none' }, span: 12, ignore: ['range'] } ] }
+      { title: 'Unsubscribe rate by week', spec: { metrics: ['unsub_rate'], dim: 'week', range: { days: 56 }, compare: 'none' }, span: 12, ignore: ['range'] } ] }
   ];
   R.templateById = function (id) { for (var i = 0; i < R.DASH_TEMPLATES.length; i++) if (R.DASH_TEMPLATES[i].id === id) return R.DASH_TEMPLATES[i]; return null; };
   // The spec a tile shows under the dashboard's filters. Tiles may opt out of a filter (ignore: ['range','goal','channel']).
@@ -900,7 +902,7 @@
       reduce: function (world, p, ctx) {
         var spec = R.norm(p.spec), id = p.id, prev = id ? R.get(world, 'reports', id) : null;
         if (!id) { id = 'rep-' + nextSeq(world); ctx.created.push(id); }
-        var rec = { id: id, name: typeof p.name === 'string' ? p.name.trim() : (prev ? prev.name : ''), spec: spec, defVer: R.defVersions(spec),
+        var rec = { id: id, name: typeof p.name === 'string' ? p.name.trim() : (prev ? prev.name : ''), spec: spec, defVer: R.defVersions(world, spec),
           createdTick: prev ? prev.createdTick : ctx.tick, updatedTick: ctx.tick, ver: (prev ? prev.ver : 0) + 1, by: ctx.user ? (ctx.by || 'user') : ctx.origin, removed: false };
         if (p.from) rec.from = String(p.from).slice(0, 60);
         slicePut(world, 'reports', rec);

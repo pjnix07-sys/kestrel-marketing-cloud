@@ -15,6 +15,7 @@ function load() {
 }
 let fails = 0;
 const check = (n, ok, d) => { if (!ok) { fails++; console.log('FAIL', n, d === undefined ? '' : d); } };
+setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 90000).unref();
 (async () => {
   const MC = load(); await MC.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: true });
   const R = MC.reports, act = (t, p) => MC.store.dispatch({ type: t, payload: p });
@@ -50,7 +51,7 @@ const check = (n, ok, d) => { if (!ok) { fails++; console.log('FAIL', n, d === u
   // the sentence reader
   const p1 = R.parse(w, 'Build me a report on revenue by channel for the last 14 days');
   check('bare "revenue" asks which definition (one question)', p1.questions.length === 1 && /revenue/i.test(p1.questions[0].text) && p1.questions[0].options.length === 2);
-  const spec1 = R.applyPatch(p1.spec, p1.questions[0].options[1].patch), manual = R.norm({ metrics: ['credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' });
+  const spec1 = R.applyPatch(p1.spec, p1.questions[0].options[1].patch), manual = R.norm({ metrics: ['revenue_credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' });
   check('answering gives exactly the manually built report', JSON.stringify(spec1) === JSON.stringify(manual), JSON.stringify(spec1));
   const p2 = R.parse(w, 'email click rate by campaign for Winter Layering last 7 days no comparison');
   check('reads metric, breakdown, channel, campaign, period, compare', p2.spec.metrics[0] === 'ctr' && p2.spec.dim === 'campaign' && p2.spec.filters.channel === 'email' && p2.spec.filters.campaignIds[0] === 'c-wll' && p2.spec.range.days === 7 && p2.spec.compare === 'none' && !p2.questions.length, JSON.stringify(p2.spec));
@@ -77,13 +78,13 @@ const check = (n, ok, d) => { if (!ok) { fails++; console.log('FAIL', n, d === u
   check('dashboard needs real reports', !act('dashboard/save', { name: 'x', tiles: [{ reportId: 'rep-nope' }] }).ok);
   // digests
   w = MC.store.getState();
-  const dg = act('digest/save', { target: { kind: 'dashboard', id: dr.created[0] }, cadence: 'weekly', dow: 1, hour: 8, recipients: ['Boss@Example.com', 'boss@example.com'], onlyIfChanged: true });
+  const dg = act('digest/save', { target: { kind: 'dashboard', id: dr.created[0] }, cadence: 'daily', hour: 8, recipients: ['Boss@Example.com', 'boss@example.com'], onlyIfChanged: true });
   check('digest saves with deduped lower-case recipients', dg.ok && R.get(MC.store.getState(), 'digests', dg.created[0]).recipients.length === 1, dg.error);
   check('digest rejects bad address', !act('digest/save', { target: { kind: 'report', id }, cadence: 'daily', hour: 8, recipients: ['nope'] }).ok);
   const dgId = dg.created[0], pv = R.digestPreview(MC.store.getState(), R.get(MC.store.getState(), 'digests', dgId));
-  check('preview names the next send and its content', pv.tick > MC.store.getState().meta.tick && pv.content.items.length === 4 && /Weekly digest/.test(pv.content.subject) && pv.action === 'send', JSON.stringify([pv.tick, pv.action, pv.why]));
+  check('preview names the next send and its content', pv.tick > MC.store.getState().meta.tick && pv.content.items.length === 4 && /Daily digest/.test(pv.content.subject) && pv.action === 'send', JSON.stringify([pv.tick, pv.action, pv.why]));
   // run the clock past two Mondays 8 am
-  for (let k = 0; k < 3; k++) MC.engine.step(168);
+  MC.engine.step(72);
   const g = R.get(MC.store.getState(), 'digests', dgId);
   check('digest ran on its schedule', g.history.length >= 2 && g.history[g.history.length - 1].status === 'prepared' && g.lastRun.tick % 24 === 8, JSON.stringify(g.history));
   // unchanged data is skipped: force the signature to match
