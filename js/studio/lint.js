@@ -150,7 +150,7 @@
       if (t === 'image' && !str(p.alt).trim() && p.decorative !== true) add('alt', 'error', n.id, 'This picture has no alt text', 'People using screen readers, and anyone whose email app blocks pictures, get nothing here. Describe what it shows, or mark it decorative.', { label: 'Add alt text', op: { kind: 'prop', nodeId: n.id, key: 'alt', value: fixDefaultAlt(n) } });
       if (t === 'product' && p.image && !str(p.alt !== undefined ? p.alt : p.name).trim()) add('alt', 'error', n.id, 'This product picture has no alt text', 'Add a short description.', { label: 'Use the product name', op: { kind: 'prop', nodeId: n.id, key: 'alt', value: fixDefaultAlt(n) } });
       // dimensions and width
-      if (t === 'image' && p.src) {
+      if (t === 'image' && (p.src || p.imageId)) {
         var w = +p.width;
         if (email && !(w > 0)) add('dims', 'warn', n.id, 'This picture has no width', 'Without a width some clients draw the picture at its full size or leave a gap while it loads.', { label: 'Fit to the email width', op: { kind: 'prop', nodeId: n.id, key: 'width', value: Math.min(+(doc.settings && doc.settings.width) || 600, 600) } });
         else if (email && w > maxW) add('width', 'warn', n.id, 'This picture is wider than 600 px', 'It will be scaled down by some clients and cut off by others.', { label: 'Set the width to 600 px', op: { kind: 'prop', nodeId: n.id, key: 'width', value: 600 } });
@@ -254,7 +254,7 @@
       if (/src="data:image/i.test(rendered)) add('size', 'warn', null, 'Pictures are embedded in the code', 'Embedded pictures count toward the size limit and many clients block them. Host the pictures instead.', null, 'data');
       if (doc.settings && doc.settings.plainText === false) add('plaintext', 'warn', null, 'No plain-text version', 'Some people and spam filters need a plain-text part. It is made from the design for you.', { label: 'Add the plain-text version', op: { kind: 'setting', key: 'plainText', value: true } });
       else if (!str(text).trim()) add('plaintext', 'warn', null, 'The plain-text version is empty', 'There is nothing to put in it yet.', null);
-      var hay = (str(text) + ' ' + allText.join(' ') + ' ' + (fullCode ? str(doc.code.html) : '') + ' ' + JSON.stringify(each.nodes || '')).toLowerCase();
+      var hay = (str(text) + ' ' + allText.join(' ') + ' ' + (fullCode ? str(doc.code.html) : '')).toLowerCase();
       var allProps = ''; each(doc, function (n) { allProps += ' ' + JSON.stringify(n.props || {}); }); hay += ' ' + allProps.toLowerCase();
       var hasUnsub = /unsubscribe|opt[- ]?out|\{unsubscribe|manage (your )?(preferences|subscription)/.test(hay), hasAddr = /\{postal|\{address|\bpo box\b|\b\d{1,5}\s+[a-z0-9 .]+\s+(street|st|avenue|ave|road|rd|boulevard|blvd|way|lane|ln|drive|dr|suite)\b/.test(hay);
       if (!hasUnsub) add('unsubscribe', 'error', null, 'No unsubscribe link', 'Marketing email must let people leave in one step. Sends without it can be blocked and break the law in many places.', { label: 'Add a footer with unsubscribe and address', op: { kind: 'footer' } });

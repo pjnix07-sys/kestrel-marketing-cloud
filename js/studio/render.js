@@ -100,6 +100,7 @@
   R.walk = function (node, fn) {
     (node.children || []).forEach(function (c) { if (c.t === 'el') { fn(c); R.walk(c, fn); } });
   };
+  R.rawText = function (el) { return (el.children || []).map(function (c) { return c.v || ''; }).join(''); };   // contents of a <style> or <script>
   R.textOf = function (node) {
     if (node.t === 'text') return node.raw ? '' : node.v;
     return (node.children || []).map(R.textOf).join('');
@@ -335,12 +336,13 @@
 
   /* ======================= device resolution ======================= */
   var DEVS = ['desktop', 'tablet', 'phone'];
+  function merge(dst, src) { if (isObj(src)) Object.keys(src).forEach(function (k) { if (src[k] === null) delete dst[k]; else dst[k] = src[k]; }); }
   function eff(node, device) {
     var o = { style: assign({}, node.style), props: assign({}, node.props), hidden: !!(node.hidden) };
     var ov = isObj(node.overrides) ? node.overrides : {};
     (device === 'phone' ? ['tablet', 'phone'] : (device === 'tablet' ? ['tablet'] : [])).forEach(function (d) {
       var x = ov[d]; if (!isObj(x)) return;
-      assign(o.style, x.style); assign(o.props, x.props);
+      merge(o.style, x.style); merge(o.props, x.props);
       if (x.hidden !== undefined) o.hidden = !!x.hidden;
     });
     return o;
@@ -396,6 +398,22 @@
   function plainOf(doc, props) {
     var t = typeof props.html === 'string' && props.html ? R.textOf(R.parse(props.html)).replace(/&nbsp;/g, ' ') : str(props.text !== undefined ? props.text : props.label);
     return t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/\s+\n/g, '\n').trim();
+  }
+  // A picture's address: an https url, a data url, or an asset from the library (MC.assets) when the browser has its pixels.
+  function imageUrl(p, opts) {
+    var u = safeSrc(p.src, opts); if (u) return u;
+    if (p.imageId) {
+      if (opts && typeof opts.assetUrl === 'function') { var a = safeSrc(opts.assetUrl(p.imageId), null); if (a) return a; }
+      try { var A = MC.assets, w = (opts && opts.world) || (MC.store && MC.store.getState && MC.store.getState()); if (A && A.get && w) { var rec = A.get(w, p.imageId); var url = rec ? safeSrc(A.urlOf(rec), null) : ''; if (url) return url; } } catch (e) { /* no library here */ }
+    }
+    return '';
+  }
+  function hasImage(p) { return !!(str(p.src) || str(p.imageId)); }
+  function productOf(p, opts) {
+    var o = { name: str(p.name), price: p.price, image: p.image, href: p.href };
+    if (p.productId) { try { var pr = MC.copy && MC.copy.productOf ? MC.copy.productOf(p.productId) : null; if (pr) { o.name = o.name || str(pr.name); if (o.price === undefined) o.price = pr.price; } } catch (e) { /* none */ } }
+    if (p.showPrice === false) o.price = undefined;
+    return o;
   }
   function money(p) { return num(p) ? '$' + p.toFixed(2) : str(p); }
   function blockText(doc, id, opts) {
@@ -464,7 +482,8 @@
       if (t === 'text') return row(node, e, inlineText(doc, p, 'color:' + (colorOf(doc, s.color) || E.brand) + ';text-decoration:underline'), 'text');
       if (t === 'heading') { return row(node, e, inlineText(doc, p, 'color:inherit;text-decoration:underline'), 'heading'); }
       if (t === 'image') {
-        var src = safeSrc(p.src, opts), w = num(+p.width) && +p.width > 0 ? Math.min(+p.width, E.width) : 0, ht = num(+p.height) && +p.height > 0 ? Math.round(+p.height * (w && +p.width ? w / +p.width : 1)) : 0;
+        var src = imageUrl(p, opts), w = num(+p.width) && +p.width > 0 ? Math.min(+p.width, E.width) : 0, ht = num(+p.height) && +p.height > 0 ? Math.round(+p.height * (w && +p.width ? w / +p.width : 1)) : 0;
+        if (!src && hasImage(p)) return row(node, e, '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="' + (ht || 160) + '" align="center" bgcolor="#e4e8e2" style="background-color:#e4e8e2;color:#4a5a50;font-family:' + esc(E.body) + ';font-size:14px;height:' + (ht || 160) + 'px">' + esc(p.alt || 'Picture') + '</td></tr></table>', null);
         if (!src) return row(node, e, '', null);
         var im = '<img src="' + esc(src) + '" alt="' + esc(p.alt) + '"' + (w ? ' width="' + w + '"' : '') + (ht ? ' height="' + ht + '"' : '') + ' style="display:block;border:0;outline:none;text-decoration:none;max-width:100%;height:auto;' + (w ? 'width:' + w + 'px;' : '') + '">';
         var hr = safeHref(p.href);
@@ -474,8 +493,9 @@
       if (t === 'spacer') { var hh = num(+p.height) && +p.height >= 0 ? +p.height : 24; return '<tr><td height="' + hh + '" style="height:' + hh + 'px;font-size:0;line-height:0" class="' + nodeClass(node) + '">&nbsp;</td></tr>'; }
       if (t === 'divider') return '<tr><td class="' + nodeClass(node) + '" style="padding:' + esc(spacing(s.padding !== undefined ? s.padding : '8px 0')) + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid ' + esc(colorOf(doc, s.color) || '#cccccc') + ';font-size:0;line-height:0;height:1px">&nbsp;</td></tr></table></td></tr>';
       if (t === 'product') {
-        var psrc = safeSrc(p.image || p.src, opts), phr = safeHref(p.href), name = esc(p.name);
-        var inner = (psrc ? '<img src="' + esc(psrc) + '" alt="' + esc(p.alt !== undefined ? p.alt : p.name) + '"' + (p.width ? ' width="' + (+p.width || '') + '"' : '') + (p.height ? ' height="' + (+p.height || '') + '"' : '') + ' style="display:block;border:0;max-width:100%;height:auto"><br>' : '')
+        var pd = productOf(p, opts); p = assign({}, p, { price: pd.price });
+        var psrc = imageUrl({ src: p.image || p.src, imageId: p.imageId }, opts), phr = safeHref(p.href), name = esc(pd.name);
+        var inner = (psrc ? '<img src="' + esc(psrc) + '" alt="' + esc(p.alt !== undefined ? p.alt : pd.name) + '"' + (p.width ? ' width="' + (+p.width || '') + '"' : '') + (p.height ? ' height="' + (+p.height || '') + '"' : '') + ' style="display:block;border:0;max-width:100%;height:auto"><br>' : '')
           + '<strong style="font-size:16px">' + (phr ? '<a href="' + esc(phr) + '" target="_blank" style="color:inherit;text-decoration:none">' + name + '</a>' : name) + '</strong>' + (p.price !== undefined && p.price !== '' ? '<br><span style="color:#555555">' + esc(money(p.price)) + '</span>' : '');
         return row(node, e, inner, 'text');
       }
@@ -499,16 +519,16 @@
         return '<tr>' + cell(node, e, base, table(inner), nodeClass(node, MARK.card)) + '</tr>';
       }
       if (t === 'columns') {
-        var cols = kids(node).filter(function (c) { return !eff(c, device).hidden; }), gap = num(e.style.gap) ? e.style.gap : 0;
+        var cols = kids(node).filter(function (c) { return !eff(c, device).hidden; }), gap = num(+e.props.gap) ? +e.props.gap : (num(e.style.gap) ? e.style.gap : 0), neverStack = e.props.stack === 'never';
         if (!cols.length) return '';
-        if (stack) return cols.map(function (c) { return nodeRows(c.type === 'column' ? c : { id: c.id, type: 'column', style: {}, props: {}, children: [c] }); }).join('');
+        if (stack && !neverStack && e.props.stack !== 'tablet') return cols.map(function (c) { return nodeRows(c.type === 'column' ? c : { id: c.id, type: 'column', style: {}, props: {}, children: [c] }); }).join('');
         var share = Math.floor(100 / cols.length), cells = cols.map(function (c, i) {
           var col = c.type === 'column' ? c : { id: c.id, type: 'column', style: {}, props: {}, children: [c] };
           var ce = eff(col, device); deviceCss(col);
           var w = ce.style.width, wp = typeof w === 'string' && /%$/.test(w) ? w : (num(w) && w <= E.width ? Math.round(w / E.width * 100) + '%' : share + '%');
           var innerRows = kids(col).map(nodeRows).join('') || '<tr><td style="font-size:0;line-height:0">&nbsp;</td></tr>';
           var decls = styleDecls(doc, ce.style).filter(function (d) { return d[0] !== 'width'; });
-          return '<td class="mc-col ' + nodeClass(col) + '" width="' + wp.replace('%', '') + '%" valign="top" style="width:' + wp + ';vertical-align:top;' + esc(declStr(decls)) + (gap && i < cols.length - 1 ? ';padding-right:' + gap + 'px' : '') + '">' + table(innerRows) + '</td>';
+          return '<td class="' + (neverStack ? '' : 'mc-col ') + nodeClass(col) + '" width="' + wp.replace('%', '') + '%" valign="top" style="width:' + wp + ';vertical-align:top;' + esc(declStr(decls)) + (gap && i < cols.length - 1 ? ';padding-right:' + gap + 'px' : '') + '">' + table(innerRows) + '</td>';
         }).join('');
         return '<tr><td class="' + nodeClass(node) + '" style="padding:' + esc(spacing(e.style.padding !== undefined ? e.style.padding : 0)) + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse"><tr>' + cells + '</tr></table></td></tr>';
       }
@@ -579,11 +599,13 @@
       var klass = cls + (extraCls ? ' ' + extraCls : '');
       if (tag === 'section') return '<section class="' + klass + '">' + kids(node).map(wnode).join('') + '</section>';
       if (tag === 'column') return '<div class="col ' + klass + '">' + kids(node).map(wnode).join('') + '</div>';
-      if (tag === 'columns') return '<div class="cols ' + klass + '">' + kids(node).map(function (k) { return k.type === 'column' ? wnode(k) : '<div class="col">' + wnode(k) + '</div>'; }).join('') + '</div>';
+      if (tag === 'columns') return '<div class="cols ' + klass + (p.stack === 'never' ? ' nostack' : '') + '"' + (num(+p.gap) ? ' style="gap:' + (+p.gap) + 'px"' : '') + '>' + kids(node).map(function (k) { return k.type === 'column' ? wnode(k) : '<div class="col">' + wnode(k) + '</div>'; }).join('') + '</div>';
       if (tag === 'text') return '<p class="' + klass + '">' + inlineText(doc, p, '') + '</p>';
       if (tag === 'heading') { var lv = Math.max(1, Math.min(6, +p.level || (node.id === 'hero' ? 1 : 2))); return '<h' + lv + ' class="' + klass + '">' + inlineText(doc, p, '') + '</h' + lv + '>'; }
       if (tag === 'image') {
-        var src = safeSrc(p.src, opts); if (!src) return '';
+        var src = imageUrl(p, opts);
+        if (!src && hasImage(p)) return '<div class="ph ' + klass + '" role="img" aria-label="' + esc(p.alt || 'Picture') + '" style="min-height:160px"><span>' + esc(p.alt || 'Picture') + '</span></div>';
+        if (!src) return '';
         var im = '<img class="' + klass + '" src="' + esc(src) + '" alt="' + esc(p.alt) + '"' + (+p.width > 0 ? ' width="' + (+p.width) + '"' : '') + (+p.height > 0 ? ' height="' + (+p.height) + '"' : '') + ' loading="lazy">';
         var hr = safeHref(p.href); return hr ? '<a href="' + esc(hr) + '">' + im + '</a>' : im;
       }
@@ -591,8 +613,9 @@
       if (tag === 'spacer') return '<div class="' + klass + '" aria-hidden="true" style="height:' + (num(+p.height) && +p.height >= 0 ? +p.height : 24) + 'px"></div>';
       if (tag === 'divider') return '<hr class="' + klass + '">';
       if (tag === 'product') {
-        var ps = safeSrc(p.image || p.src, opts), ph = safeHref(p.href), nm = esc(p.name);
-        return '<article class="product ' + klass + '">' + (ps ? '<img src="' + esc(ps) + '" alt="' + esc(p.alt !== undefined ? p.alt : p.name) + '" loading="lazy">' : '') + '<h3>' + (ph ? '<a href="' + esc(ph) + '">' + nm + '</a>' : nm) + '</h3>' + (p.price !== undefined && p.price !== '' ? '<p class="price">' + esc(money(p.price)) + '</p>' : '') + '</article>';
+        var pd = productOf(p, opts); p = assign({}, p, { price: pd.price });
+        var ps = imageUrl({ src: p.image || p.src, imageId: p.imageId }, opts), ph = safeHref(p.href), nm = esc(pd.name);
+        return '<article class="product ' + klass + '">' + (ps ? '<img src="' + esc(ps) + '" alt="' + esc(p.alt !== undefined ? p.alt : pd.name) + '" loading="lazy">' : '') + '<h3>' + (ph ? '<a href="' + esc(ph) + '">' + nm + '</a>' : nm) + '</h3>' + (p.price !== undefined && p.price !== '' ? '<p class="price">' + esc(money(p.price)) + '</p>' : '') + '</article>';
       }
       if (tag === 'offer') return '<aside class="offer ' + klass + '"><p><strong>' + esc(p.text) + '</strong></p>' + (p.code ? '<p>Use code <span class="code">' + esc(p.code) + '</span></p>' : '') + (p.ends ? '<p class="ends">' + esc(p.ends) + '</p>' : '') + '</aside>';
       if (tag === 'html') return '<div class="' + klass + '">' + str(p.html) + '</div>';
@@ -616,6 +639,7 @@
     var vars = ':root{--brand:' + brand + ';--ink:' + ink + ';--paper:' + (c.paper || '#ffffff') + ';--accent:' + accent + ';--font-heading:' + (fontOf(doc, 'heading') || 'system-ui,sans-serif') + ';--font-body:' + (fontOf(doc, 'body') || 'system-ui,sans-serif') + ';--radius:' + (num(t.radius) ? t.radius + 'px' : str(t.radius || '4px')) + '}';
     var css = vars + '*{box-sizing:border-box}body{margin:0;background:' + bg + ';color:var(--ink);font:16px/1.5 var(--font-body)}'
       + 'main{max-width:' + width + 'px;margin:0 auto}section{padding:32px 20px}h1,h2,h3,h4,h5,h6{font-family:var(--font-heading);line-height:1.2;margin:0 0 12px}h1{font-size:40px}h2{font-size:28px}h3{font-size:20px}p{margin:0 0 12px}img{max-width:100%;height:auto;display:block}'
+      + '.ph{display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ink) 10%,var(--paper));color:color-mix(in srgb,var(--ink) 70%,var(--paper));font-size:14px;text-align:center}'
       + '.btn{display:inline-block;background:var(--brand);color:#fff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:var(--radius)}'
       + '.cols{display:flex;flex-wrap:wrap;gap:20px}.col{flex:1 1 220px;min-width:0}hr{border:0;border-top:1px solid color-mix(in srgb,var(--ink) 25%,transparent);margin:16px 0}'
       + '.offer{padding:16px 20px;background:color-mix(in srgb,var(--brand) 12%,var(--paper));border-radius:var(--radius)}.code{font-family:ui-monospace,monospace;font-weight:700}.price{color:color-mix(in srgb,var(--ink) 70%,var(--paper))}'
@@ -623,7 +647,7 @@
       + '@media (prefers-color-scheme:dark){:root{--ink:' + (c.inkDark || c.paper || '#e9ece6') + ';--paper:' + (c.paperDark || '#101713') + '}body{background:' + (set.background ? bg : (c.paperDark || '#101713')) + '}}'
       + (inapp ? 'main{max-width:' + width + 'px;border-radius:12px}section{padding:20px 16px}h1{font-size:24px}' : '')
       + '@media (max-width:' + BP.tablet + 'px){.mc-v-desktop{display:none}.mc-v-tablet{display:revert}h1{font-size:34px}' + media.tablet.join('') + '}'
-      + '@media (max-width:' + BP.phone + 'px){.mc-v-tablet{display:none}.mc-v-phone{display:revert}h1{font-size:28px}.cols{flex-direction:column}section{padding:24px 16px}' + media.phone.join('') + '}';
+      + '@media (max-width:' + BP.phone + 'px){.mc-v-tablet{display:none}.mc-v-phone{display:revert}h1{font-size:28px}.cols:not(.nostack){flex-direction:column}section{padding:24px 16px}' + media.phone.join('') + '}';
     var userCss = doc.code && typeof doc.code.css === 'string' ? doc.code.css : '', userJs = doc.code && typeof doc.code.js === 'string' ? doc.code.js : '';
     var title = esc(str(set.title || doc.name || 'Page'));
     return '<!doctype html><html lang="' + esc(set.lang || 'en') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>' + title + '</title>'
@@ -675,12 +699,12 @@
     (function walk(node) {
       var e = eff(node, device); if (e.hidden) return;
       var p = e.props, t = node.type, link;
-      if (t === 'heading') lines.push(plainOf(doc, p).toUpperCase());
+      if (t === 'heading') lines.push(plainOf(doc, p));
       else if (t === 'text') lines.push(plainOf(doc, p));
       else if (t === 'button') { link = safeHref(p.href); lines.push(plainOf(doc, { text: p.label !== undefined ? p.label : p.text }) + (link ? ': ' + link : '')); }
       else if (t === 'image') { if (p.alt) lines.push('[' + str(p.alt) + ']'); }
       else if (t === 'divider') lines.push('----------');
-      else if (t === 'product') { link = safeHref(p.href); lines.push(str(p.name) + (p.price !== undefined && p.price !== '' ? ' - ' + money(p.price) : '') + (link ? '\n' + link : '')); }
+      else if (t === 'product') { var pd = productOf(p, opts); link = safeHref(p.href); lines.push(pd.name + (pd.price !== undefined && pd.price !== '' ? ' - ' + money(pd.price) : '') + (link ? '\n' + link : '')); }
       else if (t === 'offer') lines.push(str(p.text) + (p.code ? '\nUse code ' + p.code : '') + (p.ends ? '\n' + p.ends : ''));
       else if (t === 'html') lines.push(R.textOf(R.parse(R.stripActive(str(p.html)))).replace(/\s+/g, ' ').trim());
       else if (t === 'block') { var bt = blockText(doc, p.blockId, opts); if (bt) lines.push(bt); }
@@ -695,9 +719,16 @@
     if (fullCode(doc)) return { html: str(doc.code.html), css: str(doc.code.css), js: str(doc.code.js), text: R.plainText(doc, device, opts) };
     var full = R.render(assign({}, doc, { code: assign({}, doc.code, { js: '' }) }), device, assign({}, opts, { noScript: true }));
     var root = R.parse(full), body = null, css = [];
-    R.walk(root, function (e) { if (e.tag === 'body' && !body) body = e; if (e.tag === 'style' && R.getAttr(e, 'data-custom') === undefined) css.push(R.textOf(e)); });
+    R.walk(root, function (e) { if (e.tag === 'body' && !body) body = e; if (e.tag === 'style' && R.getAttr(e, 'data-custom') === undefined) css.push(R.rawText(e)); });
     var html = body ? body.children.map(R.serialize).join('') : full;
     return { html: html, css: doc.kind === 'email' ? css.join('\n') : css.join('\n'), js: str(doc.code && doc.code.js), text: R.plainText(doc, device, opts) };
+  };
+  // customFor(doc, opts) -> { html, css, js }: what a published page carries to the server (snapshot.custom in landing/publish). The
+  // server serves it inside a CSP sandbox (opaque origin), whatever it contains.
+  R.customFor = function (doc, opts) {
+    var p = R.parts(doc, 'desktop', opts), full = R.render(doc, 'desktop', assign({}, opts, { noScript: true })), css = [];
+    R.walk(R.parse(full), function (e) { if (e.tag === 'style') css.push(R.rawText(e)); });
+    return { html: p.html, css: fullCode(doc) ? str(doc.code.css) : css.join('\n'), js: p.js };
   };
   // The size in bytes of the rendered email (Gmail clips messages over about 102 KB).
   R.bytes = function (s) { var n = 0; s = str(s); for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); n += c < 0x80 ? 1 : (c < 0x800 ? 2 : (c >= 0xd800 && c <= 0xdbff ? (i++, 4) : 3)); } return n; };

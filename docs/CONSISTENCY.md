@@ -14,7 +14,7 @@ marketer should see one story wherever they look: content, audiences, missions, 
 | Message load / fatigue | Sends per person in the trailing 7 days vs the channel cap; people rested by Fatigue Guard count as "rested", never as "nobody over the cap" | `MC.metrics.load(w, scope)` |
 | Content lift | Within-campaign contrast (same audience, same time) so audience mix cannot confound angle effects; block rows and the attribute matrix use the same method | `MC.metrics.content(w, opts)` (wraps contentPerformance/contentMatrix) |
 | Message count | Distinct messages (not variants, not channel versions); "channel versions" is a separate number | `MC.metrics.messages(w, scope)` |
-| Open asks | Open mission asks + pending proposals that are not superseded/expired; one count everywhere | `MC.metrics.asks(w)` |
+| Open asks | Open mission asks + pending proposals that are not superseded/expired + content waiting for review (messages and blocks in review, and approvals made stale by an edit; `asks.reviews`); one count everywhere | `MC.metrics.asks(w)` |
 `MC.metrics` lives in a new `js/core/metrics.js` (loaded after select.js). Existing selectors may delegate to it.
 
 ## 2. Stable, live clock

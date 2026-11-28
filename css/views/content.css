@@ -180,3 +180,9 @@
 .v-content .ct-checklist .is-warn b { color: var(--warn-ink, #8A4B00); }
 .v-content .ct-checklist .is-fail b { color: var(--crit-ink, #A12B1F); }
 .v-content .ct-sample { margin: 4px 0 0; }
+
+/* Six tabs and the slot tools must fit a phone: tabs scroll sideways inside their own row; tools wrap. */
+.v-content .ct-tabs { overflow-x: auto; max-width: 100%; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.v-content .ct-tabs > * { flex: 0 0 auto; }
+.v-content .ct-slot-tools { flex-wrap: wrap; max-width: 100%; }
+@media (max-width: 639.98px) { .v-content .ct-head, .v-content .ct-top { flex-wrap: wrap; min-width: 0; } }

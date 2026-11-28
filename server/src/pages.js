@@ -3,6 +3,9 @@
 // The latest landing/publish or landing/unpublish action for the slug in the workspace's action log decides what is live. The snapshot in
 // the log is written by the browser, so nothing in it is trusted: it is rebuilt field by field below (same limits as js/core/landing.js),
 // every string is HTML-escaped, links must be https, and the page is sent with a CSP that allows no script, no network and only its own style.
+// Content studio (Phase 5b): a snapshot may also carry custom code, snapshot.custom = { html, css, js } (user-written or studio-rendered).
+// That code is the user's own and is not escaped; instead the page is served with a CSP `sandbox` (no allow-same-origin) so the document
+// has an opaque origin and can never read the API, the app, cookies or storage of any origin. Pages without custom code keep the strict CSP.
 const crypto = require('crypto');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +25,12 @@ dt{font-weight:600;margin-top:12px}dd{margin:4px 0 0}.sign{color:#2f4137}footer{
 @media (prefers-color-scheme:dark){body{background:#0f1612;color:#e7ebe3}section{border-color:#3a4a41}.grid li{background:#17211b;border-color:#3a4a41}.offer{background:#1f3a2e}.btn{background:#6fbf9a;color:#0f1612}.price,footer,.sign{color:#a8b8ad}}`;
 const STYLE_HASH = "'sha256-" + crypto.createHash('sha256').update(STYLE, 'utf8').digest('base64') + "'";
 const CSP = `default-src 'none'; style-src ${STYLE_HASH}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'`;
+// Custom-code pages: scripts and styles may run, but only inside an opaque-origin sandbox (no allow-same-origin, no forms, no top
+// navigation, no modals); nobody can frame them. Subresources must be https or inline.
+const CODE_CSP = "sandbox allow-scripts allow-popups-to-escape-sandbox; default-src 'self' 'unsafe-inline' https:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'";
+const CODE_LIM = { html: 200000, css: 100000, js: 100000 };
+const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin' };
+const CODE_HEADERS = { ...BASE_HEADERS, 'Content-Security-Policy': CODE_CSP };
 const HEADERS = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin' };
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/`/g, '&#96;');
@@ -30,10 +39,12 @@ const href = v => { const h = typeof v === 'string' ? v.trim() : ''; return h.le
 
 // Rebuild a snapshot from whitelisted fields only; returns { title, blocks } or null.
 function clean(snap) {
-  if (!snap || typeof snap !== 'object' || !Array.isArray(snap.blocks)) return null;
+  if (!snap || typeof snap !== 'object') return null;
+  const custom = cleanCustom(snap.custom);
+  if (!Array.isArray(snap.blocks) && !custom) return null;
   const title = txt(snap.title, LIM.title); if (!title) return null;
   const blocks = [];
-  for (const b of snap.blocks.slice(0, LIM.blocks)) {
+  for (const b of (Array.isArray(snap.blocks) ? snap.blocks : []).slice(0, LIM.blocks)) {
     if (!b || typeof b !== 'object') continue;
     if (b.type === 'hero') {
       const c = b.cta && typeof b.cta === 'object' ? b.cta : {};
@@ -54,7 +65,18 @@ function clean(snap) {
       if (t) blocks.push({ type: 'signoff', text: t });
     }
   }
-  return blocks.length ? { title, blocks } : null;
+  return blocks.length || custom ? { title, blocks, custom } : null;
+}
+// Custom code: three strings within size limits, or null. Nothing inside is trusted; the sandbox is what contains it.
+function cleanCustom(c) {
+  if (!c || typeof c !== 'object') return null;
+  const out = {};
+  for (const k of ['html', 'css', 'js']) {
+    const v = typeof c[k] === 'string' ? c[k].replace(/\u0000/g, '') : '';
+    if (v.length > CODE_LIM[k]) return null;
+    out[k] = v;
+  }
+  return out.html.trim() || out.css.trim() || out.js.trim() ? out : null;
 }
 
 function blockHtml(b) {
@@ -73,14 +95,19 @@ function blockHtml(b) {
 }
 
 function render(page, wsName) {
+  const c = page.custom;
+  if (c) {   // the escaped blocks (if any) first, then the user's own markup, styles and script; only the sandbox CSP contains it
+    const css = c.css.replace(/<\/style/gi, '<\\/style'), js = c.js.replace(/<\/script/gi, '<\\/script');
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title>${page.blocks.length ? `<style>${STYLE}</style>` : ''}${css ? `<style data-custom>${css}</style>` : ''}</head><body>${page.blocks.length ? `<main>${page.blocks.map(blockHtml).join('')}</main>` : ''}${c.html}${js ? `<script>${js}</script>` : ''}</body></html>`;
+  }
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title><style>${STYLE}</style></head><body><main>${page.blocks.map(blockHtml).join('')}<footer>${esc(wsName)}</footer></main></body></html>`;
 }
 const NOT_FOUND = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Page not found</title></head><body><p>This page is not available.</p></body></html>';
 
 function mount(app, { pool }) {
   app.get('/p/:ws/:slug', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
-    reply.headers(HEADERS);
     const { ws, slug } = req.params;
+    reply.headers(HEADERS);   // replaced below with the sandbox headers once we know the page carries custom code
     const gone = () => reply.code(404).type('text/html; charset=utf-8').header('Cache-Control', 'no-store').send(NOT_FOUND);
     if (!UUID.test(ws) || !SLUG.test(slug)) return gone();
     const r = await pool.query("SELECT type, payload FROM actions WHERE workspace_id=$1 AND type IN ('landing/publish','landing/unpublish') AND payload->>'slug'=$2 ORDER BY seq DESC LIMIT 1", [ws, slug]);
@@ -90,7 +117,8 @@ function mount(app, { pool }) {
     if (!page) return gone();
     const w = (await pool.query('SELECT name FROM workspaces WHERE id=$1', [ws])).rows[0];
     if (!w) return gone();
+    if (page.custom) reply.headers(CODE_HEADERS);
     return reply.code(200).type('text/html; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(render(page, w.name));
   });
 }
-module.exports = { mount, clean, render, CSP };
+module.exports = { mount, clean, render, CSP, CODE_CSP };

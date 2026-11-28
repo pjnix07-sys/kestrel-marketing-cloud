@@ -133,7 +133,7 @@
       onDoubleClick=${function (e) { if (canEditText) { e.stopPropagation(); ctx.onStartEdit(n.id); } }}
       onMouseOver=${hoverOn} onMouseLeave=${function () { ctx.setHover(null); }}
       onDragOver=${function (e) { ctx.onDragOver(e, n); }}>
-      ${sel && n.id !== 'root' && !editing ? h`<${Tag} ctx=${ctx} node=${n} locked=${locked} />` : null}
+      ${sel && n.id !== 'root' && !editing && !ctx.readonly ? h`<${Tag} ctx=${ctx} node=${n} locked=${locked} />` : null}
       ${n.hidden ? h`<span className="st-hidden-tag">Hidden</span>` : null}
       ${body}
     <//>`;
@@ -204,7 +204,7 @@
     }
     var ctx = {
       doc: doc, world: world, device: p.device, selectedId: p.selectedId, editingId: p.editingId, hoverId: hoverId, setHover: setHover, drop: drop,
-      isLocked: p.isLocked, onSelect: p.onSelect, onStartEdit: p.onStartEdit, onCommitText: p.onCommitText, onStopEdit: p.onStopEdit, onAction: p.onAction,
+      readonly: !!p.readonly, isLocked: p.isLocked, onSelect: p.onSelect, onStartEdit: p.onStartEdit, onCommitText: p.onCommitText, onStopEdit: p.onStopEdit, onAction: p.onAction,
       clearDrop: function () { setDrop(null); },
       onDragOver: function (e, n) {
         var d = S.dragging; if (!d) return;

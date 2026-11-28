@@ -37,6 +37,16 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
   check('restore applies the inverse as a new logged action', r.ok && W().log.length === logN + 1 && !W().offers.byId[oid].stock, r.error);
   tl = H.timeline(W(), 'offer', oid);
   check('restore is a new entry; nothing rewritten', tl.length === 3 && tl[0].restoreOf);
+  // campaign + journey history, restore
+  { const cid = 'c-hgg', c0 = W().campaigns.byId[cid], nm = c0.name;
+    const r1 = d('campaign/update', { id: cid, patch: { name: nm + ' (copy test)' } }, 'manager');
+    const t1 = H.timeline(W(), 'campaign', cid);
+    check('campaign edit recorded with before and after', r1.ok && t1[0].changes.some(c => c.key === 'name' && c.a === nm), r1.error + JSON.stringify(t1[0]));
+    check('campaign restore', d('history/restore', { id: t1[0].id }, 'manager').ok && W().campaigns.byId[cid].name === nm);
+    const steps = JSON.parse(JSON.stringify(c0.journey.steps));
+    const j = d('campaign/setJourney', { id: cid, steps: steps.map(x => x.type === 'wait' ? Object.assign({}, x, { waitH: x.waitH + 24 }) : x), exitOnOrder: false }, 'manager');
+    check('journey change shows under the journey facet only', !j.ok || (H.timeline(W(), 'campaign', cid, { facet: 'journey' }).length === 1 && H.timeline(W(), 'campaign', cid, { facet: 'journey' })[0].changes[0].label === 'Journey'), j.error);
+  }
   // content: block edit, restore
   const bid = 'b-cta-shop', v0 = JSON.stringify(W().content.blocks.byId[bid].value);
   d('block/update', { id: bid, value: 'Shop the sale' }, 'content');

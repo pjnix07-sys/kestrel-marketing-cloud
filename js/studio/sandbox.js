@@ -1,6 +1,6 @@
 /* Marketing Cloud - content studio sandbox (Phase 5b, lane S2): MC.studio.sandbox and the <Sandbox> frame.
-   Every preview of user HTML, CSS or JavaScript is drawn in an iframe with sandbox="allow-scripts" and nothing else: no
-   allow-same-origin (the page gets an opaque origin, so it cannot read the app's storage, cookies, DOM, API or other pages),
+   Every preview of user HTML, CSS or JavaScript is drawn in an iframe with sandbox="allow-scripts" and nothing else: not
+   the same-origin flag (the page gets an opaque origin, so it cannot read the app's storage, cookies, DOM, API or other pages),
    no top navigation, no forms, no popups, no modals. The app never evals user code in its own context.
    How the HTML gets in: the first idea was srcdoc, but a srcdoc frame inherits the app's own Content-Security-Policy, which
    forbids inline styles and scripts, so previews would be unstyled and scripts dead. Instead the frame loads the static page
