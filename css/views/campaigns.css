@@ -437,3 +437,16 @@
 .v-campaigns .cm-edges { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
 .v-campaigns .cm-edge { display: flex; flex-direction: column; gap: 4px; padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 .v-campaigns .cm-step-actions { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+
+/* Campaign lifecycle (Phase 4, lane D): agent-run checks, forecast, staged rollout, review */
+.v-campaigns .cm-ready-mark.is-exception { background: var(--warn); border-color: var(--warn); }
+.v-campaigns .cm-ready-row.is-exception { background: var(--warn-soft); padding-left: var(--space-3); padding-right: var(--space-3); border-radius: var(--radius-md); }
+.v-campaigns .cm-ready-exc { color: var(--ink); }
+.v-campaigns .cm-card-fc { margin: var(--space-1) 0 0; font-size: 13px; color: var(--ink-2); }
+.v-campaigns .cm-forecast { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--space-3); }
+.v-campaigns .cm-forecast p { margin: 0; }
+.v-campaigns .cm-forecast-line { font-size: 16px; color: var(--ink); }
+.v-campaigns .cm-rollout-pick { margin: var(--space-3) 0; max-width: 560px; }
+.v-campaigns .cm-rollout-decision { background: var(--warn-soft); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.v-campaigns .cm-rollout-decision p { margin: 0; }
+.v-campaigns .cm-review-head { margin: 0 0 var(--space-2); font-size: 15px; font-weight: 600; color: var(--ink); }

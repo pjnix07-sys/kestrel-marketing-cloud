@@ -716,7 +716,29 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['intelligence', 'Intelligence']];
+  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+
+  // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
+  var landingLoad = null;
+  function loadLanding() {
+    if (MC.views.landingPages) return Promise.resolve();
+    if (landingLoad) return landingLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    landingLoad = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = 'js/views/landing.js' + q; sc.onload = function () { resolve(); };
+      sc.onerror = function () { sc.remove(); landingLoad = null; reject(new Error('Could not load landing pages')); };
+      document.body.appendChild(sc);
+      if (!document.querySelector('link[data-lazy="landing"]')) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/landing.css' + q; l.setAttribute('data-lazy', 'landing'); document.head.appendChild(l); }
+    });
+    return landingLoad;
+  }
+  function LandingMount() {
+    var React = R(), st = React.useState(!!MC.views.landingPages), ok = st[0], setOk = st[1], es = React.useState(false), failed = es[0], setFailed = es[1];
+    React.useEffect(function () { if (!ok) loadLanding().then(function () { setOk(true); }, function () { setFailed(true); }); }, [ok]);
+    if (ok) return h`<${MC.views.landingPages} />`;
+    return h`<p className="ct-empty">${failed ? 'Could not load landing pages. Reload and try again.' : 'Loading landing pages' + ELL}</p>`;
+  }
 
   function ContentView() {
     var React = R();
@@ -749,7 +771,7 @@
     var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'No messages yet. Write one in Compose, or ask for one from Goals.'
       : plural(nMsgs, 'message', 'messages') + ' you can reuse across channels' + (review ? '; ' + review + ' waiting for review.' : '; none waiting for review.');
     function onKey(e, i) {
-      var j = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 : -1;
+      var j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1;
       if (j < 0) return;
       e.preventDefault(); setTab(TABS[j][0]);
       var el = document.getElementById('ct-tab-' + TABS[j][0]); if (el) el.focus();
@@ -770,6 +792,7 @@
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
               <${Compose} msgId=${msgId} /></div>`
+          : tab === 'landing' ? h`<${LandingMount} />`
           : h`<${Intelligence} />`}
       </div>
     </section>`;

@@ -3168,4 +3168,197 @@
     }
   });
   if (C.UNDO_TABLE) C.UNDO_TABLE['campaign/setDates'] = ['setting', 'restores the previous dates'];
+  /* ================= offers and codes (Phase 4, lane B) =================
+     world.offers = { byId, order, settings, declined } (js/core/offers.js). Offers are made, edited and given codes only here; a campaign
+     points at one with campaign/setOffer (which also sets the old campaign.offer value the simulator and the message copy read).
+     The margin floor binds agents: an offer that takes the margin under it is refused when an agent makes it. */
+  function offersLib() { return MC.offers; }
+  function offerSlice(world) { return world.offers || { byId: {}, order: [], settings: {}, declined: {} }; }
+  function putOffers(world, patch) { world.offers = assign({}, offerSlice(world), patch); }
+  function putOffer(world, o) {
+    var S = offerSlice(world), byId = assign({}, S.byId), order = S.order.slice();
+    if (!byId[o.id]) order.push(o.id);
+    byId[o.id] = o;
+    putOffers(world, { byId: byId, order: order });
+  }
+  function offerOf(world, id) { return offerSlice(world).byId[id] || null; }
+  function oname(world, id) { var o = offerOf(world, id); return o ? o.name : id; }
+  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status'];
+
+  C.define('offer/create', {
+    by: ['user', 'agent:planner'],
+    label: 'Create offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      if (!isObj(p) || !isObj(p.offer)) return 'Describe the offer.';
+      return offersLib().specErr(world, p.offer, ctx);
+    },
+    reduce: function (world, p, ctx) {
+      var body = offersLib().norm(p.offer), id = p.restoreId || ('of-' + nextSeq(world));
+      body.codes = offersLib().norm({}).codes;
+      var ent = assign({ id: id, ver: 1, createdTick: ctx.tick, createdBy: ctx.origin }, body);
+      if (p.restoreId && isObj(p.offer.codes)) ent.codes = offersLib().norm({ codes: p.offer.codes }).codes;
+      putOffer(world, ent);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'offer/remove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You made the offer “' + (p && p.offer && p.offer.name) + '”'; }
+  });
+
+  C.define('offer/update', {
+    by: ['user', 'agent:planner'],
+    label: 'Edit offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      var o = offerOf(world, p.id);
+      if (!o) return 'That offer no longer exists.';
+      if (!isObj(p.patch) || !sortedKeys(p.patch).length) return 'Nothing to change.';
+      var ks = sortedKeys(p.patch);
+      for (var i = 0; i < ks.length; i++) if (OFFER_KEYS.indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if ((p.patch.type !== undefined || p.patch.value !== undefined) && offersLib().campaignsOf(world, p.id).length) return 'This offer is on a campaign. Make a new offer instead of changing what it gives.';
+      return offersLib().specErr(world, assign({}, o, p.patch), ctx);
+    },
+    reduce: function (world, p, ctx) {
+      var o = offerOf(world, p.id), n = offersLib().norm(assign({}, o, U().clone(p.patch)));
+      putOffer(world, assign({}, o, n, { codes: o.codes, ver: (o.ver || 0) + 1 }));
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      if (!o || !isObj(p.patch)) return [];
+      var prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = U().clone(o[k] === undefined ? null : o[k]); });
+      return [{ type: 'offer/update', payload: { id: p.id, patch: prior } }];
+    },
+    describe: function (world, p) { return 'You edited the offer “' + oname(world, p.id) + '”'; }
+  });
+
+  C.define('offer/remove', {
+    by: ['user'],
+    label: 'Delete offer',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      if (!offerOf(world, p.id)) return 'That offer no longer exists.';
+      if (offersLib().campaignsOf(world, p.id).length) return 'This offer is on a campaign. Archive it instead.';
+      return null;
+    },
+    reduce: function (world, p) {
+      var S = offerSlice(world), byId = assign({}, S.byId);
+      delete byId[p.id];
+      putOffers(world, { byId: byId, order: S.order.filter(function (x) { return x !== p.id; }) });
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      return o ? [{ type: 'offer/create', payload: { offer: U().clone(o), restoreId: p.id } }] : [];
+    },
+    describe: function (world, p) { return 'You deleted the offer “' + oname(world, p.id) + '”'; }
+  });
+
+  C.define('offer/setCodes', {
+    by: ['user'],
+    label: 'Make codes',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;
+      var o = offerOf(world, p.id);
+      if (!o) return 'That offer no longer exists.';
+      if (!isObj(p.codes)) return 'Describe the codes.';
+      if (p.codes.where !== undefined && ['sample', 'server', 'shopify'].indexOf(p.codes.where) < 0) return 'Unknown place for the codes.';
+      return offersLib().codesErr(world, o, p.codes);
+    },
+    reduce: function (world, p, ctx) {
+      var o = offerOf(world, p.id), c = offersLib().norm({ codes: assign({}, p.codes, { tick: ctx.tick }) }).codes;
+      if (c.mode === 'shared') c.shared = String(c.shared).toUpperCase();
+      if (c.prefix) c.prefix = c.prefix.toUpperCase();
+      putOffer(world, assign({}, o, { codes: c, ver: (o.ver || 0) + 1 }));
+    },
+    inverse: function (world, p) {
+      var o = offerOf(world, p.id);
+      return o ? [{ type: 'offer/setCodes', payload: { id: p.id, codes: U().clone(o.codes), keep: true } }] : [];
+    },
+    describe: function (world, p) {
+      var m = p.codes && p.codes.mode;
+      return 'You ' + (m === 'none' ? 'removed the codes from' : 'made ' + (m === 'shared' ? 'a shared code for' : 'unique codes for')) + ' “' + oname(world, p.id) + '”';
+    }
+  });
+
+  C.define('offer/setSettings', {
+    by: ['user'],
+    label: 'Margin guardrail',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'settings', 'change the margin floor'); if (e) return e;
+      if (!isObj(p.patch) || !sortedKeys(p.patch).length) return 'Nothing to change.';
+      var pt = p.patch, ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['marginFloorPct', 'typicalMarginPct', 'shippingCost', 'giftCost'].indexOf(ks[i]) < 0) return 'Unknown setting ' + ks[i] + '.';
+      if (pt.marginFloorPct !== undefined) { e = rng('The margin floor', pt.marginFloorPct, 0, 90, true); if (e) return e; }
+      if (pt.typicalMarginPct !== undefined && pt.typicalMarginPct !== null) { e = rng('Typical margin', pt.typicalMarginPct, 1, 95, true); if (e) return e; }
+      if (pt.shippingCost !== undefined) { e = rng('Shipping cost', pt.shippingCost, 0, 100); if (e) return e; }
+      if (pt.giftCost !== undefined) { e = rng('Gift cost', pt.giftCost, 0, 500); if (e) return e; }
+      return null;
+    },
+    reduce: function (world, p) { putOffers(world, { settings: assign({}, offerSlice(world).settings, U().clone(p.patch)) }); },
+    inverse: function (world, p) {
+      var cur = offerSlice(world).settings || {}, prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = cur[k] === undefined ? offersLib().settings(world)[k] : cur[k]; });
+      return [{ type: 'offer/setSettings', payload: { patch: prior } }];
+    },
+    describe: function (world, p) { return 'You changed the margin guardrail'; }
+  });
+
+  // "Keep what it has": the Planner's offer suggestion for a campaign is closed (undoable).
+  C.define('offer/decline', {
+    by: ['user'],
+    label: 'Keep the offer',
+    entity: function (p) { return feedEntity('campaign', p.campaignId); },
+    validate: function (world, p) { return camp(world, p.campaignId) ? null : 'That campaign no longer exists.'; },
+    reduce: function (world, p, ctx) {
+      var D = assign({}, offerSlice(world).declined);
+      if (p.on === false) delete D[p.campaignId]; else D[p.campaignId] = ctx.tick;
+      putOffers(world, { declined: D });
+    },
+    inverse: function (world, p) { return [{ type: 'offer/decline', payload: { campaignId: p.campaignId, on: p.on === false } }]; },
+    describe: function (world, p) { return p.on === false ? 'You reopened the offer suggestion for “' + cname(world, p.campaignId) + '”' : 'You kept the offer on “' + cname(world, p.campaignId) + '” as it is'; }
+  });
+
+  // Puts an offer on a draft or scheduled campaign (or takes it off). Sets campaign.offerId and the old campaign.offer value, and the offer on its messages.
+  C.define('campaign/setOffer', {
+    by: ['user', 'agent:planner'],
+    label: 'Set offer',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var e = campErr(world, p.id, ctx); if (e) return e;
+      var c = camp(world, p.id);
+      if (c.status !== 'draft' && c.status !== 'scheduled') return 'The offer can only change before a campaign goes live.';
+      if (p.offerId !== null && p.offerId !== undefined) {
+        var o = offerOf(world, p.offerId);
+        if (!o) return 'That offer no longer exists.';
+        if (o.status === 'archived') return 'That offer is archived.';
+        if (offersLib().enumFor(o) === null) return offersLib().TIER_NOTE;
+        if (ctx.agent && !offersLib().guardrail(world, o, c.productFocus).ok) return 'Agents can’t use an offer that takes the margin below your floor.';
+      } else if (p.offer !== undefined && OFFERS.indexOf(p.offer) < 0) return 'Unknown offer.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var c = camp(world, p.id), val, patch = {};
+      if (p.offerId) { val = offersLib().enumFor(offerOf(world, p.offerId)); patch.offerId = p.offerId; }
+      else { val = p.offer || 'none'; patch.offerId = null; }
+      patch.offer = val;
+      var nc = stamp(c, ctx, patch);
+      if (!p.offerId) delete nc.offerId;
+      putCampaign(world, nc);
+      variantsOf(world, p.id).forEach(function (v) { if (v.status !== 'retired' && v.offer !== val) putVariant(world, assign({}, v, { offer: val, ver: (v.ver || 0) + 1 })); });
+    },
+    inverse: function (world, p) {
+      var c = camp(world, p.id);
+      return c ? [{ type: 'campaign/setOffer', payload: { id: p.id, offerId: c.offerId || null, offer: c.offer || 'none' } }] : [];
+    },
+    describe: function (world, p) { return 'You set the offer on “' + cname(world, p.id) + '” to ' + (p.offerId ? '“' + oname(world, p.offerId) + '”' : 'none'); }
+  });
+  if (C.UNDO_TABLE) {
+    C.UNDO_TABLE['offer/create'] = ['create', 'removes the offer'];
+    C.UNDO_TABLE['offer/update'] = ['setting', 'restores the previous offer'];
+    C.UNDO_TABLE['offer/remove'] = ['setting', 'brings the offer back'];
+    C.UNDO_TABLE['offer/setCodes'] = ['setting', 'restores the previous codes'];
+    C.UNDO_TABLE['offer/setSettings'] = ['setting', 'restores the previous margin guardrail'];
+    C.UNDO_TABLE['offer/decline'] = ['setting', 'reopens the suggestion'];
+    C.UNDO_TABLE['campaign/setOffer'] = ['setting', 'restores the previous offer'];
+  }
 })();

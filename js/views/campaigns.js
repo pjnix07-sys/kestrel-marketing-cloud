@@ -395,6 +395,8 @@
             label=${goalText(g) + ' goal progress'} />
         </div>`
         : h`<p className="cm-card-goal-plan num">Goal ${goalFmt(g.type, g.target, true)}${g.type === 'revenue' ? ' revenue' : ' ' + (GOAL_NOUN[g.type] || '')}${MID}Budget ${money(r.budget, true)}</p>`}
+      ${!started && c && (r.status === 'draft' || r.status === 'scheduled') ? h`<${Forecast} campaign=${c} compact=${true} />` : null}
+      ${c && c.rollout && !started ? h`<p className="cm-muted cm-small">Starts with ${c.rollout.pct}%</p>` : null}
       ${r.status === 'live' && c ? h`<p className="cm-card-next">${nextSendText(c, tick) || 'No more sends scheduled'}</p>` : null}
       ${r.status === 'live' || r.status === 'paused' ? h`<div className="cm-card-foot">
           <${Spark} values=${r.spark14} label=${r.name + ', last 14 days'} />
@@ -591,36 +593,85 @@
     var done = items.filter(function (k) { return r[k] && r[k].done; });
     return { items: items, done: done.length, total: items.length, all: done.length === items.length, r: r };
   }
+  /* ---------------- Launch checks: agents run them, you see the exceptions (Phase 4, lane D) ---------------- */
+  function useChecks(c) {
+    var key = useSel(R().useCallback(function (w) { return { v: w.variants, s: w.segments, c: w.campaigns }; }, []), MC.util && MC.util.shallowEqual);
+    return R().useMemo(function () {
+      var w = getWorld();
+      if (!w || !MC.launch || !has(MC.launch, 'checks')) return null;
+      try { return { checks: MC.launch.checks(w, c), pending: MC.launch.pending(w, c) }; } catch (e) { return null; }
+    }, [c, key]);
+  }
+  function fcEq(a, b) { return JSON.stringify(a && [a.ok, a.lo, a.hi, a.n, a.size, a.chance, a.text]) === JSON.stringify(b && [b.ok, b.lo, b.hi, b.n, b.size, b.chance, b.text]); }
+  function useForecast(c) {
+    return useSel(R().useCallback(function (w) { var cc = w.campaigns.byId[c.id]; return cc && MC.launch && has(MC.launch, 'forecast') ? MC.launch.forecast(w, cc) : null; }, [c.id]), fcEq) || null;
+  }
+  // "Expected $12k to $25k": one line for cards, the sentence and its basis in the dialog and overview.
+  function Forecast(p) {
+    var f = useForecast(p.campaign), Details = MC.ui && MC.ui.Details;
+    if (!f) return null;
+    if (p.compact) return f.ok ? h`<p className="cm-card-fc num" id=${'cmp-fc-' + p.campaign.id}>Expected ${money(f.lo, true)} to ${money(f.hi, true)}</p>` : null;
+    return h`<div className="cm-forecast" id=${p.id || 'cmp-forecast'}>
+      <p className="cm-forecast-line num"><strong>${f.ok ? 'Expected ' + money(f.lo, true) + ' to ' + money(f.hi, true) : 'No forecast yet'}</strong></p>
+      <p className="cm-muted cm-small">${f.ok ? f.text.replace(/^Expected [^ ]+ to [^ ]+ in revenue /, 'In revenue ') : f.text}${f.ok && fin(f.chance) ? ' About ' + pct(f.chance, 0) + ' chance of reaching the ' + money(f.target, true) + ' goal.' : ''}</p>
+      ${f.ok && Details ? h`<${Details} id=${(p.id || 'cmp-forecast') + '-why'} summary="How this was worked out"><p className="cm-small">${f.why}</p></${Details}>` : null}
+    </div>`;
+  }
+
+  function checkWho(st, tick) {
+    var aid = agentIdOf(st.by);
+    return (aid ? agentName(aid) : personaName(st.by)) + ', ' + rel(st.tick, tick);
+  }
   function ReadinessTab(p) {
     var c = p.campaign, tick = p.tick;
     var who = usePersona();
     var es = R().useState(null), err = es[0], setErr = es[1];
+    var info = useChecks(c);
     var rs = readyState(c);
-    var locked = c.status !== 'draft' && c.status !== 'scheduled';
+    var locked = c.status !== 'draft';
+    var pend = info ? info.pending.length : 0;
+    R().useEffect(function () {
+      if (c.status === 'draft' && pend) { var r = dispatch('launch/runChecks', { id: c.id }); if (!r.ok) setErr(r.error); }
+    }, [c.id, c.ver, pend]);
     function run(payload) { var r = dispatch('campaign/setReadiness', Object.assign({ id: c.id }, payload)); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
+    function act(type, payload) { var r = dispatch(type, payload); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
+    function approveAll(ids) { ids.forEach(function (id) { var r = dispatch('variant/setReview', { id: id, review: 'approved' }); if (!r.ok) setErr(r.error); }); }
+    var byItem = {};
+    ((info && info.checks) || EMPTY).forEach(function (x) { byItem[x.item] = x; });
+    var exc = rs.items.filter(function (k) { var x = byItem[k], st = rs.r[k] || EMPTY_OBJ; return !st.done && x && (x.status === 'exception' || x.status === 'waiting'); }).length;
+    var byAgents = rs.items.filter(function (k) { var st = rs.r[k] || EMPTY_OBJ; return st.done && agentIdOf(st.by); }).length;
+    var sum = rs.all ? 'Every check is done. This campaign is ready to schedule.'
+      : exc ? plural(exc, 'check needs', 'checks need') + ' you. ' + (byAgents ? 'Agents have done ' + byAgents + ' of ' + rs.total + '.' : '')
+      : 'Agents are running the checks.';
     return h`<div className="cm-ready">
-      <p className="cm-ready-sum"><strong>${rs.done} of ${rs.total}</strong> checks done. ${rs.all ? 'This campaign is ready to schedule.' : 'Scheduling opens when every check is done.'}</p>
+      <p className="cm-ready-sum" id="cmp-ready-sum"><strong>${rs.done} of ${rs.total}</strong> checks done. ${sum}</p>
       <${Msg} text=${err} tone="crit" />
       <ul className="cm-ready-list">${rs.items.map(function (k) {
-        var st = rs.r[k] || EMPTY_OBJ, owner = st.owner || (MC.catalog.READY_OWNER || EMPTY_OBJ)[k];
-        var ok = canDo(who, READY_PERM[k]);
-        return h`<li key=${k} className="cm-ready-row">
+        var st = rs.r[k] || EMPTY_OBJ, x = byItem[k] || null, ok = canDo(who, READY_PERM[k]);
+        var state = st.done ? 'done' : (x && x.status === 'exception') ? 'exception' : (x && x.status === 'waiting') ? 'waiting' : (x && x.status === 'manual') ? 'manual' : 'checking';
+        var fix = x && x.fix;
+        var evidence = st.done ? (st.evidence || (k === 'test' && st.note) || st.note || '') : '';
+        return h`<li key=${k} className=${cx('cm-ready-row', 'is-' + state)} id=${'cmp-ready-row-' + k}>
           <div className="cm-ready-main">
-            <p className="cm-ready-title"><span className=${cx('cm-ready-mark', st.done && 'is-done')} aria-hidden="true"></span>${MC.catalog.READY_LABEL[k]}</p>
+            <p className="cm-ready-title"><span className=${cx('cm-ready-mark', st.done && 'is-done', state === 'exception' && 'is-exception')} aria-hidden="true"></span>${MC.catalog.READY_LABEL[k]}</p>
             <p className="cm-muted cm-small">${READY_HELP[k]}</p>
-            <p className="cm-muted cm-small">${st.done ? (k === 'test' && st.note ? st.note + '. ' : '') + 'Done by ' + personaName(st.by) + ', ' + rel(st.tick, tick) + '.' : 'Not done yet.'}</p>
+            ${st.done ? h`<p className="cm-small">${evidence ? evidence + ' ' : ''}<span className="cm-muted">${checkWho(st, tick)}.</span></p>`
+              : state === 'exception' || state === 'waiting' ? h`<p className="cm-small cm-ready-exc" role="status">${x.detail}</p>`
+              : state === 'manual' ? h`<p className="cm-muted cm-small">${x.detail}</p>`
+              : h`<p className="cm-muted cm-small">Checking.</p>`}
+            ${state === 'waiting' ? h`<p className="cm-muted cm-small">Sent to Legal ${rel(fix.tick, tick)}. It is ticked when they approve.</p>` : null}
           </div>
           <div className="cm-ready-act">
-            <label className="cm-small cm-muted" htmlFor=${'cmp-ready-owner-' + k}>Owner</label>
-            <select id=${'cmp-ready-owner-' + k} className="k-select k-select--sm" value=${owner} disabled=${locked}
-              onChange=${function (e) { run({ item: k, owner: e.target.value }); }}>
-              ${MC.catalog.PERSONAS.map(function (x) { return h`<option key=${x.id} value=${x.id}>${x.name}</option>`; })}
-            </select>
-            ${k === 'test' ? h`<${Btn} kind="secondary" size="sm" id="cmp-ready-send-test" disabled=${locked || !ok} onClick=${function () { run({ item: 'test', done: true, send: true }); }}>${st.done ? 'Send another test' : 'Send test'}<//>` : null}
-            ${k !== 'test' ? h`<${Btn} kind=${st.done ? 'ghost' : 'secondary'} size="sm" id=${'cmp-ready-' + k} disabled=${locked || !ok}
-              onClick=${function () { run({ item: k, done: !st.done }); }}>${st.done ? 'Reopen' : 'Mark done'}<//>` : (st.done ? h`<${Btn} kind="ghost" size="sm" disabled=${locked || !ok} onClick=${function () { run({ item: 'test', done: false }); }}>Reopen<//>` : null)}
+            ${state === 'exception' && fix && fix.kind === 'review' ? h`<${Btn} kind="secondary" size="sm" id="cmp-ready-review" disabled=${locked} onClick=${function () { act('launch/requestReview', { id: c.id }); }}>Send to Legal<//>` : null}
+            ${state === 'exception' && fix && fix.kind === 'approve' ? h`<${Btn} kind="secondary" size="sm" id="cmp-ready-approve" disabled=${locked || !ok} onClick=${function () { approveAll(fix.ids); }}>Approve ${fix.ids.length === 1 ? 'it' : 'these ' + fix.ids.length}<//>` : null}
+            ${state === 'exception' && fix && (fix.kind === 'open-content' || fix.kind === 'links') ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { go('content'); }}>Open content<//>` : null}
+            ${state === 'exception' && fix && fix.kind === 'audience' ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { setFocus({ tab: 'audience' }); }}>Change audience<//>` : null}
+            ${state === 'waiting' ? h`<${Btn} kind="primary" size="sm" id="cmp-ready-legal" disabled=${locked || !canDo(who, 'legal')} onClick=${function () { run({ item: k, done: true, note: 'Approved after review' }); }}>Approve as Legal<//>` : null}
+            ${state === 'manual' && k === 'test' ? h`<${Btn} kind="secondary" size="sm" id="cmp-ready-send-test" disabled=${locked || !ok} onClick=${function () { run({ item: 'test', done: true, send: true }); }}>Send test<//>` : null}
+            ${state === 'manual' && k !== 'test' ? h`<${Btn} kind="secondary" size="sm" id=${'cmp-ready-' + k} disabled=${locked || !ok} onClick=${function () { run({ item: k, done: true }); }}>Mark done<//>` : null}
+            ${st.done && !locked ? h`<${Btn} kind="ghost" size="sm" id=${'cmp-ready-reopen-' + k} disabled=${!ok} onClick=${function () { run({ item: k, done: false }); }}>Reopen<//>` : null}
           </div>
-          ${!ok ? h`<p className="cm-muted cm-small cm-ready-role">Your role can’t sign this off.</p>` : null}
+          ${!ok && state !== 'done' && state !== 'checking' ? h`<p className="cm-muted cm-small cm-ready-role">Your role can’t sign this off.</p>` : null}
         </li>`;
       })}</ul>
     </div>`;
@@ -771,6 +822,43 @@
     <//>`;
   }
 
+  // Staged rollout (lane D): start with a share, release the rest if stage one holds up to the forecast.
+  var ROLLOUT_CHOICES = [['off', 'Send to everyone at once'], ['10-24', 'Start with 10% for a day, then the rest if results hold'],
+    ['25-24', 'Start with 25% for a day, then the rest if results hold'], ['10-48', 'Start with 10% for two days, then the rest if results hold']];
+  function RolloutChooser(p) {
+    var c = p.campaign, Sel = ui('Select'), Field = ui('Field');
+    var es = R().useState(null), err = es[0], setErr = es[1];
+    if (!(c.channels || EMPTY).some(isOwned) || !MC.launch) return null;
+    var cur = c.rollout && c.rollout.state === 'stage' ? c.rollout.pct + '-' + c.rollout.hours : 'off';
+    function change(v) {
+      var r = v === 'off' ? dispatch('campaign/setRollout', { id: c.id, off: true }) : dispatch('campaign/setRollout', { id: c.id, pct: +v.split('-')[0], hours: +v.split('-')[1] });
+      setErr(r.ok ? null : (r.error || 'That didn’t work.'));
+    }
+    if (cur === 'off' && !c.rollout) { /* nothing set */ }
+    return h`<div className="cm-rollout-pick">
+      <${Field} id="cmp-rollout" label="Rollout" hint="Email, SMS and push only. If the first stage is behind the forecast, the rest is held and you decide.">
+        <${Sel} id="cmp-rollout" value=${cur} options=${ROLLOUT_CHOICES.map(function (o) { return { value: o[0], label: o[1] }; })} onChange=${change} />
+      <//>
+      <${Msg} text=${err} tone="crit" />
+    </div>`;
+  }
+  // Where a staged rollout stands, and the decision when stage one fell short.
+  function RolloutCard(p) {
+    var c = p.campaign, ro = c.rollout, es = R().useState(null), err = es[0], setErr = es[1];
+    if (!ro || !MC.launch) return null;
+    var Panel = ui('Panel'), held = ro.state === 'held' && c.status === 'live', waiting = ro.state === 'stage' && c.status === 'live';
+    function release() { var r = dispatch('campaign/setRollout', { id: c.id, state: 'released' }); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
+    return h`<${Panel} id="cmp-rollout-card" title="Staged rollout" sub=${MC.launch.rolloutText(ro)}>
+      ${held ? h`<div className="cm-rollout-decision" role="status">
+        <p><strong>Stage one is behind the forecast.</strong> ${ro.result ? ro.result.text : ''} The other ${100 - ro.pct}% have not been sent.</p>
+        <div className="cm-row"><${Btn} kind="primary" id="cmp-rollout-release" onClick=${release}>Send the rest now<//>
+          <span className="cm-muted cm-small">Or leave it held while you change the copy, offer or audience.</span></div>
+      </div>` : null}
+      ${waiting ? h`<div className="cm-row"><${Btn} kind="secondary" size="sm" id="cmp-rollout-release" onClick=${release}>Send the rest now<//></div>` : null}
+      <${Msg} text=${err} tone="crit" />
+    <//>`;
+  }
+
   function SchedulePanel(p) {
     var React = R();
     var c = p.campaign;
@@ -796,6 +884,8 @@
     var Panel = ui('Panel');
     return h`<${Panel} id="cmp-schedule" title="Schedule this campaign" sub=${'Starts ' + dayLabel(dayOf(c.startTick)) + '. Preflight checks must pass first.'}>
       <${Collisions} campaignId=${c.id} id="cmp-schedule-collisions" />
+      <${Forecast} campaign=${c} id="cmp-schedule-forecast" />
+      <${RolloutChooser} campaign=${c} />
       ${checks && GL ? h`<${GL} items=${checks.map(function (x) { return { id: x.id, label: x.label, status: x.status, detail: x.detail, blocking: x.status === 'fail' }; })} ariaLabel="Preflight checks" />`
         : h`<p className="cm-muted">Preflight checks are unavailable right now.</p>`}
       <p className="cm-small num" id="cmp-schedule-ready">${rs.all ? 'Launch checklist done (' + rs.total + ' of ' + rs.total + ').'
@@ -1044,10 +1134,11 @@
           <div className="cm-fact"><dt>Runs</dt><dd className="cm-fact-text num">${plural(Math.max(1, dayOf(c.endTick) - dayOf(c.startTick)), 'day', 'days')}</dd></div>
         </dl>
         <p className="cm-muted cm-small cm-gap-top">${chList(c.channels)}${MID}${toneLabel(c.tone)} tone${MID}${offerLabel(c.offer)}</p>
+        ${c.status === 'draft' || c.status === 'scheduled' ? h`<div className="cm-gap-top"><${Forecast} campaign=${c} /></div>` : null}
       <//>`;
     if (!started) {
       return h`<div className="cm-overview">
-        <div className="cm-ov-main">${planPanel}</div>
+        <div className="cm-ov-main">${planPanel}<${RolloutCard} campaign=${c} /></div>
         <aside className="cm-ov-side" aria-label="Agents on this campaign">
           <section className="cm-side-sec"><h2 className="cm-h3">Agents</h2>
             <p className="cm-muted cm-small">${c.status === 'draft' ? 'Agents never change drafts. Once the campaign is live they tune send times, traffic splits and budget within your guardrails.' : 'Agents start tuning send times, traffic splits and budget once the campaign is live.'}</p>
@@ -1057,6 +1148,7 @@
     }
     return h`<div className="cm-overview">
       <div className="cm-ov-main">
+        <${RolloutCard} campaign=${c} />
         <${Panel} id="cmp-results" title="Results" sub=${started ? (out.label + (stats && stats.daysLeft > 0 ? MID + plural(stats.daysLeft, 'day', 'days') + ' left' : '')) : 'Results appear once the campaign goes live on ' + dayLabel(dayOf(c.startTick)) + '.'}>
           ${figures}
           ${c.status !== 'completed' ? h`<${PacingNote} campaign=${c} />` : null}
@@ -1670,6 +1762,30 @@
     var mc = MC.metrics && MC.metrics.campaign ? MC.metrics.campaign(w, cid) : null, x = mc && mc.byChannel ? mc.byChannel[ch] : null;
     return x ? { rev: x.revenue || 0, cost: x.cost || 0, sent: x.sends || 0, conv: x.conversions || 0 } : { rev: 0, cost: 0, sent: 0, conv: 0 };
   }
+  // Post-campaign review (lane D): written by Insight Analyst from the campaign's own results; the Planner can start the next brief from it.
+  function learnFrom(c) {
+    var w = getWorld(), b = briefFromCampaign(c, false), t = todayOf(w);
+    b.name = (c.name + ' follow-up').slice(0, 80);
+    var len = Math.max(1, b.endDay - b.startDay);
+    b.startDay = t + 2; b.endDay = b.startDay + len;
+    var r = MC.launch.applyLearning(w, b, c.id);
+    setBriefStore(r.brief);
+    briefOwner.id = null;
+    planMemo.plan = null; planMemo.key = null; planMemo.accepted = {}; planMemo.edits = {}; planMemo.regen = {};
+    setFocus({ mode: 'planner', id: null });
+  }
+  function ReviewPanel(p) {
+    var c = p.campaign, Panel = ui('Panel');
+    var rv = useSel(R().useCallback(function (w) { return MC.launch && has(MC.launch, 'review') ? MC.launch.review(w, c.id) : null; }, [c.id]), function (a, b) { return JSON.stringify(a && a.text) === JSON.stringify(b && b.text) && JSON.stringify(a && a.next) === JSON.stringify(b && b.next); });
+    var pub = useSel(R().useCallback(function (w) { var l = (w.insights || []).filter(function (x) { return x.key === 'review|' + c.id; })[0]; return l ? l.tick : null; }, [c.id]));
+    if (!rv) return null;
+    return h`<${Panel} id="cmp-wrap-review" title="What we learned" sub=${'Written by Insight Analyst' + (fin(pub) ? ', ' + dayLabel(dayOf(pub)) : '') + '.'}>
+      <p className="cm-review-head">${rv.headline}</p>
+      <ul className="cm-next" id="cmp-review-worked">${rv.worked.map(function (x, i) { return h`<li key=${i}>${x.text}</li>`; })}</ul>
+      ${rv.next.length ? h`<p className="cm-label cm-gap-top">Next time</p><ul className="cm-next" id="cmp-review-next">${rv.next.map(function (t, i) { return h`<li key=${i}>${t}</li>`; })}</ul>` : null}
+      <div className="cm-row cm-gap-top"><${Btn} kind="primary" id="cmp-review-use" onClick=${function () { learnFrom(c); }}>Use what we learned in a new brief<//></div>
+    <//>`;
+  }
   function WrapTab(p) {
     var React = R();
     var c = p.campaign, tick = p.tick;
@@ -1713,6 +1829,7 @@
     if (hit != null && !met) next.push('The goal was missed by ' + goalFmt(c.goal.type, Math.max(0, target - actual), true) + '. Set the next target nearer ' + goalFmt(c.goal.type, actual, true) + ' or give it more budget.');
 
     return h`<div className="cm-wrap">
+      <${ReviewPanel} campaign=${c} />
       <${Panel} id="cmp-wrap-goal" title="Goal vs actual" sub=${dateRange(c.startTick, c.endTick) + (fin(tick) ? MID + 'ended ' + rel(c.endTick, tick) : '')}>
         <div className="cm-figs" role="group" aria-label="Final results">
           <${Figure} label=${GOAL_LABEL[c.goal.type] || 'Result'} value=${goalFmt(c.goal.type, actual, true)} sub=${'of ' + goalFmt(c.goal.type, target, true) + ' goal'}>
@@ -1871,6 +1988,23 @@
     return pay;
   }
 
+  function LearnField(p) {
+    var b = p.brief, Sel = ui('Select'), Field = ui('Field');
+    var w = getWorld(), list = w && MC.launch && has(MC.launch, 'learnable') ? MC.launch.learnable(w) : EMPTY;
+    var es = R().useState(null), said = es[0], setSaid = es[1];
+    if (!list.length) return null;
+    var cur = b.learnedFrom && list.some(function (x) { return x.id === b.learnedFrom; }) ? list.filter(function (x) { return x.id === b.learnedFrom; })[0] : null;
+    function pick(id) {
+      if (!id) { var n = Object.assign({}, b); delete n.learnedFrom; p.set(n); setSaid(null); return; }
+      var r = MC.launch.applyLearning(w, b, id);
+      p.set(r.brief);
+      setSaid(r.said.length ? 'Changed ' + r.said.join('; ') + '.' : 'Nothing to change; the brief already matches.');
+    }
+    return h`<${Field} id="brief-learn" label="Use what we learned" hint="Start from a finished campaign’s review.">
+      <${Sel} id="brief-learn" value=${cur ? cur.id : ''} options=${[{ value: '', label: 'Nothing' }].concat(list.map(function (x) { return { value: x.id, label: x.name }; }))} onChange=${pick} />
+      ${cur ? h`<p className="cm-muted cm-small" id="brief-learn-said">${said ? said + ' ' : ''}${cur.review.worked[0] ? cur.review.worked[0].text : ''}</p>` : null}
+    <//>`;
+  }
   function BriefForm(p) {
     var b = p.brief, set = p.set, errs = p.errors || EMPTY_OBJ;
     var products = (MC.data && MC.data.PRODUCTS) || EMPTY;
@@ -1959,6 +2093,7 @@
       <${Field} id="brief-offer" label="Offer">
         <${Sel} id="brief-offer" value=${b.offer} options=${OFFERS.map(function (o) { return { value: o, label: offerLabel(o) }; })} onChange=${function (v) { patch('offer', v); }} />
       <//>
+      <${LearnField} brief=${b} set=${set} />
       <${Field} id="brief-notes" label="Notes for the planner" hint="Optional. Anything the plan should keep in mind.">
         <${TA} id="brief-notes" value=${b.notes || ''} rows=${2} maxLength=${400} onChange=${function (v) { patch('notes', v); }} />
       <//>
