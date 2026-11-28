@@ -296,6 +296,7 @@
       // The forecast keeps the engine's projection of what is still to come and adds it to the canonical value.
       var rest = pr ? Math.max(0, pr.forecast - pr.value) : 0, spreadLo = pr ? pr.lo - pr.value : 0, spreadHi = pr ? pr.hi - pr.value : 0;
       var forecast = value + rest, lo = value + spreadLo, hi = value + spreadHi;
+      lo = Math.min(lo, forecast); hi = Math.max(hi, forecast);   // the engine's stored band can lag the canonical value; the range always holds the forecast
       var target = o.target, pace = target > 0 ? forecast / target : 0, band = pr ? pr.band : 'early';
       if (band !== 'early') {
         if (o.direction === 'atMost') band = forecast <= target * 0.9 ? 'ahead' : (forecast <= target ? 'on' : 'behind');

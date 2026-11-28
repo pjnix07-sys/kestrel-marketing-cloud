@@ -16,7 +16,7 @@
   var V_STATUSES = ['draft', 'live', 'paused', 'retired'];
   var FIELD_KEYS = ['subject', 'preheader', 'headline', 'body', 'cta', 'link', 'imageId', 'alt', 'sms',
     'pushTitle', 'pushBody', 'socialText', 'socialHeadline'];
-  var STEP_TYPES = ['entry', 'send', 'wait', 'decide', 'exit'];
+  var STEP_TYPES = ['entry', 'send', 'wait', 'waitUntil', 'decide', 'split', 'branch', 'update', 'exit'];   // see js/core/journey.js
   var CADENCES = [1, 2, 3, 6, 12, 24, 48, 72, 168];
 
   C.GOALS = GOALS; C.TONES = TONES; C.OFFERS = OFFERS; C.FIELD_KEYS = FIELD_KEYS; C.CADENCES = CADENCES;
@@ -321,12 +321,15 @@
     if (entries !== 1) return 'A journey needs exactly one entry step.';
     for (i = 0; i < steps.length; i++) {
       s = steps[i];
-      var refs = [s.next, s.yes, s.no];
+      var refs = [s.next, s.yes, s.no, s.timeout, s.else];
       if (isObj(s.branches)) sortedKeys(s.branches).forEach(function (k) { refs.push(s.branches[k]); });
+      if (Array.isArray(s.split)) s.split.forEach(function (b) { refs.push(b && b.next); });
+      if (Array.isArray(s.cases)) s.cases.forEach(function (b) { refs.push(b && b.next); });
       for (var j = 0; j < refs.length; j++) {
         if (refs[j] !== undefined && refs[j] !== null && !ids[refs[j]]) return 'Step ' + s.id + ' points to a missing step.';
       }
     }
+    if (MC.journey && MC.journey.structuralError) return MC.journey.structuralError(steps);   // new step types, split totals, loops without a wait
     return null;
   }
   C.stepsErr = stepsErr;
@@ -347,6 +350,7 @@
       for (var k = 0; k < ks.length; k++) if (!(isNum(by[ks[k]]) && by[ks[k]] >= 0)) return 'Budgets must be zero or more.';
     }
     if (src.journey && src.journey.steps) { var se = stepsErr(src.journey.steps); if (se) return se; }
+    if (src.program !== undefined && MC.programs) { var pe = MC.programs.programErr(src.program); if (pe) return pe; }   // lane P: always-on programs
     return null;
   }
 
@@ -428,7 +432,7 @@
       tone: src.tone || 'practical', offer: src.offer || 'none',
       budget: { total: total, byChannel: byChannel },
       alloc: alloc, sendHour: sendHour, channelPaused: paused,
-      journey: { steps: (src.journey && src.journey.steps) ? U().clone(src.journey.steps) : defaultSteps(goal.type, channels) },
+      journey: assign({ steps: (src.journey && src.journey.steps) ? U().clone(src.journey.steps) : defaultSteps(goal.type, channels) }, src.journey && src.journey.exitOnOrder ? { exitOnOrder: true } : {}),
       holdoutPct: restore ? src.holdoutPct : (base ? base.holdoutPct : world.guardrails.holdoutPct),
       createdBy: restore ? src.createdBy : (base ? base.createdBy : (ctx.user ? 'user' : ctx.origin)),
       brief: src.brief !== undefined ? U().clone(src.brief) : (base ? base.brief : null),
@@ -436,6 +440,7 @@
       eventDay: (src.eventDay === undefined || src.eventDay === null) ? null : src.eventDay,
       updatedBy: ctx.origin, updatedTick: ctx.tick
     };
+    if (src.program) c.program = U().clone(src.program);   // lane P
     c.ctl = (restore && src.ctl) ? U().clone(src.ctl) : { alloc: U().clone(alloc), sendHour: U().clone(sendHour), channelPaused: U().clone(paused) };
     return c;
   }
@@ -705,12 +710,15 @@
     describe: function (world, p) { return 'You changed the audience of “' + cname(world, p.id) + '” to ' + sname(world, p.segmentId); }
   });
 
+  /* ---- Journey editor (lane J): one undoable action saves the steps and the journey's exit-on-order setting.
+     Agents may propose it (a journey diff you approve); people already inside keep their step by id. ---- */
   C.define('campaign/setJourney', {
-    by: ['user'],
+    by: ['user', 'agent:*'],
     label: 'Save journey',
     entity: function (p) { return feedEntity('campaign', p.id); },
     validate: function (world, p, ctx) {
       var e = campErr(world, p.id, ctx); if (e) return e;
+      if (p.exitOnOrder !== undefined && typeof p.exitOnOrder !== 'boolean') return 'Exit on order is on or off.';
       return stepsErr(p.steps);
     },
     reduce: function (world, p, ctx) {
@@ -725,16 +733,21 @@
           var s = en.step[i];
           if (s < 0) continue;
           var ni = old[s] ? idx[old[s].id] : undefined;
-          if (ni === undefined) { en.step[i] = -2; en.exited = (en.exited || 0) + 1; }
-          else en.step[i] = ni;
+          if (ni === undefined) {
+            en.step[i] = -2; en.exited = (en.exited || 0) + 1;
+            if (en.stat) { en.stat._removed = (en.stat._removed || 0) + 1; }   // counted in "why people left"
+          } else en.step[i] = ni;
         }
         U().bump(world, 'enroll');
       }
-      putCampaign(world, stamp(c, ctx, { journey: { steps: steps } }));
+      var j = U().clone(c.journey || {});
+      j.steps = steps;
+      if (p.exitOnOrder !== undefined) { if (p.exitOnOrder) j.exitOnOrder = true; else delete j.exitOnOrder; }
+      putCampaign(world, stamp(c, ctx, { journey: j }));
     },
     inverse: function (world, p) {
       var c = camp(world, p.id);
-      return c ? [{ type: 'campaign/setJourney', payload: { id: p.id, steps: U().clone(c.journey.steps) } }] : [];
+      return c ? [{ type: 'campaign/setJourney', payload: { id: p.id, steps: U().clone(c.journey.steps), exitOnOrder: !!c.journey.exitOnOrder } }] : [];
     },
     describe: function (world, p) { return 'You saved the journey for “' + cname(world, p.id) + '”'; }
   });
@@ -964,7 +977,8 @@
       var exitId = (steps.filter(function (s) { return s.type === 'exit'; })[0] || {}).id;
       function through(id, guard) { var g = gone[id]; return g && guard < 12 ? through(g.next || exitId, guard + 1) : id; }
       var kept = steps.filter(function (s) { return !gone[s.id]; });
-      kept.forEach(function (s) {
+      if (MC.journey) kept = kept.map(function (s) { return MC.journey.mapRefs(s, function (t) { return through(t, 0); }); });   // every kind of link, incl. splits and branches
+      else kept.forEach(function (s) {
         ['next', 'yes', 'no'].forEach(function (k) { if (s[k] !== undefined) s[k] = through(s[k], 0); });
       });
       if (stepsErr(kept)) kept = defaultSteps(c.goal.type, channels);
@@ -984,7 +998,7 @@
       variantsOf(world, c.id, ch).forEach(function (v) { delete vb[v.id]; });
       world.variants = assign({}, world.variants, { byId: vb });
       var patch = { channels: channels, budget: { total: tot, byChannel: by }, alloc: omit(c.alloc), sendHour: omit(c.sendHour), channelPaused: omit(c.channelPaused),
-        journey: { steps: kept } };
+        journey: assign({}, c.journey, { steps: kept }) };
       if (c.ctl) patch.ctl = assign({}, c.ctl, { alloc: omit(c.ctl.alloc), sendHour: omit(c.ctl.sendHour), channelPaused: omit(c.ctl.channelPaused) });
       putCampaign(world, stamp(c, ctx, patch));
     },
@@ -2382,6 +2396,7 @@
     'campaign/setChannelPaused': ['hold', 'puts the channel back as it was'],
     'campaign/dropChannel': ['setting', 'brings the channel and its budget back'],
     'campaign/applyPlan': ['setting', 'restores the previous plan'],
+    'campaign/setProgram': ['setting', 'restores the previous program settings'],
     'variant/create': ['reach', 'removes the new variant'],
     'variant/update': ['setting', 'restores the previous wording'],
     'variant/setStatus': ['reach', 'restores the previous status'],
@@ -2690,6 +2705,69 @@
     },
     describe: function (world, p) {
       return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+    }
+  });
+
+  /* ================= always-on programs (Phase 3, lane P) =================
+     A program is a campaign with `program` (js/core/programs.js). It is created with campaign/create (campaign.program) and edited here, in one
+     undoable action: what starts it, who may enter, re-entry, priority, the exit rule, the daily cap, the holdout, and "start now" for a draft.
+     campaign/setProgram {id, patch: {trigger?, reentry?, priority?, onConflict?, exit?, segmentId?, holdoutPct?, capPerDay?, startNow?}}
+     On a live program a change applies to people who qualify after it is saved; people already in the journey carry on. */
+  C.define('campaign/setProgram', {
+    by: ['user'],
+    label: 'Edit program',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var e = campErr(world, p.id, ctx); if (e) return e;
+      var c = camp(world, p.id), pt = p.patch;
+      if (!c.program) return 'This campaign is not an always-on program.';
+      if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
+      var ks = sortedKeys(pt), allowed = ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'segmentId', 'holdoutPct', 'capPerDay', 'startNow'];
+      for (var i = 0; i < ks.length; i++) if (allowed.indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      var merged = assign({}, MC.programs.norm(c.program));
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) merged[k] = pt[k]; });
+      e = MC.programs.programErr(merged); if (e) return e;
+      if (pt.segmentId !== undefined && !segment(world, pt.segmentId)) return 'Pick an audience segment that exists.';
+      if (pt.holdoutPct !== undefined && !(isInt(pt.holdoutPct) && pt.holdoutPct >= 0 && pt.holdoutPct <= 50)) return 'The holdout is 0 to 50 percent.';
+      if (pt.capPerDay !== undefined && pt.capPerDay !== null) { e = rng('Daily cap', pt.capPerDay, 0, 10, true); if (e) return e; }
+      if (pt.startNow !== undefined && (pt.startNow !== true || (c.status !== 'draft' && c.status !== 'scheduled'))) return 'Only a draft or scheduled program can be moved to start now.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var c = camp(world, p.id), pt = p.patch, prog = assign({}, MC.programs.norm(c.program)), patch = {};
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) prog[k] = U().clone(pt[k]); });
+      patch.program = MC.programs.norm(prog);
+      if (c.program && c.program.template) patch.program.template = c.program.template;
+      if (pt.segmentId !== undefined) patch.segmentId = pt.segmentId;
+      if (pt.holdoutPct !== undefined) patch.holdoutPct = pt.holdoutPct;
+      if (pt.startNow) { var dur = c.endTick - c.startTick; patch.startTick = ctx.tick + 1; patch.endTick = ctx.tick + 1 + dur; }
+      var nc = stamp(c, ctx, patch);
+      if (pt.capPerDay !== undefined) { if (pt.capPerDay === null) delete nc.cap; else nc.cap = { perDay: pt.capPerDay }; }
+      putCampaign(world, nc);
+    },
+    inverse: function (world, p) {
+      var c = camp(world, p.id), pt = p.patch;
+      if (!c || !isObj(pt)) return [];
+      var prior = {}, prog = MC.programs.norm(c.program);
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) prior[k] = U().clone(prog[k]); });
+      if (pt.segmentId !== undefined && c.segmentId) prior.segmentId = c.segmentId;
+      if (pt.holdoutPct !== undefined) prior.holdoutPct = c.holdoutPct;
+      if (pt.capPerDay !== undefined) prior.capPerDay = c.cap && isNum(c.cap.perDay) ? c.cap.perDay : null;
+      var out = [{ type: 'campaign/setProgram', payload: { id: p.id, patch: prior } }];
+      if (pt.startNow) out.push({ type: 'campaign/update', payload: { id: p.id, patch: { startTick: c.startTick, endTick: c.endTick } } });
+      return Object.keys(prior).length ? out : out.slice(1);
+    },
+    describe: function (world, p) {
+      var pt = p.patch || {}, bits = [];
+      if (pt.trigger) bits.push('what starts it');
+      if (pt.reentry) bits.push('re-entry');
+      if (pt.priority !== undefined || pt.onConflict) bits.push('priority');
+      if (pt.exit) bits.push('when people leave');
+      if (pt.segmentId) bits.push('who can enter');
+      if (pt.holdoutPct !== undefined) bits.push('the holdout');
+      if (pt.capPerDay !== undefined) bits.push('the daily cap');
+      if (pt.startNow) bits.push('the start time');
+      return 'You changed ' + (bits.join(', ') || 'the settings') + ' of the program “' + cname(world, p.id) + '”';
     }
   });
 

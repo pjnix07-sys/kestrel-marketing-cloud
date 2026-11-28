@@ -486,7 +486,7 @@
     return { tick: t, day: today, lookaheadDays: look, events: events };
   }
 
-  function decide(obs, ctx) {
+  function decideEvents(obs, ctx) {
     var world = ctx.world, p = ctx.params, t = ctx.tick, trace = [], proposals = [];
     trace.push({ step: 'observe', text: obs.events.length
       ? 'Looked ' + obs.lookaheadDays + ' days ahead: ' + listJoin(obs.events.map(function (e) { return e.label; })) + '.'
@@ -537,6 +537,45 @@
     });
     trace.push({ step: 'decide', text: 'Drafted a ' + e.label + ' campaign for review.' });
     return { proposals: proposals, insights: [], trace: trace };
+  }
+
+  /* ---------------- lifecycle gaps (Phase 3, lane P) ----------------
+     The biggest customer moment with no always-on program becomes one draft program to approve. It arrives as a draft: nothing
+     sends until you finish the checklist and turn it on. One at a time, and never twice for the same moment while one is waiting. */
+  function lifecycleProposal(world, ctx) {
+    var PRG = MC.programs;
+    if (!PRG) return null;
+    var cov = PRG.coverage(world), best = null;
+    cov.moments.forEach(function (m) {
+      if (m.state !== 'gap' || m.pending || m.size.n < 150) return;
+      if (!best || m.size.n > best.size.n) best = m;
+    });
+    if (!best) return null;
+    var pl = PRG.draft(world, best.template);
+    if (!pl) return null;
+    var c = pl.campaign, pr = PRG.describe(c.program), tpl = PRG.template(best.template);
+    return {
+      kind: 'campaign-draft', risk: 'low', horizon: 0,
+      target: { kind: 'moment', id: best.id },
+      title: 'Draft: ' + c.name + ' (always-on)',
+      rationale: PRG.gapText(best).replace(/ Draft one\?$/, '') + ' ' + tpl.blurb + ' It arrives as a draft; nothing sends until you finish the checklist and turn it on.',
+      evidence: [{ label: 'People it would reach', value: best.size.text }, { label: 'Starts when', value: pr.trigger }, { label: 'Messages', value: c.channels.map(chName).join(' and ') }],
+      impact: null,
+      actions: [{ type: 'campaign/create', payload: pl }],
+      diff: [
+        { label: 'Program', before: '—', after: c.name + ' (draft)' },
+        { label: 'Starts when', before: '—', after: pr.trigger },
+        { label: 'Re-entry', before: '—', after: pr.reentry },
+        { label: 'Leaves', before: '—', after: pr.exit }
+      ]
+    };
+  }
+  function decide(obs, ctx) {
+    var res = decideEvents(obs, ctx), extra = null;
+    try { extra = lifecycleProposal(ctx.world, ctx); } catch (e) { extra = null; }
+    if (!extra) return res;
+    var tr = (res.trace || []).concat([{ step: 'decide', text: 'Found a customer moment with no always-on program and drafted one for review.' }]);
+    return { proposals: (res.proposals || []).concat([extra]), insights: res.insights || [], trace: tr };
   }
 
   // preview(input = {brief, regen, draftId?}, ctx) -> {proposals:[], trace, plan}

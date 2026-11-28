@@ -1005,7 +1005,50 @@
           row.yesPct = y + n > 0 ? y / (y + n) : null;
           row.noPct = y + n > 0 ? n / (y + n) : null;
         }
+        // Lane J: per-step stats (entered, converted, dropped, time in step, why people left, who was skipped or held) from the enrolment record.
+        var js = en && en.stat && en.stat[st.id];
+        if (js) {
+          row.entered = js.entered; row.converted = js.converted; row.dropped = js.dropped;
+          row.medianH = MC.sim && MC.sim.journeyHistMedian ? MC.sim.journeyHistMedian(js.hist) : null;
+          row.why = js.why; row.skip = js.skip; row.delay = js.delay;
+          var brTot = 0, bk;
+          for (bk in js.br) if (Object.prototype.hasOwnProperty.call(js.br, bk)) brTot += js.br[bk];
+          if (brTot > 0 && MC.journey) {
+            row.branchPct = {};
+            MC.journey.edges(st).forEach(function (e) {
+              var id = null, m;
+              if ((m = /^sp:(\d+)$/.exec(e.key))) id = st.split[+m[1]].id;
+              else if ((m = /^cs:(\d+)$/.exec(e.key))) id = st.cases[+m[1]].id;
+              else if (e.key === 'else') id = 'else';
+              else if (st.type === 'waitUntil') id = e.key === 'next' ? 'happened' : 'timeout';
+              if (id) row.branchPct[e.key] = (js.br[id] || 0) / brTot;
+            });
+          }
+        } else { row.entered = 0; row.converted = 0; row.dropped = 0; row.medianH = null; row.why = {}; row.skip = {}; row.delay = {}; }
         out[st.id] = row;
+      });
+      return out;
+    });
+  };
+  // The journey as a whole: how many came in, are still in, left (and why), and ordered.
+  SEL.journeySummary = function (w, cid) {
+    var c = camp(w, cid);
+    if (!c) return null;
+    return memo('journeySummary', [w, c, rv(w, 'enroll')], cid, function () {
+      var en = w.enroll && w.enroll[cid], out = { entered: 0, inJourney: 0, left: 0, converted: 0, why: {}, exitOnOrder: !!(c.journey && c.journey.exitOnOrder) };
+      if (!en || !en.step) return out;
+      for (var i = 0; i < en.step.length; i++) {
+        var x = en.step[i];
+        if (x === -1) continue;
+        out.entered++;
+        if (x >= 0) out.inJourney++; else out.left++;
+        if (en.flags && (en.flags[i] & 4)) out.converted++;
+      }
+      var st = en.stat || {};
+      Object.keys(st).sort().forEach(function (id) {
+        if (id === '_removed') { out.why.removed = (out.why.removed || 0) + st[id]; return; }
+        var why = st[id].why || {};
+        Object.keys(why).sort().forEach(function (k) { out.why[k] = (out.why[k] || 0) + why[k]; });
       });
       return out;
     });

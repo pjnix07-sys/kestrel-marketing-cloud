@@ -424,9 +424,9 @@
       </div>
       <p className="cm-card-meta">Always on${MID}no end date${MID}${chList(r.channels)}</p>
       <dl className="cm-program-facts">
-        <div><dt>Trigger</dt><dd>${pr.trigger || DASH}</dd></div>
-        <div><dt>Exit</dt><dd>${pr.exit || DASH}</dd></div>
-        <div><dt>Re-entry</dt><dd>${fin(pr.reentryDays) ? 'After ' + plural(pr.reentryDays, 'day', 'days') : DASH}</dd></div>
+        <div><dt>Trigger</dt><dd>${MC.programs ? MC.programs.describe(pr).trigger : DASH}</dd></div>
+        <div><dt>Exit</dt><dd>${MC.programs ? MC.programs.describe(pr).exit : DASH}</dd></div>
+        <div><dt>Re-entry</dt><dd>${MC.programs ? MC.programs.describe(pr).reentry : DASH}</dd></div>
       </dl>
       ${live ? h`<p className="cm-card-next">${nextSendText(c, tick) || 'No more sends scheduled'}</p>` : null}
       <div className="cm-card-foot">
@@ -1123,21 +1123,117 @@
       </div>`;
     })}</div>`;
   }
+  /* ---- Journey editor (lane J): add, remove and reorder steps, edit each one in place, see what it does for people.
+     Steps and the exit-on-order setting are local drafts until Save, which is one undoable action (campaign/setJourney). ---- */
+  var JW = {
+    goal: 'Reached the goal (they ordered)', finished: 'Finished the journey', dead: 'Reached a step with nowhere to go', removed: 'Their step was removed'
+  };
+  var JSKIP = { paused: 'That channel was paused', holdout: 'In the held-out group (never messaged)', noContent: 'No message was ready', consent: 'No consent, or unsubscribed' };
+  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard' };
+  function JR() { return MC.journey; }
+  function medianText(hrs) {
+    if (!fin(hrs)) return 'Not enough people yet';
+    if (hrs <= 0) return 'Under an hour';
+    if (hrs > 720) return 'More than 30 days';
+    return 'About ' + JR().duration(hrs) + ' or less';
+  }
+  function slugTag(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 24); }
+  function ruleDefault(kind) {
+    if (kind === 'did') return { kind: kind, event: 'order' };
+    if (kind === 'consent' || kind === 'bestChannelIs') return { kind: kind, value: 'email' };
+    if (kind === 'propensityAbove') return { kind: kind, value: 0.5 };
+    if (kind === 'hasTag') return { kind: kind, tag: 'vip' };
+    return { kind: kind };
+  }
+  var OWNED_OPTS = [{ value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }, { value: 'push', label: 'Push' }];
+
+  // Number plus unit (hours or days), reported in hours.
+  function DurationField(p) {
+    var NI = ui('NumberInput'), Sel = ui('Select'), Field = ui('Field'), React = R();
+    var us = React.useState(p.hours % 24 === 0 ? 'days' : 'hours'), unit = us[0], setUnit = us[1];
+    var shown = unit === 'days' ? p.hours / 24 : p.hours;
+    var max = unit === 'days' ? Math.floor(p.max / 24) : p.max, min = unit === 'days' ? 1 : p.min;
+    return h`<${Field} id=${p.id} label=${p.label} hint=${p.hint}>
+      <div className="cm-dur">
+        <${NI} id=${p.id} value=${Math.round(shown * 100) / 100} min=${min} max=${max} step=${1} disabled=${p.disabled}
+          onChange=${function (x) { if (fin(x)) p.onChange(Math.max(p.min, Math.min(p.max, Math.round(x) * (unit === 'days' ? 24 : 1)))); }} />
+        <${Sel} id=${p.id + '-unit'} label=${p.label + ' unit'} value=${unit} disabled=${p.disabled} options=${[{ value: 'hours', label: 'hours' }, { value: 'days', label: 'days' }]}
+          onChange=${function (u) { setUnit(u); if (u === 'days') p.onChange(Math.max(24, Math.round(p.hours / 24) * 24)); }} />
+      </div><//>`;
+  }
+
+  // One yes/no rule: what to check, and its value.
+  function RuleFields(p) {
+    var Sel = ui('Select'), NI = ui('NumberInput'), TI = ui('TextInput'), Field = ui('Field');
+    var r = p.rule || { kind: 'opened' }, id = p.id;
+    var kinds = JR().RULES.map(function (x) { return { value: x.kind, label: x.label }; });
+    if (r.kind === 'bestChannel') kinds.push({ value: 'bestChannel', label: 'Best channel (one path per channel)' });
+    return h`<div className="cm-rule">
+      <${Field} id=${id + '-kind'} label=${p.label || 'Check'}>
+        <${Sel} id=${id + '-kind'} value=${r.kind} options=${kinds} disabled=${p.disabled || r.kind === 'bestChannel'}
+          onChange=${function (k) { p.onChange(ruleDefault(k)); }} /><//>
+      ${r.kind === 'did' ? h`<${Field} id=${id + '-ev'} label="What they did">
+        <${Sel} id=${id + '-ev'} value=${r.event} disabled=${p.disabled} options=${Object.keys(JR().EVENT_DID).map(function (k) { return { value: k, label: JR().EVENT_DID[k][0].toUpperCase() + JR().EVENT_DID[k].slice(1) }; })}
+          onChange=${function (v) { p.onChange({ kind: 'did', event: v }); }} /><//>` : null}
+      ${r.kind === 'consent' || r.kind === 'bestChannelIs' ? h`<${Field} id=${id + '-ch'} label="Channel">
+        <${Sel} id=${id + '-ch'} value=${r.value} disabled=${p.disabled} options=${OWNED_OPTS} onChange=${function (v) { p.onChange({ kind: r.kind, value: v }); }} /><//>` : null}
+      ${r.kind === 'propensityAbove' ? h`<${Field} id=${id + '-pv'} label="Minimum likelihood to buy (%)">
+        <${NI} id=${id + '-pv'} value=${Math.round((r.value || 0) * 100)} min=${1} max=${99} step=${1} disabled=${p.disabled}
+          onChange=${function (x) { if (fin(x)) p.onChange({ kind: 'propensityAbove', value: Math.max(1, Math.min(99, Math.round(x))) / 100 }); }} /><//>` : null}
+      ${r.kind === 'hasTag' ? h`<${Field} id=${id + '-tg'} label="Tag" hint="Tags are added by an Update profile step.">
+        <${TI} id=${id + '-tg'} value=${r.tag || ''} disabled=${p.disabled} onChange=${function (v) { p.onChange({ kind: 'hasTag', tag: slugTag(v) }); }} /><//>` : null}
+    </div>`;
+  }
+
+  function StepFacts(p) {
+    var st = p.stats || EMPTY_OBJ, s = p.step, D = ui('Details') || (MC.ui && MC.ui.Details);
+    function list(map, words) {
+      var ks = Object.keys(map || EMPTY_OBJ).filter(function (k) { return map[k] > 0; }).sort();
+      return ks.length ? h`<ul className="cm-facts">${ks.map(function (k) { return h`<li key=${k}><span className="num">${num(map[k])}</span> ${words[k] || k}</li>`; })}</ul>` : null;
+    }
+    var why = list(st.why, JW), skip = list(st.skip, JSKIP), delay = list(st.delay, JDELAY);
+    var split = null;
+    if (st.branchPct && (s.type === 'split' || s.type === 'branch' || s.type === 'waitUntil')) {
+      split = h`<ul className="cm-facts">${JR().edges(s).filter(function (e) { return fin(st.branchPct[e.key]); }).map(function (e) {
+        return h`<li key=${e.key}><span className="num">${pct(st.branchPct[e.key], 0)}</span> ${e.label}</li>`; })}</ul>`;
+    }
+    return h`<div className="cm-step-facts">
+      <p className="cm-step-live num"><strong>${num(st.inStep || 0)}</strong> in this step${MID}<strong>${num(st.converted || 0)}</strong> ordered here</p>
+      ${D ? h`<${D} id="cmp-step-more" summary="More about this step">
+        <dl className="cm-dl">
+          <dt>Entered</dt><dd className="num">${num(st.entered || 0)}</dd>
+          <dt>Left without ordering</dt><dd className="num">${num(st.dropped || 0)}</dd>
+          ${s.type !== 'entry' && s.type !== 'exit' ? h`<dt>Typical time here</dt><dd>${medianText(st.medianH)}</dd>` : null}
+          ${s.type === 'send' ? h`<dt>Sent today</dt><dd className="num">${num(st.sentToday || 0)}</dd>` : null}
+        </dl>
+        ${split ? h`<p className="cm-label">Where people went</p>${split}` : null}
+        ${why ? h`<p className="cm-label">Why people left from here</p>${why}` : null}
+        ${skip ? h`<p className="cm-label">Skipped this step</p>${skip}` : null}
+        ${delay ? h`<p className="cm-label">Held back, then sent</p>${delay}` : null}
+      <//>` : null}
+    </div>`;
+  }
+
   function Journey(p) {
     var React = R();
-    var c = p.campaign;
+    var c = p.campaign, J = JR();
     var H = MC.hooks || {};
-    var steps = c.journey && c.journey.steps ? c.journey.steps : EMPTY;
-    var draft = H.useDraft ? H.useDraft(steps) : { value: steps, set: function () {}, dirty: false };
+    var steps0 = c.journey && c.journey.steps ? c.journey.steps : EMPTY;
+    var draft = H.useDraft ? H.useDraft(steps0) : { value: steps0, set: function () {}, dirty: false };
+    var exitDraft = H.useDraft ? H.useDraft(!!(c.journey && c.journey.exitOnOrder)) : { value: false, set: function () {}, dirty: false };
     var ss = React.useState(null), selId = ss[0], setSel = ss[1];
     var es = React.useState(null), msg = es[0], setMsg = es[1];
     var statsSel = React.useCallback(function (w) { return call('journeyStats', w, c.id) || EMPTY_OBJ; }, [c.id]);
     var stats = useSel(statsSel) || EMPTY_OBJ;
+    var sumSel = React.useCallback(function (w) { return call('journeySummary', w, c.id) || EMPTY_OBJ; }, [c.id]);
+    var summary = useSel(sumSel) || EMPTY_OBJ;
     var FD = chart('FlowDiagram');
     var readOnly = c.status === 'completed';
+    var live = c.status === 'live' || c.status === 'paused';
+    var list = draft.value || EMPTY;
     var tags = React.useMemo(function () {
       var out = {};
-      (draft.value || EMPTY).forEach(function (s) {
+      list.forEach(function (s) {
         if (s.type !== 'send' || !s.channel) return;
         var hr = c.sendHour && c.sendHour[s.channel], base = c.ctl && c.ctl.sendHour ? c.ctl.sendHour[s.channel] : hr;
         if (hr === 'adaptive') out[s.id] = { agentId: 'sendtime', text: 'Adaptive send time' };
@@ -1145,62 +1241,160 @@
       });
       return out;
     }, [draft.value, c.sendHour, c.ctl]);
-    var sel = (draft.value || EMPTY).filter(function (s) { return s.id === selId; })[0] || null;
-    function patchStep(id, patch) {
-      draft.set(function (list) { return list.map(function (s) { return s.id === id ? Object.assign({}, s, patch) : s; }); });
-    }
-    function save() {
-      var r = dispatch('campaign/setJourney', { id: c.id, steps: draft.value });
-      if (r.ok) { if (draft.commit) draft.commit(); setMsg({ tone: 'good', text: 'Journey saved.' }); }
-      else setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the journey.' });
-    }
+    var sel = list.filter(function (s) { return s.id === selId; })[0] || null;
     var Chip = MC.ui && MC.ui.ConflictChip;
-    var NI = ui('NumberInput'), Field = ui('Field');
+    var NI = ui('NumberInput'), Field = ui('Field'), Sel = ui('Select'), TI = ui('TextInput'), Check = ui('Checkbox');
     var variants = useSel(React.useCallback(function (w) { return w.variants; }, []));
     var Panel = ui('Panel');
-    function inspector() {
-      if (!sel) return h`<p className="cm-muted">Select a step to see its settings.</p>`;
-      var st = stats[sel.id] || {};
-      var rows = [];
-      rows.push(h`<p key="k" className="cm-label">${sel.type === 'send' ? 'Send' : sel.type === 'wait' ? 'Wait' : sel.type === 'decide' ? 'Decision' : sel.type === 'entry' ? 'Entry' : 'Exit'}</p>`);
-      rows.push(h`<h3 key="t" className="cm-h3">${sel.label || sel.id}</h3>`);
-      rows.push(h`<p key="s" className="cm-muted cm-small num">${num(st.inStep || 0)} people on this step${MID}${num(st.sentToday || 0)} sent today</p>`);
-      if (sel.type === 'wait') {
-        rows.push(h`<${Field} key="w" id="cmp-step-wait" label="Wait (hours)" hint="Between 1 hour and 14 days.">
-          <${NI} id="cmp-step-wait" value=${sel.waitH} min=${1} max=${336} step=${1} disabled=${readOnly}
-            onChange=${function (x) { if (fin(x)) patchStep(sel.id, { waitH: Math.max(1, Math.min(336, Math.round(x))) }); }} /><//>`);
-      }
-      if (sel.type === 'send' && sel.channel) {
-        rows.push(h`<${StepSends} key="sends" campaign=${c} step=${sel} blocks=${true} />`);
-        var hr = c.sendHour ? c.sendHour[sel.channel] : undefined;
-        var vs = variants && variants.byId ? Object.keys(variants.byId).map(function (k) { return variants.byId[k]; })
-          .filter(function (v) { return v.campaignId === c.id && v.channel === sel.channel && v.status !== 'retired'; }) : EMPTY;
-        rows.push(h`<dl key="d" className="cm-dl">
-          <dt>Channel</dt><dd>${chLabel(sel.channel)}</dd>
-          ${isOwned(sel.channel) ? h`<dt>Send time</dt><dd>${hourLabel(hr)}${tags[sel.id] ? h` <${AgentNote} text=${tags[sel.id].text} />` : null}</dd>` : null}
-          <dt>Variants</dt><dd>${vs.length ? vs.map(function (v) { return v.name; }).join(', ') : 'None yet'}</dd>
+    var dirty = draft.dirty || exitDraft.dirty;
+    var vs = variants && variants.byId ? Object.keys(variants.byId).map(function (k) { return variants.byId[k]; }).filter(function (v) { return v.campaignId === c.id && v.status !== 'retired'; }) : EMPTY;
+    var check = React.useMemo(function () {
+      return J.validate(list, { channels: c.channels, hasContent: function (ch) { return vs.some(function (v) { return v.channel === ch; }); } });
+    }, [draft.value, c.channels, variants]);
+
+    function setSteps(fn) { draft.set(function (l) { return fn(l); }); }
+    function patchStep(id, patch) { setSteps(function (l) { return l.map(function (s) { return s.id === id ? Object.assign({}, s, patch) : s; }); }); }
+    function mapStep(id, fn) { setSteps(function (l) { return l.map(function (s) { return s.id === id ? fn(s) : s; }); }); }
+    function save() {
+      var r = dispatch('campaign/setJourney', { id: c.id, steps: draft.value, exitOnOrder: !!exitDraft.value });
+      if (r.ok) { if (draft.commit) draft.commit(); if (exitDraft.commit) exitDraft.commit(); setMsg({ tone: 'good', text: 'Journey saved.' }); }
+      else setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the journey.' });
+    }
+    function discard() { if (draft.reset) draft.reset(); if (exitDraft.reset) exitDraft.reset(); setMsg(null); }
+    function addStep(type, fromId, key) {
+      var id = J.nextId(list), ch = (c.channels || []).filter(isOwned)[0] || 'email';
+      var src = fromId ? list.filter(function (s) { return s.id === fromId; })[0] : list.filter(function (s) { return s.type === 'entry'; })[0];
+      var k = key || (src && J.edges(src)[0] ? J.edges(src)[0].key : 'next');
+      setSteps(function (l) { return J.insertOn(l, src ? src.id : fromId, k, J.newStep(type, id, null, { channel: ch })); });
+      setSel(id); setMsg(null);
+    }
+    function removeSel() { if (!sel) return; var id = sel.id; setSteps(function (l) { return J.removeStep(l, id); }); setSel(null); }
+    var stepOpts = [{ value: '', label: 'Leave the journey' }].concat(list.filter(function (s) { return s.type !== 'entry' && (!sel || s.id !== sel.id); })
+      .map(function (s) { return { value: s.id, label: J.title(s) + (s.type === 'exit' ? '' : '') }; }));
+    var addOpts = J.TYPES.map(function (x) { return { value: x.type, label: x.label }; });
+
+    function edgeRows() {
+      return h`<div className="cm-edges"><p className="cm-label">Where people go next</p>${J.edges(sel).map(function (e) {
+        return h`<div key=${e.key} className="cm-edge">
+          <${Field} id=${'cmp-edge-' + e.key} label=${e.label || 'Next'}>
+            <${Sel} id=${'cmp-edge-' + e.key} value=${e.to || ''} options=${stepOpts} disabled=${readOnly}
+              onChange=${function (v) { mapStep(sel.id, function (s) { return J.setEdge(s, e.key, v); }); }} /><//>
+          ${readOnly ? null : h`<${Sel} id=${'cmp-edge-add-' + e.key} size="sm" label=${'Add a step after ' + (e.label || 'this step')} value="" placeholder="Add a step here…" allowEmpty=${true}
+            options=${addOpts.filter(function (o) { return o.value !== 'exit'; })} onChange=${function (v) { if (v) addStep(v, sel.id, e.key); }} />`}
+        </div>`;
+      })}</div>`;
+    }
+
+    function typeFields() {
+      var s = sel, out = [];
+      if (s.type === 'send') {
+        out.push(h`<${Field} key="ch" id="cmp-step-ch" label="Channel">
+          <${Sel} id="cmp-step-ch" value=${s.channel} options=${OWNED_OPTS} disabled=${readOnly} onChange=${function (v) { patchStep(s.id, { channel: v }); }} /><//>`);
+        out.push(h`<${StepSends} key="sends" campaign=${c} step=${s} />`);
+        var hr = c.sendHour ? c.sendHour[s.channel] : undefined;
+        out.push(h`<dl key="d" className="cm-dl">
+          ${isOwned(s.channel) ? h`<dt>Send time</dt><dd>${hourLabel(hr)}${tags[s.id] ? h` <${AgentNote} text=${tags[s.id].text} />` : null}</dd>` : null}
+          <dt>Variants</dt><dd>${vs.filter(function (v) { return v.channel === s.channel; }).length ? vs.filter(function (v) { return v.channel === s.channel; }).map(function (v) { return v.name; }).join(', ') : 'None yet'}</dd>
         </dl>`);
+      } else if (s.type === 'wait') {
+        out.push(h`<${DurationField} key=${'w' + s.id} id="cmp-step-wait" label="Wait" hint="Between 1 hour and 30 days." hours=${s.waitH} min=${1} max=${720} disabled=${readOnly}
+          onChange=${function (x) { patchStep(s.id, { waitH: x }); }} />`);
+      } else if (s.type === 'waitUntil') {
+        var u = s.until || { kind: 'event', event: 'order' }, uv = u.kind === 'hour' ? 'hour' : 'event:' + u.event;
+        out.push(h`<${Field} key="u" id="cmp-step-until" label="Wait until">
+          <${Sel} id="cmp-step-until" value=${uv} disabled=${readOnly} options=${[{ value: 'event:order', label: 'They place an order' }, { value: 'event:open', label: 'They open a message' }, { value: 'event:click', label: 'They click a message' }, { value: 'hour', label: 'A time of day' }]}
+            onChange=${function (v) { patchStep(s.id, { until: v === 'hour' ? { kind: 'hour', hour: 9 } : { kind: 'event', event: v.slice(6) } }); }} /><//>`);
+        if (u.kind === 'hour') out.push(h`<${Field} key="hr" id="cmp-step-hour" label="Time of day" hint="Uses the workspace clock.">
+          <${Sel} id="cmp-step-hour" value=${String(u.hour)} disabled=${readOnly} options=${Array.from({ length: 24 }, function (_, i) { return { value: String(i), label: J.hourWord(i) }; })}
+            onChange=${function (v) { patchStep(s.id, { until: { kind: 'hour', hour: +v } }); }} /><//>`);
+        out.push(h`<${DurationField} key=${'m' + s.id} id="cmp-step-max" label="Longest wait" hint=${u.kind === 'hour' ? 'Ends at the time of day, or here, whichever is first.' : 'If it hasn’t happened by then, people take the “Timed out” path.'} hours=${s.maxH} min=${1} max=${720} disabled=${readOnly}
+          onChange=${function (x) { patchStep(s.id, { maxH: x }); }} />`);
+      } else if (s.type === 'decide') {
+        out.push(h`<${RuleFields} key="rule" id="cmp-step-rule" rule=${s.rule} disabled=${readOnly} onChange=${function (r) { patchStep(s.id, { rule: r }); }} />`);
+        if (fin(stats[s.id] && stats[s.id].yesPct)) out.push(h`<p key="yn" className="cm-muted cm-small num">Yes ${pct(stats[s.id].yesPct, 0)} ${MID} No ${pct(stats[s.id].noPct, 0)}</p>`);
+      } else if (s.type === 'branch') {
+        (s.cases || []).forEach(function (cs, i) {
+          out.push(h`<fieldset key=${cs.id} className="cm-case"><legend>Rule ${i + 1}</legend>
+            <${Field} id=${'cmp-case-l-' + cs.id} label="Name"><${TI} id=${'cmp-case-l-' + cs.id} value=${cs.label || ''} disabled=${readOnly}
+              onChange=${function (v) { mapStep(s.id, function (x) { var n = J.clone(x); n.cases[i].label = v; return n; }); }} /><//>
+            <${RuleFields} id=${'cmp-case-r-' + cs.id} label="If they" rule=${cs.rule} disabled=${readOnly}
+              onChange=${function (r) { mapStep(s.id, function (x) { var n = J.clone(x); n.cases[i].rule = r; return n; }); }} />
+            ${readOnly || (s.cases || []).length < 2 ? null : h`<${Btn} kind="ghost" size="sm" id=${'cmp-case-rm-' + cs.id} onClick=${function () { mapStep(s.id, function (x) { var n = J.clone(x); n.cases.splice(i, 1); return n; }); }}>Remove this rule<//>`}
+          </fieldset>`);
+        });
+        if (!readOnly && (s.cases || []).length < 6) out.push(h`<${Btn} key="addc" kind="secondary" size="sm" id="cmp-case-add" onClick=${function () {
+          mapStep(s.id, function (x) { var n = J.clone(x), k = 1; while (n.cases.some(function (q) { return q.id === 'c' + k; })) k++; n.cases.push({ id: 'c' + k, label: 'Rule ' + (n.cases.length + 1), rule: { kind: 'clicked' }, next: x.else }); return n; });
+        }}>Add a rule<//>`);
+        out.push(h`<p key="note" className="cm-muted cm-small">The first rule that fits decides the path.</p>`);
+      } else if (s.type === 'split') {
+        var tot = (s.split || []).reduce(function (a, b) { return a + (b.pct || 0); }, 0);
+        (s.split || []).forEach(function (b, i) {
+          out.push(h`<fieldset key=${b.id} className="cm-case"><legend>Path ${i + 1}</legend>
+            <${Field} id=${'cmp-sp-l-' + b.id} label="Name"><${TI} id=${'cmp-sp-l-' + b.id} value=${b.label || ''} disabled=${readOnly}
+              onChange=${function (v) { mapStep(s.id, function (x) { var n = J.clone(x); n.split[i].label = v; return n; }); }} /><//>
+            <${Field} id=${'cmp-sp-p-' + b.id} label="Share of people (%)"><${NI} id=${'cmp-sp-p-' + b.id} value=${b.pct} min=${1} max=${99} step=${1} disabled=${readOnly}
+              onChange=${function (v) { if (fin(v)) mapStep(s.id, function (x) { var n = J.clone(x); n.split[i].pct = Math.max(1, Math.min(99, Math.round(v))); return n; }); }} /><//>
+            ${readOnly || (s.split || []).length < 3 ? null : h`<${Btn} kind="ghost" size="sm" id=${'cmp-sp-rm-' + b.id} onClick=${function () { mapStep(s.id, function (x) { var n = J.clone(x); n.split.splice(i, 1); return n; }); }}>Remove this path<//>`}
+          </fieldset>`);
+        });
+        out.push(h`<p key="tot" className=${cx('cm-small num', tot === 100 ? 'cm-muted' : 'cm-warn-text')}>Total ${tot}%${tot === 100 ? '' : ' (must be 100%)'}</p>`);
+        if (!readOnly) out.push(h`<div key="spb" className="cm-row">
+          ${(s.split || []).length < 5 ? h`<${Btn} kind="secondary" size="sm" id="cmp-sp-add" onClick=${function () {
+            mapStep(s.id, function (x) { var n = J.clone(x), k = 1; while (n.split.some(function (q) { return q.id === 'p' + k; })) k++; n.split.push({ id: 'p' + k, label: 'Path ' + (n.split.length + 1), pct: 1, next: n.split[0].next }); return n; });
+          }}>Add a path<//>` : null}
+          <${Btn} kind="ghost" size="sm" id="cmp-sp-even" onClick=${function () {
+            mapStep(s.id, function (x) { var n = J.clone(x), q = Math.floor(100 / n.split.length); n.split.forEach(function (b, i) { b.pct = i === 0 ? 100 - q * (n.split.length - 1) : q; }); return n; });
+          }}>Make them even<//></div>`);
+        out.push(h`<p key="note" className="cm-muted cm-small">Each person always lands on the same path. Nothing is random per run.</p>`);
+      } else if (s.type === 'update') {
+        out.push(h`<${Field} key="op" id="cmp-step-op" label="What to do">
+          <${Sel} id="cmp-step-op" value=${s.op} disabled=${readOnly} options=${[{ value: 'tag', label: 'Add a tag' }, { value: 'untag', label: 'Remove a tag' }]} onChange=${function (v) { patchStep(s.id, { op: v }); }} /><//>`);
+        out.push(h`<${Field} key="tag" id="cmp-step-tag" label="Tag" hint="Lowercase letters, numbers and dashes. Later steps can check it.">
+          <${TI} id="cmp-step-tag" value=${s.tag || ''} disabled=${readOnly} onChange=${function (v) { patchStep(s.id, { tag: slugTag(v) }); }} /><//>`);
       }
-      if (sel.type === 'decide' && sel.rule) {
-        var RL = { opened: 'Opened the last message', clicked: 'Clicked the last message', purchased: 'Purchased since entering', consent: 'Has consent', propensityAbove: 'Likely to buy', bestChannel: 'Best channel' };
-        rows.push(h`<dl key="r" className="cm-dl"><dt>Rule</dt><dd>${RL[sel.rule.kind] || sel.rule.kind}</dd>
-          ${fin(st.yesPct) ? h`<dt>Yes / no</dt><dd className="num">${pct(st.yesPct, 0)} / ${pct(st.noPct, 0)}</dd>` : null}</dl>`);
-        if (sel.rule.kind === 'propensityAbove') {
-          rows.push(h`<${Field} key="pv" id="cmp-step-prop" label="Minimum likelihood to buy (%)">
-            <${NI} id="cmp-step-prop" value=${Math.round((sel.rule.value || 0) * 100)} min=${1} max=${99} step=${1} disabled=${readOnly}
-              onChange=${function (x) { if (fin(x)) patchStep(sel.id, { rule: Object.assign({}, sel.rule, { value: Math.max(1, Math.min(99, x)) / 100 }) }); }} /><//>`);
-        }
+      return out;
+    }
+
+    function inspector() {
+      if (!sel) return h`<p className="cm-muted">Select a step to see and change its settings.</p>`;
+      var st = stats[sel.id] || {}, rows = [];
+      rows.push(h`<p key="k" className="cm-label">${J.kicker(sel)}</p>`);
+      rows.push(h`<h3 key="t" className="cm-h3">${J.title(sel)}</h3>`);
+      rows.push(h`<${StepFacts} key="facts" step=${sel} stats=${st} />`);
+      if (sel.type !== 'entry') rows.push(h`<${Field} key="lb" id="cmp-step-label" label="Name"><${TI} id="cmp-step-label" value=${sel.label || ''} disabled=${readOnly} onChange=${function (v) { patchStep(sel.id, { label: v }); }} /><//>`);
+      rows = rows.concat(typeFields());
+      if (sel.type !== 'exit') rows.push(h`<div key="edges">${edgeRows()}</div>`);
+      if (!readOnly && sel.type !== 'entry') {
+        rows.push(h`<div key="mv" className="cm-row cm-step-actions">
+          <${Btn} kind="ghost" size="sm" id="cmp-step-up" disabled=${!J.canMoveEarlier(list, sel.id)} onClick=${function () { setSteps(function (l) { return J.moveEarlier(l, sel.id); }); }}>Move earlier<//>
+          <${Btn} kind="ghost" size="sm" id="cmp-step-down" disabled=${!J.canMoveLater(list, sel.id)} onClick=${function () { setSteps(function (l) { return J.moveLater(l, sel.id); }); }}>Move later<//>
+          <${Btn} kind="ghost" size="sm" id="cmp-step-remove" onClick=${removeSel}>Remove step<//>
+        </div>`);
       }
       return rows;
     }
+
+    var subLine = readOnly ? 'This campaign has ended, so its journey is read-only.'
+      : (live ? 'People already inside carry on. A change applies to people when they reach that step after you save. Anyone on a step you remove leaves the journey.' : 'Select a step to change it, or add one.');
     return h`<div className="cm-journey">
-      <${Panel} id="cmp-journey" title="Journey" sub=${c.status === 'live' || c.status === 'paused' ? 'Changes apply to people entering a step after you save.' : 'Select a step to adjust it.'}
+      <${Panel} id="cmp-journey" title="Journey" sub=${subLine}
         actions=${readOnly ? null : h`<div className="cm-row">
-          <${Btn} kind="primary" id="cmp-journey-save" disabled=${!draft.dirty} onClick=${save}>Save journey<//>
-          <${Btn} kind="ghost" id="cmp-journey-discard" disabled=${!draft.dirty} onClick=${function () { if (draft.reset) draft.reset(); setMsg(null); }}>Discard<//>
+          <${Btn} kind="primary" id="cmp-journey-save" disabled=${!dirty || check.errors.length > 0} onClick=${save}>Save journey<//>
+          <${Btn} kind="ghost" id="cmp-journey-discard" disabled=${!dirty} onClick=${discard}>Discard<//>
         </div>`}>
         ${draft.conflict && Chip ? h`<${Chip} agentId=${agentIdOf(c.updatedBy) || 'user'} onTheirs=${draft.takeTheirs} onMine=${draft.keepMine} />` : null}
         ${msg ? h`<${Msg} text=${msg.text} tone=${msg.tone} />` : null}
+        ${summary.entered > 0 ? h`<p className="cm-journey-sum num" id="cmp-journey-sum"><strong>${num(summary.entered)}</strong> people have entered${MID}<strong>${num(summary.inJourney)}</strong> still inside${MID}<strong>${num(summary.converted)}</strong> ordered</p>` : null}
+        ${readOnly ? null : h`<div className="cm-journey-tools">
+          <${Sel} id="cmp-journey-add" size="sm" label="Add a step" value="" placeholder="Add a step…" allowEmpty=${true} options=${addOpts}
+            onChange=${function (v) { if (v) addStep(v, sel ? sel.id : null, null); }} />
+          <${Check} id="cmp-journey-exit-on-order" label="People leave the journey when they order" checked=${!!exitDraft.value}
+            onChange=${function (v) { exitDraft.set(!!v); }} />
+        </div>`}
+        ${check.errors.length || check.warnings.length ? h`<ul className="cm-checks" id="cmp-journey-checks" aria-label="Journey checks">
+          ${check.errors.map(function (x, i) { return h`<li key=${'e' + i} className="is-crit"><span className="cm-label">Fix before saving</span> ${x.text}</li>`; })}
+          ${check.warnings.map(function (x, i) { return h`<li key=${'w' + i} className="is-warn"><span className="cm-label">Worth a look</span> ${x.text}${x.id ? h` <button type="button" className="cm-link" onClick=${function () { setSel(x.id); }}>Show</button>` : null}</li>`; })}
+        </ul>` : null}
         <div className="cm-journey-grid">
           <div className="cm-journey-flow">
             ${FD ? h`<${FD} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
@@ -1208,9 +1402,13 @@
           </div>
           <div className="cm-inspector" aria-live="off">${inspector()}</div>
         </div>
+        ${summary.entered > 0 ? h`<${MC.ui.Details} id="cmp-journey-why" summary="Why people left this journey">
+          ${Object.keys(summary.why || EMPTY_OBJ).length ? h`<ul className="cm-facts">${Object.keys(summary.why).sort().map(function (k) { return h`<li key=${k}><span className="num">${num(summary.why[k])}</span> ${JW[k] || k}</li>`; })}</ul>`
+            : h`<p className="cm-muted cm-small">Nobody has left yet.</p>`}
+        <//>` : null}
         <section className="cm-sends-all" aria-label="What each send step delivers">
           <h3 className="cm-h3">What each step sends</h3>
-          <ul className="cm-sends-list">${(draft.value || EMPTY).filter(function (s) { return s.type === 'send' && s.channel && c.channels.indexOf(s.channel) >= 0; }).map(function (s) {
+          <ul className="cm-sends-list">${list.filter(function (s) { return s.type === 'send' && s.channel && c.channels.indexOf(s.channel) >= 0; }).map(function (s) {
             return h`<li key=${s.id}><button type="button" className="cm-sends-step" onClick=${function () { setSel(s.id); }}>${s.label || chLabel(s.channel)}</button><${StepSends} campaign=${c} step=${s} /></li>`;
           })}</ul>
         </section>
@@ -2057,8 +2255,29 @@
   /* ================================================================
      View
      ================================================================ */
-  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }];
+  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }];
   var lastIndexMode = 'board';
+
+  /* The Always-on tab (js/views/programs.js, css/views/programs.css) loads the first time it opens. */
+  var programsLoad = null;
+  function loadPrograms() {
+    if (MC.views.programs) return Promise.resolve();
+    if (programsLoad) return programsLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    programsLoad = Promise.all([
+      new Promise(function (ok, bad) { var sc = document.createElement('script'); sc.src = 'js/views/programs.js' + q; sc.onload = ok; sc.onerror = function () { programsLoad = null; bad(new Error('Could not load Always-on')); }; document.body.appendChild(sc); }),
+      new Promise(function (ok) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/programs.css' + q; l.onload = ok; l.onerror = ok; document.head.appendChild(l); })
+    ]);
+    return programsLoad;
+  }
+  function AlwaysOnTab() {
+    var st = R().useState(!!MC.views.programs), ready = st[0], setReady = st[1], er = R().useState(null);
+    R().useEffect(function () { if (!ready) loadPrograms().then(function () { setReady(true); }, function (e) { er[1](String(e.message || e)); }); }, [ready]);
+    if (er[0]) return h`<p className="cm-muted" role="alert">${er[0]}</p>`;
+    if (!ready) return h`<p className="cm-muted">Loading always-on programs${ELL}</p>`;
+    var V = MC.views.programs;
+    return h`<${V} />`;
+  }
 
   function Index(p) {
     var mode = p.mode;
@@ -2078,7 +2297,7 @@
       : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
         + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
         + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
-    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : h`<${Board} />`;
+    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">
         <div className="cm-head-titles">
@@ -2114,7 +2333,7 @@
     } else if (mode === 'detail' && focus.id) body = h`<${Detail} focus=${focus} backMode=${lastIndexMode} />`;
     else if (mode === 'planner') body = h`<${PlannerView} key=${'planner-' + (focus.id || 'new')} focus=${focus} />`;
     else {
-      var m = mode === 'list' || mode === 'calendar' ? mode : 'board';
+      var m = mode === 'list' || mode === 'calendar' || mode === 'always' ? mode : 'board';
       lastIndexMode = m;
       body = h`<${Index} mode=${m} />`;
     }

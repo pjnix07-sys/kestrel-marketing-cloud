@@ -37,7 +37,8 @@ function must(name, r) { check(name, r && r.ok, r && r.error); return r; }
   check('four headline angles', ['trail-season', 'warmth', 'gifting', 'urgency'].every(a => angles.has(a)), [...angles].join());
   check('blocks approved with history', blocks.every(b => b.review === 'approved' && b.ver === 1 && b.history.length === 1 && b.history[0].tags));
   const vs = Object.values(w.variants.byId);
-  check('every seeded variant linked to a message', vs.every(v => v.messageId && K.message(w, v.messageId) && v.channel && v.renderedVer === 1 && v.blocks.length >= 5));
+  // the two always-on programs (c-wel, c-pop) are drafted with plain copy like any planner draft; the six campaigns' copy is built from blocks
+  check('every seeded variant linked to a message', vs.filter(v => !/^c-(wel|pop)$/.test(v.campaignId)).every(v => v.messageId && K.message(w, v.messageId) && v.channel && v.renderedVer === 1 && v.blocks.length >= 5));
   check('variant ids and allocations survive migration', !!w.variants.byId['v-wll-email-a'] && Math.abs(Object.values(w.campaigns.byId['c-wll'].alloc.email).reduce((a, b) => a + b, 0) - 1) < 1e-9);
 
   /* ---- reuse ---- */
@@ -217,7 +218,7 @@ function must(name, r) { check(name, r && r.ok, r && r.error); return r; }
 
   /* ---- existing machinery still sees linked variants ---- */
   const lib = S.variantLibrary(r1.x);
-  check('variantLibrary still lists variants', lib.length === 6 && lib[0].variants.length > 0);
+  check('variantLibrary still lists variants', lib.length === 8 && lib[0].variants.length > 0);
   const stats = S.variantStats(r1.x, 'c-wll', 'email');
   check('variantStats still works for linked variants', !!stats && JSON.stringify(stats).length > 10);
 
@@ -277,7 +278,8 @@ async function intelligence() {
   check('fatigue: response drops when the same people see it again, with an interval', f.enough && f.drop.value < -0.1 && f.drop.hi < 0 && f.drop.lo < f.drop.value && f.tired, JSON.stringify(f.drop));
   check('fatigue: who has seen it how often', f.exposures && f.exposures.people > 100 && f.exposures.distribution.length === 5 && f.exposures.repeatShare > 0.3 && f.exposures.repeatShare <= 1, JSON.stringify(f.exposures));
   check('fatigue: tired since is a day or null', f.tiredSince === null || (Number.isFinite(f.tiredSince.day) && f.tiredSince.tick === f.tiredSince.day * 24));
-  const fresh = S.blockFatigue(w, 'b-bd-trail-1'), ghost = S.blockFatigue(w, 'b-nope');
+  // the seeded programs change who is fatigued, so a different body is the fresh one now
+  const fresh = S.blockFatigue(w, 'b-bd-trail-2'), ghost = S.blockFatigue(w, 'b-nope');
   check('fatigue: a block that is not tired says so honestly', !fresh.tired && (fresh.enough ? fresh.drop.hi >= 0 || fresh.drop.value > -0.1 : !!fresh.reason), JSON.stringify(fresh.drop) + fresh.reason);
   check('fatigue: unknown block', ghost.found === false && !ghost.tired && !!ghost.reason);
   const tiredIds = K.blocks(w).filter(b => S.blockFatigue(w, b.id).tired).map(b => b.id);
@@ -360,6 +362,8 @@ async function agents() {
 
   /* run them again to get fresh pending proposals, then approve and look at what lands */
   w = runNow(MC, 'copy'); w = runNow(MC, 'guard'); w = runNow(MC, 'optimizer');
+  // The seeded programs change who is fatigued, so the day a fresh block test is due moved: give the Optimizer up to a week to find one.
+  for (let k = 0; k < 7 && !props(w, p => p.agentId === 'optimizer' && p.kind === 'block-test' && p.status === 'pending').length; k++) { w = adv(MC, 24); w = runNow(MC, 'optimizer'); w = runNow(MC, 'copy'); w = runNow(MC, 'guard'); }
   const newest = (agent, kind) => props(w, p => p.agentId === agent && p.kind === kind && p.status === 'pending')[0];
   const gRet = newest('guard', 'retire-block'), oTest = newest('optimizer', 'block-test'), cMsg = newest('copy', 'new-variant'), cLib = newest('copy', 'new-blocks');
   check('fresh pending proposals from each content behaviour', !!gRet && !!oTest && !!(cMsg || cLib), [gRet, oTest, cMsg, cLib].map(p => p && p.id).join());

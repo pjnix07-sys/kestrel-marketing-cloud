@@ -510,7 +510,7 @@
     var c = camp(world, cid);
     if (!c) return 0;
     if (tick === undefined || tick === null) tick = world.meta.tick;
-    var count = enrollNew(world, c, tick);
+    var count = (MC.programs && MC.programs.isEvent(c)) ? programStart(world, c, tick) : enrollNew(world, c, tick);   // lane P
     buildOrder(world, cid);
     U().bump(world, 'enroll');
     return count;
@@ -606,6 +606,7 @@
   function bookOrder(world, i, rev, d) {
     var P = world.profiles, prev = P.lastOrder[i];
     var react = (prev === NEVER() || prev <= d - CONST.reactDays) ? 1 : 0;
+    var prevOrders = P.orders[i], prevSpend = P.spend[i];   // lane P: always-on programs read these
     P.lastOrder[i] = d;
     if (P.orders[i] < 65535) P.orders[i] += 1;
     P.spend[i] += rev;
@@ -617,12 +618,132 @@
       if (!E || E.step[i] === -1) continue;
       E.flags[i] |= 4;
       var cc = world.campaigns.byId[ord[k]];
+      journeyOrdered(world, E, cc, i);   // lane J: step stats and exit-on-order
       if (E.all && cc && (cc.status === 'live' || cc.status === 'paused')) E.all[i] += rev;   // everything this person spent while the campaign ran
     }
+    if (MC.programs) MC.programs.afterOrder(world, i, prevOrders, prevSpend, world.meta.tick);   // lane P
     return react;
   }
 
   function add(list, k, v) { for (var j = 0; j < list.length; j++) list[j][k] += v; }
+
+  /* ======================= always-on programs: enrolment (lane P) =======================
+     A program (campaign.program) enters people when its trigger fires, not in one bulk step. Events come from the lifecycle ledger
+     (js/core/programs.js); a person enters once their event is `delay` hours old and they are still eligible: in the entry audience,
+     reachable on a program channel, not already in this program, past the re-entry rule, and not held by a stronger program.
+     Per-program state lives on the enrolment record: pCursor (events processed up to this tick), pEnter (tick of last entry), eLog (entry
+     ticks, for "per week"), pWait (people waiting for a stronger program: person, event tick, give-up tick, ...) and pStat (why people
+     did not enter). */
+  function progState(world, E, tick) {
+    var n = world.profiles.n;
+    if (!E.pEnter) { E.pEnter = new Int32Array(n); E.pEnter.fill(-1000000); E.pInit = tick; E.eLog = []; E.pWait = []; E.pStat = {}; }
+    return E;
+  }
+  function pstat(E, k) { E.pStat[k] = (E.pStat[k] || 0) + 1; }
+  // A program that just went live starts reading events from now on; nobody is enrolled in bulk.
+  function programStart(world, c, tick) {
+    var E = progState(world, ensureEnroll(world, c.id), tick);
+    E.pCursor = tick;
+    return 0;
+  }
+  function channelMask(c) { var m = 0, B = CH().BIT; (c.channels || []).forEach(function (ch) { if (ch === 'email' || ch === 'sms' || ch === 'push') m |= B[ch]; }); return m || 1; }
+  // Other live programs this person is in right now.
+  function otherPrograms(world, c, i) {
+    var out = [], ord = world.campaigns.order;
+    for (var k = 0; k < ord.length; k++) {
+      var o = camp(world, ord[k]), Eo = world.enroll && world.enroll[ord[k]];
+      if (!o || o.id === c.id || !o.program || o.status !== 'live' || !Eo || !Eo.step || Eo.step[i] < 0) continue;
+      out.push({ c: o, E: Eo, p: MC.programs.norm(o.program).priority });
+    }
+    return out;
+  }
+  function reentryOk(E, pr, i, t) {
+    var cur = E.step[i];
+    if (cur >= 0) return false;
+    if (cur === -1) return true;
+    if (pr.reentry.mode === 'always') return true;
+    if (pr.reentry.mode === 'never') return false;
+    return t - Math.max(E.pEnter[i], E.pInit) >= pr.reentry.days * 24;
+  }
+  function enterProgram(world, c, E, i, t, entry, hold, fnv) {
+    var P = world.profiles;
+    E.step[i] = entry; E.due[i] = t; E.flags[i] = 0;
+    E.ctl[i] = (fnv(P.id[i] + '|' + c.id) % 100) < hold ? 1 : 0;
+    E.pEnter[i] = t; E.eLog.push(t); E.entered++;
+  }
+  // Event programs: take in the people whose trigger came due in (pCursor, t].
+  function programEvents(world, c, t, cache) {
+    var PRG = MC.programs, pr = PRG.norm(c.program), tr = pr.trigger, def = PRG.TRIGGERS[tr.type];
+    var E = progState(world, ensureEnroll(world, c.id), t), P = world.profiles, never = NEVER();
+    if (E.pCursor === undefined) E.pCursor = t - 1;
+    if (c.status !== 'live') { E.pCursor = t; return; }   // paused or held: no backlog builds up
+    var from = E.pCursor, delay = PRG.delayH(tr), cands = [], k;
+    E.pCursor = t;
+    PRG.scan(world, def.ev, from - delay, t - delay, function (te, i, x) {
+      if (def.first && !(x & 1)) return;
+      if (def.category && tr.category && Math.floor(x / 2) !== PRG.CATS.indexOf(tr.category)) return;
+      cands.push([i, te, 0]);
+    });
+    for (k = 0; k < E.pWait.length; k += 3) cands.push([E.pWait[k], E.pWait[k + 1], E.pWait[k + 2]]);
+    E.pWait = [];
+    if (!cands.length) return;
+    var bits = null, bitsDone = false, entry = entryIndex(c), hold = holdoutOf(world, c), fnv = U().fnv1a, mask = channelMask(c), changed = 0;
+    for (k = 0; k < cands.length; k++) {
+      var i = cands[k][0], te = cands[k][1], giveUp = cands[k][2], od = T().dayOf(te), lo = P.lastOrder[i];
+      if ((tr.type === 'checkout_abandoned' || tr.type === 'browse_abandoned') && lo !== never && lo >= od) { pstat(E, 'ordered'); continue; }
+      if (tr.type === 'replenish' && lo !== never && lo > od) { pstat(E, 'ordered'); continue; }
+      if (!bitsDone) { bitsDone = true; if (c.segmentId || (c.include || []).length) bits = audienceBits(world, c, cache); }
+      if (bits && !bits[i]) { pstat(E, 'notInAudience'); continue; }
+      if (!((P.consent[i] & mask) & ~P.unsub[i])) { pstat(E, 'noConsent'); continue; }
+      if (!reentryOk(E, pr, i, t)) { pstat(E, E.step[i] >= 0 ? 'alreadyIn' : 'reentry'); continue; }
+      var others = otherPrograms(world, c, i), blocked = false, o;
+      for (o = 0; o < others.length; o++) if (others[o].p >= pr.priority) blocked = true;
+      if (blocked) {   // a stronger (or equal) program has this person: wait up to 3 days for it to finish, or skip
+        if (pr.onConflict === 'skip') { pstat(E, 'priority'); continue; }
+        var until = giveUp || (t + 72);
+        if (t >= until) { pstat(E, 'priority'); continue; }
+        E.pWait.push(i, te, until);
+        continue;
+      }
+      for (o = 0; o < others.length; o++) {   // this program is stronger: the weaker one lets go of the person
+        others[o].E.step[i] = -2; others[o].E.exited = (others[o].E.exited || 0) + 1;
+        if (others[o].E.pStat) pstat(others[o].E, 'bumped');
+      }
+      enterProgram(world, c, E, i, t, entry, hold, fnv);
+      changed++;
+    }
+    if (E.eLog.length > 4000) E.eLog = E.eLog.slice(E.eLog.length - 2000);
+    if (changed) buildOrder(world, c.id);
+  }
+  function programTick(world, t) {
+    var PRG = MC.programs;
+    if (!PRG || !world.campaigns) return;
+    var ord = world.campaigns.order, cache = null;
+    for (var k = 0; k < ord.length; k++) {
+      var c = camp(world, ord[k]);
+      if (!c || !c.program || (c.status !== 'live' && c.status !== 'paused') || !PRG.isEvent(c)) continue;
+      if (!cache) cache = {};
+      programEvents(world, c, t, cache);
+    }
+  }
+  // Day roll: condition programs ("no order in N days") take in whoever matches their audience, and let exited people back in
+  // once the re-entry window has passed. Event programs enrol hourly instead.
+  function enrollDay(world, c, t0, cache) {
+    var PRG = MC.programs;
+    if (PRG && c.program && PRG.isEvent(c)) return;
+    var fresh = enrollNew(world, c, t0, cache);
+    if (!PRG || !c.program) return;
+    var pr = PRG.norm(c.program), E = progState(world, ensureEnroll(world, c.id), t0), k;
+    for (k = 0; k < fresh; k++) E.eLog.push(t0);
+    if (pr.reentry.mode !== 'never') {
+      var P = world.profiles, bits = audienceBits(world, c, cache), fnv = U().fnv1a, entry = entryIndex(c), hold = holdoutOf(world, c);
+      for (var i = 0; i < P.n; i++) {
+        if (!bits[i] || E.step[i] !== -2 || !reentryOk(E, pr, i, t0)) continue;
+        enterProgram(world, c, E, i, t0, entry, hold, fnv);
+      }
+    }
+    if (E.eLog.length > 4000) E.eLog = E.eLog.slice(E.eLog.length - 2000);
+  }
 
   /* ======================= journey engine (owned channels) ======================= */
   var stepIdxCache = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -634,6 +755,68 @@
     return m;
   }
 
+  /* ---- lane J: journey step bookkeeping (per-step stats, time in step, tags, wait-until events) ----
+     Lives on the campaign's enrolment record (E.since/E.ev/E.stat/E.tags), added lazily so older worlds keep working.
+     Step stats are keyed by step id, so editing a journey never scrambles them. */
+  var HIST_EDGES = [0, 1, 2, 4, 8, 12, 24, 48, 72, 96, 168, 336, 720];   // hours; one more bucket for "longer"
+  SIM.JOURNEY_HIST = HIST_EDGES;
+  var F_CONV = 8, F_DELAY = 16, F_ARMED = 64, F_STEP_CLEAR = 255 - 16 - 64;
+  var EV_BIT = { open: 1, click: 2, order: 4 };
+  function jx(E, tick) {
+    if (!E.since) {
+      var n = E.step.length;
+      E.since = new Int32Array(n); E.ev = new Uint8Array(n); E.stat = {}; E.tags = {};
+      for (var q = 0; q < n; q++) E.since[q] = E.step[q] >= 0 ? tick : -1;
+    }
+    return E;
+  }
+  function jstat(E, id) {
+    var s = E.stat[id];
+    if (!s) {
+      s = E.stat[id] = { entered: 0, converted: 0, dropped: 0, hist: [], why: {}, skip: {}, delay: {}, br: {} };
+      for (var b = 0; b <= HIST_EDGES.length; b++) s.hist.push(0);
+    }
+    return s;
+  }
+  function jbump(o, key) { o[key] = (o[key] || 0) + 1; }
+  function jdwell(E, steps, i, t) {
+    var cur = steps[E.step[i]];
+    if (!cur) return;
+    var dt = E.since[i] >= 0 ? Math.max(0, t - E.since[i]) : 0, b = 0;
+    while (b < HIST_EDGES.length && dt > HIST_EDGES[b]) b++;
+    jstat(E, cur.id).hist[b]++;
+  }
+  function jmove(E, steps, i, k, t) {
+    jdwell(E, steps, i, t);
+    E.step[i] = k; E.since[i] = t; E.ev[i] = 0; E.flags[i] &= F_STEP_CLEAR;
+    jstat(E, steps[k].id).entered++;
+  }
+  // `at` is the index of the step this exit is credited to (usually the step they came from).
+  function jleave(E, steps, i, why, t, at) {
+    var credit = steps[at >= 0 && steps[at] ? at : E.step[i]];
+    jdwell(E, steps, i, t);
+    if (credit) { var st = jstat(E, credit.id); if (!(E.flags[i] & 4)) st.dropped++; jbump(st.why, why); }
+    E.step[i] = -2; E.exited++;
+  }
+  // An order by someone inside a journey: credit the step they are on; leave when the journey exits on order.
+  function journeyOrdered(world, E, c, i) {
+    var steps = c && c.journey && c.journey.steps, k = E.step[i];
+    if (!steps || k < 0 || !steps[k]) return;
+    var t = world.meta ? world.meta.tick : 0;
+    jx(E, t);
+    E.ev[i] |= 4;
+    if (!(E.flags[i] & F_CONV)) { E.flags[i] |= F_CONV; jstat(E, steps[k].id).converted++; }
+    if (c.journey.exitOnOrder && (c.status === 'live' || c.status === 'paused')) jleave(E, steps, i, 'goal', t, k);
+  }
+  SIM.journeyHistMedian = function (hist) {
+    var tot = 0, b;
+    for (b = 0; b < hist.length; b++) tot += hist[b];
+    if (!tot) return null;
+    var half = tot / 2, run = 0;
+    for (b = 0; b < hist.length; b++) { run += hist[b]; if (run >= half) return b < HIST_EDGES.length ? HIST_EDGES[b] : HIST_EDGES[HIST_EDGES.length - 1] * 2; }
+    return null;
+  };
+
   var SKIP = 0, WAIT = 1, SENT = 2;
   var CPQ = { o: 0, c: 0, v: 0 };   // scratch for planFx
   var OWNED_NAMES = ['email', 'sms', 'push'];
@@ -643,6 +826,7 @@
     var steps = c.journey && c.journey.steps;
     if (!E || !E.order.length || !steps || !steps.length) return;
     var sidx = stepIndex(steps);
+    jx(E, t);
     var P = world.profiles, LP = (world.latent && world.latent.profiles) || {}, g = world.guardrails || {};
     var f = F(), chIdx = CH().IDX, BIT = CH().BIT;
     var e = dayEntry(world, d), cd = campDay(e, c.id), allIdx = allIndex(world, c.id);
@@ -697,21 +881,29 @@
       return t + 24;
     }
 
+    // Lane J: why a message was held back or skipped, counted once per person per step.
+    function skipped(s, why) { jbump(jstat(E, s.id).skip, why); return SKIP; }
+    function delayed(i, s, why, dueT) {
+      E.due[i] = dueT;
+      if (!(E.flags[i] & F_DELAY)) { E.flags[i] |= F_DELAY; jbump(jstat(E, s.id).delay, why); }
+      return WAIT;
+    }
+
     function trySend(i, s, k) {
       var ch = s.channel, ci = chIdx[ch], bit = BIT[ch];
-      if (OWNED_NAMES.indexOf(ch) < 0 || c.channels.indexOf(ch) < 0 || pol[k].paused[ch]) return SKIP;
-      if (uh[i]) return SKIP;
+      if (OWNED_NAMES.indexOf(ch) < 0 || c.channels.indexOf(ch) < 0 || pol[k].paused[ch]) return skipped(s, 'paused');
+      if (uh[i]) return skipped(s, 'holdout');
       var el = eligible(k, ch);
-      if (!el) return SKIP;
-      if (!(P.consent[i] & bit) || (P.unsub[i] & bit)) return SKIP;
+      if (!el) return skipped(s, 'noContent');
+      if (!(P.consent[i] & bit) || (P.unsub[i] & bit)) return skipped(s, 'consent');
       var sup = P.supUntil[i * 3 + ci];
-      if (!k && sup > t) { E.due[i] = sup; return WAIT; }
+      if (!k && sup > t) return delayed(i, s, 'rest', sup);
       var base7 = i * 21 + ci * 7, s7 = 0;
       for (var q = 0; q < 7; q++) s7 += P.sent7[base7 + q];
-      if (s7 >= (freqCap[ch] || 99)) { E.due[i] = nextDay; return WAIT; }
-      if (capCtx.limit > 0 && GR.capHit(capCtx, P, i, d)) { E.due[i] = nextDay; return WAIT; }   // L3: daily cap, any channel
-      if (!hourOk(h, i, ch, k)) { E.due[i] = nextOk(i, ch, k); return WAIT; }
-      if (quotaLeft(ch) <= 0) { E.due[i] = nextDay; return WAIT; }
+      if (s7 >= (freqCap[ch] || 99)) return delayed(i, s, 'cap', nextDay);
+      if (capCtx.limit > 0 && GR.capHit(capCtx, P, i, d)) return delayed(i, s, 'cap', nextDay);   // L3: daily cap, any channel
+      if (!hourOk(h, i, ch, k)) return delayed(i, s, 'hours', nextOk(i, ch, k));
+      if (quotaLeft(ch) <= 0) return delayed(i, s, 'budget', nextDay);
 
       if (!rng) rng = MC.rng.fork(seedOf(world), 'sim', c.id, t);
       var vi = rng.weighted(el.ws), v = el.vs[vi < 0 ? 0 : vi];
@@ -788,9 +980,23 @@
     // Moves profile i to the step with id `id`; a missing target exits the journey.
     function go(i, id) {
       var k = (id === undefined || id === null) ? undefined : sidx[id];
-      if (k === undefined) { E.step[i] = -2; E.exited++; return false; }
-      E.step[i] = k;
+      if (k === undefined) { jleave(E, steps, i, 'dead', t, E.step[i]); return false; }
+      jmove(E, steps, i, k, t);
       return true;
+    }
+
+    // One yes/no rule about profile i (decide steps and branch rules).
+    function ruleYes(i, r) {
+      r = r || {};
+      if (r.kind === 'opened') return !!(E.flags[i] & 1);
+      if (r.kind === 'clicked') return !!(E.flags[i] & 2);
+      if (r.kind === 'purchased') return !!(E.flags[i] & 4);
+      if (r.kind === 'did') return !!(E.flags[i] & (EV_BIT[r.event] || 0));   // lane J: did <event> since entry
+      if (r.kind === 'consent') { var bt = BIT[r.value] || 0; return !!(P.consent[i] & bt) && !(P.unsub[i] & bt); }
+      if (r.kind === 'propensityAbove') return (P.prop ? P.prop[i] : 0) > (+r.value || 0);
+      if (r.kind === 'hasTag') { var tg = E.tags[r.tag]; return !!(tg && tg[i]); }
+      if (r.kind === 'bestChannelIs') { var bc = P.bestCh ? P.bestCh[i] : 255; return OWNED_NAMES[bc] === r.value; }
+      return false;
     }
 
     function decide(i, s) {
@@ -802,15 +1008,40 @@
         yes = !!target;
         if (!target) target = s.no;
       } else {
-        if (r.kind === 'opened') yes = !!(E.flags[i] & 1);
-        else if (r.kind === 'clicked') yes = !!(E.flags[i] & 2);
-        else if (r.kind === 'purchased') yes = !!(E.flags[i] & 4);
-        else if (r.kind === 'consent') { var bt = BIT[r.value] || 0; yes = !!(P.consent[i] & bt) && !(P.unsub[i] & bt); }
-        else if (r.kind === 'propensityAbove') yes = (P.prop ? P.prop[i] : 0) > (+r.value || 0);
+        yes = ruleYes(i, r);
         target = yes ? s.yes : s.no;
       }
       stepRow(cd, s.id)[yes ? 1 : 2]++;
       return target;
+    }
+
+    // Random split: a stable share per person (hash of person, campaign and step), so edits never reshuffle people.
+    function splitPick(i, s) {
+      var x = U().fnv1a(P.id[i] + '|' + c.id + '|' + s.id) % 100, cum = 0, list = s.split || [];
+      for (var q = 0; q < list.length; q++) { cum += list[q].pct; if (x < cum) return list[q]; }
+      return list[list.length - 1];
+    }
+    function setTag(i, s) {
+      var arr = E.tags[s.tag];
+      if (!arr) arr = E.tags[s.tag] = new Uint8Array(E.step.length);
+      arr[i] = s.op === 'untag' ? 0 : 1;
+      jbump(jstat(E, s.id).br, s.op === 'untag' ? 'removed' : 'tagged');
+    }
+    // Wait until an event or a time of day, with a longest wait. Returns 'wait', 'happened' or 'timeout'.
+    var EVF = { open: 1, click: 2, order: 4 };
+    function waitUntilState(i, s) {
+      var u = s.until || {}, dl = E.since[i] + Math.max(1, s.maxH | 0);
+      if (u.kind === 'hour') {
+        var dh = (((u.hour | 0) - h) % 24 + 24) % 24;
+        if (dh === 0) return 'happened';
+        if (t >= dl) return 'timeout';
+        E.due[i] = Math.min(t + dh, dl);
+        return 'wait';
+      }
+      if (E.ev[i] & (EVF[u.event] || 0)) return 'happened';
+      if (t >= dl) return 'timeout';
+      E.due[i] = t + 1;
+      return 'wait';
     }
 
     var order = E.order, step = E.step, due = E.due, ctl = E.ctl, maxTr = CONST.maxTransitions;
@@ -818,22 +1049,44 @@
       if (sentHere >= CONST.capCampaign || G.left <= 0) break;
       var i = order[oi];
       if (step[i] < 0 || due[i] > t) continue;
-      var k = ctl[i] ? 1 : 0, tr = 0;
+      var k = ctl[i] ? 1 : 0, tr = 0, lastK = step[i];   // lastK: the last step where time passes (wait or send); exits are credited to it
       for (;;) {
         if (tr >= maxTr) { due[i] = t + 1; break; }
         tr++;
-        var s = steps[step[i]];
-        if (!s) { step[i] = -2; E.exited++; break; }
-        if (s.type === 'entry') { if (!go(i, s.next)) break; }
-        else if (s.type === 'wait') { if (!go(i, s.next)) break; due[i] = t + Math.max(1, s.waitH | 0); break; }
-        else if (s.type === 'exit') { step[i] = -2; E.exited++; break; }
+        var s = steps[step[i]], curK = step[i];
+        if (!s) { jleave(E, steps, i, 'removed', t, -1); break; }
+        if (s.type === 'entry') {
+          E.since[i] = t; E.ev[i] = 0; E.flags[i] &= 7; jstat(E, s.id).entered++;   // a fresh start (also on re-entry)
+          if (!go(i, s.next)) break;
+        }
+        else if (s.type === 'wait') {
+          if (E.flags[i] & F_ARMED) { E.flags[i] &= 255 - F_ARMED; if (!go(i, s.next)) break; }   // waited: move on
+          else { E.flags[i] |= F_ARMED; due[i] = t + Math.max(1, s.waitH | 0); break; }
+        }
+        else if (s.type === 'waitUntil') {
+          var wu = waitUntilState(i, s);
+          if (wu === 'wait') break;
+          jbump(jstat(E, s.id).br, wu);
+          if (!go(i, wu === 'timeout' && s.timeout !== undefined ? s.timeout : s.next)) break;
+        }
+        else if (s.type === 'exit') { jleave(E, steps, i, 'finished', t, lastK); break; }
         else if (s.type === 'decide') { if (!go(i, decide(i, s))) break; }
+        else if (s.type === 'split') { var sp = splitPick(i, s); jbump(jstat(E, s.id).br, sp.id); if (!go(i, sp.next)) break; }
+        else if (s.type === 'branch') {
+          var cs = s.cases || [], hit = null;
+          for (var ci2 = 0; ci2 < cs.length && !hit; ci2++) if (ruleYes(i, cs[ci2].rule)) hit = cs[ci2];
+          jbump(jstat(E, s.id).br, hit ? hit.id : 'else');
+          if (!go(i, hit ? hit.next : s.else)) break;
+        }
+        else if (s.type === 'update') { setTag(i, s); if (!go(i, s.next)) break; }
         else if (s.type === 'send') {
           if (sentHere >= CONST.capCampaign || G.left <= 0) break;   // cap: stays due, retried next tick
           var res = trySend(i, s, k);
           if (res === WAIT) break;
+          if (step[i] < 0) break;   // left the journey during the send (exit on order)
           if (!go(i, s.next)) break;
-        } else { step[i] = -2; E.exited++; break; }
+        } else { jleave(E, steps, i, 'dead', t, step[i]); break; }
+        if (s.type === 'send' || s.type === 'wait' || s.type === 'waitUntil') lastK = curK;
       }
     }
   }
@@ -1057,13 +1310,14 @@
       world.segments = assign({}, ss, { byId: byId });
       U().bump(world, 'segCounts');
     }
+    if (MC.programs) MC.programs.dayRoll(world, d);   // lane P: today's lifecycle events (signup, checkout, browse, birthday)
     // 8–9. dynamic entry and daily re-ordering
     var t0 = T().tickOf(d, 0);
 
     world.campaigns.order.forEach(function (cid) {
       var c = camp(world, cid);
       if (!c) return;
-      if (c.status === 'live') enrollNew(world, c, t0, cache);
+      if (c.status === 'live') enrollDay(world, c, t0, cache);   // lane P: programs re-enter people here, event programs enrol hourly
       if (c.status === 'live' || c.status === 'paused') buildOrder(world, cid);
     });
     // 10. organic hazard table (ads tables were reset by buildOrder and rebuild lazily); a real workspace has no synthetic orders
@@ -1089,6 +1343,7 @@
     var conv0 = e.tot[F().CONV];
     // Stop everything: no message goes out and no ad money is spent this hour (organic traffic still happens).
     var stopped = MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world);
+    if (!stopped) programTick(world, t);   // lane P: people whose trigger fired enter their program before it sends
     for (var k = 0; !stopped && k < live.length; k++) ownedCampaign(world, live[k], t, h, d, G);
     if (!(world.meta && world.meta.real)) {   // a real workspace: no synthetic ad spend or organic orders (real messages go to the outbox)
       for (k = 0; !stopped && k < live.length; k++) paidCampaign(world, live[k], t, h, d);
