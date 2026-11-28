@@ -219,9 +219,13 @@
       ' and the business as a whole.' });
 
     // 1. Anomalies on the last complete day.
+    // A scheduled launch or sale day (Black Friday, a campaign's first send) is an expected spike, not an anomaly.
+    var expectedLabel = MC.select && MC.select.expectedEvent ? MC.select.expectedEvent(world, yday) : null;
     [{ m: METRICS[0], s: obs.account.revenue }, { m: METRICS[1], s: obs.account.conversions }].forEach(function (x) {
       var a = anomalyOn(x.s, p);
-      if (a) insights.push(anomalyInsight({}, x.m, a, yday));
+      if (!a) return;
+      if (expectedLabel) { rows.push({ day: dayLabel(yday), expected: expectedLabel + ': ' + x.m.label.toLowerCase() + ' moved as planned, not flagged' }); return; }
+      insights.push(anomalyInsight({}, x.m, a, yday));
     });
     obs.campaigns.forEach(function (c) {
       var lastDay = c.series.days[c.series.days.length - 1];
@@ -230,9 +234,12 @@
         var a = anomalyOn(c.series[m.id], p);
         if (!a) return;
         if (m.dirs === 'up' && a.z < 0) return;
+        var evLab = T().eventOn(yday), own = Math.floor(c.startTick / 24) === yday;
+        if (evLab || own) { rows.push({ campaign: c.name, expected: (own ? c.name + ' launched' : evLab.label) + ': ' + m.label.toLowerCase() + ' moved as planned, not flagged' }); return; }
         insights.push(anomalyInsight(c, m, a, yday));
       });
     });
+    if (rows.length) { trace.push({ step: 'decide', text: 'Skipped days with a scheduled launch or sale.', rows: rows }); rows = []; }
     if (insights.length) trace.push({ step: 'decide', text: 'Found ' + insights.length + (insights.length === 1 ? ' day' : ' days') + ' outside the usual range.',
       rows: insights.map(function (x) { return { insight: x.title }; }) });
 
@@ -308,6 +315,22 @@
     if (!insights.length && !proposals.length) trace.push({ step: 'decide', text: 'Nothing unusual and every goal looks reachable.' });
     return { proposals: proposals, insights: insights, trace: trace };
   }
+
+  // "Expected": the person confirms a flagged day was planned. Logged like Dismiss; it also removes the anomaly from the list.
+  if (MC.catalog && MC.catalog.define && !MC.catalog.get('insight/expected')) MC.catalog.define('insight/expected', {
+    by: ['user'],
+    label: 'Mark anomaly as expected',
+    validate: function (world, p) {
+      var list = world.insights || [];
+      for (var i = 0; i < list.length; i++) if (list[i].id === p.id) return list[i].dismissed ? 'Already handled.' : null;
+      return 'That insight no longer exists.';
+    },
+    reduce: function (world, p) {
+      world.insights = world.insights.map(function (x) { return x.id === p.id ? Object.assign({}, x, { dismissed: true, expected: true }) : x; });
+    },
+    inverse: function () { return []; },
+    describe: function () { return 'You marked an anomaly as expected'; }
+  });
 
   MC.runtime.register({
     id: ID, name: 'Insight Analyst', short: 'Watches the numbers, flags surprises, reports which words work, and warns when a goal is at risk.', icon: 'trend', order: 5,

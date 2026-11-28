@@ -489,6 +489,7 @@
         flags.forEach(function (fl) {
           var a = actual[fl.i];
           if (!a || seen[a.day]) return;
+          if (has(sel(), 'expectedEvent') && sel().expectedEvent(MC.store.getState(), a.day)) return;   // a planned launch or sale day is not an anomaly
           seen[a.day] = 1;
           out.push({ x: a.day, kind: 'anomaly', tone: Math.abs(fl.z) >= 4 ? 'crit' : 'warn', y: a.value,
             label: 'Unusual ' + metricLabel(metric).toLowerCase() + ' on ' + dayShort(a.day) + ': ' + vf(a.value) + ' vs expected ' + vf(fl.expected) + ' (' + fl.z.toFixed(1) + 'σ)' });
@@ -571,6 +572,8 @@
     if (unit === 'pp') return (v > 0 ? '+' : '') + (v * 100).toFixed(1) + ' pp';
     return (v > 0 ? '+' : '') + num(v);
   }
+  // A row with nothing measured yet (or a zero-width interval) says Measuring instead of "$0, $0 to $0".
+  function noImpactData(r) { return r.status === 'measuring' || (r.status === 'realized' && fin(r.realized) && r.realized === 0 && (!fin(r.realizedLo) || r.realizedLo === r.realizedHi)); }
   var STATUS_TEXT = { realized: 'Realized', 'not-measured': 'Not measured', undone: 'Undone' };
   function AgentImpact(p) {
     var React = R(), H = hooks();
@@ -608,19 +611,21 @@
       { key: 'applied', label: 'Applied', sortValue: function (r) { return r.appliedTick; }, render: function (r) { return stamp(r.appliedTick); } },
       { key: 'expected', label: 'Expected', align: 'right', sortValue: function (r) { return r.expected; }, render: function (r) { return impactValue(r.expected, r.unit); } },
       { key: 'realized', label: 'Realized (vs control)', align: 'right', sortValue: function (r) { return r.realized; }, render: function (r) {
+        if (noImpactData(r)) return html`<span className="an-muted">Measuring</span>`;
         if (!fin(r.realized)) return DASH;
-        return html`<span>${impactValue(r.realized, r.unit)}${fin(r.realizedLo) && fin(r.realizedHi) ? html`<span className="an-sub-num">${impactValue(r.realizedLo, r.unit) + ' to ' + impactValue(r.realizedHi, r.unit)}</span>` : null}</span>`;
+        return html`<span>${impactValue(r.realized, r.unit)}${fin(r.realizedLo) && fin(r.realizedHi) && r.realizedLo !== r.realizedHi ? html`<span className="an-sub-num">${impactValue(r.realizedLo, r.unit) + ' to ' + impactValue(r.realizedHi, r.unit)}</span>` : null}</span>`;
       } },
       { key: 'status', label: 'Status', render: function (r) {
-        if (r.status === 'measuring') return html`<${Pill} tone="agent">${'Measuring' + ELL + ' ' + (fin(r.hoursLeft) ? r.hoursLeft + 'h left' : '')}<//>`;
+        if (r.status === 'measuring' || noImpactData(r)) return html`<${Pill} tone="agent">${'Measuring' + ELL + ' ' + (r.status === 'measuring' && fin(r.hoursLeft) ? r.hoursLeft + 'h left' : '')}<//>`;
         return html`<${Pill} tone=${r.status === 'realized' ? (r.realized >= 0 ? 'good' : 'warn') : 'neutral'}>${STATUS_TEXT[r.status] || r.status}<//>`;
       } }
     ];
     return html`<${Card} id="analytics-agent-impact" title="Agent impact"
         sub="Every applied agent change, what it promised, and what it delivered against the part of the campaign kept on the original plan.">
-      ${rows.length ? html`<p className="an-headline">
-          Agents added <strong className="num">${moneySigned(totals.realized)}</strong> realized
-          (expected <span className="num">${moneySigned(totals.expected)}</span>) since ${since}.
+      ${rows.length ? html`<p className="an-headline">${!fin(totals.realized) || totals.realized === 0 || !rows.some(function (x) { return !noImpactData(x) && x.conclusive; })
+          ? html`Agents expect <span className="num">${moneySigned(totals.expected)}</span> from ${rows.length === 1 ? 'this change' : 'these changes'}. Measuring against the control group; results appear once there is data.`
+          : html`Agents added <strong className="num">${moneySigned(totals.realized)}</strong> realized
+          (expected <span className="num">${moneySigned(totals.expected)}</span>) since ${since}.`}
         </p>` : html`<${Empty} title="No agent changes applied yet." body="Agents on Autopilot apply low-risk changes as the clock runs; the rest wait in Approvals." />`}
       ${rows.length ? html`<${Table} id="analytics-impact-table" caption="Agent impact" columns=${cols} rows=${shown}
           rowKey=${function (r) { return r.proposalId; }} sortKey="applied" sortDir="desc" />` : null}
@@ -791,9 +796,22 @@
       var v = r.m.verdict;
       if (v === 'behind') c.behind++; else if (v === 'too early') c.early++; else if (v === 'met') c.met++; else if (v === 'missed') c.missed++; else c.ok++;
     });
+    var flat = H.useSelect(React.useCallback(function (w) {
+      var out = [];
+      if (MC.metrics && MC.metrics.reconcile) w.campaigns.order.forEach(function (cid) {
+        var c = w.campaigns.byId[cid];
+        if (!c || c.status === 'draft' || c.status === 'scheduled') return;
+        var r = MC.metrics.reconcile(w, { campaignId: cid });
+        if (r && r.credited > 0) out.push(r);
+      });
+      return out.sort(function (a, b) { return b.credited - a.credited; });
+    }, []), function (a, b) { return JSON.stringify(a) === JSON.stringify(b); }) || EMPTY;
+    // The one sentence under the hero: a campaign whose credited revenue the holdout contradicts (clearly, else by sign), biggest first.
+    var over = flat.filter(function (r) { return r.verdict === 'credited looks too high'; })[0] || flat.filter(function (r) { return r.ready && r.liftPct < 0; })[0] || null;
+    var Det = kit('Details');
     var sentence, hero, cap;
     if (n) {
-      hero = moneyC(total); cap = 'brought in by your goals so far';
+      hero = moneyC(total); cap = 'credited to your goals so far';
       var parts = [];
       function part(k, one, many) { if (c[k]) parts.push(c[k] === n ? null : c[k] + ' ' + (c[k] === 1 ? one : many)); }
       var all = { behind: 'behind pace', ok: 'on track', early: 'too early to call', met: 'met', missed: 'ended short of target' };
@@ -811,9 +829,36 @@
     return html`<section className="an-answer" aria-labelledby="analytics-answer">
       <p id="analytics-answer" className="an-answer-line">${sentence}</p>
       <p className="an-answer-hero"><strong className="num an-hero-num">${hero}</strong><span className="an-answer-cap">${cap}</span></p>
+      ${over ? html`<p className="an-note an-reconcile">${over.text}</p>` : null}
+      ${flat.length && Det ? html`<${Det} id="analytics-reconcile" summary="Credited revenue against the holdout, by campaign">
+        <p className="an-note">${(MC.metrics && MC.metrics.DEFINITIONS.reconcile) || ''}</p>
+        <ul className="an-reconcile-list">${flat.map(function (r, i) { return html`<li key=${i}>${r.text} <span className="an-muted">(${r.verdict})</span></li>`; })}</ul>
+      <//>` : null}
     </section>`;
   }
 
+  /* Return on spend by channel as a ranked table (a bar axis would be flattened by one tiny channel). Channels under the spend floor
+     are listed after the ranked ones as "too little spend to rank" (MC.metrics.rankChannels). */
+  function ReturnRanking(p) {
+    var rk = p.rank, M = MC.metrics, rows = rk.ranked.concat(rk.unranked), top = rk.best ? rk.best.roas : 0;
+    return html`<div className="an-table-wrap k-scroll-x"><table className="an-rank num" id="analytics-return-rank">
+      <caption className="an-sr">Return on spend by channel, ranked; channels with too little spend are not ranked</caption>
+      <thead><tr><th scope="col">Channel</th><th scope="col" className="an-r">Return</th><th scope="col" className="an-r">Spend</th><th scope="col" className="an-r">Orders</th><th scope="col" className="an-r">Revenue</th></tr></thead>
+      <tbody>${rows.map(function (r, i) {
+        var ranked = i < rk.ranked.length;
+        return html`<tr key=${r.ch} className=${ranked ? '' : 'an-unranked'}>
+          <th scope="row"><span className="an-swatch-label"><span className="an-swatch" style=${{ background: 'var(--' + chColor(r.ch) + ')' }} aria-hidden="true"></span>${r.label || chLabel(r.ch)}</span></th>
+          <td className="an-r">${ranked ? html`<span className="an-rank-cell"><span className="an-rank-bar" style=${{ width: Math.max(2, Math.round(60 * r.roas / (top || 1))) + 'px' }} aria-hidden="true"></span><strong>${ratio(r.roas)}</strong></span>`
+            : html`<span className="an-muted">${r.cost > 0 ? 'Too little spend to rank' : 'No paid spend'}</span>`}</td>
+          <td className="an-r">${moneyC(r.cost)}</td><td className="an-r">${num(r.conv)}</td><td className="an-r">${moneyC(r.revenue)}</td>
+        </tr>`;
+      })}</tbody></table></div>`;
+  }
+  function rankHeadline(rk, nActive, f) {
+    var b = rk.best;
+    if (!b) return html`<p className="an-headline">No channel has enough spend to rank yet (it takes ${moneyC(rk.floor.spend)} and ${rk.floor.conversions} orders).</p>`;
+    return html`<p className="an-headline">${b.label || chLabel(b.ch)} returns <strong className="num">${ratio(b.roas)}</strong> on <span className="num">${moneyC(b.cost)}</span> of spend, the best of the ${rk.ranked.length} channel${rk.ranked.length === 1 ? '' : 's'} with enough spend to rank${rk.unranked.length ? '; ' + rk.unranked.length + ' too small to rank' : ''}.</p>`;
+  }
   function ChannelsSummary(p) {
     var React = R(), H = hooks(), f = p.f;
     var ms = React.useState('roas'), measure = ms[0], setMeasure = ms[1];
@@ -826,20 +871,20 @@
       return measure === 'roas' ? { key: r.ch, label: r.label || chLabel(r.ch), value: fin(r.roas) ? r.roas : 0, color: 'chart-1' }
         : { key: r.ch, label: r.label || chLabel(r.ch), value: r.ctr, ci: r.ci, color: 'chart-1' };
     }).sort(function (a, b) { return (b.value - a.value) || (a.key < b.key ? -1 : 1); });
-    var best = null;
-    active.forEach(function (r) { if (fin(r.roas) && (!best || r.roas > best.roas)) best = r; });
+    var rk = MC.metrics.rankChannels(active), best = rk.best;
     var measures = [{ value: 'roas', label: 'Return on spend' }, { value: 'ctr', label: 'Click rate' }];
     var note = html`<div className="an-note">
+      <p>${rk.definition} Return is credited revenue over spend.</p>
       ${split && split.total > 0 && !(f.campaignIds && f.campaignIds.length) ? html`<p>Campaigns are credited with <span className="num">${moneyC(split.credited)}</span> of the <span className="num">${moneyC(split.total)}</span> the business took ${rangeLabel(f.range)}. The other <span className="num">${moneyC(split.uncredited)}</span> came from customers no campaign had touched.</p>` : null}
       <p>${(MC.metrics && MC.metrics.DEFINITIONS && MC.metrics.DEFINITIONS.revenue) || 'An order counts for the last campaign that reached the customer in the 7 days before.'} Click rate bars show 95% ranges. Open Advanced analysis for the full channel table, variants and attribution models.</p>
     </div>`;
     return html`<${Card} id="analytics-channels" title="Channels" sub=${'Ranked ' + rangeLabel(f.range) + ', best first.'}
         actions=${html`<${Seg} id="analytics-channel-measure" label="Channel measure" value=${measure} options=${measures} onChange=${setMeasure} />`}>
-      ${best ? html`<p className="an-headline">${best.label || chLabel(best.ch)} returns <strong className="num">${ratio(best.roas)}</strong> on <span className="num">${moneyC(best.cost)}</span> of spend, the best of ${active.length} active channels.</p>` : null}
-      ${active.length ? (BC ? html`<${BC} data=${data} orientation="h" format=${measure === 'roas' ? 'ratio' : 'pct'} highlightKey=${best && measure === 'roas' ? best.ch : null}
-          valueLabel=${measure === 'roas' ? 'Return on spend' : 'Click rate'} categoryLabel="Channel"
-          ariaLabel=${(measure === 'roas' ? 'Return on spend' : 'Click rate') + ' by channel'} />` : html`<${NoChart} />`)
-        : html`<${Empty} title="No sends in this range yet." />`}
+      ${measure === 'roas' && active.length ? rankHeadline(rk, active.length, f) : null}
+      ${measure === 'roas' && active.length ? html`<${ReturnRanking} rank=${rk} />` : (active.length ? (BC ? html`<${BC} data=${data} orientation="h" format="pct" highlightKey=${null}
+          valueLabel="Click rate" categoryLabel="Channel"
+          ariaLabel="Click rate by channel" />` : html`<${NoChart} />`) : null)}
+      ${!active.length ? html`<${Empty} title="No sends in this range yet." />` : null}
       ${Details ? html`<${Details} id="analytics-channels-details" summary="How revenue is credited">${note}<//>` : note}
     <//>`;
   }
@@ -902,8 +947,7 @@
     var split = H.useSelect(React.useCallback(function (w) { return has(sel(), 'revenueSplit') ? sel().revenueSplit(w, { range: f.range }) : null; }, [f.range]));
     var BC = chartOr('BarChart');
     var active = rows.filter(function (r) { return r.sends > 0 || r.impressions > 0 || r.cost > 0; });
-    var best = null;
-    active.forEach(function (r) { if (fin(r.roas) && (!best || r.roas > best.roas)) best = r; });
+    var rk = MC.metrics.rankChannels(active), best = rk.best;
     var data = active.map(function (r) {
       if (measure === 'roas') return { key: r.ch, label: r.label || chLabel(r.ch), value: fin(r.roas) ? r.roas : 0, color: chColor(r.ch) };
       return { key: r.ch, label: r.label || chLabel(r.ch), value: r.ctr, ci: r.ci, color: chColor(r.ch) };
@@ -916,17 +960,16 @@
       { key: 'conv', label: 'Conversions', align: 'right', sortValue: function (r) { return r.conv; }, render: function (r) { return num(r.conv); } },
       { key: 'revenue', label: 'Revenue', align: 'right', sortValue: function (r) { return r.revenue; }, render: function (r) { return moneyC(r.revenue); } },
       { key: 'cost', label: 'Spend', align: 'right', sortValue: function (r) { return r.cost; }, render: function (r) { return moneyC(r.cost); } },
-      { key: 'roas', label: 'Return', align: 'right', sortValue: function (r) { return r.roas; }, render: function (r) { return ratio(r.roas); } }
+      { key: 'roas', label: 'Return', align: 'right', sortValue: function (r) { return rk.ranked.indexOf(r) >= 0 ? r.roas : -1; }, render: function (r) { return rk.ranked.indexOf(r) >= 0 ? ratio(r.roas) : html`<span className="an-muted">Too little spend to rank</span>`; } }
     ];
     var measures = [{ value: 'roas', label: 'Return on spend' }, { value: 'ctr', label: 'Click rate' }];
     return html`<${Card} id="analytics-channel-detail" title="Channels & variants" sub=${'Ranked by return ' + rangeLabel(f.range) + '. Click rate bars show 95% ranges.'}
         actions=${html`<${Seg} id="analytics-channel-measure" label="Channel measure" value=${measure} options=${measures} onChange=${setMeasure} />`}>
       ${split && split.total > 0 && !(f.campaignIds && f.campaignIds.length) ? html`<p className="an-note">Campaigns are credited with <strong className="num">${moneyC(split.credited)}</strong> of the <strong className="num">${moneyC(split.total)}</strong> the business took ${rangeLabel(f.range)} (an order counts for the last campaign that reached the customer in the 7 days before). The other <span className="num">${moneyC(split.uncredited)}</span> came from customers no campaign had touched.</p>` : null}
-      ${best ? html`<p className="an-headline">${best.label || chLabel(best.ch)} returns <strong className="num">${ratio(best.roas)}</strong> on <span className="num">${moneyC(best.cost)}</span> of spend, the best of ${active.length} active channels.</p>` : null}
-      ${active.length ? (BC ? html`<${BC} data=${data} orientation="h" format=${measure === 'roas' ? 'ratio' : 'pct'} highlightKey=${best ? best.ch : null}
-          valueLabel=${measure === 'roas' ? 'Return on spend' : 'Click rate'} categoryLabel="Channel"
-          ariaLabel=${(measure === 'roas' ? 'Return on spend' : 'Click rate') + ' by channel'} />` : html`<${NoChart} />`)
-        : html`<${Empty} title="No sends in this range yet." />`}
+      ${measure === 'roas' && active.length ? rankHeadline(rk, active.length, f) : null}
+      ${measure === 'roas' && active.length ? html`<${ReturnRanking} rank=${rk} />` : (active.length ? (BC ? html`<${BC} data=${data} orientation="h" format="pct"
+          valueLabel="Click rate" categoryLabel="Channel" ariaLabel="Click rate by channel" />` : html`<${NoChart} />`) : null)}
+      ${!active.length ? html`<${Empty} title="No sends in this range yet." />` : null}
       ${active.length ? html`<${Table} id="analytics-channel-table" caption="Channel comparison" columns=${cols} rows=${active}
           rowKey=${function (r) { return r.ch; }} sortKey="roas" sortDir="desc" />` : null}
       <${VariantBoard} f=${f} />
@@ -1102,16 +1145,18 @@
     var hi = -1;
     series.forEach(function (q, i) { if (q.day === k.day) hi = i; });
     function dismiss() { var r = dispatch({ type: 'insight/dismiss', payload: { id: ins.id } }); if (!r.ok) setErr(r.error || 'Could not dismiss.'); }
-    return html`<li className=${'an-anomaly an-sev-' + (ins.severity || 'warn')}>
+    function expected() { var r = dispatch({ type: 'insight/expected', payload: { id: ins.id } }); if (!r.ok) setErr(r.error || 'Could not mark as expected.'); }
+    return html`<li className=${'an-anomaly an-sev-' + (ins.expectedBy ? 'info' : (ins.severity || 'warn'))}>
       <div className="an-anomaly-text">
         <span className="an-anomaly-title">${ins.title || ins.body}</span>
         ${ins.title && ins.body ? html`<span className="an-muted">${ins.body}</span>` : null}
+        ${ins.expectedBy ? html`<span className="an-muted">Likely expected: ${ins.expectedBy} on this day.</span>` : null}
         <span className="an-meta num">${stamp(ins.tick)}</span>
         ${err ? html`<span className="an-error">${err}</span>` : null}
       </div>
       <div className="an-anomaly-spark">${SP && vals.length > 1 ? html`<${SP} values=${vals} width=${120} height=${32} highlightIndex=${hi >= 0 ? hi : undefined}
           ariaLabel=${metricLabel(k.metric) + ' for 14 days to ' + (k.day != null ? dayShort(k.day) : '') + ', flagged day highlighted'} />` : null}</div>
-      <${Btn} kind="ghost" onClick=${dismiss}>Dismiss<//>
+      <span className="an-actions"><${Btn} kind="ghost" onClick=${expected}>Expected<//><${Btn} kind="ghost" onClick=${dismiss}>Dismiss<//></span>
     </li>`;
   }
   function AnomaliesSection(p) {
@@ -1346,10 +1391,12 @@
           text: mname + ' is too early to call: ' + moneyC(gf.actual) + ' so far against a ' + moneyC(gf.target) + ' goal, with ' + moneyC(gf.expectedByNow) + ' expected by now. A forecast shows after a week of results.',
           evidence: { label: 'Show revenue trend', patch: { metric: 'revenue', campaignIds: [], channel: 'all' } } });
       } else {
-        var gap = pr.mean / gf.target - 1;
+        var diff = pr.mean - gf.target, gap = diff / gf.target;
+        var vsGoal = Math.abs(gap) < 0.005 ? 'right on the ' + moneyC(gf.target) + ' goal'
+          : moneyC(Math.abs(diff)) + (diff >= 0 ? ' above' : ' below') + ' the ' + moneyC(gf.target) + ' goal (' + pct(Math.abs(gap), 1) + ')';
         cards.push({ id: 'n-month', tone: gf.status === 'behind' ? 'warn' : (gf.status === 'ahead' ? 'good' : 'neutral'), label: 'Forecast',
-          text: mname + ' revenue is heading for ' + moneyC(pr.mean) + ' (' + moneyC(pr.lo80) + EN + moneyC(pr.hi80) + '), ' +
-            pct(Math.abs(gap), 0) + (gap >= 0 ? ' above' : ' below') + ' the ' + moneyC(gf.target) + ' goal' + (fin(gf.p) ? ' (' + pct(gf.p, 0) + ' chance of hitting it).' : '.'),
+          text: mname + ' revenue is forecast at ' + moneyC(pr.mean) + ' (likely ' + moneyC(pr.lo80) + EN + moneyC(pr.hi80) + '), ' + vsGoal +
+            (fin(gf.p) ? '. Chance of finishing at or above the goal: ' + pct(gf.p, 0) + '.' : '.'),
           evidence: { label: 'Show revenue trend', patch: { metric: 'revenue', campaignIds: [], channel: 'all' } } });
       }
     }
@@ -1373,7 +1420,7 @@
           evidence: { label: 'Show in chart', patch: {} } });
       }
     }
-    var spendCh = chans.filter(function (c) { return fin(c.roas) && c.cost > 0; }).slice().sort(function (x, y) { return (y.roas - x.roas) || (x.ch < y.ch ? -1 : 1); });
+    var spendCh = MC.metrics.rankChannels(chans).ranked;
     if (spendCh.length >= 2) {
       var hi = spendCh[0], lo = spendCh[spendCh.length - 1];
       cards.push({ id: 'n-channel', tone: 'neutral', label: 'Channels',
@@ -1391,8 +1438,8 @@
     if (imp && imp.rows && imp.rows.length) {
       var meas = imp.rows.filter(function (x) { return x.status === 'measuring'; }).length;
       cards.push({ id: 'n-agents', tone: 'agent', label: 'Agents',
-        text: 'Agents have applied ' + imp.rows.length + ' change' + (imp.rows.length === 1 ? '' : 's') + ': ' + moneySigned(imp.totals.realized) + ' realized against the control group so far, ' +
-          moneySigned(imp.totals.expected) + ' expected' + (meas ? ', with ' + meas + ' still measuring.' : '.'),
+        text: 'Agents have applied ' + imp.rows.length + ' change' + (imp.rows.length === 1 ? '' : 's') + ': ' + (imp.totals.realized ? moneySigned(imp.totals.realized) + ' realized against the control group so far, ' : 'still measuring against the control group, ') +
+          moneySigned(imp.totals.expected) + ' expected' + (meas && imp.totals.realized ? ', with ' + meas + ' still measuring.' : '.'),
         evidence: { label: 'See agent impact', patch: {}, target: 'analytics-agent-impact' } });
     }
     // Pacing comes from campaignPacing above, so Analyst pacing narratives are not repeated with a second calculation.

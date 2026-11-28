@@ -199,6 +199,15 @@
     }
     return out;
   };
+  // Merge tokens ({first_name}, {product}, {offer}, {link}) filled with one sample person, for previews only.
+  K.SAMPLE_NAME = 'Sam';
+  K.SAMPLE_LABEL = 'Preview as Sam (sample)';
+  K.sampleText = function (w, text, like) {
+    var t = str(text);
+    if (t.indexOf('{') < 0) return t;
+    var v = like || {};
+    try { return CP().render({ fields: { t: t }, productId: v.productId, offer: v.offer, campaignId: v.campaignId }, w || null, -1, { name: K.SAMPLE_NAME }).t; } catch (e) { return t; }
+  };
   K.failing = function (render) { return (render.checks || []).filter(function (x) { return x.status === 'fail'; }); };
 
   /* ---------------- publish ---------------- */

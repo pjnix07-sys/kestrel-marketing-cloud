@@ -462,7 +462,7 @@
     var now = world.meta.tick;
     if (!isNum(c.startTick) || !isNum(c.endTick) || c.endTick <= c.startTick) item('start', 'Dates', 'fail', 'The end must come after the start.');
     else if (c.startTick < now + 1) item('start', 'Dates', 'fail', 'The start time has passed. Pick a time after ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(now) : 'now') + '.');
-    else item('start', 'Dates', 'pass', 'Starts ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(c.startTick) : 'later') + ', runs ' + Math.round(days) + ' days.');
+    else item('start', 'Dates', 'pass', 'Starts ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(c.startTick) : 'later') + ', runs ' + Math.round(days) + (Math.round(days) === 1 ? ' day.' : ' days.'));
     return out;
   };
 })();

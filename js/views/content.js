@@ -330,7 +330,7 @@
     var f = r && r.fields || {};
     var cp = CP();
     if (!r || r.error || !cp.render) return f;
-    try { return cp.render({ channel: ch, fields: f, offer: r.offer, productId: r.productId }, w, -1, { name: '' }); } catch (e) { return f; }
+    try { return cp.render({ channel: ch, fields: f, offer: r.offer, productId: r.productId }, w, -1, { name: K().SAMPLE_NAME || 'Sam' }); } catch (e) { return f; }
   }
 
   function Preview(p) {
@@ -361,10 +361,18 @@
       <header><h3>${chLabel(ch)}</h3>
         <button type="button" className="ct-link" aria-pressed=${data ? 'true' : 'false'} onClick=${function () { setData(!data); }}>Data</button></header>
       ${r.error ? h`<p className="ct-warn">${r.error}</p>` : (data ? h`<pre className="ct-json" tabIndex="0" aria-label=${'Data the ' + chLabel(ch) + ' version receives'}>${json}</pre>` : h`<${Preview} ch=${ch} f=${f} />`)}
+      ${!r.error && !data ? h`<p className="ct-meta ct-sample">${K().SAMPLE_LABEL}</p>` : null}
       <p className="ct-ch-meta">${counts.length ? counts.map(function (c) { return h`<span key=${c.k} className=${c.over ? 'is-over' : ''}>${(CP().FIELD_LABEL || {})[c.k] || c.k} ${c.len}/${c.max}</span>`; }) : null}
         ${r.info && r.info.sms ? h`<span>${plural(r.info.sms.segments, 'segment')} ${DOT} ${r.info.sms.encoding}</span>` : null}</p>
       ${checks.length ? h`<ul className="ct-checks">${checks.map(function (x) { return h`<li key=${x.id} className=${'is-' + x.status}><b>${x.label}.</b> ${x.detail}</li>`; })}</ul>`
-        : h`<p className="ct-ok">Passes every check</p>`}
+        : null}
+      ${(r.checks || EMPTY).length && !r.error ? (function () {
+        var D = MC.ui && MC.ui.Details, all = r.checks || EMPTY;
+        var list = h`<ul className="ct-checklist">${all.map(function (x) { return h`<li key=${x.id + ':' + x.label} className=${'is-' + x.status}><b>${x.label}</b> ${DOT} ${x.status === 'pass' ? 'passed' : x.status === 'warn' ? 'warning' : 'failed'}. ${x.detail}</li>`; })}</ul>
+          <p className="ct-meta">Checked against your brand rules (banned words, approved claims, reading level), the channel limits, the offer and its end date, and the consent footer for SMS.</p>`;
+        var allPass = !checks.length;
+        return D ? h`<${D} summary=${allPass ? 'Passes every check' : 'All ' + all.length + ' checks'} id=${'ct-checks-' + ch}>${list}<//>` : (allPass ? h`<p className="ct-ok">Passes every check</p>` : null);
+      })() : null}
     </section>`;
   }
 
@@ -514,8 +522,13 @@
 
     // agents' suggestions for this message
     var bset = {}; KK.blockIdsOf(m).forEach(function (id) { bset[id] = 1; });
+    // Sign-off blocks are meant to repeat, so reuse-fatigue retirements for them are not shown.
+    function signoffOnly(x) {
+      var acts = (x.actions || EMPTY).filter(function (a) { return a.type === 'block/retire'; });
+      return acts.length > 0 && acts.every(function (a) { var b = KK.block(w, (a.payload || {}).id); return b && b.kind === 'signoff'; });
+    }
     var open = (ps && ps.order ? ps.order : EMPTY).map(function (id) { return ps.byId[id]; }).filter(function (x) {
-      return x && x.status === 'pending' && (x.actions || EMPTY).some(function (a) {
+      return x && x.status === 'pending' && !signoffOnly(x) && (x.actions || EMPTY).some(function (a) {
         var t = a.type || '', pl = a.payload || {};
         if (t.indexOf('block/') !== 0 && t.indexOf('message/') !== 0) return false;
         return pl.id === m.id || (pl.id && bset[pl.id]) || (pl.blockId && bset[pl.blockId]) || (pl.replacementId && bset[pl.replacementId]);
@@ -621,7 +634,7 @@
             <thead><tr><th scope="col">${(DIMS.filter(function (d) { return d[0] === p.dim; })[0] || DIMS[0])[1]}</th>${chans.map(function (ch) { return h`<th key=${ch} scope="col">${chLabel(ch)}</th>`; })}</tr></thead>
             <tbody>${rows.map(function (r) {
               var label = r.label || (K().ANGLE_LABEL && K().ANGLE_LABEL[r.key]) || (CP().TONE_LABEL && CP().TONE_LABEL[r.key]) || (CP().OFFER_LABEL && CP().OFFER_LABEL[r.key]) || r.key;
-              return h`<tr key=${r.key || label}><th scope="row">${label}</th>${chans.map(function (ch) {
+              return h`<tr key=${r.key || label}><th scope="row" title=${label}>${label}</th>${chans.map(function (ch) {
                 var cell = r.cells ? r.cells[ch] : null, v = liftCell(cell);
                 return h`<td key=${ch} title=${v.title} className=${'ct-cell ' + v.cls}><b>${v.main}</b><span>${v.sub}</span></td>`;
               })}</tr>`;
@@ -645,7 +658,7 @@
     var w = p.w, KK = K(), perf = perfRows(w);
     var rows = Object.keys(perf).map(function (id) { return perf[id]; }).filter(function (r) { return r.enough && r.lift && KK.block(w, r.key); });
     var top = rows.slice().sort(function (a, b) { return b.lift.value - a.lift.value; }).slice(0, 5);
-    var tired = KK.blocks(w).filter(function (b) { return !b.retired && !b.archived; }).map(function (b) { return { b: b, f: sel('blockFatigue', w, b.id) }; })
+    var tired = KK.blocks(w).filter(function (b) { return !b.retired && !b.archived && b.kind !== 'signoff'; }).map(function (b) { return { b: b, f: sel('blockFatigue', w, b.id) }; })
       .filter(function (x) { return x.f && x.f.tired && x.f.drop; });
     tired.sort(function (a, b) { return a.f.drop.value - b.f.drop.value; });
     tired = tired.slice(0, 5);
@@ -680,7 +693,10 @@
       <h2 className="ct-h">What your agents recommend</h2>
       ${!selReady('contentRecommendations') ? h`<${Placeholder}>Recommendations appear here once the agents have results to learn from.<//>`
         : !Array.isArray(list) || !list.length ? h`<${Placeholder}>Nothing to recommend right now.<//>`
-        : h`<ul className="ct-recs">${list.map(function (r) {
+        : h`<ul className="ct-recs">${list.filter(function (r) {
+          var ids = r.blockIds || EMPTY;
+          return !(ids.length && ids.every(function (id) { var b = K().block(w, id); return b && b.kind === 'signoff'; }));
+        }).map(function (r) {
           var px = pendingFor(r);
           return h`<li key=${r.id}>
             <p><b>${tokenText(r.title)}</b> <span className="ct-muted">${tokenText(r.summary)}</span>${(r.evidence || EMPTY).length ? h`<br /><span className="ct-meta">${r.evidence.map(function (e) { return e.label + ': ' + e.value; }).join('  ' + DOT + '  ')}</span>` : null}</p>

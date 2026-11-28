@@ -656,12 +656,36 @@
     return 'Shares ' + pctUnits(x.overlapPct, 0) + ' of its audience with ' + (x.otherName || 'another campaign') + ' on ' + chLabel(x.channel) + days;
   }
   function Collisions(p) {
+    var React = R();
     var list = useCollisions(p.campaignId);
+    var es = React.useState(null), err = es[0], setErr = es[1];
     if (!list.length) return null;
+    var w = getWorld(), c = w && w.campaigns.byId[p.campaignId];
+    var early = !!c && (c.status === 'draft' || c.status === 'scheduled');
+    var seen = {}, fixes = [];
+    list.forEach(function (x) {
+      if (!c || !x.otherId || seen[x.otherId]) return;
+      seen[x.otherId] = true;
+      var o = w.campaigns.byId[x.otherId], seg = o && o.segmentId && w.segments.byId[o.segmentId];
+      if (!o || !early) return;
+      var newStart = (Math.floor((o.endTick - 1) / 24) + 1) * 24;   // the morning after the other campaign's last day
+      if (newStart > c.startTick && newStart < c.endTick - 24) {
+        fixes.push({ key: 'st-' + o.id, label: 'Start after ' + o.name + ' ends (' + dayLabel(dayOf(newStart)) + ')',
+          run: function () { return dispatch('campaign/update', { id: c.id, patch: { startTick: newStart } }); } });
+      }
+      if (seg && seg.id !== c.segmentId && (c.suppress || EMPTY).indexOf(seg.id) < 0) {
+        fixes.push({ key: 'ex-' + o.id, label: 'Exclude ' + seg.name + ' (the ' + o.name + ' audience)',
+          run: function () { return dispatch('campaign/suppress', { id: c.id, segmentId: seg.id, on: true }); } });
+      }
+    });
     return h`<div className="cm-collide" role="status" id=${p.id || 'cmp-collisions'}>
       <p className="cm-collide-title">${list.length === 1 ? 'This overlaps another campaign' : 'This overlaps ' + list.length + ' other campaigns'}</p>
       <ul className="cm-collide-list">${list.map(function (x, i) { return h`<li key=${(x.otherId || i) + ':' + x.channel}>${collisionText(x)}</li>`; })}</ul>
       <p className="cm-muted cm-small">People in both get two messages close together. Stagger the dates or exclude the shared audience.</p>
+      ${fixes.length ? h`<div className="cm-row cm-collide-fixes">${fixes.map(function (f) {
+        return h`<${Btn} key=${f.key} kind="secondary" size="sm" id=${'cmp-fix-' + f.key} onClick=${function () { var r = f.run(); setErr(r && r.ok ? null : ((r && r.error) || 'That didn’t work.')); }}>${f.label}<//>`;
+      })}</div>` : null}
+      ${err ? h`<${Msg} text=${err} tone="crit" />` : null}
     </div>`;
   }
 
@@ -834,6 +858,31 @@
     var st = { live: 'Running', paused: 'Paused', scheduled: 'Scheduled to start ' + dayLabel(dayOf(c.startTick)), draft: 'A draft, not sent to anyone yet', completed: 'Finished' }[c.status] || c.status;
     return st + (c.status === 'live' || c.status === 'completed' || c.status === 'paused' ? ' toward ' : ' with ') + GOAL_LABEL[c.goal.type] + ' goal ' + goalFmt(c.goal.type, c.goal.target, true) + ' on ' + chList(c.channels) + '.';
   }
+  // The goal and its one canonical status (MC.metrics.mission band for a goal the campaign serves; the campaign's own goal otherwise).
+  function GoalStatus(p) {
+    var c = p.campaign, X = MC.xref, Xl = MC.ui && MC.ui.Xlink;
+    var info = useSel(R().useCallback(function (w) {
+      var ms = X && X.missionsOf ? X.missionsOf(w, 'campaign', c.id) : EMPTY, m = ms[0] || null;
+      var mm = m && MC.metrics && MC.metrics.mission ? MC.metrics.mission(w, m.id) : null;
+      var st = call('campaignStats', w, c.id), g = st && st.goal;
+      var title = m ? (X.missionTitle ? X.missionTitle(m) : m.title) : null;
+      function f(v, t) { return goalFmt(t || c.goal.type, v, true); }
+      var mt = mm && mm.metric === 'revenue' ? 'revenue' : 'count';
+      var status = '', tone = '';
+      if (mm && mm.band === 'missed') { status = 'Missed, ' + f(Math.abs(mm.target - mm.value), mt) + (mm.direction === 'atMost' ? ' over the limit' : ' short'); tone = 'warn'; }
+      else if (mm && mm.band === 'met') { status = 'Met, ' + f(mm.value, mt) + ' of ' + f(mm.target, mt); tone = 'good'; }
+      else if (mm && mm.text) status = mm.text.replace(/\.$/, '');
+      else if (!m && g && c.status === 'completed' && fin(g.value)) {
+        var met = g.value >= c.goal.target;
+        status = met ? 'Met, ' + f(g.value) + ' of ' + f(c.goal.target) : 'Missed, ' + f(c.goal.target - g.value) + ' short'; tone = met ? 'good' : 'warn';
+      }
+      return { id: m ? m.id : null, title: title, status: status, tone: tone };
+    }, [c.id, c.status, c.goal.type, c.goal.target]), MC.util && MC.util.shallowEqual) || {};
+    var label = info.title || (GOAL_LABEL[c.goal.type] || c.goal.type) + ' ' + goalFmt(c.goal.type, c.goal.target, true);
+    // Goal-made campaigns name their goal in the shared Xref line above; here only the goal's canonical status.
+    if (info.id) return info.status ? h`<span className="cm-goalline" id="cmp-goal-status" data-tone=${info.tone || ''}>Goal status: ${info.status}</span>` : null;
+    return h`<span className="cm-goalline" id="cmp-goal-status" data-tone=${info.tone || ''}>Goal: ${label}${info.status ? h`<span className="cm-goalline-st">${MID}${info.status}</span>` : null}</span>`;
+  }
   function DetailHeader(p) {
     var React = R();
     var c = p.campaign, tick = p.tick;
@@ -868,7 +917,7 @@
           <p className="cm-detail-meta">
             <${Status} status=${c.status} />
             <span className="num">${dateRange(c.startTick, c.endTick)}</span>
-            <span>${GOAL_LABEL[c.goal.type] || c.goal.type} goal ${goalFmt(c.goal.type, c.goal.target, true)}</span>
+            <${GoalStatus} campaign=${c} />
             ${aId ? h`<${AgentNote} text=${'Changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick)} />` : null}
           </p>
         </div>
@@ -977,7 +1026,9 @@
         <//>
         <${Figure} label="Conversions" value=${num(stats.conv)} sub=${num(stats.sends) + ' sends'} />
         <${Figure} label="Return on spend" value=${fin(stats.roas) ? ratio(stats.roas) : DASH} sub=${money(stats.cost, true) + ' spent'} />
-        <${Figure} label="Spend pace" value=${fin(stats.pace) ? pct(stats.pace, 0) : DASH} sub=${paceText ? paceText + MID + money(c.budget.total, true) + ' budget' : money(c.budget.total, true) + ' budget'} />
+        ${c.status === 'completed'
+          ? h`<${Figure} label="Spent" value=${money(stats.cost, true)} sub=${'of ' + money(c.budget.total, true) + ' budget' + (c.budget.total > 0 ? ' (' + pct(stats.cost / c.budget.total, 0) + ')' : '')} />`
+          : h`<${Figure} label="Spend pace" value=${fin(stats.pace) ? pct(stats.pace, 0) : DASH} sub=${paceText ? paceText + MID + money(c.budget.total, true) + ' budget' : money(c.budget.total, true) + ' budget'} />`}
       </div>` : null;
 
     var segs = useSel(React.useCallback(function (w) { return w.segments; }, []));
@@ -1067,8 +1118,8 @@
     return h`<div className="cm-sends" data-step=${step.id}>${sends.map(function (x) {
       return h`<div key=${x.id} className="cm-send">
         <p className="cm-send-n"><${MC.ui.Xlink} kind="message" id=${x.id}>${x.name}<//> <span className="cm-muted">${MID}${chLabel(step.channel)} version</span></p>
-        ${x.version ? h`<p className="cm-send-v">“${x.version}”</p>` : null}
-        ${p.blocks && x.blocks.length ? h`<ul className="cm-send-b">${x.blocks.map(function (b) { return h`<li key=${b.id}><span className="cm-label">${b.kind}</span> ${b.text}</li>`; })}</ul>` : null}
+        ${x.version ? h`<p className="cm-send-v">“${sampleOf(x.version, null)}”</p>` : null}
+        ${p.blocks && x.blocks.length ? h`<ul className="cm-send-b">${x.blocks.map(function (b) { return h`<li key=${b.id}><span className="cm-label">${b.kind}</span> ${sampleOf(b.text, null)}</li>`; })}</ul>` : null}
       </div>`;
     })}</div>`;
   }
@@ -1173,6 +1224,11 @@
     var key = MC.copy && MC.copy.HOOK ? MC.copy.HOOK[v.channel] : null;
     return f[key] || f.subject || f.sms || f.pushTitle || f.socialHeadline || f.headline || f.body || '';
   }
+  function sampleOf(text, like) {
+    var K = MC.content;
+    return K && K.sampleText ? K.sampleText(getWorld(), text, like) : text;
+  }
+  function SampleNote() { return h`<p className="cm-muted cm-small cm-sample" id="cmp-sample-note">${(MC.content && MC.content.SAMPLE_LABEL) || 'Preview as Sam (sample)'}</p>`; }
   function ContentTab(p) {
     var React = R();
     var c = p.campaign;
@@ -1182,6 +1238,7 @@
       .filter(function (v) { return v.campaignId === c.id && v.status !== 'retired'; }) : EMPTY;
     var Panel = ui('Panel');
     return h`<div className="cm-content">
+      <${SampleNote} />
       ${c.channels.map(function (ch) {
         var vs = list.filter(function (v) { return v.channel === ch; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
         var share = (c.alloc && c.alloc[ch]) || EMPTY_OBJ;
@@ -1193,7 +1250,7 @@
               ${Ring && v.predicted && fin(v.predicted.score) ? h`<${Ring} value=${v.predicted.score} size=${40} label=${'Predicted engagement ' + Math.round(v.predicted.score)} />` : h`<span className="cm-ring-empty" aria-hidden="true"></span>`}
               <div className="cm-vbody">
                 <p className="cm-vtitle"><span className="cm-strong">Variant ${v.name}</span>${MID}<span className="cm-muted">${v.status === 'live' ? pct(share[v.id] || 0, 0) + ' of traffic' : v.status}</span></p>
-                <p className="cm-vhook">${hookText(v) || h`<span className="cm-muted">No copy yet</span>`}</p>
+                <p className="cm-vhook">${sampleOf(hookText(v), v) || h`<span className="cm-muted">No copy yet</span>`}</p>
                 ${aId ? h`<${AgentNote} text=${'Drafted by ' + agentName(aId)} />` : null}
               </div>
               <${Link} id=${'cmp-open-' + v.id} onClick=${function () { go('content', { variantId: v.id, channel: v.channel }); }}>Open in Content Studio<//>
@@ -1348,7 +1405,7 @@
         ${msg ? h`<${Msg} text=${msg.text} tone=${msg.tone} />` : null}
         <div className="k-scroll-x"><table className="cm-table">
           <thead><tr><th scope="col">Channel</th><th scope="col">Budget</th><th scope="col" className="is-num">Spent</th>
-            <th scope="col" className="is-num">Per day now</th><th scope="col" className="is-num">Next $1 returns</th></tr></thead>
+            ${!editable ? null : h`<th scope="col" className="is-num">Per day now</th><th scope="col" className="is-num">Next $1 returns</th>`}</tr></thead>
           <tbody>${c.channels.map(function (ch) {
             var spent = stats && stats.spentByCh ? stats.spentByCh[ch] : 0;
             var daily = stats && stats.dailyBudgetByCh ? stats.dailyBudgetByCh[ch] : null;
@@ -1360,8 +1417,8 @@
                   onChange=${function (x) { draft.set(function (d) { var n = Object.assign({}, d); n[ch] = fin(x) ? x : 0; return n; }); }} />`
                 : h`<span className="num">${money(c.budget.byChannel[ch])}</span>`}</td>
               <td className="is-num num">${money(spent)}</td>
-              <td className="is-num num">${fin(daily) && daily > 0 ? money(daily) : DASH}</td>
-              <td className="is-num num">${fin(marg) ? '$' + marg.toFixed(2) : DASH}</td>
+              ${!editable ? null : h`<td className="is-num num">${fin(daily) && daily > 0 ? money(daily) : DASH}</td>
+              <td className="is-num num">${fin(marg) ? '$' + marg.toFixed(2) : DASH}</td>`}
             </tr>`;
           })}</tbody>
         </table></div>

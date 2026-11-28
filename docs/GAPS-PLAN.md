@@ -26,8 +26,9 @@ incremental view.
    deterministic in-browser world (demo, tests, replay). A **real workspace** mode talks to a small backend service:
    credential storage for connectors, OAuth callbacks, webhook/event intake, a database for real workspace data, and
    scheduled jobs (reports, syncs). Claude stays bring-your-own-key in the browser. Needs from the user before Phase 2:
-   a host account (Render is the default; its connector must be authorised in claude.ai settings) and sandbox
-   accounts/keys for the first integrations, entered through the secure credential form, never in chat.
+   a host account and sandbox accounts/keys for the first integrations, entered through the secure credential form,
+   never in chat. **Chosen:** Render (web service + Postgres); first integrations Shopify (dev store), email (Resend or
+   SendGrid), SMS (Twilio test credentials), then GA4 and ad platforms.
 2. **Navigation: a few new rail icons.** **Plan** (quarter, budget across goals, calendar) and **Settings** (full page)
    get their own icons; everything else lands as tabs (Campaigns: Always-on, Offers; Content: Brand, Assets; Results:
    Experiments, Reports).

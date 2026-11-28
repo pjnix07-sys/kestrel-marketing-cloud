@@ -30,7 +30,7 @@ const sum = o => Object.keys(o || {}).reduce((a, k) => a + o[k], 0);
 function suite(MC, w, label) {
   const M = MC.metrics, S = MC.select, K = MC.content, F = MC.F, D0 = MC.time.DAY0;
   const L = s => label + ' ' + s;
-  check(L('MC.metrics api'), ['campaign', 'mission', 'lift', 'load', 'content', 'messages', 'asks'].every(k => typeof M[k] === 'function'));
+  check(L('MC.metrics api'), ['campaign', 'mission', 'lift', 'load', 'content', 'messages', 'asks', 'reconcile', 'rankChannels'].every(k => typeof M[k] === 'function'));
   const cids = w.campaigns.order, live = cids.filter(id => w.campaigns.byId[id].status !== 'draft');
 
   /* ---- (a) campaign revenue: one number on every path ---- */
@@ -187,6 +187,37 @@ function suite(MC, w, label) {
   Object.values(w.missions.byId).forEach(m => { if (m.status !== 'done' && m.status !== 'stopped') (m.asks || []).forEach(a => { if (a.status === 'open') ind++; }); });
   eq(L('independent count of asks'), ak.count, ind);
   eq(L('byMission adds up'), Object.keys(ak.byMission).reduce((a, k) => a + ak.byMission[k], 0), ak.missionAsks.length + ak.proposals.filter(p => p.missionId).length);
+
+  /* ---- (h) channel ROAS floor and credited-vs-incremental reconciliation ---- */
+  (function () {
+    check(L('rankChannels api'), typeof M.rankChannels === 'function' && typeof M.reconcile === 'function' && M.ROAS_MIN_SPEND > 0 && M.ROAS_MIN_CONVERSIONS > 0);
+    const mk = (ch, cost, conv, roas) => ({ ch, cost, conv, roas });
+    const rk = M.rankChannels([mk('sms', 20, 8, 173), mk('push', 5, 1, 111), mk('email', 287, 74, 104), mk('social', 16900, 499, 3.8), mk('web', 6900, 126, 2.7), mk('thin', 150, 29, 50), mk('cheap', 99, 40, 60), mk('free', 0, 50, null)]);
+    eq(L('floor: ranked channels'), rk.ranked.map(r => r.ch).join(','), 'email,social,web');
+    eq(L('floor: unranked channels'), rk.unranked.map(r => r.ch).sort().join(','), 'cheap,free,push,sms,thin');
+    eq(L('floor: best is not a tiny channel'), rk.best.ch, 'email');
+    eq(L('floor: exactly at the floor ranks'), M.rankChannels([mk('a', M.ROAS_MIN_SPEND, M.ROAS_MIN_CONVERSIONS, 2)]).ranked.length, 1);
+    check(L('floor definition'), /too little spend to rank/.test(M.DEFINITIONS.roasFloor));
+    const live2 = S.channelCompare(w, { range: 'all' }), r2 = M.rankChannels(live2);
+    check(L('live ranking excludes sub-floor channels'), r2.ranked.every(r => r.cost >= M.ROAS_MIN_SPEND && r.conv >= M.ROAS_MIN_CONVERSIONS));
+    // reconciliation verdicts
+    const f = (ready, liftPct, lo, hi) => ({ ready, liftPct, lo, hi });
+    const rc = (l) => M.reconcileFrom(34900, l, 'Winter Layering');
+    eq(L('reconcile: too high'), rc(f(true, -42, -60, -10)).verdict, 'credited looks too high');
+    check(L('reconcile: too-high text names both numbers'), /\$34\.9k/.test(rc(f(true, -42, -60, -10)).text) && /42%/.test(rc(f(true, -42, -60, -10)).text), rc(f(true, -42, -60, -10)).text);
+    eq(L('reconcile: agrees'), rc(f(true, 60, 20, 120)).verdict, 'agrees');
+    check(L('reconcile: agrees incremental positive and below credited'), rc(f(true, 60, 20, 120)).incremental > 0 && rc(f(true, 60, 20, 120)).incremental < 34900);
+    eq(L('reconcile: straddles zero'), rc(f(true, -11, -53, 66)).verdict, 'too close to call');
+    eq(L('reconcile: not ready'), rc(f(false)).verdict, 'not enough data');
+    live.forEach(id => {
+      const r = M.reconcile(w, { campaignId: id }), c = M.campaign(w, id);
+      eq(L(id + ' reconcile credited = campaign revenue'), r.credited, c.revenue, 1e-9);
+      check(L(id + ' reconcile verdict enum'), ['agrees', 'credited looks too high', 'too close to call', 'not enough data'].includes(r.verdict), r.verdict);
+      if (r.ready) check(L(id + ' reconcile interval ordered'), r.incrementalLo <= r.incremental + 1e-6 && r.incremental <= r.incrementalHi + 1e-6);
+    });
+    const ex = S.expectedEvent(w, w.campaigns.byId[live[0]] ? Math.floor(w.campaigns.byId[live[0]].startTick / 24) : 0);
+    check(L('campaign start day is an expected event'), typeof ex === 'string' && ex.length > 0, ex);
+  })();
   return JSON.stringify({
     c: live.map(id => M.campaign(w, id)), m: w.missions.order.map(id => M.mission(w, id)), l: live.map(id => M.lift(w, { campaignId: id })),
     ld: M.load(w), mx: M.content(w, { dim: 'angle' }), ms: M.messages(w), ak: { n: ak.count, m: ak.missionAsks.length, p: ak.proposals.map(p => p.id) }

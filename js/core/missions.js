@@ -1423,9 +1423,15 @@
     var changed = bandNow !== bandPrev;
     // deadline
     if (day > m.objective.by) {
-      var hit = m.objective.direction === 'atMost' ? pr.value <= pr.target : pr.value >= pr.target;
-      var text = hit ? 'Finished: ' + L().fmtMetric(m.objective.metric, pr.value) + ' against a goal of ' + L().fmtMetric(m.objective.metric, pr.target) + ' ' + L().metricNoun(m.objective.metric) + '. Goal reached.'
-        : 'Finished at ' + L().fmtMetric(m.objective.metric, pr.value) + ' of ' + L().fmtMetric(m.objective.metric, pr.target) + ' ' + L().metricNoun(m.objective.metric) + ' (' + pct(pr.target > 0 ? pr.value / pr.target : 0) + '). The goal was not reached.';
+      // The final beat reads the canonical result (MC.metrics.mission), the same value and words every surface shows.
+      var fr = null, text;
+      try { fr = MC.metrics && MC.metrics.mission ? MC.metrics.mission(world, m.id) : null; } catch (e) { fr = null; }
+      if (fr && fr.text && (fr.band === 'met' || fr.band === 'missed')) text = fr.text;
+      else {
+        var hit = m.objective.direction === 'atMost' ? pr.value <= pr.target : pr.value >= pr.target;
+        text = hit ? 'Ended: ' + L().fmtMetric(m.objective.metric, pr.value) + ' of ' + L().fmtMetric(m.objective.metric, pr.target) + ', goal met.'
+          : 'Ended: ' + L().fmtMetric(m.objective.metric, pr.value) + ' of ' + L().fmtMetric(m.objective.metric, pr.target) + ', goal not met.';
+      }
       missionPatch(world, t, m.id, { progress: progress, lastCheckDay: day, status: 'done' }, [{ agentId: 'analyst', kind: 'result', text: text }]);
       return;
     }

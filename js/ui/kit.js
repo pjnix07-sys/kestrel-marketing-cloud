@@ -1083,7 +1083,7 @@
     if (kind === 'segment') cams.forEach(function (cid) { X.messagesOfCampaign(w, cid).forEach(function (x) { if (!msgs.some(function (y) { return y.id === x.id; })) msgs.push(x); }); });
     function L(lab, items) { if (items.length) parts.push(html`<span key=${lab} className="xref-part"><span className="xref-k">${lab}</span> ${items}</span>`); }
     function join(arr) { var out = []; arr.forEach(function (x, i) { if (i) out.push(', '); out.push(x); }); return out; }
-    L(ms.length === 1 ? 'Goal' : 'Goals', join(ms.slice(0, 3).map(function (m) { return html`<${U.Xlink} key=${m.id} kind="mission" id=${m.id}>${trunc(X.missionTitle(m), 46)}<//>`; })));
+    L(ms.length === 1 ? 'Goal:' : 'Goals:', join(ms.slice(0, 3).map(function (m) { return html`<${U.Xlink} key=${m.id} kind="mission" id=${m.id}>${trunc(X.missionTitle(m), 46)}<//>`; })));
     if (ag.made || ag.changed) {
       var items = [];
       if (ag.made) items.push(html`<span key="m">made by <${U.Xlink} kind="agent" id=${ag.made}>${agentName(ag.made)}<//></span>`);

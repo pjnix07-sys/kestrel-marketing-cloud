@@ -198,6 +198,7 @@
 /* message artifact: blocks and channel versions */
 .mr-msg-art { display: grid; gap: 6px; min-width: 0; }
 .mr-msg-name { font-size: 12px; font-weight: 700; line-height: 1.2; }
+.mr-msg-prev { font-size: 11px; color: var(--text-3, #6b7280); margin: 2px 0 6px; }
 .mr-msg-blocks { display: grid; gap: 1px; }
 .mr-msg-blocks li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; font-size: 11px; line-height: 1.25; padding: 2px 0; border-top: 1px solid var(--mc-line); }
 .mr-msg-blocks li em { font-style: normal; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--mc-muted); padding-top: 1px; }

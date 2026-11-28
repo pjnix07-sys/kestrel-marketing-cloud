@@ -221,6 +221,59 @@
     return out;
   }
 
+  /* ---------------- credited vs incremental ---------------- */
+  // Credited revenue is last-touch (M.DEFINITIONS.revenue). Incremental is what the holdout comparison says the campaign added:
+  // credited revenue scaled by the share of treated revenue that exceeds the held-out rate, L / (1 + L) for lift L, with the lift's own range.
+  M.DEFINITIONS.reconcile = 'Credited is every order last-touch attributed to the campaign. Incremental is the part the 5% holdout says would not have happened anyway: credited revenue times lift / (1 + lift), using the lift range.';
+  function incr(credited, l) { return l <= -1 ? -credited : credited * (l / (1 + l)); }
+  function reconcileFrom(credited, lift, name) {
+    var out = { credited: credited, ready: !!(lift && lift.ready), liftPct: null, lo: null, hi: null, incremental: null, incrementalLo: null, incrementalHi: null,
+      verdict: 'too close to call', band: 'unclear', text: '', definition: M.DEFINITIONS.reconcile, label: M.HOLDOUT_LABEL };
+    var nm = name ? name + ' ' : '';
+    if (!out.ready) { out.verdict = 'not enough data'; out.band = 'early'; out.text = nm + 'is credited ' + MC.fmt.money(credited, { compact: true }) + '; the holdout comparison needs more data before it can confirm that.'; return out; }
+    out.liftPct = lift.liftPct; out.lo = lift.lo; out.hi = lift.hi;
+    out.incremental = incr(credited, lift.liftPct / 100); out.incrementalLo = incr(credited, lift.lo / 100); out.incrementalHi = incr(credited, lift.hi / 100);
+    var cr = MC.fmt.money(credited, { compact: true }), sg = function (x) { return (x > 0 ? '+' : (x < 0 ? '\u2212' : '')) + Math.abs(Math.round(x)) + '%'; };
+    if (lift.hi < 0) {
+      out.verdict = 'credited looks too high'; out.band = 'over';
+      out.text = nm + 'is credited ' + cr + ', but people who were messaged bought ' + Math.abs(Math.round(lift.liftPct)) + '% less than the ' + M.HOLDOUT_LABEL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), so the credited figure likely overstates what the campaign added.';
+    } else if (lift.lo > 0) {
+      out.verdict = 'agrees'; out.band = 'agrees';
+      out.text = nm + 'is credited ' + cr + ' and the holdout agrees: ' + sg(lift.liftPct) + ' against the ' + M.HOLDOUT_LABEL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), about ' + MC.fmt.money(out.incremental, { compact: true }) + ' of it added by the campaign.';
+    } else {
+      out.verdict = 'too close to call'; out.band = 'unclear';
+      out.text = nm + 'is credited ' + cr + ', but against the ' + M.HOLDOUT_LABEL + ' group it is ' + sg(lift.liftPct) + ' (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), too close to call whether it added revenue.';
+    }
+    return out;
+  }
+  // scope: {campaignId} or {missionId}
+  M.reconcile = function (w, scope) {
+    scope = scope || {};
+    var credited = 0, name = '';
+    if (scope.missionId) { var m = M.mission(w, scope.missionId); if (!m) return null; credited = m.revenue; }
+    else { var c = M.campaign(w, scope.campaignId); if (!c) return null; credited = c.revenue; name = c.name; }
+    return reconcileFrom(credited, M.lift(w, scope), name);
+  };
+  M.reconcileFrom = reconcileFrom;
+
+  /* ---------------- channel return ranking ---------------- */
+  // A channel's return on spend is only ranked once it has real spend and enough orders behind it; below either floor a few
+  // cheap orders produce ratios like 173x that say nothing about where to put budget.
+  M.ROAS_MIN_SPEND = 100;
+  M.ROAS_MIN_CONVERSIONS = 30;
+  M.DEFINITIONS.roasFloor = 'Return on spend is ranked only for channels with at least $100 of spend and 30 conversions in the range; smaller channels show "too little spend to rank".';
+  // rows: channelCompare rows ({ch, cost, conv, roas, ...}). Returns { ranked (best first), unranked, best, floor }.
+  M.rankChannels = function (rows) {
+    var ranked = [], unranked = [];
+    (rows || []).forEach(function (r) {
+      var ok = isNum(r.roas) && r.cost >= M.ROAS_MIN_SPEND && r.conv >= M.ROAS_MIN_CONVERSIONS;
+      if (ok) ranked.push(r); else unranked.push(r);
+    });
+    ranked.sort(function (a, b) { return (b.roas - a.roas) || (a.ch < b.ch ? -1 : 1); });
+    return { ranked: ranked, unranked: unranked, best: ranked[0] || null,
+      floor: { spend: M.ROAS_MIN_SPEND, conversions: M.ROAS_MIN_CONVERSIONS }, definition: M.DEFINITIONS.roasFloor };
+  };
+
   /* ---------------- mission ---------------- */
   function r1(metric, x) { return metric === 'revenue' ? Math.round(x) : Math.round(x * 10) / 10; }
   M.mission = function (w, id) {
