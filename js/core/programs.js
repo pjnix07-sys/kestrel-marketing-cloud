@@ -279,7 +279,7 @@
   PR.ingestEvent = function (world, i, ev, tick) {
     var tp = String(ev && ev.type || '').toLowerCase(), at = ev && ev.at ? (MC.real && MC.real.tickAt ? MC.real.tickAt(world, ev.at) : tick) : tick;
     at = Math.min(at, tick);
-    if (/sign.?up|subscri|regist|account.?creat/.test(tp)) PR.note(world, 'signup', i, at, 0);
+    if (/sign(ed)?.?up|subscri|regist|account.?creat/.test(tp)) PR.note(world, 'signup', i, at, 0);
     else if (/checkout/.test(tp)) PR.note(world, 'checkout', i, at, 0);
     else if (/browse|product.?view|viewed.?product|page.?view/.test(tp)) PR.note(world, 'browse', i, at, 0);
     else if (/birthday|anniversary/.test(tp)) PR.note(world, 'birthday', i, at, 0);

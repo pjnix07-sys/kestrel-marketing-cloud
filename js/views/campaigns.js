@@ -424,9 +424,9 @@
       </div>
       <p className="cm-card-meta">Always on${MID}no end date${MID}${chList(r.channels)}</p>
       <dl className="cm-program-facts">
-        <div><dt>Trigger</dt><dd>${pr.trigger || DASH}</dd></div>
-        <div><dt>Exit</dt><dd>${pr.exit || DASH}</dd></div>
-        <div><dt>Re-entry</dt><dd>${fin(pr.reentryDays) ? 'After ' + plural(pr.reentryDays, 'day', 'days') : DASH}</dd></div>
+        <div><dt>Trigger</dt><dd>${MC.programs ? MC.programs.describe(pr).trigger : DASH}</dd></div>
+        <div><dt>Exit</dt><dd>${MC.programs ? MC.programs.describe(pr).exit : DASH}</dd></div>
+        <div><dt>Re-entry</dt><dd>${MC.programs ? MC.programs.describe(pr).reentry : DASH}</dd></div>
       </dl>
       ${live ? h`<p className="cm-card-next">${nextSendText(c, tick) || 'No more sends scheduled'}</p>` : null}
       <div className="cm-card-foot">
@@ -2255,8 +2255,29 @@
   /* ================================================================
      View
      ================================================================ */
-  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }];
+  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }];
   var lastIndexMode = 'board';
+
+  /* The Always-on tab (js/views/programs.js, css/views/programs.css) loads the first time it opens. */
+  var programsLoad = null;
+  function loadPrograms() {
+    if (MC.views.programs) return Promise.resolve();
+    if (programsLoad) return programsLoad;
+    var q = '?v=' + encodeURIComponent(MC.BUILD || '0');
+    programsLoad = Promise.all([
+      new Promise(function (ok, bad) { var sc = document.createElement('script'); sc.src = 'js/views/programs.js' + q; sc.onload = ok; sc.onerror = function () { programsLoad = null; bad(new Error('Could not load Always-on')); }; document.body.appendChild(sc); }),
+      new Promise(function (ok) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/views/programs.css' + q; l.onload = ok; l.onerror = ok; document.head.appendChild(l); })
+    ]);
+    return programsLoad;
+  }
+  function AlwaysOnTab() {
+    var st = R().useState(!!MC.views.programs), ready = st[0], setReady = st[1], er = R().useState(null);
+    R().useEffect(function () { if (!ready) loadPrograms().then(function () { setReady(true); }, function (e) { er[1](String(e.message || e)); }); }, [ready]);
+    if (er[0]) return h`<p className="cm-muted" role="alert">${er[0]}</p>`;
+    if (!ready) return h`<p className="cm-muted">Loading always-on programs${ELL}</p>`;
+    var V = MC.views.programs;
+    return h`<${V} />`;
+  }
 
   function Index(p) {
     var mode = p.mode;
@@ -2276,7 +2297,7 @@
       : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
         + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
         + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
-    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : h`<${Board} />`;
+    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">
         <div className="cm-head-titles">
@@ -2312,7 +2333,7 @@
     } else if (mode === 'detail' && focus.id) body = h`<${Detail} focus=${focus} backMode=${lastIndexMode} />`;
     else if (mode === 'planner') body = h`<${PlannerView} key=${'planner-' + (focus.id || 'new')} focus=${focus} />`;
     else {
-      var m = mode === 'list' || mode === 'calendar' ? mode : 'board';
+      var m = mode === 'list' || mode === 'calendar' || mode === 'always' ? mode : 'board';
       lastIndexMode = m;
       body = h`<${Index} mode=${m} />`;
     }
