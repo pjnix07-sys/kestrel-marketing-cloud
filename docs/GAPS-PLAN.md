@@ -191,6 +191,32 @@ Decisions taken (tensions surfaced to the user):
 | F6 | **Custom agents and rules** | Write your own agent instructions and rules (brand do's, approval thresholds, schedules) per agent; test them on past data before turning on | 7 |
 | F7 | **Automation and developer tools** | Webhooks out (events to your systems), inbound API with tokens, custom event and attribute definitions (data model editor), an activity/API log | 7 |
 
+### Full depth, area by area (applies to the whole app; F1–F7 above were examples)
+Benchmark for each area: what a specialist would expect from the best dedicated tool for that job. Agent-first and Simple by
+default still hold: the agent can do it from a sentence and proposes; the full controls are one step away.
+
+| # | Area | Full depth to add | Phase |
+|---|---|---|---|
+| F8 | **Home** | Personal home you can arrange (pin goals, reports, approvals, programs); "since you were last here" digest; per-role default layouts (CMO, channel manager, lifecycle, content) | 7 |
+| F9 | **Goals** | Goal templates; sub-goals and milestones; dependencies between goals; goal-level experiments and holdouts; full plan editing (add/remove/reorder steps, reassign agents); goal history and post-mortem report | 6–7 |
+| F10 | **Plan** | Multiple scenarios side by side; budget by channel × month grid; fiscal-year views; import/export of plans; approvals of plan changes by role | 6 |
+| F11 | **Approvals** | Filters, sort and saved views; delegation and out-of-office; SLA timers per role (informational, no countdown pressure); approval rules editor (who approves what above which thresholds); audit trail per decision | 7 |
+| F12 | **Campaigns** | Bulk edit; cloning with mapping; campaign templates and naming conventions; multi-language variants; per-channel scheduling (send-time per channel, throttling, batching); seed lists; A/B/n and multivariate set-up; holdout per campaign; ROI calculator; deep calendar (week/month/quarter, swimlanes by channel/goal) | 5b–7 |
+| F13 | **Journeys and programs** | Canvas (F5); version history with live-version diff; A/B test at any step; goal and exit events; frequency rules per program; re-entry analytics; simulation over a historical window ("what would have happened last month") | 7 |
+| F14 | **Offers** | Code pools import/export; stacking rules; per-channel exclusivity; budget caps on discount spend; redemption fraud signals (shared code abuse); offer calendar | 7 |
+| F15 | **Audiences** | Query editor (F4); lookalikes from a seed audience; predictive audiences (likely to buy/churn in N days) with thresholds; audience sync to ad platforms (when connected); size over time; composition charts (region, value, channel reachability, consent); export with field picker; audience comparison | 6–7 |
+| F16 | **Customer view** | Full event stream with search; per-message exact version received; merge/split identities; manual consent edits with proof; notes; GDPR export/erase from the profile | 6–7 |
+| F17 | **Content** | Studio (F1); content calendar by channel; content sets and campaigns' content kits; dynamic product feeds and recommendations blocks; snippet library; rich text with tables, lists, emoji policy per brand (off by default); global find & replace across blocks with preview | 5b–7 |
+| F18 | **Brand** | Multiple brands/sub-brands per workspace; tone presets per audience; claims evidence uploads; legal approval records; brand compliance report over time | 7 |
+| F19 | **Assets** | Folders and collections; usage map (where each image is used); bulk upload and tagging; version replace that updates every use; rights alerts | 7 |
+| F20 | **Results** | Report builder (F2), dashboards (F3); attribution model comparison side by side; cohort and retention builder; funnel builder from events; anomaly rules and alerts; experiment library with power calculator; drill-down to people (D11); data freshness and lineage per number | 6 |
+| F21 | **Agents** | Custom instructions and rules (F6); per-agent performance and cost reports; replay a decision with today's rules; sandbox mode (agent proposes only, scored against what happened); schedules and quiet periods per agent; Claude model choice per agent and spend cap | 7 |
+| F22 | **Settings and admin** | SSO/SAML-ready people model, custom roles with permission matrix, IP allowlist (server), data retention policies, workspace export/import, audit log export and webhook stream, multiple workspaces management, billing and usage limits | 7 |
+| F23 | **Connections and data** | Field mapping editor per connector; sync schedules; backfill; error queue with retry; webhook inspector (last payloads); custom events/attributes (F7); CSV import templates and saved mappings | 6–7 |
+| F24 | **Search and navigation** | Command actions (D13); recent items; favourites; deep links to any state (filters, tabs, selections); keyboard navigation everywhere | 7 |
+| F25 | **Help** | Contextual help per screen, glossary (D16), guided walkthroughs per role, "ask the agent how to…" | 7 |
+| F26 | **Mobile** | Full approvals, goal status, steering and previews on phone; push notifications for decisions (when installed as an app) | 7 |
+
 Build order: Phase 5 (base content lanes, running) → **Phase 5b: content studio (F1)** → Phase 6 measurement with **F2/F3** → Phase 7
 usability, collaboration and power tools (D13–D18, F4–F7).
 
