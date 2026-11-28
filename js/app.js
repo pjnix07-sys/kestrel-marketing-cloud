@@ -140,7 +140,7 @@
   })();
 
   var TITLES = { settings: 'Settings', missions: 'Goals', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
-  function openGoal() { if (!isReal()) setUi({ drawer: 'goal' }); }
+  function openGoal() { setUi({ drawer: 'goal' }); }
   var THEMES = [
     { value: 'system', label: 'System', icon: 'monitor', ariaLabel: 'System theme' },
     { value: 'light', label: 'Light', icon: 'sun', ariaLabel: 'Light theme' },
@@ -149,6 +149,7 @@
 
   /* ---------------- selectors (module-level, stable) ---------------- */
   function selReady(w) { return !!w; }
+  function selPeople(w) { return w ? w.profiles.n : -1; }
   function selProposals(w) { return w ? w.proposals : null; }
   function selCampaigns(w) { return w ? w.campaigns : null; }
   function selRoute(s) { return s.route; }
@@ -345,9 +346,8 @@
   function RailLink(p) {
     var route = useUi(selRoute);
     var n = useSel(selAskCount) || 0;
-    var real = useUi(selWorkspace) !== 'sample';
     var on = route === p.item.route || (p.item.route === 'home' && route === 'home');
-    var count = p.item.count && !real ? n : 0;
+    var count = p.item.count ? n : 0;
     var label = p.item.label + (count ? ', ' + count + ' waiting' : '');
     return html`<a href=${'#' + (p.item.route === 'agents' ? 'team' : p.item.route)} id=${'rail-' + p.item.route}
         className=${cx('rail-item', on && 'is-on')} aria-label=${label} aria-current=${on ? 'page' : null}
@@ -404,7 +404,7 @@
     return html`<div className="app-menu app-help">
       <h2 className="app-menu-heading">Help</h2>
       <button type="button" className="app-menu-item" id=${(p.idp || 'app') + '-take-tour'} onClick=${function () { p.onDone(); startTour(); }}><span>Getting started</span></button>
-      ${useUi(selWorkspace) === 'sample' ? html`<button type="button" className="app-menu-item" onClick=${function () { p.onDone(); openGoal(); }}><span>Set a new goal</span></button>` : null}
+      <button type="button" className="app-menu-item" onClick=${function () { p.onDone(); openGoal(); }}><span>Set a new goal</span></button>
       <dl className="app-keys">
         <div><dt><kbd className="app-kbd">/</kbd> or <kbd className="app-kbd">Ctrl K</kbd></dt><dd>Search everything</dd></div>
         <div><dt><kbd className="app-kbd">Ctrl Enter</kbd></dt><dd>Start a goal from the goal box</dd></div>
@@ -441,7 +441,6 @@
   }
 
   function Rail() {
-    var real = useUi(selWorkspace) !== 'sample';
     return html`<nav className="rail" aria-label="Main">
       <a className="rail-mark" href="#home" aria-label="Marketing Cloud, Home" onClick=${function (e) { e.preventDefault(); go('home'); }}>
         <svg viewBox="0 0 64 64" width="26" height="26" fill="none" aria-hidden="true">
@@ -452,10 +451,10 @@
         </svg>
         <${RailTip}>Marketing Cloud<//>
       </a>
-      ${real ? null : html`<${RailButton} id="app-new-goal" icon="plus" label="New goal" className="rail-new" onClick=${openGoal} />`}
+      <${RailButton} id="app-new-goal" icon="plus" label="New goal" className="rail-new" onClick=${openGoal} />
       <div className="rail-group">${NAV.map(function (it) { return html`<${RailLink} key=${it.route} item=${it} />`; })}</div>
       <div className="rail-group rail-foot">
-        ${real ? null : html`<${RailButton} id="app-search-btn" icon="search" label="Search" tip="Search ( / )" onClick=${openSearch} />`}
+        <${RailButton} id="app-search-btn" icon="search" label="Search" tip="Search ( / )" onClick=${openSearch} />
         <${RailPop} id="app-help" icon="help" label="Help" width=${300} render=${function (close) { return html`<${HelpContent} onDone=${close} />`; }} />
         <${ClaudeRailButton} />
         <${RailLink} item=${SETTINGS_ITEM} />
@@ -467,11 +466,10 @@
   function BottomBar() {
     var route = useUi(selRoute), drawer = useUi(selDrawer);
     var n = useSel(selAskCount) || 0;
-    var real = useUi(selWorkspace) !== 'sample';
     return html`<nav className="bbar" aria-label="Main">
       ${NAV.filter(function (it) { return BOTTOM.indexOf(it.route) >= 0; }).map(function (it) {
         var on = route === it.route && drawer !== 'menu';
-        var count = it.count && !real ? n : 0;
+        var count = it.count ? n : 0;
         return html`<a key=${it.route} href=${'#' + it.route} id=${'bbar-' + it.route} className=${cx('bbar-item', on && 'is-on')} aria-current=${on ? 'page' : null}
             aria-label=${it.label + (count ? ', ' + count + ' waiting' : '')} onClick=${function (e) { e.preventDefault(); go(it.route); }}>
           <${Icon} name=${it.icon} size=${20} />${count ? html`<span className="rail-badge num" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : null}
@@ -872,19 +870,18 @@
   function MenuContent() {
     var route = useUi(selRoute);
     var n = useSel(selAskCount) || 0;
-    var real = useUi(selWorkspace) !== 'sample';
     function closeMenu() { setUi({ drawer: null }); }
     return html`<div className="app-menu-sheet">
       <section className="app-menu-section" aria-label="Sections">
         <ul className="app-menu-list">
-          ${real ? null : html`<li><button type="button" className="app-menu-item app-menu-new" id="app-menu-new-goal" onClick=${openGoal}><${Icon} name="plus" size=${18} /><span>New goal</span></button></li>`}
+          <li><button type="button" className="app-menu-item app-menu-new" id="app-menu-new-goal" onClick=${openGoal}><${Icon} name="plus" size=${18} /><span>New goal</span></button></li>
           ${NAV.map(function (a) {
             return html`<li key=${a.route}><a href=${'#' + (a.route === 'agents' ? 'team' : a.route)} id=${'app-menu-nav-' + a.route} className=${cx('app-menu-item', route === a.route && 'is-on')}
-                onClick=${function (e) { e.preventDefault(); closeMenu(); go(a.route); }}><${Icon} name=${a.icon} size=${18} /><span>${a.label}${a.count && n && !real ? ' (' + n + ')' : ''}</span></a></li>`;
+                onClick=${function (e) { e.preventDefault(); closeMenu(); go(a.route); }}><${Icon} name=${a.icon} size=${18} /><span>${a.label}${a.count && n ? ' (' + n + ')' : ''}</span></a></li>`;
           })}
           <li><a href="#settings" id="app-menu-nav-settings" className=${cx('app-menu-item', route === 'settings' && 'is-on')}
               onClick=${function (e) { e.preventDefault(); closeMenu(); go('settings'); }}><${Icon} name="settings" size=${18} /><span>Settings</span></a></li>
-          ${real ? null : html`<li><button type="button" className="app-menu-item" onClick=${function () { closeMenu(); openSearch(); }}><${Icon} name="search" size=${18} /><span>Search</span></button></li>`}
+          <li><button type="button" className="app-menu-item" onClick=${function () { closeMenu(); openSearch(); }}><${Icon} name="search" size=${18} /><span>Search</span></button></li>
         </ul>
       </section>
       <section className="app-menu-section" aria-label="Connect Claude"><${ConnectButton} /></section>
@@ -943,11 +940,28 @@
     </section>`;
   }
 
+  // Real workspaces: the sending mode is always visible (a safety rail, not a status badge). Live sending shows nothing.
+  function RealBar() {
+    var st = useState(MC.real ? MC.real.state : null), set = st[1];
+    useEffect(function () { return MC.real && MC.real.subscribe ? MC.real.subscribe(function () { set(MC.real.state); }) : undefined; }, []);
+    var s = st[0];
+    if (!s || !s.ready) return null;
+    if (s.conflict) return html`<div className="app-realbar app-realbar--warn" role="alert" id="app-realbar"><span>This workspace changed in another tab.</span>
+      <button type="button" className="k-btn k-btn--secondary k-btn--sm" onClick=${function () { window.location.reload(); }}><span className="k-btn-label">Reload</span></button></div>`;
+    if (s.sendMode === 'live') return s.error ? html`<div className="app-realbar app-realbar--warn" role="status" id="app-realbar"><span>${s.error}</span></div>` : null;
+    var n = s.seedCount | 0;
+    return html`<div className="app-realbar" role="status" id="app-realbar"><span>Test sending: messages go only to your seed list (${n === 0 ? 'no addresses yet' : n + (n === 1 ? ' address' : ' addresses')}). Switch to live sending in${' '}
+      <a href="#settings/compliance" onClick=${function (e) { e.preventDefault(); go('settings', 'compliance'); }}>Settings → Compliance and sending</a>.</span></div>`;
+  }
+
   function RealRoute(p) { var V = MC.real.View; return html`<${V} route=${p.route} />`; }
   function ViewHost(p) {
     var rs = useState(0), reloads = rs[0], setReloads = rs[1];
     useLazyVersion();
-    var real = useUi(selWorkspace) !== 'sample' && p.route !== 'settings';   // a real workspace: Home and honest empty pages (js/views/settings.js, MC.real)
+    // A real workspace renders the normal views on its own world. Only while it has no customers yet do Home and the empty pages
+    // of js/views/settings.js (MC.real) stand in, so the first thing to do is bringing data in.
+    var people = useSel(selPeople);
+    var real = useUi(selWorkspace) !== 'sample' && p.route !== 'settings' && !(people > 0);
     var key = real ? 'settings' : p.route;
     var status = p.route === 'approvals' && !real ? 'ready' : lazyStatus(key);
     var View = real ? (MC.real && MC.real.View ? RealRoute : null) : (p.route === 'approvals' ? ApprovalsPage : (MC.views && typeof MC.views[p.route] === 'function' ? MC.views[p.route] : null));
@@ -985,13 +999,14 @@
     PHASES.forEach(function (ph, i) { if (ph.id === p.phase) idx = i; });
     if (p.error) {
       return html`<section className="app-bootcard app-bootcard--error" role="alert">
-        <h1 id="page-title" tabIndex="-1" className="app-page-h1">Marketing Cloud couldn't load the sample workspace.</h1>
+        <h1 id="page-title" tabIndex="-1" className="app-page-h1">Marketing Cloud couldn't load ${MC.api && MC.api.isReal && MC.api.isReal() ? 'your workspace' : 'the sample workspace'}.</h1>
         <p>${p.error}</p>
         <button type="button" className="k-btn k-btn--primary k-btn--md" id="app-boot-retry" onClick=${p.onRetry}><span className="k-btn-label">Try again</span></button>
       </section>`;
     }
-    var label = idx >= 0 ? PHASES[idx].label : 'Loading Fernway Outfitters';
-    return html`<${Skeleton} title=${TITLES[p.route] || 'Home'} status=${label + ELL} />`;
+    var realLabels = { profiles: 'Loading your customers', history: 'Replaying your activity', catchup: 'Catching up to now' };
+    var label = MC.api && MC.api.isReal && MC.api.isReal() && realLabels[p.phase] ? realLabels[p.phase] + ELL : (idx >= 0 ? PHASES[idx].label : (MC.api && MC.api.isReal && MC.api.isReal() ? 'Loading your workspace' : 'Loading Fernway Outfitters'));
+    return html`<${Skeleton} title=${TITLES[p.route] || 'Home'} status=${label.slice(-1) === ELL ? label : label + ELL} />`;
   }
 
   var bootState = { phase: null, error: null, started: false };
@@ -1004,13 +1019,21 @@
     var m = String((e && e.message) || e || '');
     var miss = /^(MC\.[A-Za-z0-9_.]+) missing/.exec(m);
     if (miss) return 'Part of the app (' + miss[1] + ") isn't included in this deployment yet, so the sample data can't load. Reload once every file has been published.";
+    if (MC.api && MC.api.isReal && MC.api.isReal()) return 'Your workspace didn’t load: ' + (m || 'the backend didn’t answer') + '. Check the connection and try again.';
     return 'Something went wrong while loading the sample data: ' + m;
   }
+  // Switching between the sample and a real workspace (or between two) starts a fresh page: each runs its own world.
+  var bootedWs = (MC.uiStore.getState().workspace || 'sample');
+  MC.uiStore.subscribe(function () {
+    var cur = MC.uiStore.getState().workspace || 'sample';
+    if (cur !== bootedWs) { bootedWs = cur; try { window.location.reload(); } catch (e) { report(e); } }
+  });
   function startBoot() {
     setBoot({ started: true, error: null, phase: 'profiles' });
     try {
       if (MC.engine && typeof MC.engine.boot === 'function') {
-        var r = MC.engine.boot({ seed: MC.SEED, onPhase: function (ph) { setBoot({ phase: typeof ph === 'string' ? ph : (ph && ph.phase) || bootState.phase }); } });
+        var wsReal = MC.api && MC.api.isReal && MC.api.isReal();
+        var r = wsReal ? MC.engine.bootReal({ workspaceId: MC.api.active(), onPhase: function (ph) { setBoot({ phase: typeof ph === 'string' ? ph : (ph && ph.phase) || bootState.phase }); } }) : MC.engine.boot({ seed: MC.SEED, onPhase: function (ph) { setBoot({ phase: typeof ph === 'string' ? ph : (ph && ph.phase) || bootState.phase }); } });
         if (r && typeof r.then === 'function') {
           r.then(function () { setBoot({ phase: 'done' }); },
             function (e) { report(e); setBoot({ error: bootError(e) }); });
@@ -1202,8 +1225,9 @@
       <button type="button" className="app-skip" onClick=${focusMain}>Skip to content</button>
       ${compact ? null : html`<${Rail} />`}
       <main id="app-main" className=${cx('app-main', 'app-main--' + route)} tabIndex="-1">
-        ${ready && !realWs ? html`<${FreezeBanner} />` : null}
-        ${ready || realWs ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
+        ${realWs && ready ? html`<${RealBar} />` : null}
+        ${ready ? html`<${FreezeBanner} />` : null}
+        ${ready || (realWs && route === 'settings') ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
         <${DevCheck} />
       </main>
       ${Drawer ? html`<${Drawer} id="approvals-drawer" open=${drawer === 'approvals'} onClose=${closeDrawer} title="Asks" width=${480}>

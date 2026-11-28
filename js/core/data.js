@@ -958,6 +958,32 @@
     return new Date(t).toISOString().slice(0, 10);
   }
   D.ymdOf = ymdOf;
+  // Joins the columnar pages of GET /api/snapshot into one row-based snapshot for fromSnapshot.
+  D.joinSnapshotPages = function (pages) {
+    var out = { profiles: [], revenueByDay: [], products: [], categories: [], asOf: null, cursor: null, workspace: null, senders: [] };
+    (pages || []).forEach(function (pg) {
+      if (!pg) return;
+      if (pg.workspace) out.workspace = pg.workspace;
+      if (pg.senders) out.senders = pg.senders;
+      if (pg.dailyRevenue) out.revenueByDay = pg.dailyRevenue;
+      if (pg.products) out.products = pg.products;
+      if (pg.categories) out.categories = pg.categories;
+      if (pg.outcomesCursor !== undefined && pg.outcomesCursor !== null) out.cursor = pg.outcomesCursor;
+      if (pg.asOf) out.asOf = pg.asOf;
+      var P = pg.profiles || {}, O = pg.orders || {}, EV = pg.events || {}, ids = P.id || [], types = EV.types || [];
+      for (var i = 0; i < ids.length; i++) {
+        var ev = {};
+        types.forEach(function (t) { var c = EV.counts && EV.counts[t] ? EV.counts[t][i] : 0; if (c) ev[t] = c; });
+        out.profiles.push({ id: ids[i], name: (P.name || [])[i], emailMasked: (P.emailMasked || [])[i], phoneMasked: (P.phoneMasked || [])[i],
+          region: (P.region || [])[i], createdAt: (P.createdAt || [])[i], attrs: (P.attrs || [])[i] || {},
+          consent: { email: P.consent && P.consent.email ? P.consent.email[i] : 0, sms: P.consent && P.consent.sms ? P.consent.sms[i] : 0 },
+          unsub: { email: P.unsub && P.unsub.email ? P.unsub.email[i] : 0, sms: P.unsub && P.unsub.sms ? P.unsub.sms[i] : 0 },
+          orders: { count: (O.count || [])[i] || 0, spend: (O.spend || [])[i] || 0, aov: (O.aov || [])[i] || 0, firstDay: (O.firstDay || [])[i],
+            lastDay: (O.lastDay || [])[i], topCategory: (O.topCategory || [])[i] }, events: ev });
+      }
+    });
+    return out;
+  };
   function rowsOf(x) {
     if (Array.isArray(x)) return x;
     if (!x || typeof x !== 'object') return [];
@@ -991,14 +1017,16 @@
     var rows = rowsOf(snap.profiles).slice(0, 50000), n = rows.length;
     var asOf = pick(snap, ['asOf', 'as_of', 'generatedAt', 'generated_at'], null);
     var anchor = opts.anchorYmd || ymdOf(asOf, tz) || '2026-11-07';
-    var ddAnchor = T.simDayOfYmd(anchor);
-    var D0 = ((ddAnchor % 7) + 7) % 7;          // today's sim day: keeps the internal weekday equal to the real weekday
-    T.anchorDisplay(anchor, D0);
-    function dayOf(v) { var y = ymdOf(v, tz); if (!y) return null; var s = T.dayOfDisplayYmd(y); return s === null ? null : s; }
+    // The display calendar stays the internal one (day 0 = 2026-11-07), so every date label agrees with the sim* helpers; a real
+    // workspace simply starts on its own day (anchor), which is sim day D0.
+    var D0 = T.simDayOfYmd(anchor);
+    if (D0 === null) { anchor = '2026-11-07'; D0 = 0; }
+    T.anchorDisplay('2026-11-07', 0);
+    function dayOf(v) { var y = ymdOf(v, tz); if (!y) return null; return T.simDayOfYmd(y); }
 
     // taxonomy: up to five categories (the columns the world has room for), products as seen
     var catCount = {}, prodRows = rowsOf(snap.products);
-    prodRows.forEach(function (p) { var c = pick(p, ['category', 'cat'], null); if (c) catCount[slug(c)] = (catCount[slug(c)] || 0) + 1; });
+    prodRows.forEach(function (p) { var c = pick(p, ['category', 'cat'], null); if (c) catCount[slug(c)] = (catCount[slug(c)] || 0) + (num(p.orders, 0) || 1); });
     rows.forEach(function (r) { var o = pick(r, ['orders'], null) || r, c = pick(o, ['topCategory', 'top_category'], null); if (c) catCount[slug(c)] = (catCount[slug(c)] || 0) + 3; });
     var catIds = Object.keys(catCount).sort(function (a, b) { return (catCount[b] - catCount[a]) || (a < b ? -1 : 1); }).slice(0, 5);
     var catLabel = {};
@@ -1010,8 +1038,8 @@
     D.PRODUCTS.length = 0;
     prodRows.slice(0, 200).forEach(function (p) {
       var cs = slug(pick(p, ['category', 'cat'], '')), ci = catIds.indexOf(cs);
-      D.PRODUCTS.push({ id: String(pick(p, ['id', 'sku'], 'p' + D.PRODUCTS.length)), name: String(pick(p, ['name', 'title'], 'Product')), cat: catIds[ci >= 0 ? ci : 0],
-        price: Math.max(1, num(pick(p, ['price'], 0), 0)) || 1, margin: num(pick(p, ['margin'], 0.5), 0.5) });
+      D.PRODUCTS.push({ id: String(pick(p, ['id', 'sku'], slug(pick(p, ['name', 'title'], '')) || 'p' + D.PRODUCTS.length)), name: String(pick(p, ['name', 'title'], 'Product')), cat: catIds[ci >= 0 ? ci : 0],
+        price: Math.max(1, num(pick(p, ['price'], 0), 0)) || 50, margin: num(pick(p, ['margin'], 0.5), 0.5) });
     });
     // every category needs a top product for the simulator-free helpers that read the catalog
     catIds.forEach(function (id) {
@@ -1106,7 +1134,7 @@
       });
       w.segments = { byId: sById, order: w.segments.order.slice() };
     }
-    w.real = { outbox: [], touch: {}, flags: {}, seen: {}, sentTotals: {}, nextOb: 0, asOf: asOf ? Date.parse(asOf) || 0 : 0 };
+    w.real = { outbox: [], refs: {}, seen: {}, sentTotals: {}, nextOb: 0, asOf: asOf ? Date.parse(asOf) || 0 : 0 };
     MC.util.bump(w, 'profiles', 'metrics', 'enroll', 'segCounts');
     return w;
   };

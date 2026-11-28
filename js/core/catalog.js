@@ -358,6 +358,7 @@
     if (MC.segments && typeof MC.segments.validate === 'function') {
       var errs = MC.segments.validate(s.rule) || [];
       if (errs.length) return errs[0];
+      if (typeof MC.segments.refErrors === 'function') { errs = MC.segments.refErrors(world, s.rule, s.id) || []; if (errs.length) return errs[0]; }   // L3
     }
     return null;
   }
@@ -1325,7 +1326,8 @@
       var s = segment(world, p.id);
       if (!s) return 'That segment no longer exists.';
       if (p.name === undefined && p.rule === undefined) return 'Nothing to change.';
-      return segSpecErr(world, { name: p.name !== undefined ? p.name : s.name, rule: p.rule !== undefined ? p.rule : s.rule });
+      if (s.static && p.rule !== undefined) return 'A saved list can only be renamed. Make a new audience to change who is in it.';
+      return segSpecErr(world, { id: p.id, name: p.name !== undefined ? p.name : s.name, rule: p.rule !== undefined ? p.rule : s.rule });
     },
     reduce: function (world, p, ctx) {
       var s = segment(world, p.id), patch = {};
@@ -2622,5 +2624,109 @@
     },
     inverse: function () { return []; },
     describe: function (world, p) { return p.on ? 'You stopped everything' + (cleanNote(p.reason) ? ': ' + cleanNote(p.reason) : '') : 'You resumed everything'; }
+  });
+  /* ================= L3 (Phase 3): daily caps, quiet-hour zones, saved lists =================
+     caps/update       {patch:{marketing?, lifecycle?, tz?}}      workspace daily caps (0 = no cap) and where quiet hours are read
+     campaign/setCap   {id, cap: {perDay:n} | {exempt:true} | null}   per-campaign override of the daily cap
+     segment/createStatic {name, source:'rule'|'csv', rule? | ids?, label?, rows?}   a saved (static) list: a snapshot of who matched. */
+  C.define('caps/update', {
+    by: ['user'],
+    label: 'Save message caps',
+    entity: function () { return { kind: 'guardrails', id: 'guardrails' }; },
+    validate: function (world, p, ctx) {
+      var ge = roleErr(ctx, 'settings', 'change message caps'); if (ge) return ge;
+      var d = p && p.patch;
+      if (!isObj(d) || !Object.keys(d).length) return 'Nothing to change.';
+      var ks = Object.keys(d), e;
+      for (var i = 0; i < ks.length; i++) {
+        var k = ks[i];
+        if (k === 'marketing' || k === 'lifecycle') { e = rng(k === 'marketing' ? 'Marketing daily cap' : 'Lifecycle daily cap', d[k], 0, 10, true); if (e) return e; }
+        else if (k === 'tz') { if (d.tz !== 'recipient' && d.tz !== 'workspace') return 'Quiet hours follow the recipient’s time zone or the workspace’s.'; }
+        else return 'Unknown cap setting ' + k + '.';
+      }
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var g = world.guardrails, ng = assign({}, g);
+      ng.caps = assign({}, g.caps, p.patch);
+      ng.ver = (g.ver || 0) + 1; ng.updatedBy = ctx.origin; ng.updatedTick = ctx.tick;
+      world.guardrails = ng;
+    },
+    inverse: function (world, p) {
+      var c = (world.guardrails && world.guardrails.caps) || {}, back = {};
+      Object.keys(p.patch || {}).forEach(function (k) { back[k] = c[k] !== undefined ? c[k] : (GR().CAPS_DEFAULTS || {})[k]; });
+      return Object.keys(back).length ? [{ type: 'caps/update', payload: { patch: back } }] : [];
+    },
+    describe: function (world, p) {
+      var d = p.patch || {}, bits = [];
+      if (d.marketing !== undefined) bits.push(d.marketing ? 'marketing: ' + d.marketing + ' a day' : 'no marketing daily cap');
+      if (d.lifecycle !== undefined) bits.push(d.lifecycle ? 'lifecycle: ' + d.lifecycle + ' a day' : 'no lifecycle daily cap');
+      if (d.tz !== undefined) bits.push('quiet hours in ' + (d.tz === 'recipient' ? 'each person’s time zone' : 'the workspace time zone'));
+      return 'You updated message caps' + (bits.length ? ' (' + bits.join(', ') + ')' : '');
+    }
+  });
+
+  C.define('campaign/setCap', {
+    by: ['user'],
+    label: 'Set campaign cap',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var e = campErr(world, p.id, ctx); if (e) return e;
+      if (p.cap === null) return null;
+      if (!isObj(p.cap)) return 'Say how many messages a day, or exempt the campaign.';
+      if (p.cap.exempt !== undefined) return p.cap.exempt === true ? null : 'Exempt must be on.';
+      return rng('Daily cap', p.cap.perDay, 0, 10, true);
+    },
+    reduce: function (world, p, ctx) {
+      var c = camp(world, p.id), patch = {};
+      patch.cap = p.cap === null ? undefined : U().clone(p.cap);
+      var nc = stamp(c, ctx, patch);
+      if (p.cap === null) delete nc.cap;
+      putCampaign(world, nc);
+    },
+    inverse: function (world, p) {
+      var c = camp(world, p.id);
+      return c ? [{ type: 'campaign/setCap', payload: { id: p.id, cap: c.cap ? U().clone(c.cap) : null } }] : [];
+    },
+    describe: function (world, p) {
+      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+    }
+  });
+
+  C.define('segment/createStatic', {
+    by: ['user', 'agent:*'],
+    label: 'Save list',
+    entity: function (p, created) { return feedEntity('segment', created && created[0]); },
+    validate: function (world, p) {
+      if (!isObj(p)) return 'Missing list details.';
+      if (typeof p.name !== 'string' || !p.name.trim()) return 'Give the list a name.';
+      if (p.name.length > 60) return 'Names are limited to 60 characters.';
+      if (p.source === 'csv') {
+        if (!Array.isArray(p.ids) || !p.ids.length) return 'None of the rows matched anyone, so there is nothing to save.';
+        if (p.ids.length > 60000) return 'Lists are limited to 60,000 people.';
+        return null;
+      }
+      if (p.source !== 'rule') return 'A list comes from an audience or an upload.';
+      return segSpecErr(world, { name: p.name, rule: p.rule });
+    },
+    reduce: function (world, p, ctx) {
+      var S = MC.segments, ids, from = null;
+      if (p.source === 'csv') {
+        var P0 = world.profiles, have = {}; for (var q = 0; q < P0.n; q++) have[P0.id[q]] = 1;
+        ids = p.ids.filter(function (x, k) { return have[x] && p.ids.indexOf(x) === k; });
+      } else {
+        var bits = S.evaluate(world, p.rule).bits, P = world.profiles; ids = [];
+        for (var i = 0; i < P.n; i++) if (bits[i]) ids.push(P.id[i]);
+        from = S.describe(p.rule).toLowerCase();
+      }
+      var label = (typeof p.label === 'string' && p.label.trim()) ? p.label.trim().slice(0, 60) : p.name.trim();
+      var rule = { op: 'all', items: [{ attr: 'list', cmp: 'in', value: { label: label, ids: ids } }] };
+      var id = createSegmentEntity(world, { name: p.name, rule: rule }, ctx, null);
+      var seg = segment(world, id);
+      putSegment(world, assign({}, seg, { static: { source: p.source, label: label, day: Math.floor(ctx.tick / 24), from: from, rows: isInt(p.rows) ? p.rows : null } }));
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'segment/remove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You saved the list “' + (p && p.name) + '”'; }
   });
 })();

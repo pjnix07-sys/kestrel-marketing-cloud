@@ -602,10 +602,12 @@
     return { on: !!f.on, since: f.since === undefined ? null : f.since, reason: f.reason || '', by: f.by || null, sends: sends, steps: steps, proposals: held.length, last: f.last || null };
   };
   /* ================= Phase 3 (lane L3): daily caps and recipient-time-zone quiet hours =================
-     world.guardrails.caps = { marketing, lifecycle, tz } (all optional; see G.CAPS_DEFAULTS). A message is exempt when its campaign
+     world.guardrails.caps = { marketing, lifecycle, tz } (all optional; see G.CAPS_DEFAULTS: no daily cap and workspace-zone quiet hours unless set, so the sample workspace is unchanged;
+     a connected workspace starts with G.CAPS_RECOMMENDED). A message is exempt when its campaign
      is transactional; a campaign may override with c.cap = { perDay: n } or { exempt: true }. Counts are delivered touches today
-     (the per-profile touch ring), so the send path and the guard agent read one source. Pure functions of the world. */
+     (owned-channel entries in the per-profile touch ring), so the send path and the guard agent read one source. Pure functions of the world. */
   G.CAPS_DEFAULTS = { marketing: 0, lifecycle: 0, tz: 'workspace' };
+  G.CAPS_RECOMMENDED = { marketing: 1, lifecycle: 2, tz: 'recipient' };
   G.caps = function (world) {
     var c = (world && world.guardrails && world.guardrails.caps) || {}, d = G.CAPS_DEFAULTS;
     return { marketing: isNum(c.marketing) ? c.marketing : d.marketing, lifecycle: isNum(c.lifecycle) ? c.lifecycle : d.lifecycle,
@@ -635,7 +637,7 @@
     var n = 0, lo = d * 24, hi = lo + 24;
     for (var j = 0; j < 8; j++) {
       var k = i * 8 + j, c = P.touchC[k];
-      if (c < 0 || P.touchT[k] < lo || P.touchT[k] >= hi) continue;
+      if (c < 0 || P.touchCh[k] > 2 || P.touchT[k] < lo || P.touchT[k] >= hi) continue;   // owned channels only (ads aren't messages)
       if (ctx.clsOf[c] === ctx.cls) n++;
     }
     return n;

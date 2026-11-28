@@ -1089,7 +1089,7 @@
     </section>`;
   }
   function RealView(p) { return p.route === 'home' ? html`<${RealHome} />` : html`<${RealEmpty} route=${p.route} />`; }
-  MC.real = { View: RealView, Home: RealHome, Empty: RealEmpty };
+  MC.real = Object.assign(MC.real || {}, { View: RealView, Home: RealHome, Empty: RealEmpty });
 
   /* ======================= the page ======================= */
   function Boundary(props) { React.Component.call(this, props); this.state = { error: null }; }
@@ -1119,6 +1119,7 @@
     useApiTick(); useRegistry();
     var wsId = useUi(selWorkspace), want = useUi(function (s) { return s.settingsSection || null; });
     useEffect(function () { loadDataSections(); }, []);
+    useEffect(function () { return function () { if (MC.real && MC.real.refreshSettings && MC.real.isReal()) MC.real.refreshSettings(); }; }, []);   // sending mode / seed list may have changed
     var ws = currentWorkspace(), list = S.list();
     var cur = list.filter(function (x) { return x.id === want; })[0] || list[0];
     function pick(id) { go('settings', id); }

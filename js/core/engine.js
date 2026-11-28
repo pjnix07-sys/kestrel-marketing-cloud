@@ -115,7 +115,7 @@
   function liveBehind() {
     var w = MC.store.getState();
     if (!w) return 0;
-    var target = E.catchUpTarget(new Date());
+    var target = w.meta.real && MC.real ? MC.real.nowTick(w) : E.catchUpTarget(new Date());   // a real workspace follows the real clock
     return target > w.meta.tick ? target - w.meta.tick : 0;
   }
   function scheduleLive() { schedule(liveBehind() > 0 ? 0 : msToNextHour()); }
@@ -125,7 +125,8 @@
     if (speed === 'live') {
       // The real hour turned (or the tab slept through several): catch the world up in one batch, then wait for the next hour.
       var behind = liveBehind();
-      var n = behind > 0 ? Math.min(behind, 24 * 7) : (E.catchUpTarget(new Date()) === 0 ? 1 : 0); // outside the season: one tick per hour
+      var rw = MC.store.getState(), real = !!(rw && rw.meta.real);
+      var n = behind > 0 ? Math.min(behind, 24 * 7) : (!real && E.catchUpTarget(new Date()) === 0 ? 1 : 0); // outside the season: one tick per hour
       if (n > 0) E.step(n);
       if (speed === 'live') scheduleLive();
       return;
@@ -337,6 +338,23 @@
       E.setSpeed(opts.speed && E.SPEEDS[opts.speed] !== undefined ? opts.speed : E.DEFAULT_SPEED);
       emit();
       return w;
+    }, function (e) { bootPromise = null; throw e; });
+    return bootPromise;
+  };
+
+  // A real workspace (docs/BACKEND.md): snapshot + action log -> world -> live. See js/core/real.js. opts: {workspaceId, onPhase}.
+  E.bootReal = function (opts) {
+    opts = opts || {};
+    if (bootPromise) return bootPromise;
+    bootPromise = MC.real.build(opts).then(function (b) {
+      E.checkpoints = {};
+      MC.store.init(b.world);
+      booted = true;
+      watchStore();
+      E.setSpeed('live');
+      MC.real.start({ workspaceId: opts.workspaceId, snap: b.snap, timers: opts.timers });
+      emit();
+      return b.world;
     }, function (e) { bootPromise = null; throw e; });
     return bootPromise;
   };
