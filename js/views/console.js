@@ -1060,21 +1060,9 @@
       <section className="cn-guard-sec" aria-labelledby="agents-guard-brand">
         <h2 id="agents-guard-brand" className="cn-h2">Brand rules</h2>
         <div className="cn-field-block">
-          <label className="cn-label" htmlFor="agents-guard-word">Banned words</label>
-          <ul className="cn-chips" aria-label="Banned words">
-            ${banned.map(function (b) {
-              return html`<li key=${b} className="cn-chip"><span>${b}</span><button type="button" className="cn-chip-x" aria-label=${'Remove ' + b}
-                onClick=${function () { upd(function (d) { d.brand.banned = d.brand.banned.filter(function (x) { return x !== b; }); }); }}>${TIMES}</button></li>`;
-            })}
-            ${!banned.length ? html`<li className="cn-muted">No banned words.</li>` : null}
-          </ul>
-          <div className="cn-addword">
-            ${TI ? html`<${TI} id="agents-guard-word" value=${word} placeholder="Add a word or phrase" onChange=${setWord}
-                onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); addWord(); } }} />`
-              : html`<input id="agents-guard-word" className="cn-input" value=${word} onChange=${function (e) { setWord(e.target.value); }} />`}
-            <${Btn} onClick=${addWord} disabled=${!w || !!wordErr}>Add<//>
-          </div>
-          ${wordErr ? html`<p className="cn-error">${wordErr}</p>` : null}
+          <p className="cn-label">Banned words</p>
+          <p className="cn-muted">${banned.length ? banned.join(', ') : 'No banned words.'}</p>
+          <p className="cn-muted">Banned and preferred words, approved claims and your voice now live in the brand book. ${html`<a href="#content" className="xlink" onClick=${function (e) { e.preventDefault(); if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'brand' }); }}>Open the brand book</a>`}</p>
         </div>
         <div className="cn-grid2">${subj.el}${grade.el}</div>
         ${Check ? html`<${Check} id="agents-guard-caps" label="Flag copy written in all caps" checked=${!!v.brand.noAllCaps}

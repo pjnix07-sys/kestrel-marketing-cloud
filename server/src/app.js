@@ -465,7 +465,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       const c = conns.find(x => { const p = connectors.get(x.provider); return p && p.sendTest && (!b.channel || !p.channels || p.channels.includes(channel)); });
       if (!c) throw err(400, 'No connected provider can send this test');
       const p = connectors.get(c.provider);
-      let r; try { r = await p.sendTest(ctxFor(req), credsOf(c), c.config || {}, { to, subject: b.subject, body: b.body }); } catch (e) { r = { ok: false, error: shortErr(e) }; }
+      let r; try { r = await p.sendTest(ctxFor(req), credsOf(c), c.config || {}, { to, subject: b.subject, body: b.body, html: typeof b.html === 'string' && b.html.length <= 200000 ? b.html : undefined }); } catch (e) { r = { ok: false, error: shortErr(e) }; }
       await pool.query('INSERT INTO sends(id,workspace_id,channel,message_ref,status,provider_id,meta) VALUES($1,$2,$3,$4,$5,$6,$7)', [uuid(), req.ws, channel, 'test', r.ok ? 'sent' : 'failed', r.providerId || null, JSON.stringify({ provider: c.provider, error: r.ok ? null : r.error })]);
       await A(req, 'send.test', c.id, `${channel} test via ${c.provider}: ${r.ok ? 'sent' : 'failed'}`);
       return { ok: !!r.ok, provider: c.provider, providerId: r.providerId || null, error: r.ok ? null : (r.error || 'Send failed') };

@@ -365,7 +365,8 @@
       ${!r.error && !data ? h`<p className="ct-meta ct-sample">${K().SAMPLE_LABEL}</p>` : null}
       <p className="ct-ch-meta">${counts.length ? counts.map(function (c) { return h`<span key=${c.k} className=${c.over ? 'is-over' : ''}>${(CP().FIELD_LABEL || {})[c.k] || c.k} ${c.len}/${c.max}</span>`; }) : null}
         ${r.info && r.info.sms ? h`<span>${plural(r.info.sms.segments, 'segment')} ${DOT} ${r.info.sms.encoding}</span>` : null}</p>
-      ${!r.error && MC.ui.BrandScore ? h`<${MC.ui.BrandScore} variant=${{ channel: ch, fields: r.fields, offer: r.offer, productId: r.productId }} world=${p.w} />` : null}   ${/* lane J: brand score with the failing rule and a suggested edit */''}
+      ${/* lane J: brand score, failing rule, suggested edit */ null}
+      ${!r.error && MC.ui.BrandScore ? h`<${MC.ui.BrandScore} variant=${{ channel: ch, fields: r.fields, offer: r.offer, productId: r.productId }} world=${p.w} />` : null}
       ${checks.length ? h`<ul className="ct-checks">${checks.map(function (x) { return h`<li key=${x.id} className=${'is-' + x.status}><b>${x.label}.</b> ${x.detail}</li>`; })}</ul>`
         : null}
       ${(r.checks || EMPTY).length && !r.error ? (function () {
@@ -474,6 +475,7 @@
     var slots = slotBlockIds(m);
     var locales = {};
     KK.blockIdsOf(m).forEach(function (id) { var b = KK.block(w, id); if (b && b.i18n) Object.keys(b.i18n).forEach(function (l) { locales[l] = 1; }); });
+    Object.keys(m.locales || {}).forEach(function (l) { locales[l] = 1; });   // Phase 5 lane L: languages added to the message
     var localeList = [KK.LOCALE].concat(Object.keys(locales).filter(function (l) { return l !== KK.LOCALE; }));
 
     function say(r, ok) { setMsg(r && r.ok === false ? { tone: 'crit', text: r.error || 'That did not work.' } : (ok ? { tone: 'good', text: ok } : null)); return r; }
@@ -568,6 +570,7 @@
       <div className="ct-grid">
         <section className="ct-edit" aria-label="Edit the message once">
           <h3 className="ct-h">Write it once</h3>
+          ${MC.ui.TokenPicker ? h`<${MC.ui.TokenPicker} />` : null}
           ${slots.map(function (s) {
             var b = KK.block(w, s.id);
             return h`<${SlotRow} key=${s.key + ':' + s.id} s=${s} b=${b} w=${w} draft=${draft[s.key]} onEdit=${onEdit} onSave=${onSave} onDiscard=${dropDraft} onSwap=${onSwap} />`;
@@ -577,6 +580,7 @@
         <section className="ct-versions" aria-label="Channel versions">
           ${MC.ui.PreviewButton ? h`<p className="ct-preview-cta"><${MC.ui.PreviewButton} id="ct-preview-devices" kind="primary" messageId=${msgId} channel=${CHANNELS.filter(function (c) { return renders[c] && !renders[c].error; })[0] || 'email'} world=${dw} label="Preview on devices" />
             <span className="ct-meta"> See it as customers will on phone, tablet and desktop, in every channel, with what to fix.</span></p>` : null}
+          ${MC.ui.MessageStudio ? h`<${MC.ui.MessageStudio} messageId=${msgId} />` : null}
           <${MC.ui.Details} id="ct-versions-details" summary="Preview by channel (each channel gets its own version, rendered from this message)">
             <div className="ct-chans">${CHANNELS.map(function (ch) { return h`<${ChannelCard} key=${ch} ch=${ch} r=${renders[ch]} w=${dw} />`; })}</div>
           <//>
