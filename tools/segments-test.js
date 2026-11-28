@@ -128,6 +128,15 @@ function digestRing(w) { const P = w.profiles; let h = 2166136261; for (let i = 
   check('csv list becomes a static audience', csvSeg.count === 40 && csvSeg.static.source === 'csv' && /Uploaded list/.test(S.describeSegment(csvSeg)), csvSeg.count);
   check('the action log carries the saved list (replay-safe)', w.log.some(e => e.type === 'segment/createStatic'));
 
+  // ---- affinity labels come from the workspace's own categories
+  check('sample affinity labels unchanged', S.attr('affHike').label === 'Hiking affinity' && S.attr('affRun').label === 'Trail running affinity' && S.attr('affApparel').label === 'Apparel affinity');
+  const cats0 = MC.data.CATEGORIES.slice();
+  MC.data.CATEGORIES.length = 0; [['boots', 'Boots'], ['tents', 'Tents']].forEach(c => MC.data.CATEGORIES.push({ id: c[0], label: c[1] }));
+  check('a real catalogue relabels the affinity attributes', S.attr('affHike').label === 'Boots affinity' && S.attr('affCamp').label === 'Tents affinity' && !S.attr('affClimb'), S.attr('affHike') && S.attr('affHike').label);
+  check('sample-only words (hikers) are not read as the first category elsewhere', S.parse('hikers', w).rule.items.length === 0);
+  MC.data.CATEGORIES.length = 0; cats0.forEach(c => MC.data.CATEGORIES.push(c));
+  check('labels return with the sample taxonomy', S.attr('affHike').label === 'Hiking affinity');
+
   // ---- Segment Scout proposes the new kinds (a few days on, so some entrants have ordered)
   const MS = await boot(), ws0 = adv(MS, 330);
   const scout = MS.runtime.defs().filter(x => x.id === 'scout')[0];

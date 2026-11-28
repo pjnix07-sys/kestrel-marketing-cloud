@@ -271,3 +271,6 @@
 .v-team .tm-head { position: relative; }
 .v-team .tm-stop { position: absolute; top: 0; right: 0; }
 @media (max-width: 520px) { .v-team .tm-stop { position: static; } }
+
+/* Phase 3 (L3): daily caps */
+.v-agents .cn-cap-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }

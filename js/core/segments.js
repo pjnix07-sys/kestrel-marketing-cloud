@@ -20,9 +20,18 @@
   var WORD = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most' };
   var BEST_CH = [{ value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }, { value: 'push', label: 'Push' }, { value: 'none', label: 'None' }];
   var BEST_CODE = { email: 0, sms: 1, push: 2, none: 255 };
-  var AFF = [['affHike', 'Hiking affinity', 'hiking affinity'], ['affCamp', 'Camping affinity', 'camping affinity'],
-    ['affClimb', 'Climbing affinity', 'climbing affinity'], ['affRun', 'Trail running affinity', 'trail running affinity'],
-    ['affApparel', 'Apparel affinity', 'apparel affinity']];
+  // Affinity column k belongs to the workspace's k-th category (D.CATEGORIES); the keys are slot names kept for every consumer, the
+  // labels come from the world's own categories ("Hiking affinity" in the sample, whatever a real catalogue calls its categories).
+  var AFF_KEYS = ['affHike', 'affCamp', 'affClimb', 'affRun', 'affApparel'];
+  function affList() {
+    var cats = D().CATEGORIES || [], out = [];
+    for (var k = 0; k < AFF_KEYS.length && k < cats.length; k++) {
+      var lab = labelOf(cats[k]) || ('Category ' + (k + 1));
+      out.push([AFF_KEYS[k], lab + ' affinity', lab.toLowerCase() + ' affinity']);
+    }
+    return out;
+  }
+  function catSig() { return (D().CATEGORIES || []).map(function (c) { return idOf(c) + ':' + labelOf(c); }).join('|'); }
 
   var EVENTS = [
     { key: 'ordered', label: 'Ordered', channels: false, was: 'ordered' },
@@ -86,7 +95,7 @@
       numAttr('visits30', 'Site visits (30 days)', 'Behavior', 'site visits in 30 days', fmtInt, { min: 0, max: 60, step: 1 }),
       catAttr('topCategory', 'Top category', 'Behavior', 'top category', cats)
     ];
-    AFF.forEach(function (a) { list.push(numAttr(a[0], a[1], 'Behavior', a[2], fmtAff, { min: 0, max: 1, step: 0.05 })); });
+    affList().forEach(function (a) { list.push(numAttr(a[0], a[1], 'Behavior', a[2], fmtAff, { min: 0, max: 1, step: 0.05 })); });
     // L3: time-windowed activity, journey membership, other audiences and saved lists
     EVENTS.forEach(function (e) {
       list.push({ key: 'ev:' + e.key, label: e.label, group: 'Activity', type: 'event', ops: EV_OPS.slice(), phrase: e.was, event: e.key, channels: e.channels });
@@ -115,9 +124,11 @@
     return list;
   }
   function attrList() {
+    var sig = catSig();
+    if (attrsCache && attrsCache.sig !== sig) attrsCache = null;
     if (!attrsCache) {
       var b = buildAttrs();
-      if (b && MC.affinity && MC.affinity.ANGLES) attrsCache = b;   // not cached before MC.affinity has loaded
+      if (b && MC.affinity && MC.affinity.ANGLES) { attrsCache = b; b.sig = sig; }   // not cached before MC.affinity has loaded
       else return b || [];
     }
     return attrsCache;
@@ -204,7 +215,7 @@
       out = new Float64Array(n);
       for (i = 0; i < n; i++) { var t = 0; for (k = 0; k < 21; k++) t += P.sent7[i * 21 + k]; out[i] = t; }
     } else {
-      var ai = ['affHike', 'affCamp', 'affClimb', 'affRun', 'affApparel'].indexOf(key);
+      var ai = AFF_KEYS.indexOf(key);
       out = new Float32Array(n);
       for (i = 0; i < n; i++) out[i] = P.aff[i * 5 + ai];
     }
@@ -517,6 +528,14 @@
 
   var NOUN = { affHike: 'hikers', affCamp: 'campers', affClimb: 'climbers', affRun: 'trail runners', affApparel: 'apparel shoppers',
     hike: 'hikers', camp: 'campers', climb: 'climbers', run: 'trail runners', apparel: 'apparel shoppers' };
+  // "hikers" for the sample's hike category, "<category> shoppers" for any other workspace's categories.
+  function nounOfCat(id) {
+    if (NOUN[id]) return NOUN[id];
+    var cs = D().CATEGORIES || [];
+    for (var k = 0; k < cs.length; k++) if (idOf(cs[k]) === id) return String(labelOf(cs[k]) || id).toLowerCase() + ' shoppers';
+    return null;
+  }
+  function nounOfAff(key) { var k = AFF_KEYS.indexOf(key), c = (D().CATEGORIES || [])[k]; return c ? nounOfCat(idOf(c)) : null; }
   S.nameFor = function (rule) {
     var ls = leaves(rule, [], []).map(function (l) { return l.cond; });
     var adj = [], nouns = [], place = null, tierPart = null, extra = [];
@@ -535,8 +554,8 @@
         case 'region': case 'state':
           if (c.cmp === 'in' && Array.isArray(v) && a) place = c.attr === 'region' ? catLabels(a, v).join(' & ') : v.join('/');
           break;
-        case 'topCategory': if (c.cmp === 'in' && Array.isArray(v)) v.forEach(function (x) { addN(NOUN[x]); }); break;
-        case 'affHike': case 'affCamp': case 'affClimb': case 'affRun': case 'affApparel': if (up) addN(NOUN[c.attr]); break;
+        case 'topCategory': if (c.cmp === 'in' && Array.isArray(v)) v.forEach(function (x) { addN(nounOfCat(x)); }); break;
+        case 'affHike': case 'affCamp': case 'affClimb': case 'affRun': case 'affApparel': if (up) addN(nounOfAff(c.attr)); break;
         case 'lastOrderDays': if (up && v >= 60) adj.push('lapsed'); else if (down && v <= 45) adj.push('recent'); break;
         case 'tenureDays': if (down) adj.push('new'); else if (up && v >= 365) adj.push('long-time'); break;
         case 'prop': if (up) adj.push('likely-to-buy'); break;
@@ -662,6 +681,11 @@
     'new york': 'NY', massachusetts: 'MA', vermont: 'VT', pennsylvania: 'PA', maine: 'ME' };
   var STOP = ['in', 'the', 'a', 'an', 'and', 'or', 'of', 'who', 'are', 'is', 'from', 'to', 'that', 'all', 'our', 'me', 'show',
     'find', 'people', 'customers', 'buyers', 'shoppers', 'users', 'folks', 'everyone', 'living', 'live', 'based', 'audience'];
+  // The affinity words (hikers, campers...) only mean something when that slot holds the sample's own category.
+  function affWordOk(attr) {
+    var k = AFF_KEYS.indexOf(attr);
+    return k < 0 || idOf((D().CATEGORIES || [])[k]) === ['hike', 'camp', 'climb', 'run', 'apparel'][k];
+  }
   var LEX = null;
   function lexicon() {
     if (LEX) return LEX;
@@ -722,7 +746,7 @@
         for (k = 0; k < L.length; k++) {
           var e = L[k], ok = p + e.words.length <= low.length;
           for (var j = 0; ok && j < e.words.length; j++) if (low[p + j] !== e.words[j]) ok = false;
-          if (ok) { var r = e.make(world); hit = { n: e.words.length, cond: r.cond, group: r.group, note: r.note, label: r.label }; break; }
+          if (ok) { var r = e.make(world); if (r.cond && (!attrMap()[r.cond.attr] || !affWordOk(r.cond.attr))) { ok = false; continue; } hit = { n: e.words.length, cond: r.cond, group: r.group, note: r.note, label: r.label }; break; }
         }
       }
       if (hit) {

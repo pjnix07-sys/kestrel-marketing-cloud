@@ -1135,6 +1135,8 @@
       w.segments = { byId: sById, order: w.segments.order.slice() };
     }
     w.real = { outbox: [], refs: {}, seen: {}, sentTotals: {}, nextOb: 0, asOf: asOf ? Date.parse(asOf) || 0 : 0 };
+    // A connected workspace starts with the recommended daily caps and quiet hours in each person's own time zone.
+    if (MC.guardrails && MC.guardrails.CAPS_RECOMMENDED) w.guardrails = Object.assign({}, w.guardrails, { caps: Object.assign({}, MC.guardrails.CAPS_RECOMMENDED) });
     MC.util.bump(w, 'profiles', 'metrics', 'enroll', 'segCounts');
     return w;
   };

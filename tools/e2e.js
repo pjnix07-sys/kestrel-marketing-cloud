@@ -513,7 +513,7 @@ async function secMissions() {
     await page.click('#app-new-goal');
     await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
     await page.fill('#gi-text', goal);
-    await page.fill('#gi-budget', '2000');
+    await page.fill('input#gi-budget', '2000');
     await page.click('#gi-review');
     await page.waitForSelector('#gi-start', { state: 'visible' });
     const brief = (await page.innerText('#goal-drawer')).replace(/\s+/g, ' ');
@@ -749,7 +749,11 @@ async function newGoalViaDrawer(page, goal) {
   await page.click('#app-new-goal');
   await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
   await page.fill('#gi-text', goal);
-  if (!/\$\s?\d/.test(goal)) await page.fill('#gi-budget', '2000');
+  if (!/\$\s?\d/.test(goal)) {
+    await page.waitForSelector('input#gi-budget', { state: 'visible' });
+    await page.fill('input#gi-budget', '2000');
+    if ((await page.inputValue('#gi-text')) !== goal) await page.fill('#gi-text', goal);   // a late re-render can move focus; keep the sentence exact
+  }
   await page.click('#gi-review');
   await page.waitForSelector('#gi-start:not([disabled])', { timeout: 20000 }).catch(() => {});
   await page.click('#gi-start').catch(() => {});
@@ -1128,7 +1132,7 @@ const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
 /* an in-memory stand-in for the backend; log holds every request that reached it (the live service is never contacted) */
 function makeBackend() {
-  const log = [], state = { connections: [], workspace: { name: 'Acme Outfitters', settings: {}, role: 'owner' } };
+  const log = [], state = { connections: [], actions: [], workspace: { name: 'Acme Outfitters', settings: {}, role: 'owner' } };
   const days = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.UTC(2026, 10, i - 1)).toISOString().slice(0, 10), orders: 2, revenue: 100 }));
   const providers = [
     { id: 'shopify', name: 'Shopify', fields: [{ key: 'shop', label: 'Shop domain', secret: false, help: 'your-store.myshopify.com' }, { key: 'access_token', label: 'Admin API access token', secret: true }] },
@@ -1151,11 +1155,36 @@ function makeBackend() {
       state.connections = [{ id: 'conn-tw-1', provider: 'twilio', status: 'connected', hint: 'SID ending abcd', last_sync_at: null, last_error: null }];
       return send(route, 200, state.connections[0]);
     }
+    if (m === 'GET' && p === '/api/snapshot') return send(route, 200, snapshotFixture());
+    if (p === '/api/actions') {
+      if (m === 'GET') { const since = +(u.searchParams.get('since') || 0); return send(route, 200, { items: state.actions.filter(a => a.seq > since), seq: state.actions.length, more: false }); }
+      const acts = (body && body.actions) || [];
+      if (acts.length && acts[0].seq !== state.actions.length + 1) return send(route, 409, { message: 'seq conflict', current: state.actions.length, expected: state.actions.length + 1 });
+      acts.forEach(a => state.actions.push(a)); return send(route, 200, { seq: state.actions.length });
+    }
+    if (m === 'GET' && p === '/api/outcomes') return send(route, 200, { cursor: '1', orders: [], events: [], sendUpdates: [], more: false });
+    if (m === 'POST' && p === '/api/send') return send(route, 200, { mode: 'test', sent: 0, dropped: 0, byStatus: {} });
     if (m === 'GET' && p === '/api/summary') return send(route, 200, { counts: { profiles: 1250, orders: 340, events: 4000, connections: state.connections.length }, revenue_by_day: days, freshness: { sources: [{ source: 'csv', kind: 'import', n: 1250, last_at: '2026-11-26T09:00:00Z' }], connections: [] } });
     if (m === 'GET') return send(route, 200, {});
     return send(route, 200, {});
   }
   return { handle, log, state };
+}
+/* a small columnar snapshot like GET /api/snapshot returns (masked contact data only) */
+function snapshotFixture() {
+  const N = 40, P = { id: [], emailHash: [], emailMasked: [], phoneMasked: [], name: [], region: [], createdAt: [], consent: { email: [], sms: [] }, unsub: { email: [], sms: [] }, attrs: [] };
+  const O = { count: [], spend: [], aov: [], firstDay: [], lastDay: [], topCategory: [] }, EV = { windowDays: 60, types: ['page_viewed'], counts: { page_viewed: [] } };
+  for (let i = 0; i < N; i++) {
+    P.id.push('00000000-0000-4000-8000-' + String(i).padStart(12, '0')); P.emailHash.push('h' + i); P.emailMasked.push('p' + i + '***@example.com'); P.phoneMasked.push(null);
+    P.name.push('Customer ' + i); P.region.push(['WA', 'CA', 'TX', 'NY'][i % 4]); P.createdAt.push('2026-03-10T10:00:00Z');
+    P.consent.email.push(1); P.consent.sms.push(0); P.unsub.email.push(0); P.unsub.sms.push(0); P.attrs.push({});
+    const cnt = i % 4 ? 1 + (i % 3) : 0; O.count.push(cnt); O.spend.push(cnt * 50); O.aov.push(cnt ? 50 : 0); O.firstDay.push(cnt ? '2026-03-01' : null);
+    O.lastDay.push(cnt ? '2026-11-0' + (1 + i % 9) : null); O.topCategory.push(cnt ? ['Packs', 'Boots'][i % 2] : null); EV.counts.page_viewed.push(i % 5);
+  }
+  const rev = []; for (let d = 59; d >= 0; d--) rev.push({ day: new Date(Date.UTC(2026, 10, 27) - d * 86400000).toISOString().slice(0, 10), revenue: 100, orders: 2 });
+  return { version: 1, page: { count: N, nextCursor: null, totalProfiles: N }, profiles: P, orders: O, events: EV,
+    workspace: { id: WS_ID, name: 'Acme Outfitters', timezone: 'UTC', sendMode: 'test', seedCount: 1 }, senders: [], dailyRevenue: rev,
+    products: [{ name: 'Day Pack', category: 'Packs', orders: 20 }, { name: 'Trail Boot', category: 'Boots', orders: 15 }], categories: [], outcomesCursor: '1', asOf: '2026-11-27T12:00:00Z' };
 }
 const callsTo = (be, method, path) => be.log.filter(r => r.method === method && r.path === path);
 const SEC_SEL = id => '#st-sec-' + id + ', .sd[data-section="' + id + '"]';
@@ -1311,7 +1340,8 @@ async function secSettings() {
     await check('settings real: the import result is shown plainly', /3 customers added/.test(await page.innerText('.st-import')), (await page.innerText('.st-import')).replace(/\s+/g, ' '), page);
     await page.click('#st-iv-next');
     await page.click('#st-iv-connect');
-    await page.waitForSelector('li.sd-conn[data-provider=twilio]', { timeout: 10000 });
+    await page.waitForFunction(() => window.MC && MC.engine && MC.engine.isBooted && MC.engine.isBooted(), null, { timeout: 30000 }).catch(() => {});
+    await page.waitForSelector('li.sd-conn[data-provider=twilio]', { timeout: 15000 }).catch(async e => { await page.screenshot({ path: OUT + '/debug-connect.png' }); throw e; });
     const act = await page.evaluate(() => ({ active: localStorage.getItem('mc.ws.active'), ws: MC.uiStore.getState().workspace, hash: location.hash }));
     await check('settings real: finishing the interview opens the new workspace on its Connections section', act.active === WS_ID && act.ws === WS_ID && act.hash === '#settings/connections', JSON.stringify(act), page);
 
@@ -1340,25 +1370,24 @@ async function secSettings() {
 
     /* real Home + empty states */
     await page.click('#st-open-home');
-    await page.waitForSelector('.st-realhome .st-rh-hero:not([role=status])', { timeout: 8000 });
-    const home = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), hero: document.querySelector('.st-rh-hero').textContent.replace(/\s+/g, ' '), next: (document.querySelector('.st-rh-next') || {}).innerText || '', fern: /Fernway/.test(document.getElementById('app-main').innerText), railOn: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join() }));
-    await check('settings real: Home shows the numbers from /api/summary (customers, orders, 30-day revenue)', home.h1.length === 1 && home.h1[0] === 'Home' && /1,250 customers/.test(home.hero) && /60 orders/.test(home.hero) && /\$3,000/.test(home.hero) && !home.fern && home.railOn === 'rail-home', home.hero, page);
-    await check('settings real: Home says what to do next, in plain words', /Next/.test(home.next) && /Set your first goal/.test(home.next), home.next.replace(/\s+/g, ' ').slice(0, 150), page);
-    const chrome = await page.evaluate(() => ({ goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn'), badge: !!document.querySelector('#rail-approvals .rail-badge'), lbl: document.getElementById('rail-approvals').getAttribute('aria-label') }));
-    await check('settings real: a real workspace hides New goal, Search and the Approvals badge', !chrome.goal && !chrome.search && !chrome.badge && !/waiting/.test(chrome.lbl), JSON.stringify(chrome), page);
-    await page.click('#rail-campaigns');
-    await page.waitForSelector('.st-empty');
-    const emp = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), text: document.getElementById('app-main').innerText.replace(/\s+/g, ' ') }));
-    await check('settings real: Campaigns shows the honest empty state and none of the Fernway data', emp.h1.join() === 'Campaigns' && /This workspace has no campaigns yet/.test(emp.text) && !/Fernway/.test(emp.text), emp.text.slice(0, 160), page);
+    await page.waitForSelector('h1#page-title', { timeout: 15000 });
+    await page.waitForTimeout(800);
+    const home = await page.evaluate(() => ({ h1: [...document.querySelectorAll('h1')].map(e => e.textContent.trim()), main: document.getElementById('app-main').innerText.replace(/\s+/g, ' '),
+      bar: ((document.getElementById('app-realbar') || {}).innerText || '').replace(/\s+/g, ' '), real: !!(MC.store.getState().meta || {}).real, n: MC.store.getState().profiles.n,
+      railOn: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join() }));
+    await check('settings real: the workspace runs the product on its own data (Home, its 40 customers from the snapshot, no Fernway)', home.h1.join() === 'Home' && home.real && home.n === 40 && !/Fernway/.test(home.main) && home.railOn === 'rail-home', JSON.stringify({ h1: home.h1, n: home.n, real: home.real }), page);
+    await check('settings real: every page says it is test sending (messages go only to your test addresses)', /Test sending/.test(home.bar) && /test addresses/.test(home.bar), home.bar.slice(0, 140), page);
+    const chrome = await page.evaluate(() => ({ goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn') }));
+    await check('settings real: New goal and Search are available in a real workspace', chrome.goal && chrome.search, JSON.stringify(chrome), page);
     const others = [];
-    for (const r of ['missions', 'audiences', 'content', 'analytics', 'agents', 'approvals']) {
+    for (const r of ['missions', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'approvals']) {
       await page.click('#rail-' + r);
-      await page.waitForSelector('.st-empty', { timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(150);
-      const t = await page.evaluate(() => ({ empty: !!document.querySelector('.st-empty'), fern: /Fernway/.test(document.getElementById('app-main').innerText), h1: document.querySelectorAll('h1').length }));
-      if (!t.empty || t.fern || t.h1 !== 1) others.push(r + JSON.stringify(t));
+      await page.waitForSelector('h1#page-title', { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const t = await page.evaluate(() => ({ fern: /Fernway|Winter Layering|Lapsed Hiker/.test(document.getElementById('app-main').innerText), h1: document.querySelectorAll('h1').length }));
+      if (t.fern || t.h1 !== 1) others.push(r + JSON.stringify(t));
     }
-    await check('settings real: Goals, Audiences, Content, Results, Agents and Approvals are honest empty pages too', !others.length, others.join(' | ') || 'six empty states', page);
+    await check('settings real: Goals, Campaigns, Audiences, Content, Results, Agents and Approvals render with none of the Fernway sample', !others.length, others.join(' | ') || 'seven pages clean', page);
     const unsigned = be.log.filter(r => r.path !== '/api/workspaces' && r.auth !== 'Bearer ' + WS_TOKEN);
     await check('settings real: every backend call after creation carries the owner token, and only the stub saw them', !unsigned.length && be.log.length >= 8, unsigned.map(r => r.method + ' ' + r.path).join(', ') || be.log.length + ' calls', page);
 

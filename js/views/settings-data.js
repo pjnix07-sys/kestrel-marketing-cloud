@@ -745,11 +745,11 @@
     function saveSeed(ev) {
       ev.preventDefault();
       if (parsed.bad.length) { setErr('These are not an email or phone number: ' + parsed.bad.slice(0, 3).join(', ') + (parsed.bad.length > 3 ? ' and more' : '') + '.'); return; }
-      if (parsed.list.length > SEED_MAX) { setErr('The seed list holds up to ' + SEED_MAX + ' addresses.'); return; }
+      if (parsed.list.length > SEED_MAX) { setErr('The test list holds up to ' + SEED_MAX + ' addresses.'); return; }
       patch({ seedList: parsed.list }, 'seed');
     }
-    if (sample) return html`<div className="sd-mode" data-mode="sample"><p className="sd-mode-now"><strong>Sample: nothing is sent.</strong> Messages in the sample workspace are simulated.</p>
-      <${Ui.Field} id="sd-seed" label="Seed list"><textarea id="sd-seed" className="k-input k-textarea" rows="3" disabled value="" placeholder="you@example.com"></textarea><//>
+    if (sample) return html`<div className="sd-mode" data-mode="sample"><p className="sd-mode-now"><strong>Sample: nothing is sent.</strong> Nothing here reaches a real person.</p>
+      <${Ui.Field} id="sd-seed" label="Test addresses"><textarea id="sd-seed" className="k-input k-textarea" rows="3" disabled value="" placeholder="you@example.com"></textarea><//>
       <div className="sd-actions"><${Ui.Button} disabled=${true}>Switch to live sending<//></div></div>`;
     if (q.loading && !q.data) return html`<${Wake} api=${p.api} />`;
     var live = mode === 'live', over = parsed.list.length > SEED_MAX;
@@ -758,10 +758,10 @@
         : html`<strong>Test sending.</strong> Messages go only to these addresses while you test.`}</p>
       <${Err} text=${q.error} />
       ${live ? null : html`<form className="sd-seed" onSubmit=${saveSeed} noValidate>
-        <${Ui.Field} id="sd-seed" label="Seed list" hint=${'One email or phone number per line, up to ' + SEED_MAX + '. ' + n0(parsed.list.length) + ' of ' + SEED_MAX + ' entered.'}>
+        <${Ui.Field} id="sd-seed" label="Test addresses" hint=${'One email or phone number per line, up to ' + SEED_MAX + '. ' + n0(parsed.list.length) + ' of ' + SEED_MAX + ' entered.'}>
           <textarea id="sd-seed" className="k-input k-textarea" rows="4" value=${shown} placeholder="you@example.com" spellCheck="false"
             onChange=${function (e) { setText(e.target.value); setErr(''); setMsg(''); }}></textarea><//>
-        <div className="sd-actions"><${Ui.Button} type="submit" kind="primary" busy=${busy === 'seed'} disabled=${over || text === null}>Save seed list<//></div>
+        <div className="sd-actions"><${Ui.Button} type="submit" kind="primary" busy=${busy === 'seed'} disabled=${over || text === null}>Save test addresses<//></div>
       </form>`}
       ${live ? html`<div className="sd-actions">${confirm ? null : html`<${Ui.Button} onClick=${function () { patch({ sendMode: 'test' }, 'mode'); }} busy=${busy === 'mode'}>Switch back to test sending<//>`}</div>`
         : confirm ? html`<${Ui.InlineConfirm} id="sd-live-confirm" tone="crit" confirmLabel="Switch to live" busy=${busy === 'mode'}

@@ -485,9 +485,10 @@
     }
     function skipBrand() { patch({ step: 2 }); }
     function open(to) {
-      api().setActive(s.wsId);
+      // Navigate first: switching the active workspace reloads the page, and the reload must land where the person is going.
       if (p.onDone) p.onDone();
       if (to === 'connections') { MC.uiStore.set({ setupPending: true }); go('settings', 'connections'); } else go('home');
+      api().setActive(s.wsId);
     }
     var connectionsReady = !!(MC.settings && MC.settings.list().some(function (x) { return x.id === 'connections'; }));
 

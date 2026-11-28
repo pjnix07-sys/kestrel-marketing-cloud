@@ -96,7 +96,7 @@
       inverse: function () { return []; },
       describe: function (w, p) {
         var c = p.campaignId && w.campaigns.byId[p.campaignId], n = +(p.counts && p.counts.sent) || 0;
-        return (n ? n + ' message' + (n === 1 ? '' : 's') + (p.testOnly ? ' sent to your seed list' : ' sent') : 'No messages went out') + (c ? ' for ' + c.name : '');
+        return (n ? n + ' message' + (n === 1 ? '' : 's') + (p.testOnly ? ' sent to your test addresses' : ' sent') : 'No messages went out') + (c ? ' for ' + c.name : '');
       }
     });
     C.define('real/ingest', {

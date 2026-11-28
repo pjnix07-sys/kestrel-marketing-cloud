@@ -301,3 +301,15 @@
 .v-audiences .aud-block-line, .v-audiences .aud-hist li { margin-bottom: 4px; }
 .v-audiences .aud-hist { list-style: none; margin: 0; padding: 0; }
 @media (max-width: 520px) { .v-audiences .aud-angle { grid-template-columns: 1fr 52px; } .v-audiences .aud-angle-chart { grid-column: 1 / 3; } .v-audiences .aud-angle-note { grid-column: 1 / 3; } }
+
+/* Phase 3 (L3): activity windows, exclusions, fixed lists, uploads */
+.v-audiences .aud-ch { min-width: 110px; }
+.v-audiences .aud-leaveout { display: grid; gap: 6px; max-width: 360px; margin-top: 12px; }
+.v-audiences .aud-mode { display: grid; gap: 10px; padding-top: 6px; }
+.v-audiences .aud-mode-opt { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.v-audiences .aud-mode-opt input { margin-top: 3px; }
+.v-audiences .aud-tag { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted, inherit); margin-left: 6px; vertical-align: 1px; }
+.v-audiences .aud-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.v-audiences .aud-upload { display: grid; gap: 12px; }
+.v-audiences .aud-up-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.v-audiences .aud-up-text { width: 100%; font-family: inherit; resize: vertical; }

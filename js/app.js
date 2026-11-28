@@ -950,7 +950,7 @@
       <button type="button" className="k-btn k-btn--secondary k-btn--sm" onClick=${function () { window.location.reload(); }}><span className="k-btn-label">Reload</span></button></div>`;
     if (s.sendMode === 'live') return s.error ? html`<div className="app-realbar app-realbar--warn" role="status" id="app-realbar"><span>${s.error}</span></div>` : null;
     var n = s.seedCount | 0;
-    return html`<div className="app-realbar" role="status" id="app-realbar"><span>Test sending: messages go only to your seed list (${n === 0 ? 'no addresses yet' : n + (n === 1 ? ' address' : ' addresses')}). Switch to live sending in${' '}
+    return html`<div className="app-realbar" role="status" id="app-realbar"><span>Test sending: messages go only to your test addresses (${n === 0 ? 'no addresses yet' : n + (n === 1 ? ' address' : ' addresses')}). Switch to live sending in${' '}
       <a href="#settings/compliance" onClick=${function (e) { e.preventDefault(); go('settings', 'compliance'); }}>Settings → Compliance and sending</a>.</span></div>`;
   }
 
