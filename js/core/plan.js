@@ -475,7 +475,7 @@
     var r = grid.rules, out = [];
     grid.channels.forEach(function (ch) {
       grid.cells[ch].forEach(function (c) {
-        if (!c.cur || c.pacing === null) return;
+        if (!c.cur || c.pacing === null || MC.CH.PAID.indexOf(ch) < 0) return;   // only paid channels have a spend limit to pace; owned sends are an allowance
         var pct = Math.round(c.pacing * 100), label = MC.CH.LABEL[ch] || ch;
         if (pct > r.over) out.push({ channel: ch, kind: 'over', pct: pct, cell: c, text: label + ' is spending ' + pct + '% of plan so far this month and is heading for ' + money(c.projected, true) + ' against ' + money(c.planned, true) + '.' });
         else if (pct < r.under) out.push({ channel: ch, kind: 'under', pct: pct, cell: c, text: label + ' is spending ' + pct + '% of plan so far this month and is heading for ' + money(c.projected, true) + ' against ' + money(c.planned, true) + '.' });

@@ -143,6 +143,13 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   check('ingest books the real order', Math.abs(rev1 - rev0 - 123.5) < 0.01 && w.profiles.orders[2] === orders0 + 1, [rev0, rev1]);
   check('ingest counts the open', w.metrics.days.reduce((a, d) => a + d.tot[MC.F.OPEN], 0) >= 1);
   check('real/ingest logged', S.actions.some(a => a.type === 'real/ingest'));
+  { // Phase 6 M1: the per-person ledger records the delivery, the open and the exact version from real results
+    const pix = w.profiles.id.indexOf(pid), led = MC.ledger.person(w, pix), m0 = led.messages.find(m => m.opened);
+    check('ledger: real delivery and open with the version sent', !!m0 && m0.variant && m0.variant.version >= 1 && m0.openedTick >= m0.t, JSON.stringify(led.messages.slice(0, 2)));
+    const ln = MC.dict.lineage(w, 'orders');
+    check('lineage in a real workspace reads real as-of, not sample', ln.sources[0].mode === 'real' && ln.sources[0].asOf !== null && ln.quality !== 'stale', JSON.stringify(ln.sources[0]));
+    check('dictionary value works in a real workspace', MC.dict.value(w, 'revenue', null, { range: 'all' }).ok);
+  }
   for (let i = 0; i < 8 && (w.real.outbox.length || MC.real.pendingActions()); i++) { await tick(2400); MC.real.flushOutbox(); }
   await tick(300);
   check('action queue drained in order', MC.real.pendingActions() === 0 && S.actions.every((a, i) => a.seq === i + 1), MC.real.pendingActions());

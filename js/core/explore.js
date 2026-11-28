@@ -228,7 +228,7 @@
     eps = eps.map(function (e, i) {
       var byM = {}, lead = e.hits[0];
       e.hits.forEach(function (h) { byM[h.metric] = byM[h.metric] || h; if (Math.abs(h.z) > Math.abs(lead.z)) lead = h; });
-      var metrics = Object.keys(byM).sort(), cause = X.why(w, { metric: lead.metric, from: lead.day, to: lead.day });
+      var metrics = Object.keys(byM).sort(), cause = X.why(w, { metric: lead.metric, day: lead.day });
       var ups = e.hits.filter(function (h) { return h.dir === 'up'; }).length;
       return { id: 'a-' + e.from + '-' + lead.metric, from: e.from, to: e.to, metrics: metrics, labels: metrics.map(function (m2) { return byM[m2].label; }), lead: lead,
         dir: ups * 2 >= e.hits.length ? 'up' : 'down', grouped: metrics.length > 1 || e.to > e.from, cause: cause && cause.ok ? cause.headline : null, whyRef: { metric: lead.metric, day: lead.day },
@@ -377,7 +377,7 @@
     } else if (top && share >= 0.6) {
       out.verdict = 'clear';
       out.headline = move + '. Mostly ' + driverPhrase(top, m, delta) + '.';
-      out.reason = top.label + ' accounts for ' + Math.round(Math.min(1, share) * 100) + '% of the move.';
+      out.reason = share > 1.05 ? top.label + ' is bigger than the whole net move; other drivers pulled the other way.' : top.label + ' accounts for ' + Math.round(share * 100) + '% of the move.';
     } else if (top && share >= 0.3) {
       out.verdict = 'partly';
       var second = out.drivers.filter(function (r) { return r !== top && Math.sign(r.delta) === Math.sign(delta); })[0];
@@ -397,32 +397,13 @@
   }
 
   /* ======================= per-person history (MC.ledger, lane M1) ======================= */
-  // Order history per person when the ledger exists: [{i, tick, rev, cid}] sorted by tick. Null when it does not (then say so, never guess).
-  function ledgerOrders(w) {
-    var L = MC.ledger;
-    if (!L) return null;
-    var raw = null;
-    try { raw = typeof L.orders === 'function' ? L.orders(w) : (typeof L.allOrders === 'function' ? L.allOrders(w) : null); } catch (e) { raw = null; }
-    if (!raw || !raw.length) return null;
-    var out = [];
-    for (var k = 0; k < raw.length; k++) {
-      var r = raw[k], i = r.i !== undefined ? r.i : (r.idx !== undefined ? r.idx : r.person), t = r.tick !== undefined ? r.tick : r.t;
-      if (!fin(i) || !fin(t)) continue;
-      out.push({ i: i, tick: t, rev: fin(r.rev) ? r.rev : (fin(r.value) ? r.value : 0), cid: r.cid || r.campaignId || null });
-    }
-    out.sort(function (a, b) { return a.tick - b.tick || a.i - b.i; });
-    return out.length ? out : null;
+  // MC.ledger (lane M1) keeps a bounded ring of delivered messages per person with the credited order, not every order a person ever placed,
+  // so it cannot date a first order or a full retention curve. It does answer "who opened / clicked / ordered on day D" (see drillDay).
+  function ledgerOrders() { return null; }
+  function ledgerPeople(w, f) {
+    try { return MC.ledger && w.ledger && typeof MC.ledger.people === 'function' ? MC.ledger.people(w, f) : null; } catch (e) { return null; }
   }
-  X.hasHistory = function (w) { return !!ledgerOrders(w); };
-  function ledgerEvents(w, kind, day) {
-    var L = MC.ledger;
-    if (!L) return null;
-    try {
-      if (typeof L.eventsOn === 'function') { var r = L.eventsOn(w, kind, day); if (r) return r; }
-    } catch (e) { /* none */ }
-    return null;
-  }
-
+  X.hasHistory = function (w) { return !!(w.ledger && MC.ledger && MC.ledger.stats && MC.ledger.stats(w).records > 0); };
   /* ======================= people helpers ======================= */
   function personLine(w, i) {
     var P = w.profiles, D = MC.data || {}, bits = [];
@@ -607,7 +588,7 @@
       for (i = 0; i < P.n; i++) if (P.tenure[i] > 0) { any = true; break; }
       if (!any) return { ok: true, ready: false, why: 'Sign-up dates are not in this workspace yet, so people cannot be grouped by when they joined. Connect your customer list with a created date, or group by first order.', by: by };
     } else if (!orders) {
-      return { ok: true, ready: false, by: by, why: 'Order dates for each person are not recorded yet, so people cannot be grouped by their first order. Group by sign-up instead, or come back once orders have been recorded.' };
+      return { ok: true, ready: false, by: by, why: 'The date of a first order is not recorded: the history keeps each person’s latest messages and the orders they led to, not every order. Group by sign-up instead.' };
     }
     var groups = {}, order = [], first = {};
     if (by === 'firstOrder') orders.forEach(function (r) { if (first[r.i] === undefined) first[r.i] = r; });
@@ -710,7 +691,8 @@
     var rows = [], map = f && f.map || 'sends', ch = f && f.channel;
     camps(w).forEach(function (c) {
       if (c.status === 'draft') return;
-      var s = dailySeries(w, map, from, to, { campaignIds: [c.id], channel: ch && ch !== 'all' ? ch : undefined }), n = sumDays(s, span(from, to));
+      var chs = ch && ch !== 'all' ? [ch] : (f && f.owned ? MC.CH.OWNED : [undefined]), n = 0;
+      chs.forEach(function (c1) { n += sumDays(dailySeries(w, map, from, to, { campaignIds: [c.id], channel: c1 }), span(from, to)); });
       if (n > 0) rows.push({ id: c.id, label: c.name, n: n });
     });
     return rows.sort(function (a, b) { return b.n - a.n || (a.label < b.label ? -1 : 1); });
@@ -726,7 +708,7 @@
       if (k < 0 || k >= bits.length) return { ok: false, why: 'That step does not exist.' };
       var drop = spec.mode === 'dropped', who = drop ? notBits(bits[k - 1], bits[k]) : bits[k], stepLabel = f.steps[k].label.toLowerCase();
       title = drop ? 'Dropped before "' + f.steps[k].label + '"' : f.steps[k].label;
-      res = peopleResult(w, who, { extra: { title: title, sentence: drop ? num(countBits(who)) + ' of the ' + num(f.steps[k - 1].count) + ' people who ' + f.steps[k - 1].label.toLowerCase() + ' did not go on to ' + stepLabel + '.' : num(f.steps[k].count) + ' people reached "' + f.steps[k].label + '".',
+      res = peopleResult(w, who, { extra: { title: title, sentence: drop ? num(countBits(who)) + ' of the ' + num(f.steps[k - 1].count) + ' people who ' + f.steps[k - 1].label.toLowerCase() + ' did not reach "' + f.steps[k].label + '".' : num(f.steps[k].count) + ' people reached "' + f.steps[k].label + '".',
         exact: true, scopeLabel: f.scopeLabel, windowDays: f.windowDays, matches: f.steps[k].count, audienceName: (drop ? 'Dropped before ' + stepLabel : 'Reached ' + stepLabel) + ' · ' + f.scopeLabel } });
       if (!drop && k === 0) res.sentence = num(res.total) + ' people in ' + f.scopeLabel + '.';
       return res;
@@ -755,7 +737,7 @@
     if (spec.who === 'messages') {
       var rng = { from: fin(spec.from) ? spec.from : lastFull(w) - 29, to: fin(spec.to) ? spec.to : lastFull(w) };
       var maps = { sent: 'sends', delivered: 'delivered', opened: 'opens', clicked: 'clicks', ordered: 'conversions' };
-      var rows = sendsByCampaign(w, rng.from, rng.to, { map: maps[spec.step] || spec.metric || 'sends', channel: spec.channel }), total = rows.reduce(function (a, r) { return a + r.n; }, 0);
+      var rows = sendsByCampaign(w, rng.from, rng.to, { map: maps[spec.step] || spec.metric || 'sends', channel: spec.channel, owned: true }), total = rows.reduce(function (a, r) { return a + r.n; }, 0);
       var stepName = { sent: 'sent', delivered: 'delivered', opened: 'opened', clicked: 'clicked', ordered: 'ordered' }[spec.step] || 'counted';
       return { ok: true, kind: 'sends', title: 'Messages ' + stepName + ', ' + dayRange(rng.from, rng.to), sentence: num(total) + ' ' + (spec.step === 'ordered' ? 'orders' : 'messages') + ' ' + (spec.step === 'ordered' ? 'came' : 'were ' + stepName) + ' from ' + rows.length + (rows.length === 1 ? ' campaign' : ' campaigns') + '. Pick one to see the people.',
         total: total, byCampaign: rows.map(function (r) { return { id: r.id, label: r.label, n: r.n, outcome: spec.step === 'ordered' ? 'ordered' : (spec.step === 'clicked' ? 'clicked' : (spec.step === 'opened' ? 'opened' : 'reached')) }; }), rows: [], ids: [], canSave: false, exact: true, asOf: w.meta.tick,
@@ -778,19 +760,25 @@
     var metricForRows = ({ ordered: 'conversions', clicked: 'clicks', opened: 'opens', reached: 'sends', unsubscribed: 'unsubs' })[outcome];
     var rows = sendsByCampaign(w, d, d, { map: metricForRows, channel: ch }).filter(function (r) { return !campIds || !campIds.length || campIds.indexOf(r.id) >= 0; });
     var P = w.profiles, bits = new Uint8Array(P.n), exact = false, note = null, i;
-    var L = outcome === 'ordered' ? ledgerOrders(w) : null;
-    if (L) {
-      exact = true;
-      L.forEach(function (r) { if (Math.floor(r.tick / 24) === d && (!campIds || !campIds.length || campIds.indexOf(r.cid) >= 0)) bits[r.i] = 1; });
+    var kindMap = { ordered: 'ordered', clicked: 'clicked', opened: 'opened', reached: 'delivered' }, lg = kindMap[outcome] ? ledgerPeople(w, { kind: kindMap[outcome], fromTick: d * 24, toTick: d * 24 + 23, channel: ch && ch !== 'all' ? ch : undefined }) : null;
+    if (lg && lg.idx) {
+      var okIds = campIds && campIds.length ? campIds : null;
+      if (okIds) {
+        bits = new Uint8Array(P.n);
+        okIds.forEach(function (cid) { var q = ledgerPeople(w, { kind: kindMap[outcome], fromTick: d * 24, toTick: d * 24 + 23, campaignId: cid, channel: ch && ch !== 'all' ? ch : undefined }); if (q) q.idx.forEach(function (x) { bits[x] = 1; }); });
+      } else lg.idx.forEach(function (x) { bits[x] = 1; });
+      exact = lg.complete !== false;
+      note = (outcome === 'ordered' ? 'Orders credited to a campaign message. ' : '') + (exact ? '' : 'Older than the history kept for each person, so some people may be missing. ');
+      if (!note) note = null;
     } else if (outcome === 'ordered') {
       var NV = (MC.data && MC.data.NEVER !== undefined) ? MC.data.NEVER : -9999;
       for (i = 0; i < P.n; i++) if (P.lastOrder[i] === d && P.lastOrder[i] !== NV) bits[i] = 1;
-      note = 'These are people whose most recent order was on this day. Anyone who has ordered again since is not listed, because order dates for each person are not recorded yet.';
+      note = 'These are people whose most recent order was on this day. Anyone who has ordered again since is not listed.';
     } else if (outcome === 'reached') {
       for (i = 0; i < P.n; i++) for (var j = 0; j < 8; j++) { var k2 = i * 8 + j; if (P.touchC[k2] >= 0 && Math.floor(P.touchT[k2] / 24) === d) { bits[i] = 1; break; } }
       note = 'People who got a message on this day, among each person\'s latest 8 messages.';
     } else {
-      note = 'People for ' + (outcome === 'clicked' ? 'clicks' : outcome === 'opened' ? 'opens' : 'this') + ' on a single day are not recorded yet. The campaigns below show where it came from.';
+      note = 'People for ' + (outcome === 'clicked' ? 'clicks' : outcome === 'opened' ? 'opens' : 'this') + ' on a single day are not recorded here. The campaigns below show where it came from.';
     }
     var total = countBits(bits), word = { ordered: 'ordered', clicked: 'clicked', opened: 'opened', reached: 'got a message', unsubscribed: 'unsubscribed' }[outcome];
     var res = total ? peopleResult(w, bits, { extra: {} }) : { ok: true, kind: 'people', total: 0, rows: [], more: 0, ids: [], canSave: false, asOf: w.meta.tick };
@@ -915,7 +903,7 @@
   defineActions();
 
   /* ======================= opening the drill-down from any chart, and loading the view ======================= */
-  var drillSubs = [], drillCur = null, viewLoad = null;
+  var drillSubs = [], drillCur = null, viewLoad = null, hosts = [];
   X.drillState = function () { return drillCur; };
   X.drillSubscribe = function (fn) { drillSubs.push(fn); return function () { var i = drillSubs.indexOf(fn); if (i >= 0) drillSubs.splice(i, 1); }; };
   function drillEmit() { drillSubs.slice().forEach(function (fn) { try { fn(drillCur); } catch (e) { if (window.console) console.error(e); } }); }
@@ -936,9 +924,14 @@
   // <MC.explore.DrillHost /> sits once in the app shell; it renders nothing until something asks for a drill-down.
   X.DrillHost = function DrillHost() {
     var R = window.React, h = MC.html, st = R.useState(drillCur), cur = st[0], set = st[1], rd = R.useState(!!(MC.ui && MC.ui.DrillDown)), ready = rd[0], setReady = rd[1];
-    R.useEffect(function () { return X.drillSubscribe(function (c) { set(c); }); }, []);
+    var me = R.useRef({}), lead = R.useState(false), isLead = lead[0], setLead = lead[1];
+    R.useEffect(function () {   // only the first mounted host draws the panel (the shell's, or the Explore page's when used alone)
+      hosts.push(me.current); setLead(hosts[0] === me.current);
+      var off = X.drillSubscribe(function (c) { set(c); setLead(hosts[0] === me.current); });
+      return function () { off(); var i = hosts.indexOf(me.current); if (i >= 0) hosts.splice(i, 1); };
+    }, []);
     R.useEffect(function () { if (cur && !ready) X.loadView().then(function () { setReady(true); }, function () { /* the panel says it could not load */ }); }, [cur, ready]);
-    if (!cur || !ready || !MC.ui.DrillDown) return null;
+    if (!cur || !ready || !isLead || !MC.ui.DrillDown) return null;
     return h`<${MC.ui.DrillDown} spec=${cur.spec} onClose=${X.drillClose} />`;
   };
   // <MC.explore.Mount /> (what Results → Explore renders): loads the view on first use.

@@ -131,8 +131,8 @@
   X.powerText = function (pw, unit) {
     if (!pw || !pw.ok) return pw ? pw.reason : '';
     var u = unit || 'sends';
-    return 'To tell a ' + pct(pw.mde, 0) + ' change in ' + pct(pw.baseline, 1) + ' from chance, each variant needs about ' + num(pw.perArm) + ' ' + u + ' (' + num(pw.total) + ' in all)' +
-      (pw.days ? '; at about ' + num(pw.dailySends) + ' a day that is ' + pw.days + (pw.days === 1 ? ' day.' : ' days.') : '; there is not enough sending yet to say how many days.');
+    return 'To tell a ' + pct(pw.mde, 0) + ' change from chance (from a ' + pct(pw.baseline, 1) + ' rate), each variant needs about ' + num(pw.perArm) + ' ' + u + ' (' + num(pw.total) + ' in all)' +
+      (pw.days ? '; at about ' + num(pw.dailySends) + ' a day that is ' + num(pw.days) + (pw.days === 1 ? ' day.' : ' days.') : '; there is not enough sending yet to say how many days.');
   };
 
   /* ======================= state ======================= */
@@ -429,7 +429,10 @@
     }
     if (reading.kind === 'holdout') reading.metric = 'revenue_per_person';
     else {
-      var hit = ['click_rate', 'conversion_rate', 'open_rate'].filter(function (id) { return WORDS[id].test(s); });
+      // words that belong to the campaign's own name ("Post-purchase thank-you") are not metric words
+      var rest = s;
+      if (reading.campaignId) stem(w.campaigns.byId[reading.campaignId].name).forEach(function (x) { rest = rest.replace(new RegExp(x, 'ig'), ' '); });
+      var hit = ['click_rate', 'conversion_rate', 'open_rate'].filter(function (id) { return WORDS[id].test(rest); });
       if (hit.length === 1) reading.metric = hit[0];
       else { missing.push('metric'); if (!question) { question = hit.length ? 'More than one result is named. Which one decides the test?' : 'Which result decides the test?'; options = X.PRIMARY_CHOICES.map(function (id) { return { value: id, label: METRICS[id].name }; }); } }
     }

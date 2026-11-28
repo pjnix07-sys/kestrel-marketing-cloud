@@ -844,18 +844,24 @@
       </div>
     </form>`;
   }
+  // Phase 6 M3: the sample workspace's attribution model and lookback are real settings (logged, undoable); every attribution table reads them.
+  function SampleMeasure() {
+    var w = MC.hooks.useShallow(function (x) { return { m: x.measure, t: x.meta.universalHoldoutPct }; }), m = w.m || {}, X = MC.experiments;
+    if (!X) return null;
+    var S = U('Select');
+    return html`<${Field} id="st-sm-model" label="Attribution model" hint="How credit for an order is shared between the messages and ads before it."><${S} id="st-sm-model" value=${m.model || 'last'} options=${X.MODELS.map(function (q) { return { value: q.id, label: q.label + ': ' + q.text }; })} onChange=${function (v) { MC.store.dispatch({ type: 'measure/set', payload: { model: v } }); }} /><//>
+      <${Field} id="st-sm-win" label="Attribution lookback" hint="Orders count if they follow a message or ad within this many days. Can be undone."><${S} id="st-sm-win" value=${X.lookbackDays(MC.store.getState())} options=${X.WINDOWS.map(function (d) { return { value: d, label: d + (d === 1 ? ' day' : ' days') }; })} onChange=${function (v) { MC.store.dispatch({ type: 'measure/set', payload: { lookbackDays: +v } }); }} /><//>`;
+  }
   function MeasurementSection(p) {
     var ws = p.workspace, M = MC.metrics || {};
     return html`<${Section} id="measurement" title="Measurement" sample=${ws.kind === 'sample'}
         lede=${ws.kind === 'sample' ? 'How the sample workspace counts results. These are fixed here so every figure matches across the app.' : 'How results are counted: who gets credit for an order, and what it’s compared with.'}>
-      ${ws.kind === 'sample' ? html`<div className="st-block"><dl className="st-facts">
-          <${Row} label="Attribution model">Last click<//>
-          <${Row} label="Attribution window">7 days after a message or ad<//>
+      ${ws.kind === 'sample' ? html`<div className="st-block"><div className="st-form st-grid"><${SampleMeasure} /></div><dl className="st-facts">
           <${Row} label="Holdout">${M.HOLDOUT_LABEL || '5% held out'} of every audience<//>
           <${Row} label="Confidence">95% ranges on every comparison<//>
         </dl>
         <${Details} summary="How these are defined"><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.revenue) || ''}</p><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.lift) || ''}</p><//>
-        <p className="st-quiet">Open a workspace of your own to choose a model and a window.</p></div>`
+        <p className="st-quiet">Open a workspace of your own to set the holdout and connect real orders.</p></div>`
         : html`<div className="st-block"><${RealMeasurement} key=${ws.id} workspace=${ws} /></div>`}
     <//>`;
   }

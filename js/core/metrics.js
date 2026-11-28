@@ -323,6 +323,10 @@
     });
   };
 
+  /* ---------------- people behind a number (Phase 6 M1: per-person ledger, js/core/ledger.js) ---------------- */
+  // scope { campaignId, kind: delivered|opened|clicked|ordered|enrolled|exited, channel?, variantId? } -> { n, idx[], complete }. Mask whatever you show.
+  M.people = function (w, scope) { return MC.ledger && MC.ledger.people ? MC.ledger.people(w, scope || {}) : { n: 0, idx: [], complete: false }; };
+
   /* ---------------- message load ---------------- */
   M.load = function (w, scope) {
     scope = scope || {};

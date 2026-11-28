@@ -997,7 +997,18 @@
     var BC = chartOr('BarChart');
     var reward = stats[0] ? stats[0].reward : 'conversions';
     var leader = null;
-    stats.forEach(function (v) { if (fin(v.pBest) && (!leader || v.pBest > leader.pBest)) leader = v; });
+    // Phase 6 M3: no "chance best". Each variant is read against the first one with a 95% range, and no winner is named below the sample a 10% change needs.
+    var XP = MC.experiments, ro = null, cmpOf = {};
+    if (XP && stats.length > 1) {
+      var live = stats.filter(function (v) { return v.status === 'live'; }), mid = reward === 'clicks' ? 'click_rate' : 'conversion_rate', ctl0 = live[0];
+      if (ctl0) {
+        var counts = {}, nm = {}, split = {};
+        live.forEach(function (v) { counts[v.id] = { sent: v.sends, deliv: v.sends, click: v.clicks, conv: v.conv, open: 0, unsub: 0 }; nm[v.id] = 'Variant ' + v.name; split[v.id] = 1 / live.length; });
+        var base = ctl0.sends > 0 ? (reward === 'clicks' ? ctl0.clicks : ctl0.conv) / ctl0.sends : 0, pw = XP.power({ baseline: base, mde: 0.1, arms: live.length });
+        ro = XP.readoutFrom({ control: ctl0.id, variants: live.map(function (v) { return v.id; }), split: split, primary: mid, guardrails: [], mde: 0.1, perArm: pw.ok ? pw.perArm : 0 }, counts, { names: nm });
+        ro.compare.forEach(function (c) { cmpOf[c.id] = c; });
+      }
+    }
     var data = stats.map(function (v) {
       var val = reward === 'clicks' ? v.clickRate : v.convPerSend;
       return { key: v.id, label: v.name + (v.status !== 'live' ? ' (' + v.status + ')' : ''), value: val, ci: v.ci, color: 'chart-1' };
@@ -1010,7 +1021,8 @@
       { key: 'sends', label: 'Sends', align: 'right', sortValue: function (v) { return v.sends; }, render: function (v) { return num(v.sends); } },
       { key: 'rate', label: reward === 'clicks' ? 'Clicks / send' : 'Conv. / send', align: 'right', sortValue: function (v) { return reward === 'clicks' ? v.clickRate : v.convPerSend; },
         render: function (v) { return pct(reward === 'clicks' ? v.clickRate : v.convPerSend, 2); } },
-      { key: 'pBest', label: 'Chance best', align: 'right', sortValue: function (v) { return v.pBest; }, render: function (v) { return fin(v.pBest) ? pct(v.pBest, 0) : DASH; } }
+      { key: 'pBest', label: ro ? 'Against ' + ro.control.name.replace('Variant ', '') : 'Against first', align: 'right', sortValue: function (v) { return cmpOf[v.id] && fin(cmpOf[v.id].ahead) ? cmpOf[v.id].ahead : -1; },
+        render: function (v) { var c = cmpOf[v.id]; return !ro ? DASH : (c ? (c.rel ? (c.ahead >= 0 ? '+' : '\u2212') + Math.abs(Math.round(c.ahead * 100)) + '% (' + Math.round(c.rel.lo * 100) + '% to ' + Math.round(c.rel.hi * 100) + '%)' : 'too few to compare') : 'the one to beat'); } }
     ];
     return html`<div className="an-variants">
       <div className="an-variants-head">
@@ -1027,17 +1039,22 @@
       ${!owned.length ? html`<${Empty} title="This campaign runs on paid channels only." />`
         : !stats.length || !stats.some(function (v) { return v.sends > 0; }) ? html`<${Empty} title="No variant sends yet." body="Variant results appear once the campaign starts sending." />`
         : html`<div>
-          ${leader ? html`<p className="an-headline">Variant ${leader.name} leads with a <strong className="num">${pct(leader.pBest, 0)}</strong> chance of being best on ${reward} per send.</p>` : null}
-          ${BC ? html`<${BC} data=${data} orientation="h" format="pct" highlightKey=${leader ? leader.id : null} valueLabel=${reward === 'clicks' ? 'Clicks per send' : 'Conversions per send'}
+          ${ro ? html`<p className="an-headline" id="analytics-variant-headline">${ro.state === 'winner' || ro.state === 'no_difference' || ro.state === 'control_best' ? ro.headline : 'Not enough data yet to name a winner. ' + (ro.minN ? num(ro.minN) + ' of the ' + num(ro.perArm) + ' sends each variant needs for a 10% difference.' : '')}</p>` : null}
+          ${BC ? html`<${BC} data=${data} orientation="h" format="pct" highlightKey=${ro && ro.winner ? ro.winner : null} valueLabel=${reward === 'clicks' ? 'Clicks per send' : 'Conversions per send'}
               categoryLabel="Variant" ariaLabel=${'Variant ' + reward + ' per send with 95% ranges'} />` : null}
-          <${Table} id="analytics-variant-table" caption="Variant leaderboard" columns=${cols} rows=${stats} rowKey=${function (v) { return v.id; }} sortKey="pBest" sortDir="desc" />
+          <${Table} id="analytics-variant-table" caption="Variant leaderboard" columns=${cols} rows=${stats} rowKey=${function (v) { return v.id; }} sortKey="name" sortDir="asc" />
         </div>`}
     </div>`;
   }
 
   /* ---------------- Attribution ---------------- */
   function sumObj(o) { var s = 0; Object.keys(o || {}).forEach(function (k) { if (fin(o[k])) s += o[k]; }); return s; }
+  // Phase 6 M3: the five models side by side with the spread as the headline, and credited against caused (js/views/experiments.js).
   function AttributionSection(p) {
+    var P = MC.views && MC.views.attributionPanel;
+    return P ? html`<${P} f=${p.f} />` : html`<${AttributionLegacy} f=${p.f} />`;
+  }
+  function AttributionLegacy(p) {
     var React = R(), H = hooks(), f = p.f;
     var ms = React.useState('last'), model = ms[0], setModel = ms[1];
     var aLast = React.useMemo(function () { return { range: f.range, campaignIds: f.campaignIds, model: 'last' }; }, [f]);
@@ -1451,11 +1468,10 @@
       return html`<section className="v-analytics"><h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
         <p className="an-muted">Loading${ELL}</p></section>`;
     }
-    return html`<section className="v-analytics">
-      <header className="an-pagehead">
-        <h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
-        <${AsOf} />
-      </header>
+    // Phase 6 lane M2: Results has five tabs. Overview is the page as it was; Reports and Dashboards are js/views/reports.js;
+    // Experiments (lane M3) and Explore (lane M4) mount MC.views.experiments / MC.views.explore when those exist.
+    var tab = TAB_IDS.indexOf(raw.tab) >= 0 ? raw.tab : 'overview';
+    var overview = html`<div id="analytics-overview" className="an-overview">
       <${AnswerHead} f=${f} />
       <${FilterBar} focus=${focus} campaigns=${list} />
       <div className="an-grid">
@@ -1466,7 +1482,36 @@
         <div className="an-cell an-span-12"><${Narratives} f=${f} /></div>
       </div>
       <${MoreAnalysis} section=${focus.section} forceOpen=${focus.sectionPicked} f=${f} />
+    </div>`;
+    return html`<section className="v-analytics">
+      <header className="an-pagehead">
+        <h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
+        <${AsOf} />
+      </header>
+      <${ResultsTabs} tab=${tab} />
+      <div id="analytics-tab-panel" role="tabpanel" aria-labelledby=${'analytics-tabs-' + tab} className="an-tabpanel">
+        ${tab === 'overview' ? overview : html`<${TabMount} tab=${tab} focus=${raw} />`}
+      </div>
     </section>`;
+  }
+  // The five Results tabs. The tab and, for Reports, the report itself live in the URL (#analytics/<tab>) so a reload or a shared link restores them.
+  var TAB_IDS = ['overview', 'reports', 'dashboards', 'experiments', 'explore'];
+  var TABS = [{ id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports' }, { id: 'dashboards', label: 'Dashboards' }, { id: 'experiments', label: 'Experiments' }, { id: 'explore', label: 'Explore' }];
+  function pickTab(id) {
+    if (MC.uiStore && MC.uiStore.setFocus) MC.uiStore.setFocus('analytics', { tab: id });
+    try { window.history.replaceState(null, '', '#analytics' + (id === 'overview' ? '' : '/' + id)); } catch (e) { /* no history */ }
+  }
+  function ResultsTabs(p) {
+    var Tabs = kit('Tabs');
+    return Tabs ? html`<${Tabs} id="analytics-tabs" className="an-tabs" label="Results sections" tabs=${TABS} value=${p.tab} onChange=${pickTab} panelId="analytics-tab-panel" />`
+      : html`<div className="an-tabs" role="group" aria-label="Results sections">${TABS.map(function (x) { return html`<button key=${x.id} type="button" className=${'an-link' + (x.id === p.tab ? ' is-on' : '')} onClick=${function () { pickTab(x.id); }}>${x.label}</button>`; })}</div>`;
+  }
+  var TAB_VIEW = { reports: 'reports', dashboards: 'dashboards', experiments: 'experiments', explore: 'explore' };
+  var TAB_WORDS = { experiments: 'Experiments are not available in this build yet.', explore: 'Explore is not available in this build yet.' };
+  function TabMount(p) {
+    var View = MC.views && MC.views[TAB_VIEW[p.tab]];
+    if (typeof View !== 'function') return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;
+    return html`<${View} focus=${p.focus} />`;
   }
 
   /* Pure helpers exposed for reuse and checks (no state, deterministic). */

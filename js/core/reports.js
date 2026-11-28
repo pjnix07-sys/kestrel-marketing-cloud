@@ -434,7 +434,7 @@
     else if (r.days === 'all') tail = 'across all history';
     else if (r.days === 'mtd') tail = 'this month so far';
     else tail = 'over the last ' + r.days + ' days';
-    s += ', ' + tail;
+    s += (spec.dim === 'none' && !fw.length ? ' ' : ', ') + tail;
     if (spec.compare === 'prev') s += ', compared with ' + (isInt(r.from) ? 'the period before' : (r.days === 'all' || r.days === 'mtd' ? 'the period before' : 'the ' + r.days + ' days before'));
     return upper(s);
   };
@@ -648,6 +648,9 @@
     chips.push({ id: 'dim', kind: 'dim', source: dim ? 'said' : 'default' });
     // filters: channel, then names of campaigns, audiences and goals after "for", "on", "in", "from"
     var chHit = null;
+    CH_WORDS.slice().sort(function (a, b) { return b[0].length - a[0].length; }).forEach(function (cw) {   // a bare channel word ("email click rate")
+      if (!chHit && has(rest, cw[0]) && ['web', 'push', 'social'].indexOf(cw[0]) < 0) { chHit = cw[1]; rest = strip2(rest, cw[0]); }
+    });
     CH_WORDS.slice().sort(function (a, b) { return b[0].length - a[0].length; }).forEach(function (cw) {
       if (!chHit && (has(rest, 'on ' + cw[0]) || has(rest, 'for ' + cw[0]) || has(rest, cw[0] + ' only') || has(rest, 'via ' + cw[0]) || has(rest, 'from ' + cw[0]) || has(rest, 'in ' + cw[0]))) { chHit = cw[1]; rest = strip2(strip2(strip2(strip2(strip2(strip2(rest, 'on ' + cw[0]), 'for ' + cw[0]), cw[0] + ' only'), 'via ' + cw[0]), 'from ' + cw[0]), 'in ' + cw[0]); }
     });
