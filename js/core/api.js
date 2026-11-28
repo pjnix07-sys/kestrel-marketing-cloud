@@ -102,8 +102,8 @@
     return parts.length ? '?' + parts.join('&') : '';
   }
   function describe(status, data) {
-    if (data && typeof data.error === 'string') return data.error;
     if (status === 401) return 'This browser no longer has access to that workspace.';
+    if (data && typeof data.error === 'string' && status !== 404 && status < 500) return data.error;
     if (status === 403) return 'Your role can’t do that.';
     if (status === 404) return 'The backend doesn’t have that yet.';
     if (status === 413) return 'That is too large to send at once.';

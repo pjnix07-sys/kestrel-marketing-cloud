@@ -226,14 +226,18 @@
   }
   // Uploads shaped rows in chunks. opts: {workspace, consentDefault: 'subscribed' | null, onProgress(done, total)}.
   // Rows marked as consenting (or all rows when consentDefault is set) go in with email/SMS consent 'subscribed'; the rest without any.
+  var EMAIL_OK = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
   function runImport(shaped, opts) {
     opts = opts || {};
-    var yes = [], rest = [];
+    var yes = [], rest = [], bad = 0;
     shaped.forEach(function (r) {
+      if (r.email !== undefined && !EMAIL_OK.test(r.email)) r.email = '';
+      if (r.phone !== undefined && String(r.phone).replace(/\D/g, '').length < 7) r.phone = '';
+      if (!r.email && !r.phone) { bad++; return; }
       var c = r.__consent; var o = Object.assign({}, r); delete o.__consent;
       if (c === true || (c === null && opts.consentDefault === 'subscribed')) yes.push(o); else rest.push(o);
     });
-    var jobs = [], SIZE = 500, total = shaped.length, done = 0, tot = { created: 0, updated: 0, skipped: 0 };
+    var jobs = [], SIZE = 500, total = shaped.length - bad, done = 0, tot = { created: 0, updated: 0, skipped: bad };
     for (var i = 0; i < yes.length; i += SIZE) jobs.push({ rows: yes.slice(i, i + SIZE), consent: { email: 'subscribed', sms: 'subscribed' } });
     for (var j = 0; j < rest.length; j += SIZE) jobs.push({ rows: rest.slice(j, j + SIZE), consent: {} });
     var chain = Promise.resolve({ ok: true });
@@ -349,7 +353,7 @@
     function add(label) {
       label = cleanText(label, 30);
       var k = label.toLowerCase();
-      if (!label || seen[k] || CAT_SKIP.test(label.replace(/\s+/g, '-')) || out.length >= 8) return;
+      if (!label || seen[k] || CAT_SKIP.test(label.replace(/\s+/g, '-')) || /\d|\ball\b|\b(bfcm|black friday|cyber|sale|gift)\b/i.test(label) || out.length >= 8) return;
       seen[k] = true; out.push(label);
     }
     ((site && site.links) || []).forEach(function (u) {
@@ -368,18 +372,21 @@
   function voiceFromText(text) {
     var t = cleanText(text, 1500);
     if (t.length < 80) return '';
-    var sentences = t.split(/(?<=[.!?])\s+/).filter(function (x) { return x.split(' ').length >= 3; });
-    var words = t.split(/\s+/).length, avg = Math.round(words / Math.max(1, sentences.length));
+    var sentences = t.match(/[A-Z][^.!?]{14,}[.!?]/g) || [];   // real sentences only: menus and labels have no end marks
+    var bits = [];
+    if (sentences.length >= 3) {
+      var avg = Math.round(sentences.join(' ').split(/\s+/).length / sentences.length);
+      if (avg <= 40) bits.push(avg <= 11 ? 'short, plain sentences (about ' + avg + ' words each)' : avg <= 18 ? 'clear sentences of moderate length (about ' + avg + ' words)' : 'longer, more descriptive sentences (about ' + avg + ' words)');
+    }
     var lc = ' ' + t.toLowerCase().replace(/[^a-z' ]/g, ' ') + ' ';
     function cnt(re) { return (lc.match(re) || []).length; }
-    var you = cnt(/ (you|your|you're|you'll) /g), we = cnt(/ (we|our|we're|us) /g), contr = cnt(/\b\w+'(s|re|ll|ve|t|d)\b/g);
+    var you = cnt(/ (you|your|you're|you'll) /g), we = cnt(/ (we|our|we're|us) /g), contr = (t.match(/\b\w+'(s|re|ll|ve|t|d)\b/g) || []).length;
     var excl = (t.match(/!/g) || []).length;
-    var bits = [];
-    bits.push(avg <= 11 ? 'short, plain sentences (about ' + avg + ' words each)' : avg <= 18 ? 'clear sentences of moderate length (about ' + avg + ' words)' : 'longer, more descriptive sentences (about ' + avg + ' words)');
-    if (you > we) bits.push('speaks to the reader as “you”'); else if (we > 2) bits.push('speaks as “we”');
+    if (you > we && you >= 2) bits.push('speaks to the reader as “you”'); else if (we > 2) bits.push('speaks as “we”');
     if (contr >= 3) bits.push('uses contractions');
     bits.push(excl >= 3 ? 'sounds upbeat, with exclamation marks' : 'sounds calm, with few exclamation marks');
-    return 'Writes with ' + bits.slice(0, -1).join(', ') + ' and ' + bits[bits.length - 1] + '.';
+    var out = bits.join('; ');
+    return out.charAt(0).toUpperCase() + out.slice(1) + '.';
   }
   // Claude-written when connected through MC.ai; resolves null otherwise (the rules summary stands).
   function voiceFromClaude(site) {
@@ -471,6 +478,8 @@
     }
     function useBrand(b) {
       api().local(s.wsId, 'brand', b);
+      // Also kept on the server so it follows the workspace to any browser; the local copy is the fallback.
+      api().request('PATCH', '/api/workspace', { body: { settings: { brand: b } }, workspace: s.wsId }).catch(function () { /* local copy stays */ });
       if (b && b.brandName && b.brandName !== cleanText(s.name, 120)) { /* keep the workspace name the person typed; the brand name is its own field */ }
       patch({ brand: b, step: 2 });
     }
@@ -504,7 +513,7 @@
         <p className="st-lede">Upload a CSV of your customers. You match the columns here, then it’s imported. Skip this if you’ll connect your store instead.</p>
         <${CsvImporter} id="st-iv-csv" workspace=${s.wsId} onDone=${function (r) { patch({ imported: r }); }} />
         <div className="st-actions">
-          <${Btn} kind=${s.imported ? 'primary' : 'secondary'} id="st-iv-next" onClick=${function () { patch({ step: 3 }); }}>${s.imported ? 'Continue' : 'Skip for now'}<//>
+          <${Btn} kind=${s.imported ? 'primary' : 'ghost'} id="st-iv-next" onClick=${function () { patch({ step: 3 }); }}>${s.imported ? 'Continue' : 'Skip for now'}<//>
         </div>
       </div>` : null}
       ${s.step === 3 ? html`<div className="st-form">
@@ -623,3 +632,521 @@
       </div>
     <//>`;
   }
+
+  /* ======================= Appearance and detail ======================= */
+  function AppearanceSection(p) {
+    var Theme = U('ThemeControl'), Detail = U('DetailControl');
+    return html`<${Section} id="appearance" title="Appearance and detail" lede="How Marketing Cloud looks and how much it shows. This is saved in this browser.">
+      <div className="st-block">
+        <h3 className="st-h3">Theme</h3>
+        ${Theme ? html`<${Theme} id="st-theme" block=${true} />` : null}
+      </div>
+      <div className="st-block">
+        <h3 className="st-h3">Detail level</h3>
+        ${Detail ? html`<${Detail} id="st-detail" block=${true} />` : null}
+        <p className="st-quiet">Simple keeps advanced figures and controls one click away. Detailed opens them everywhere.</p>
+      </div>
+    <//>`;
+  }
+
+  /* ======================= People and access ======================= */
+  function selFeed(w) { return w ? w.feed : null; }
+  var FEED_KIND = { 'agent-applied': 'Agent change applied', approved: 'Decision approved', rejected: 'Decision dismissed', undone: 'Change undone', user: 'Change by a person',
+    proposed: 'Agent suggestion', proposal: 'Agent suggestion', expired: 'Suggestion expired' };
+  // rows: [{key, when, who, what, detail}]
+  function AuditLog(p) {
+    var qs = useState(''), q = qs[0], setQ = qs[1];
+    var shown = useState(30), n = shown[0], setN = shown[1];
+    var rows = p.rows || [];
+    var term = q.trim().toLowerCase();
+    var filtered = term ? rows.filter(function (r) { return (r.who + ' ' + r.what + ' ' + r.detail).toLowerCase().indexOf(term) >= 0; }) : rows;
+    return html`<div className="st-audit">
+      <div className="st-audit-bar">
+        <label className="k-sr" htmlFor="st-audit-q">Filter the audit log</label>
+        <input id="st-audit-q" className="k-input st-audit-q" type="search" placeholder="Filter by person, action or detail" value=${q} onChange=${function (e) { setQ(e.target.value); setN(30); }} />
+        <${Btn} kind="secondary" size="sm" id="st-audit-csv" disabled=${!filtered.length} onClick=${function () {
+          download('audit-log.csv', toCsv(['When', 'Who', 'Action', 'Detail'], filtered.map(function (r) { return [r.whenText, r.who, r.what, r.detail]; })));
+        }}>Export CSV<//>
+      </div>
+      ${p.loading && !rows.length ? html`<${Loading} />` : null}
+      <${Err} error=${p.error} onRetry=${p.onRetry} />
+      ${!p.loading && !p.error && !filtered.length ? html`<p className="st-quiet">${term ? 'Nothing matches that filter.' : 'Nothing has been recorded yet.'}</p>` : null}
+      ${filtered.length ? html`<div className="st-table-wrap"><table className="st-table">
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Detail</th></tr></thead>
+        <tbody>${filtered.slice(0, n).map(function (r) {
+          return html`<tr key=${r.key}><td className="st-nowrap">${r.whenText}</td><td>${r.who}</td><td>${r.what}</td><td className="st-wrap">${r.detail}</td></tr>`;
+        })}</tbody>
+      </table></div>` : null}
+      <div className="st-actions">
+        ${filtered.length > n ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { setN(n + 50); }}>Show more<//>` : null}
+        ${p.hasMore && filtered.length <= n ? html`<${Btn} kind="ghost" size="sm" busy=${p.loading} onClick=${p.onMore}>Load older entries<//>` : null}
+      </div>
+    </div>`;
+  }
+
+  // The sample workspace's record: what people and agents did, newest first.
+  function SampleAudit() {
+    var feed = MC.hooks.useSelect(selFeed) || [];
+    var rows = useMemo(function () {
+      var out = [];
+      for (var i = 0; i < feed.length && out.length < 400; i++) {
+        var e = feed[i];
+        if (!e || e.kind === 'insight') continue;
+        out.push({ key: 'f' + (e.id || i), whenText: MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(e.tick) : String(e.tick),
+          who: e.by ? MC.catalog.personaName(e.by) : (e.agentId && MC.ui.agentName ? MC.ui.agentName(e.agentId) : 'System'),
+          what: FEED_KIND[e.kind] || titleCase(e.kind || 'update'), detail: cleanText(e.text, 160) });
+      }
+      return out;
+    }, [feed]);
+    return html`<${AuditLog} rows=${rows} />`;
+  }
+
+  var ROLE_TEXT = {
+    owner: 'Owner: everything, including who has access',
+    editor: 'Editor: everything except access and deleting the workspace',
+    viewer: 'Viewer: can look, can’t change anything'
+  };
+  function copyText(text) {
+    try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; }); } catch (e) { /* fall through */ }
+    return Promise.resolve(false);
+  }
+
+  function RealPeople(p) {
+    var ws = p.workspace;
+    var q = useLoad(function () { return api().get('/api/tokens', null, { workspace: ws.id }); }, [ws.id]);
+    var st = useState({ label: '', role: 'editor', busy: false, error: null, fresh: null, copied: false }), s = st[0], set = st[1];
+    var del = useState(null), delId = del[0], setDel = del[1];
+    var IC = U('InlineConfirm');
+    function patch(o) { set(function (x) { return Object.assign({}, x, o); }); }
+    useEffect(function () { return function () { /* the new token only ever lived in this component's state */ }; }, []);
+    function create(e) {
+      e.preventDefault();
+      var label = cleanText(s.label, 80);
+      if (!label) { patch({ error: 'Name the person or tool this access is for.' }); return; }
+      patch({ busy: true, error: null });
+      api().request('POST', '/api/tokens', { workspace: ws.id, body: { label: label, role: s.role } }).then(function (r) {
+        if (!r.ok) { patch({ busy: false, error: r.error }); return; }
+        patch({ busy: false, label: '', fresh: { label: r.data.label, role: r.data.role, token: r.data.token }, copied: false });
+        q.reload();
+      });
+    }
+    function revoke(id) {
+      api().request('DELETE', '/api/tokens/' + encodeURIComponent(id), { workspace: ws.id }).then(function (r) {
+        setDel(null);
+        if (!r.ok) { patch({ error: r.error }); return; }
+        q.reload();
+      });
+    }
+    if (q.loading && !q.data) return html`<${Loading} /><${WakeNote} />`;
+    if (q.status === 403) return html`<p className="st-quiet">Only an owner can see who has access. You can still read the audit log below.</p>`;
+    if (q.error) return html`<${Err} error=${q.error} onRetry=${q.reload} />`;
+    var list = q.data || [];
+    return html`<div className="st-block">
+      <ul className="st-people" aria-label="People and tokens">
+        ${list.map(function (t) {
+          return html`<li className="st-person" key=${t.id}>
+            <div className="st-ws-main"><span className="st-ws-name">${t.label || (t.role === 'owner' ? 'Workspace owner' : 'Unnamed')}${t.current ? html` <span className="st-tag">This browser</span>` : null}</span>
+              <span className="st-quiet">${(ROLE_TEXT[t.role] || t.role).split(':')[0]} ${DOT} ${t.last_used_at ? 'last used ' + ago(t.last_used_at) : 'never used'} ${DOT} created ${ago(t.created_at)}</span></div>
+            ${delId === t.id && IC ? html`<${IC} id=${'st-rev-' + t.id} tone="crit" message=${t.current ? 'This is the access this browser is using. Remove it and you’re locked out.' : 'Remove this access? Anyone using it is signed out.'}
+              confirmLabel="Remove" onConfirm=${function () { revoke(t.id); }} onCancel=${function () { setDel(null); }} />`
+              : html`<${Btn} kind="ghost" size="sm" onClick=${function () { setDel(t.id); }}>Remove<//>`}
+          </li>`;
+        })}
+      </ul>
+      ${s.fresh ? html`<div className="st-fresh" role="status">
+        <p className="st-big">Access for ${s.fresh.label} is ready. Copy it now: it can’t be shown again.</p>
+        <div className="st-token-row"><input className="k-input st-token" readOnly=${true} value=${s.fresh.token} aria-label="New access token" onFocus=${function (e) { e.target.select(); }} autoComplete="off" />
+          <${Btn} kind="primary" size="sm" onClick=${function () { copyText(s.fresh.token).then(function (ok) { patch({ copied: ok }); }); }}>${s.copied ? 'Copied' : 'Copy'}<//></div>
+        <${Btn} kind="ghost" size="sm" onClick=${function () { patch({ fresh: null }); }}>I’ve saved it<//>
+      </div>` : null}
+      <form className="st-form st-inline" onSubmit=${create}>
+        <${Field} id="st-tok-label" label="Give someone access"><${TextInput} id="st-tok-label" value=${s.label} maxLength=${80} placeholder="Name or tool, e.g. Priya (content)" onChange=${function (v) { patch({ label: v }); }} /><//>
+        <${Field} id="st-tok-role" label="Role"><${Select} id="st-tok-role" value=${s.role} options=${['owner', 'editor', 'viewer'].map(function (r) { return { value: r, label: ROLE_TEXT[r] }; })} onChange=${function (v) { patch({ role: v }); }} /><//>
+        <${Btn} kind="primary" type="submit" id="st-tok-go" busy=${s.busy}>Create access<//>
+      </form>
+      <${Err} error=${s.error} />
+    </div>`;
+  }
+
+  function RealAudit(p) {
+    var ws = p.workspace;
+    var st = useState({ rows: [], cursor: null, more: false, loading: true, error: null }), s = st[0], set = st[1];
+    function load(cursor) {
+      set(function (x) { return Object.assign({}, x, { loading: true, error: null }); });
+      api().request('GET', '/api/audit', { workspace: ws.id, query: { limit: 100, cursor: cursor } }).then(function (r) {
+        if (!r.ok) { set(function (x) { return Object.assign({}, x, { loading: false, error: r.error }); }); return; }
+        var rows = (r.data.items || []).map(function (e) { return { key: 'a' + e.id, whenText: dateTime(e.at), who: /^token:/.test(e.actor || '') ? 'Access ' + e.actor.slice(6) : (e.actor || 'System'), what: titleCase(String(e.action || '').replace(/\./g, ' ')), detail: cleanText(e.summary, 160) }; });
+        set(function (x) { return { rows: cursor ? x.rows.concat(rows) : rows, cursor: r.data.next_cursor, more: !!r.data.next_cursor, loading: false, error: null }; });
+      });
+    }
+    useEffect(function () { load(null); }, [ws.id]);
+    return html`<${AuditLog} rows=${s.rows} loading=${s.loading} error=${s.error} hasMore=${s.more} onMore=${function () { load(s.cursor); }} onRetry=${function () { load(null); }} />`;
+  }
+
+  function PeopleSection(p) {
+    var ws = p.workspace, Persona = U('PersonaSwitch');
+    return html`<${Section} id="people" title="People and access" sample=${ws.kind === 'sample'}
+        lede=${ws.kind === 'sample' ? 'Try the workspace as different team members to see what each role can approve and change.' : 'Everyone gets their own access. Owners manage it; editors work; viewers look.'}>
+      ${ws.kind === 'sample'
+        ? html`<div className="st-block"><${Persona} id="st-persona" /></div>`
+        : html`<${RealPeople} key=${ws.id} workspace=${ws} />`}
+      <div className="st-block">
+        <${Details} id="st-audit-details" summary="Audit log">
+          ${ws.kind === 'sample' ? html`<${SampleAudit} />` : html`<${RealAudit} key=${ws.id} workspace=${ws} />`}
+        <//>
+      </div>
+    <//>`;
+  }
+
+  /* ======================= Measurement ======================= */
+  var ATTR_MODELS = [
+    { value: 'last_click', label: 'Last click: all credit to the last thing they clicked' }, { value: 'first_click', label: 'First click: all credit to the first' },
+    { value: 'linear', label: 'Linear: shared equally' }, { value: 'time_decay', label: 'Time decay: more credit to recent touches' },
+    { value: 'position_based', label: 'Position based: first and last count most' }, { value: 'data_driven', label: 'Data driven: weighted by what the data shows' }
+  ];
+  function RealMeasurement(p) {
+    var ws = p.workspace;
+    var q = useLoad(function () { return api().get('/api/workspace', null, { workspace: ws.id }); }, [ws.id]);
+    var fs = useState(null), f = fs[0], setF = fs[1];
+    var bs = useState(false), busy = bs[0], setBusy = bs[1];
+    var ns = useState(null), note = ns[0], setNote = ns[1];
+    useEffect(function () {
+      if (!q.data) return;
+      var s = q.data.settings || {}, a = s.attribution || {};
+      setF({ model: a.model || 'last_click', windowDays: fin(a.windowDays) ? a.windowDays : 7, holdoutPct: fin(s.holdoutPct) ? s.holdoutPct : 5 });
+    }, [q.data]);
+    if (q.loading && !q.data) return html`<${Loading} /><${WakeNote} />`;
+    if (q.error) return html`<${Err} error=${q.error} onRetry=${q.reload} />`;
+    if (!f) return null;
+    var can = q.data.role !== 'viewer';
+    function set(k, v) { setF(function (x) { var o = Object.assign({}, x); o[k] = v; return o; }); setNote(null); }
+    function save(e) {
+      e.preventDefault();
+      if (!fin(f.windowDays) || f.windowDays < 1 || f.windowDays > 365 || Math.floor(f.windowDays) !== f.windowDays) { setNote({ bad: true, text: 'The window is a whole number of days from 1 to 365.' }); return; }
+      if (!fin(f.holdoutPct) || f.holdoutPct < 0 || f.holdoutPct > 50) { setNote({ bad: true, text: 'Holdout is a percentage from 0 to 50.' }); return; }
+      setBusy(true);
+      api().request('PATCH', '/api/workspace', { workspace: ws.id, body: { settings: { attribution: { model: f.model, windowDays: f.windowDays }, holdoutPct: f.holdoutPct } } }).then(function (r) {
+        setBusy(false); setNote(r.ok ? { text: 'Saved.' } : { bad: true, text: r.error }); if (r.ok) q.reload();
+      });
+    }
+    var NI = U('NumberInput');
+    return html`<form className="st-form st-grid" onSubmit=${save}>
+      <${Field} id="st-m-model" label="Attribution model" hint="How credit for an order is shared between messages and ads."><${Select} id="st-m-model" value=${f.model} disabled=${!can} options=${ATTR_MODELS} onChange=${function (v) { set('model', v); }} /><//>
+      <${Field} id="st-m-win" label="Attribution window" hint="Orders count if they follow a message or ad within this many days."><${NI} id="st-m-win" min=${1} max=${365} step=${1} suffix="days" value=${f.windowDays} disabled=${!can} onChange=${function (v) { set('windowDays', v); }} /><//>
+      <${Field} id="st-m-hold" label="Holdout" hint="The share of each audience kept from every message so results can be compared with people who weren’t messaged."><${NI} id="st-m-hold" min=${0} max=${50} step=${1} suffix="%" value=${f.holdoutPct} disabled=${!can} onChange=${function (v) { set('holdoutPct', v); }} /><//>
+      <${Field} id="st-m-sig" label="Confidence"><p className="st-static">95% ranges on every comparison</p><//>
+      <div className="st-actions st-span">
+        <${Btn} kind="primary" type="submit" id="st-m-save" busy=${busy} disabled=${!can}>Save<//>
+        ${note ? html`<span className=${note.bad ? 'st-err' : 'st-ok'} role=${note.bad ? 'alert' : 'status'}>${note.text}</span>` : null}
+      </div>
+    </form>`;
+  }
+  function MeasurementSection(p) {
+    var ws = p.workspace, M = MC.metrics || {};
+    return html`<${Section} id="measurement" title="Measurement" sample=${ws.kind === 'sample'}
+        lede=${ws.kind === 'sample' ? 'How the sample workspace counts results. These are fixed here so every figure matches across the app.' : 'How results are counted: who gets credit for an order, and what it’s compared with.'}>
+      ${ws.kind === 'sample' ? html`<div className="st-block"><dl className="st-facts">
+          <${Row} label="Attribution model">Last click<//>
+          <${Row} label="Attribution window">7 days after a message or ad<//>
+          <${Row} label="Holdout">${M.HOLDOUT_LABEL || '5% held out'} of every audience<//>
+          <${Row} label="Confidence">95% ranges on every comparison<//>
+        </dl>
+        <${Details} summary="How these are defined"><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.revenue) || ''}</p><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.lift) || ''}</p><//>
+        <p className="st-quiet">Open a workspace of your own to choose a model and a window.</p></div>`
+        : html`<div className="st-block"><${RealMeasurement} key=${ws.id} workspace=${ws} /></div>`}
+    <//>`;
+  }
+
+  /* ======================= Usage ======================= */
+  function useAiUsage() {
+    var st = useState(function () { return MC.ai && MC.ai.usage ? MC.ai.usage() : null; }), s = st[0], set = st[1];
+    useEffect(function () {
+      if (!MC.ai || !MC.ai.subscribe) return undefined;
+      var un = MC.ai.subscribe(function () { set(MC.ai.usage ? MC.ai.usage() : null); });
+      return function () { if (typeof un === 'function') un(); };
+    }, []);
+    return s;
+  }
+  function ClaudeUsage() {
+    var u = useAiUsage(), on = !!(MC.ai && MC.ai.isOn && MC.ai.isOn());
+    if (!u) return null;
+    return html`<div className="st-block">
+      <h3 className="st-h3">Claude in this browser</h3>
+      <p className="st-quiet">${on ? 'Connected. Calls use your own key and are counted here from when you opened this page.' : 'Not connected, so agents run on rules and nothing is spent. Connect Claude from the plug icon in the rail.'}</p>
+      <dl className="st-facts">
+        <${Row} label="Calls">${num(u.calls)}<//>
+        <${Row} label="Agent runs">${num(u.agentRuns)}<//>
+        <${Row} label="Requests">${num(u.tasks)}<//>
+        <${Row} label="Estimated cost">${u.cost < 0.005 ? 'under $0.01' : 'about $' + u.cost.toFixed(2)}<//>
+      </dl>
+    </div>`;
+  }
+  function RealUsage(p) {
+    var ws = p.workspace;
+    var q = useLoad(function () { return api().get('/api/usage', null, { workspace: ws.id }); }, [ws.id]);
+    if (q.loading && !q.data) return html`<${Loading} /><${WakeNote} />`;
+    if (q.error) return html`<${Err} error=${q.error} onRetry=${q.reload} />`;
+    var d = q.data || {}, by = (d.sends && d.sends.by_channel) || {}, chans = Object.keys(by);
+    return html`<div className="st-block">
+      <dl className="st-facts">
+        <${Row} label="Customers">${num(d.profiles)}<//>
+        <${Row} label="Events">${num(d.events)}<//>
+        <${Row} label="Orders">${num(d.orders)}<//>
+        <${Row} label="Connections">${num(d.connections)}<//>
+        <${Row} label=${'Messages sent' + (d.sends && d.sends.month ? ' in ' + monthName(d.sends.month) : ' this month')}>${num(d.sends ? d.sends.total : 0)}${chans.length ? html` <span className="st-quiet">(${chans.map(function (c) { return c + ' ' + num(by[c]); }).join(', ')})</span>` : null}<//>
+      </dl>
+    </div>`;
+  }
+  function UsageSection(p) {
+    var ws = p.workspace;
+    var w = MC.hooks.useSelect(function (x) { return x ? x.profiles && x.profiles.n : null; });
+    return html`<${Section} id="usage" title="Usage" sample=${ws.kind === 'sample'}
+        lede=${ws.kind === 'sample' ? 'What the sample workspace holds, and what Claude has used in this browser.' : 'What this workspace holds and has sent, and what Claude has used in this browser.'}>
+      ${ws.kind === 'sample' ? html`<div className="st-block"><dl className="st-facts">
+          <${Row} label="Customers">${fin(w) ? num(w) : '–'}<//>
+          <${Row} label="History">60 days of simulated campaigns<//>
+        </dl></div>` : html`<${RealUsage} key=${ws.id} workspace=${ws} />`}
+      <${ClaudeUsage} />
+    <//>`;
+  }
+
+  /* ======================= Notifications ======================= */
+  var NOTIFY_OPTS = [{ value: 'all', label: 'Every update' }, { value: 'changes', label: 'Only changes it makes' }, { value: 'silent', label: 'Don’t notify me' }];
+  function RealNotifications(p) {
+    var ws = p.workspace;
+    var q = useLoad(function () { return api().get('/api/workspace', null, { workspace: ws.id }); }, [ws.id]);
+    var fs = useState(null), f = fs[0], setF = fs[1];
+    var bs = useState(false), busy = bs[0], setBusy = bs[1];
+    var ns = useState(null), note = ns[0], setNote = ns[1];
+    useEffect(function () { if (q.data) { var n = (q.data.settings || {}).notifications || {}; setF({ email: n.email || '', digest: n.digest || 'off' }); } }, [q.data]);
+    if (q.loading && !q.data) return html`<${Loading} /><${WakeNote} />`;
+    if (q.error) return html`<${Err} error=${q.error} onRetry=${q.reload} />`;
+    if (!f) return null;
+    var can = q.data.role !== 'viewer';
+    function set(k, v) { setF(function (x) { var o = Object.assign({}, x); o[k] = v; return o; }); setNote(null); }
+    function save(e) {
+      e.preventDefault();
+      var email = cleanText(f.email, 200);
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { setNote({ bad: true, text: 'That doesn’t look like an email address.' }); return; }
+      setBusy(true);
+      api().request('PATCH', '/api/workspace', { workspace: ws.id, body: { settings: { notifications: { email: email || null, digest: f.digest } } } }).then(function (r) {
+        setBusy(false); setNote(r.ok ? { text: 'Saved.' } : { bad: true, text: r.error }); if (r.ok) q.reload();
+      });
+    }
+    return html`<form className="st-form st-grid" onSubmit=${save}>
+      <${Field} id="st-n-email" label="Send decisions and alerts to" hint="Decisions waiting on you, failed sends and cap breaches."><${TextInput} id="st-n-email" type="email" autoComplete="email" value=${f.email} disabled=${!can} placeholder="you@example.com" onChange=${function (v) { set('email', v); }} /><//>
+      <${Field} id="st-n-digest" label="Summary email"><${Select} id="st-n-digest" value=${f.digest} disabled=${!can} options=${[{ value: 'off', label: 'Off' }, { value: 'daily', label: 'Every morning' }, { value: 'weekly', label: 'Once a week' }]} onChange=${function (v) { set('digest', v); }} /><//>
+      <div className="st-actions st-span">
+        <${Btn} kind="primary" type="submit" id="st-n-save" busy=${busy} disabled=${!can}>Save<//>
+        ${note ? html`<span className=${note.bad ? 'st-err' : 'st-ok'} role=${note.bad ? 'alert' : 'status'}>${note.text}</span>` : null}
+      </div>
+    </form>`;
+  }
+  function SampleNotifications() {
+    var notify = useUi(function (s) { return s.notify; }) || {};
+    return html`<div className="st-block">
+      <h3 className="st-h3">When an agent makes a change</h3>
+      <div className="st-grid">${(MC.AGENT_IDS || []).map(function (id) {
+        return html`<${Field} key=${id} id=${'st-notify-' + id} label=${MC.ui.agentName ? MC.ui.agentName(id) : id}>
+          <${Select} id=${'st-notify-' + id} size="sm" value=${notify[id] || 'changes'} options=${NOTIFY_OPTS} onChange=${function (v) { MC.uiStore.setNotify(id, v); }} /><//>`;
+      })}</div>
+      <p className="st-quiet">Changes show as a short summary at the bottom of the screen. Saved in this browser.</p>
+    </div>`;
+  }
+  function NotificationsSection(p) {
+    var ws = p.workspace;
+    return html`<${Section} id="notifications" title="Notifications" sample=${ws.kind === 'sample'}
+        lede=${ws.kind === 'sample' ? 'Choose how much each agent tells you as it works.' : 'Where decisions, failures and cap breaches go.'}>
+      ${ws.kind === 'sample' ? html`<${SampleNotifications} />` : html`<div className="st-block"><${RealNotifications} key=${ws.id} workspace=${ws} /></div>`}
+    <//>`;
+  }
+
+  /* ======================= Agents and safety ======================= */
+  function AgentsSection(p) {
+    var ws = p.workspace, Stop = U('StopControl'), Policy = U('PolicyEditor');
+    if (ws.kind !== 'sample') {
+      return html`<${Section} id="agents" title="Agents and safety" lede="Nothing is running in this workspace yet. The stop switch and what agents may do without asking appear here as soon as they are working."><//>`;
+    }
+    return html`<${Section} id="agents" title="Agents and safety" sample=${true} lede="Stop every agent in one click, and set what they may do without asking.">
+      <div className="st-block">
+        <h3 className="st-h3">In an emergency</h3>
+        ${Stop ? html`<${Stop} id="st-stop" />` : null}
+        <p className="st-quiet">Holds every send and every agent step until you resume. Suggestions still queue.</p>
+      </div>
+      <div className="st-block">
+        <h3 className="st-h3">What agents may do without asking</h3>
+        <p className="st-quiet">The workspace default. A goal can set its own.</p>
+        ${Policy ? html`<${Policy} scope="workspace" id="st-policy" />` : null}
+      </div>
+    <//>`;
+  }
+
+  /* ======================= Reset sample workspace ======================= */
+  function ResetSection(p) {
+    var ws = p.workspace;
+    var cf = useState(false), confirm = cf[0], setConfirm = cf[1];
+    var bs = useState(false), busy = bs[0], setBusy = bs[1];
+    var IC = U('InlineConfirm');
+    function restart() {
+      setBusy(true);
+      var done = function () { setBusy(false); setConfirm(false); if (MC.uiStore.clearToasts) MC.uiStore.clearToasts(); toast('The sample workspace is back to where it started.', 'good'); };
+      try {
+        var r = MC.engine && typeof MC.engine.restart === 'function' ? MC.engine.restart(MC.SEED) : null;
+        if (r && typeof r.then === 'function') r.then(done, function (e) { report(e); done(); }); else done();
+      } catch (e) { report(e); done(); }
+    }
+    return html`<${Section} id="reset" title="Reset sample workspace" sample=${true}
+        lede=${ws.kind === 'sample' ? 'Clear every change you and the agents have made and start the sample again.' : 'Clear every change in the sample workspace. Your own workspace isn’t touched.'}>
+      <div className="st-block">
+        ${confirm && IC ? html`<${IC} id="st-reset-confirm" tone="crit" busy=${busy} message="Reset the sample data? This clears every change you and the agents have made."
+            confirmLabel="Reset" cancelLabel="Cancel" onConfirm=${restart} onCancel=${function () { setConfirm(false); }} />`
+          : html`<${Btn} kind="danger" id="st-reset" disabled=${!(MC.engine && MC.engine.restart)} onClick=${function () { setConfirm(true); }}>Reset sample workspace${ELL}<//>`}
+      </div>
+    <//>`;
+  }
+
+  S.register({ id: 'workspace', label: 'Workspace', order: S.ORDER.workspace, Component: WorkspaceSection });
+  S.register({ id: 'appearance', label: 'Appearance and detail', order: S.ORDER.appearance, Component: AppearanceSection });
+  S.register({ id: 'people', label: 'People and access', order: S.ORDER.people, Component: PeopleSection });
+  S.register({ id: 'measurement', label: 'Measurement', order: S.ORDER.measurement, Component: MeasurementSection });
+  S.register({ id: 'usage', label: 'Usage', order: S.ORDER.usage, Component: UsageSection });
+  S.register({ id: 'notifications', label: 'Notifications', order: S.ORDER.notifications, Component: NotificationsSection });
+  S.register({ id: 'agents', label: 'Agents and safety', order: S.ORDER.agents, Component: AgentsSection });
+  S.register({ id: 'reset', label: 'Reset sample workspace', order: S.ORDER.reset, Component: ResetSection });
+
+  /* ======================= a real workspace: Home and honest empty pages (MC.real) ======================= */
+  function monthName(ym) { var m = /^(\d{4})-(\d\d)$/.exec(ym || ''); return m ? new Date(+m[1], +m[2] - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }) : String(ym || ''); }
+  function sectionOr(id, fallback) { return S.list().some(function (x) { return x.id === id; }) ? id : fallback; }
+
+  function RealHome() {
+    useApiTick();
+    var wsId = useUi(selWorkspace), ws = currentWorkspace();
+    useEffect(function () { if (MC.uiStore.getState().setupPending) MC.uiStore.set({ setupPending: false }); }, []);   // the setup banner has done its job once Home is open
+    var q = useLoad(function () { return api().get('/api/summary', null, { workspace: wsId }); }, [wsId]);
+    var LC = MC.charts && MC.charts.LineChart, D = q.data;
+    var days = D && D.revenue_by_day ? D.revenue_by_day.slice(-30) : [];
+    var rev = 0, ord = 0;
+    days.forEach(function (d) { rev += d.revenue || 0; ord += d.orders || 0; });
+    var counts = (D && D.counts) || {}, fresh = (D && D.freshness) || { sources: [], connections: [] };
+    var latest = null, latestFrom = '';
+    (fresh.sources || []).forEach(function (s) { var t = s.last_at ? new Date(s.last_at).getTime() : NaN; if (fin(t) && (latest === null || t > latest)) { latest = t; latestFrom = s.source; } });
+    (fresh.connections || []).forEach(function (c) { var t = c.last_sync_at ? new Date(c.last_sync_at).getTime() : NaN; if (fin(t) && (latest === null || t > latest)) { latest = t; latestFrom = c.provider; } });
+    var hasData = (counts.profiles || 0) + (counts.orders || 0) > 0;
+    var connected = (counts.connections || 0) > 0;
+    var steps = [
+      { id: 'connect', text: 'Connect your store and your email or SMS service', done: connected, to: sectionOr('connections', 'workspace'), cta: 'Connect your store' },
+      { id: 'import', text: 'Bring in your customers', done: (counts.profiles || 0) > 0, to: sectionOr('data', 'workspace'), cta: 'Import customers' },
+      { id: 'goal', text: 'Set your first goal', done: false, to: null }
+    ];
+    var nextStep = steps.filter(function (x) { return !x.done && x.to; })[0] || null;
+    var chart = null;
+    if (LC && rev > 0 && days.length > 1) {
+      chart = html`<${LC} series=${[{ id: 'revenue', label: 'Revenue', points: days.map(function (d, i) { return { x: i, y: d.revenue || 0 }; }) }]}
+        xFormat=${function (i) { var d = days[Math.round(i)]; if (!d) return ''; try { return new Date(d.day + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' }); } catch (e) { return d.day; } }}
+        yFormat="moneyCompact" height=${200} ariaLabel=${'Revenue per day, last 30 days, ' + money(rev) + ' in total'} xLabel="Day" />`;
+    }
+    return html`<section className="st-realhome" aria-labelledby="page-title">
+      <header className="st-rh-head">
+        <h1 id="page-title" tabIndex="-1" className="st-rh-h1">Home</h1>
+        ${q.loading && !D ? html`<p className="st-rh-hero" role="status">Loading ${ws.name}${ELL}</p><${WakeNote} />`
+          : q.error ? html`<p className="st-rh-hero">${ws.name}</p><${Err} error=${q.error} onRetry=${q.reload} />`
+          : html`<p className="st-rh-hero">${hasData
+            ? ws.name + ': ' + plural(counts.profiles || 0, 'customer') + ', ' + plural(ord, 'order') + ' and ' + money(rev) + ' in revenue over the last 30 days.'
+            : ws.name + ' is ready for its first data.'}</p>`}
+      </header>
+      ${D ? html`<p className="st-rh-fresh">${latest !== null ? 'Newest data arrived ' + ago(new Date(latest).toISOString()) + (latestFrom ? ' from ' + latestFrom : '') + '.' : 'No data has arrived yet.'}</p>` : null}
+      ${chart ? html`<div className="st-rh-chart">${chart}</div>` : null}
+      ${D ? html`<section className="st-rh-next" aria-labelledby="st-rh-next-h">
+        <h2 className="st-h3" id="st-rh-next-h">Next</h2>
+        <ol className="st-todo">${steps.map(function (x) {
+          return html`<li key=${x.id} className=${cx('st-todo-item', x.done && 'is-done', !x.done && nextStep && nextStep.id === x.id && 'is-next')}>
+            <span className="st-todo-mark" aria-hidden="true">${x.done ? '✓' : ''}</span><span>${x.text}${x.done ? html`<span className="k-sr"> (done)</span>` : null}</span></li>`;
+        })}</ol>
+        ${nextStep ? html`<div className="st-actions"><${Btn} kind="primary" id="st-rh-cta" onClick=${function () { go('settings', nextStep.to); }}>${nextStep.cta}<//></div>` : null}
+      </section>` : null}
+      ${D && (fresh.sources || []).length ? html`<${Details} summary="Where the data comes from">
+        <div className="st-table-wrap"><table className="st-table"><thead><tr><th scope="col">Source</th><th scope="col">Kind</th><th scope="col" className="st-num">Rows</th><th scope="col">Newest</th></tr></thead>
+        <tbody>${fresh.sources.map(function (s, i) { return html`<tr key=${i}><td>${s.source}</td><td>${s.kind}</td><td className="st-num">${num(s.n)}</td><td>${s.last_at ? ago(s.last_at) : '–'}</td></tr>`; })}</tbody></table></div>
+      <//>` : null}
+    </section>`;
+  }
+
+  var EMPTY = {
+    missions: { title: 'Goals', head: 'No goals yet', body: 'This workspace has no goals yet. Set a goal and agents will plan it, build the campaigns and come to you only for real decisions.' },
+    campaigns: { title: 'Campaigns', head: 'No campaigns yet', body: 'This workspace has no campaigns yet. Set a goal and agents will build them.' },
+    audiences: { title: 'Audiences', head: 'No audiences yet', body: 'This workspace has no audiences yet. Once your customers are in, agents suggest the groups worth messaging.' },
+    content: { title: 'Content', head: 'No content yet', body: 'This workspace has no content yet. Agents write the messages for the campaigns they build.' },
+    analytics: { title: 'Results', head: 'No results yet', body: 'Results appear here once campaigns have gone out.' },
+    agents: { title: 'Agents', head: 'Your agents are ready', body: 'They start as soon as there is a goal. Everything they do shows up here.' },
+    approvals: { title: 'Approvals', head: 'Nothing is waiting for you', body: 'When an agent needs a decision, it shows up here.' }
+  };
+  function RealEmpty(p) {
+    var e = EMPTY[p.route] || EMPTY.campaigns, E = U('EmptyState');
+    return html`<section className="st-empty" aria-labelledby="page-title">
+      <h1 id="page-title" tabIndex="-1" className="app-page-title">${e.title}</h1>
+      ${E ? html`<${E} title=${e.head} body=${e.body} action=${p.route === 'approvals' ? null : html`<${Btn} kind="primary" onClick=${function () { go('settings', sectionOr('data', 'workspace')); }}>Bring in your data<//>`} />`
+        : html`<p>${e.body}</p>`}
+    </section>`;
+  }
+  function RealView(p) { return p.route === 'home' ? html`<${RealHome} />` : html`<${RealEmpty} route=${p.route} />`; }
+  MC.real = { View: RealView, Home: RealHome, Empty: RealEmpty };
+
+  /* ======================= the page ======================= */
+  function Boundary(props) { React.Component.call(this, props); this.state = { error: null }; }
+  Boundary.prototype = Object.create(React.Component.prototype);
+  Boundary.prototype.constructor = Boundary;
+  Boundary.getDerivedStateFromError = function (error) { return { error: error }; };
+  Boundary.prototype.componentDidCatch = function (e) { report(e); };
+  Boundary.prototype.render = function () {
+    var self = this;
+    if (!this.state.error) return this.props.children;
+    return html`<div className="st-sec"><p className="st-err" role="alert">This section hit an error. The rest of Settings still works.
+      <button type="button" className="st-link" onClick=${function () { self.setState({ error: null }); }}>Try again</button></p></div>`;
+  };
+
+  function useRegistry() {
+    var st = useState(0), set = st[1];
+    useEffect(function () { return S.subscribe(function () { set(function (n) { return n + 1; }); }); }, []);
+  }
+  function SetupBanner(p) {
+    var pending = useUi(function (s) { return !!s.setupPending; });
+    if (!pending || p.workspace.kind !== 'real') return null;
+    return html`<div className="st-banner" role="status"><span>Connect what you use, then open your workspace.</span>
+      <${Btn} kind="primary" size="sm" id="st-open-home" onClick=${function () { MC.uiStore.set({ setupPending: false }); go('home'); }}>Open Home<//></div>`;
+  }
+
+  function SettingsPage() {
+    useApiTick(); useRegistry();
+    var wsId = useUi(selWorkspace), want = useUi(function (s) { return s.settingsSection || null; });
+    useEffect(function () { loadDataSections(); }, []);
+    var ws = currentWorkspace(), list = S.list();
+    var cur = list.filter(function (x) { return x.id === want; })[0] || list[0];
+    function pick(id) { go('settings', id); }
+    // A deep link to a section that isn't registered yet (its file is still loading) waits; once everything is in, fall back.
+    var Comp = cur ? cur.Component : null;
+    return html`<section className="st" aria-labelledby="page-title">
+      <header className="app-page-head">
+        <h1 id="page-title" tabIndex="-1" className="app-page-title">Settings</h1>
+        <p className="app-page-lede">${ws.kind === 'sample' ? 'You’re in the sample workspace, Fernway Outfitters. Nothing here touches real customers.' : ws.name + '. Your workspace, your data.'}</p>
+      </header>
+      <${SetupBanner} workspace=${ws} />
+      <div className="st-layout">
+        <nav className="st-nav" aria-label="Settings sections">
+          <ul className="st-nav-list">${list.map(function (x) {
+            var on = cur && x.id === cur.id;
+            return html`<li key=${x.id}><a href=${'#settings/' + x.id} id=${'st-nav-' + x.id} className=${cx('st-nav-link', on && 'is-on')} aria-current=${on ? 'page' : null}
+              onClick=${function (e) { e.preventDefault(); pick(x.id); }}>${x.label}</a></li>`;
+          })}</ul>
+        </nav>
+        <div className="st-pick">
+          <label className="k-sr" htmlFor="st-pick-sel">Settings section</label>
+          <${Select} id="st-pick-sel" value=${cur ? cur.id : ''} options=${list.map(function (x) { return { value: x.id, label: x.label }; })} onChange=${pick} />
+        </div>
+        <div className="st-body">
+          ${Comp ? html`<${Boundary} key=${cur.id + ':' + ws.id}><${Comp} workspace=${ws} api=${MC.api} /><//>` : null}
+        </div>
+      </div>
+    </section>`;
+  }
+  MC.views.settings = SettingsPage;
+})();
