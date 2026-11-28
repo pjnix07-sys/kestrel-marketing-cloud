@@ -414,7 +414,7 @@
 
   /* ---------------- asks ---------------- */
   M.asks = function (w) {
-    return memo('asks', [w, w.proposals, w.missions], '', function () {
+    return memo('asks', [w, w.proposals, w.missions, w.content], '', function () {
       var ms = w.missions, ma = [], byMission = {};
       if (ms && ms.order) ms.order.forEach(function (id) {
         var m = ms.byId[id];
@@ -429,7 +429,9 @@
       var props = ((w.proposals && w.proposals.open) || []).map(function (id) { return w.proposals.byId[id]; })
         .filter(function (p) { return p && p.status === 'pending' && !p.supersededBy; });
       props.forEach(function (p) { if (p.missionId) byMission[p.missionId] = (byMission[p.missionId] || 0) + 1; });
-      return { count: ma.length + props.length, missionAsks: ma, proposals: props, byMission: byMission };
+      // Content waiting for review is part of the same queue (Phase 5 lane K, js/core/history.js).
+      var reviews = MC.history && MC.history.reviewCount ? MC.history.reviewCount(w) : 0;
+      return { count: ma.length + props.length + reviews, missionAsks: ma, proposals: props, reviews: reviews, byMission: byMission };
     });
   };
 })();

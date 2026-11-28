@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5 (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -1715,11 +1715,98 @@ async function secWhatIf() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== 11. Phase 5: content (create + assets, brand book, review + history, layouts, personalisation, languages, test sends) ============================== */
+async function secContent5() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const firstMsg = await page.evaluate(() => MC.content.messages(MC.store.getState())[0].id);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* ---- lane I: create from scratch and assets ---- */
+    await go('content', { tab: 'library' });
+    await page.waitForSelector('#ct-new-message', { timeout: 8000 }).catch(() => {});
+    if (await has('#ct-new-message')) {
+      await page.click('#ct-new-message');
+      await check('create: "New message" opens the creator', await page.waitForSelector('#cc-create-h', { timeout: 5000 }).then(() => true, () => false), '', page);
+      await page.click('#ct-new-block'); await page.waitForTimeout(300);
+      await check('create: "New block" opens the block creator with a kind picker', await has('#cc-kind'), '', page);
+    } else await warn('create: New message / New block buttons not found', 'lane I UI absent');
+    await go('content', { tab: 'assets' }); await page.waitForTimeout(500);
+    if (await has('#cc-upload')) await check('assets: the image library offers an upload', true, '', page); else await warn('assets: upload button not found', 'lane I UI absent');
+    /* ---- lane J: brand book ---- */
+    await go('content', { tab: 'brand' }); await page.waitForTimeout(500);
+    if (await has('#bk-voice')) {
+      await check('brand: the book shows voice, words and approved claims', (await has('#bk-words')) && (await has('#bk-claims')), '', page);
+    } else await warn('brand: Brand tab not found', 'lane J UI absent');
+    /* ---- lane K: review queue and version history ---- */
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('.ct-compose', { timeout: 8000 });
+    const hist = await page.evaluate(() => !!(MC.history && MC.ui && MC.ui.History) || !!(MC.views && MC.views.history));
+    if (hist) await check('history: version history is available for content', await has('.ct-compose details summary:has-text("Version history")'), '', page); else await warn('history: version history UI not found', 'lane K UI absent');
+
+    /* ---- lane L: layouts, personalisation, languages, test sends ---- */
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
+    await page.click('#tp-studio > summary'); await page.waitForSelector('#tp-layout-editorial', { state: 'visible' });
+    await check('layouts: three email layouts, the header and legal footer are locked by the brand', (await page.locator('#tp-layout .tp-card').count()) === 3 && (await page.locator('#tp-layout .tp-lock').count()) === 3, '', page);
+    const foot = await page.innerText('#tp-footer-line');
+    await check('layouts: the footer line shows the address from Settings (sample)', /200 Fern Street/.test(foot) && /sample/i.test(foot), foot, page);
+    await page.click('#tp-layout-editorial'); await page.waitForTimeout(250);
+    check1: {
+      const l = await page.evaluate(id => MC.content.message(MC.store.getState(), id).layout, firstMsg);
+      await check('layouts: picking Editorial is a logged action on the message', l === 'editorial' && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'message/setLayout'))), l, page);
+    }
+    const locked = await page.evaluate(id => MC.store.dispatch({ type: 'message/setLayout', payload: { id, layout: 'editorial', hide: ['footer'] } }), firstMsg);
+    await check('layouts: the locked footer cannot be hidden', locked && locked.ok === false && /locked/.test(locked.error), JSON.stringify(locked), page);
+    /* token picker */
+    await page.click('.ct-edit textarea >> nth=1'); await page.click('#tp-tok-first_name');
+    const ta = await page.inputValue('.ct-edit textarea >> nth=1');
+    await check('personalise: the token picker inserts {first_name|there} at the cursor in the text you were writing', /\{first_name\|there\}/.test(ta), ta, page);
+    /* rules */
+    await page.click('#tp-suggest-use'); await page.waitForTimeout(250);
+    const rule = await page.evaluate(id => (MC.content.message(MC.store.getState(), id).rules || []).map(r => r.slot + ':' + r.segmentId), firstMsg);
+    await check('personalise: the agents suggest a rule for Cold-weather shoppers and "Use this rule" saves it', rule.length === 1 && /headline/.test(rule[0]), rule.join(), page);
+    const people = await page.evaluate(([id, seg]) => { const w = MC.store.getState(), bits = MC.segments.members(w, seg); let inn = -1, out = -1; for (let i = 0; i < w.profiles.n; i++) { if (bits[i] && inn < 0) inn = i; if (!bits[i] && out < 0) out = i; if (inn >= 0 && out >= 0) break; } const r = idx => MC.personalise.render(w, id, 'email', {}, { idx }).fields.headline; return { inn, a: r(inn), b: r(out) }; }, [firstMsg, (await page.evaluate(id => MC.content.message(MC.store.getState(), id).rules[0].segmentId, firstMsg))]);
+    await check('personalise: a member of the audience gets the rule\'s block, everyone else the normal one', people.inn >= 0 && people.a !== people.b, JSON.stringify(people), page);
+    /* locales */
+    await page.selectOption('#tp-add-locale', 'fr-CA'); await page.click('#tp-add-locale-btn'); await page.waitForSelector('#tp-loc-fr-CA');
+    await check('locales: a new language reads "Needs translation" until it is written', /Needs translation/.test(await page.innerText('#tp-loc-fr-CA')), '', page);
+    await page.click('#tp-draft-fr-CA'); await page.waitForSelector('#tp-t-fr-CA0');
+    await check('locales: without Claude connected nothing is drafted; the manual editor opens empty', (await page.inputValue('#tp-t-fr-CA0')) === '' && /not connected|Write the translations/.test(await page.innerText('#tp-trans-fr-CA')), '', page);
+    await page.fill('#tp-t-fr-CA0', 'Les couches de la saison'); await page.click('#tp-save-fr-CA'); await page.waitForTimeout(300);
+    await check('locales: saving a translation moves the language to "Partly translated"', /Partly translated/.test(await page.innerText('#tp-loc-fr-CA')), await page.innerText('#tp-loc-fr-CA'), page);
+    await page.fill('#tp-reviewer-fr-CA', 'Camille'); await page.click('#tp-flag-fr-CA'); await page.waitForTimeout(250);
+    await check('locales: a per-language reviewer flag is kept and shown', /Flagged for Camille/.test(await page.innerText('#tp-loc-fr-CA')), '', page);
+    /* preview: language, rules as a person, inbox check, test send */
+    await page.click('#ct-preview-devices'); await page.waitForSelector('#tp-inbox', { timeout: 8000 });
+    await check('preview: the inbox check shows spam risk and the link check beside the preview check', (await page.innerText('#tp-risk')).length > 0 && (await has('#tp-link-summary')) && (await has('.dp-check')), await page.innerText('#tp-risk'), page);
+    await page.selectOption('#dp-locale', 'fr-CA'); await page.waitForTimeout(300);
+    await check('preview: choosing French shows that some pieces are not translated yet', /not translated yet/.test(await page.innerText('#tp-locale-note')), '', page);
+    const pid = 'p' + people.inn;
+    await page.selectOption('select[aria-label="Preview as a person"]', pid).catch(() => {}); await page.waitForTimeout(300);
+    await check('preview: previewing as an audience member applies the rule and says so', /is in/.test(await page.innerText('#tp-rules-applied').catch(() => '')), await page.innerText('#tp-rules-applied').catch(() => 'none'), page);
+    await page.click('#tp-send-btn'); await page.waitForSelector('#tp-would');
+    const would = await page.innerText('#tp-would');
+    await check('test send: in the sample it says "Sample: nothing is sent" and shows subject, plain text and HTML that would go', /Sample: nothing is sent/.test(would) && /Subject/.test(would) && /Plain-text part/.test(would) && /HTML part/.test(would), would.slice(0, 120), page);
+    const bad = await page.evaluate(() => { const T = MC.templates; return T.spamCheck({ base: 'email', channel: 'email', text: { subject: { text: 'FREE MONEY!!!' }, headline: { text: 'WINNER click here' }, body: { text: 'x' } }, footer: { unsubscribe: false } }).risk; });
+    await check('test send: the spam check rates shouting copy with no unsubscribe link as high risk', bad === 'high', bad);
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('content5: no console errors across the lane L screens', !errs.length, errs.join(' / ') || 'none', page);
+    /* phone width */
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
+    const ov = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth }));
+    await check('content5: the compose screen does not overflow at 390 px', ov.doc <= ov.vw, JSON.stringify(ov), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

@@ -51,9 +51,9 @@
   }
   // "7 waiting: 1 decision, 6 suggestions" - one vocabulary for the queue.
   function queueWords(snap) {
-    var d = snap ? (snap.missionAsks || EMPTY).length : 0, s = snap ? (snap.proposals || EMPTY).length : 0, n = d + s;
+    var d = snap ? (snap.missionAsks || EMPTY).length : 0, s = snap ? (snap.proposals || EMPTY).length : 0, r = snap && snap.reviews ? snap.reviews : 0, n = d + s + r;
     if (!n) return 'nothing waiting on you';
-    return n + ' waiting: ' + [d ? plural(d, 'decision', 'decisions') : '', s ? plural(s, 'suggestion', 'suggestions') : ''].filter(Boolean).join(', ');
+    return n + ' waiting: ' + [d ? plural(d, 'decision', 'decisions') : '', s ? plural(s, 'suggestion', 'suggestions') : '', r ? r + ' to review' : ''].filter(Boolean).join(', ');
   }
   function verdictText(m, r) {
     if (!r || m.status === 'stopped') return '';
