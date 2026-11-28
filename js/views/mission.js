@@ -361,16 +361,22 @@
     </div>`;
   }
 
+  // Reversible or not, before the answer (MC.catalog.askReversibility; table in docs/AGENTIC.md).
+  function askUndoInfo(m, ask) {
+    try { return MC.catalog.askReversibility(MC.store.getState(), m, ask); } catch (e) { return null; }
+  }
   function AskCard(p) {
     var ask = p.ask, m = p.m, im = ask.impact || {}, metric = im.metric || '';
     var hasImpact = fin(im.lo) && fin(im.hi) && (im.lo || im.hi);
     var held = (m.plan || EMPTY).filter(function (s) { return s.status === 'blocked'; }).length;
     var more = p.count > 1 ? ' (' + (p.count - 1) + ' more after this)' : '';
+    var undoInfo = askUndoInfo(m, ask), UndoNote = MC.ui && MC.ui.UndoNote;
     return html`<section className="mr-ask" data-tour="ask" aria-labelledby="mr-ask-q">
       <div className="mr-ask-main">
         <p className="mr-ask-who"><${Mark} id=${ask.agentId} size=${13} /> ${agentName(ask.agentId)} asks for a decision${more}${ask.blocking !== false && held ? ' · ' + held + (held === 1 ? ' step is' : ' steps are') + ' on hold' : ''}</p>
         <h2 id="mr-ask-q">${ask.question}</h2>
         <details className="mr-ask-why"><summary>Why this is asked</summary><p>${ask.why}</p></details>
+        ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
       </div>
       <div className="mr-ask-side">
         ${hasImpact ? html`<p className="mr-ask-imp"><span className="k">If approved</span><b>${num(im.lo)} to ${num(im.hi)}</b> <small>${metric || 'expected change'}</small></p>` : null}
@@ -589,6 +595,8 @@
       var r = MC.missions.answer(m.id, ask.id, option);
       setBusy(false);
       setError(r && r.ok ? null : (r && r.error) || 'That did not go through.');
+      var info = r && r.ok ? askUndoInfo(m, ask) : null;
+      if (info) { try { MC.uiStore.addToast({ text: 'Answered: ' + option + '. ' + (info.level === 'final' ? info.after : info.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
     function steer(text, done) {
       setError(null);
@@ -620,6 +628,7 @@
             <${Meta} world=${w} m=${m} progress=${pr} />
             <${MissionLinks} world=${w} m=${m} />
           </header>
+          ${MC.ui && MC.ui.PolicyStrip ? html`<${MC.ui.PolicyStrip} goalId=${m.id} />` : null}
           ${ask ? html`<${AskCard} ask=${ask} m=${m} count=${asks.length} busy=${busy} error=${error} onAnswer=${answer} />` : null}
           <section className="mr-board" aria-labelledby="mr-plan-h">
             <h2 id="mr-plan-h" className="mr-h">Plan</h2>

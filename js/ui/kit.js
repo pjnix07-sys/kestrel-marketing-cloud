@@ -1114,4 +1114,113 @@
     </details>`;
   };
   function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+  /* ================= Phase 1 lane B: what agents may do without asking, and Stop everything =================
+     PolicyEditor {scope: 'workspace' | goalId, id}: the toggles, saved as the logged action policy/set.
+     PolicyStrip {goalId}: the one-line summary under a goal header with an Edit popover.
+     StopControl {variant: 'stop' | 'resume', size, onDone}: the role-gated Stop everything / Resume button (workspace/freeze). */
+  var POLICY_HINT = { send: 'Recommended: yes', copy: 'Recommended: ask first', audiences: 'Recommended: ask first', budgets: 'Recommended: ask first', spend: 'Recommended: $0, ask first' };
+  function personaNow() { try { return MC.uiStore.getState().persona || 'admin'; } catch (e) { return 'admin'; } }
+  function toastErr(msg) { try { MC.uiStore.addToast({ text: msg, tone: 'crit' }); } catch (e) { /* no ui */ } }
+
+  U.PolicyEditor = function PolicyEditor(p) {
+    var html = H(), scope = p.scope || 'workspace', GR = MC.guardrails, id = p.id || ('policy-' + scope);
+    MC.hooks.useSelect(function (w) { return w && w.policy; });
+    var persona = MC.hooks.useUi(function (s) { return s.persona || 'admin'; });
+    var w = MC.store.getState();
+    if (!w) return null;
+    var goal = scope === 'workspace' ? null : scope, eff = GR.policy(w, goal);
+    var can = MC.catalog.can(persona, goal ? 'approve' : 'settings');
+    var overridden = goal ? GR.POLICY_KEYS.filter(function (k) { return eff.source[k.key] === 'goal'; }) : [];
+    function set(key, value) {
+      var r = MC.store.dispatch({ type: 'policy/set', payload: { scope: scope, key: key, value: value } });
+      if (!r.ok) toastErr(r.error || 'That change didn’t save.');
+    }
+    function follow() { overridden.forEach(function (k) { set(k.key, null); }); }
+    return html`<div className="pol-editor" id=${id}>
+      ${GR.POLICY_KEYS.map(function (k) {
+        var mine = goal && eff.source[k.key] === 'goal';
+        if (k.kind === 'money') {
+          return html`<div key=${k.key} className="pol-row pol-row--num">
+            <label className="pol-num-label" htmlFor=${id + '-' + k.key}>Spend up to a day without asking</label>
+            <${U.NumberInput} id=${id + '-' + k.key} size="sm" prefix="$" min=${0} max=${100000} step=${50} value=${eff.spend} disabled=${!can}
+              onChange=${function (v) { if (v !== null && Math.floor(v) === v && v !== eff.spend) set('spend', v); }} />
+            <span className="pol-hint">${eff.spend > 0 ? 'Agents ask when a change adds more than this a day.' : 'At $0, any change that adds spend asks first.'} ${POLICY_HINT.spend}${mine ? '. Set for this goal.' : ''}</span>
+          </div>`;
+        }
+        return html`<div key=${k.key} className="pol-row">
+          <${U.Checkbox} id=${id + '-' + k.key} label=${k.label} checked=${!!eff[k.key]} disabled=${!can}
+            hint=${(eff[k.key] ? 'Agents do this without asking. ' : 'Agents ask first. ') + POLICY_HINT[k.key] + (mine ? '. Set for this goal.' : '')}
+            onChange=${function (v) { set(k.key, v); }} />
+        </div>`;
+      })}
+      ${goal && overridden.length ? html`<div className="pol-foot"><${U.Button} kind="ghost" size="sm" onClick=${follow} disabled=${!can}>Follow the workspace default again<//></div>` : null}
+      ${goal ? html`<p className="pol-note">${overridden.length ? 'This goal has its own settings.' : 'This goal follows the workspace default.'}</p>` : null}
+      ${can ? null : html`<p className="pol-note">Your role can’t change this. Switch “Viewing as” in Settings.</p>`}
+    </div>`;
+  };
+
+  function policyPhrase(eff) {
+    var may = [], ask = [];
+    if (eff.send) may.push('send approved messages'); else ask.push('sending');
+    if (eff.copy) may.push('publish new copy'); else ask.push('new copy');
+    if (eff.audiences) may.push('change audiences'); else ask.push('audience changes');
+    if (eff.budgets) may.push('move budgets'); else ask.push('budget changes');
+    if (eff.spend > 0) may.push('spend up to ' + MC.fmt.money(eff.spend) + ' a day'); else ask.push('new spend');
+    function list(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+    return { may: may.length ? list(may) : 'nothing', ask: list(ask) };
+  }
+  U.policyPhrase = policyPhrase;
+  U.PolicyStrip = function PolicyStrip(p) {
+    var html = H(), React = R(), GR = MC.guardrails, anchor = React.useRef(null);
+    var st = React.useState(false), open = st[0], setOpen = st[1];
+    MC.hooks.useSelect(function (w) { return w && w.policy; });
+    var w = MC.store.getState();
+    if (!w || !p.goalId) return null;
+    var eff = GR.policy(w, p.goalId), ph = policyPhrase(eff), own = GR.POLICY_KEYS.some(function (k) { return eff.source[k.key] === 'goal'; });
+    return html`<div className="pol-strip" id=${p.id || 'goal-policy'}>
+      <p className="pol-strip-text"><span className="pol-strip-lead">Agents may, without asking:</span> ${ph.may}.${ph.ask ? html` <span className="pol-strip-ask">They ask first about ${ph.ask}.</span>` : null}${own ? '' : html` <span className="pol-strip-ask">Workspace default.</span>`}</p>
+      <button type="button" ref=${anchor} className="pol-strip-edit" aria-haspopup="dialog" aria-expanded=${open ? 'true' : 'false'} onClick=${function () { setOpen(!open); }}>Edit</button>
+      <${U.Popover} anchorRef=${anchor} open=${open} onClose=${function () { setOpen(false); }} label="What agents may do without asking" placement="bottom-end" width=${380} id=${(p.id || 'goal-policy') + '-pop'}>
+        <div className="pol-pop"><h3 className="pol-pop-title">What agents may do without asking</h3>
+          <${U.PolicyEditor} scope=${p.goalId} id=${(p.id || 'goal-policy') + '-ed'} /></div>
+      <//>
+    </div>`;
+  };
+
+  // Wall-clock minute for the banner when this browser pressed Stop; otherwise the world hour.
+  var freezeClock = null;
+  U.freezeStamp = function (since) {
+    if (freezeClock && freezeClock.since === since) {
+      try { return new Date(freezeClock.ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase(); } catch (e) { /* fall through */ }
+    }
+    return MC.fmt.stamp(since);
+  };
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  U.heldLine = function (s) {
+    var bits = [];
+    if (s.sends) bits.push(plural(s.sends, 'send'));
+    if (s.steps) bits.push(plural(s.steps, 'agent step'));
+    if (!bits.length) return 'Nothing was in flight';
+    return bits.join(' and ') + (bits.length > 1 || s.sends + s.steps > 1 ? ' are' : ' is') + ' held';
+  };
+  U.StopControl = function StopControl(p) {
+    var html = H(), GR = MC.guardrails;
+    var fz = MC.hooks.useShallow(function (w) { return { on: GR.frozen(w) }; });
+    var persona = MC.hooks.useUi(function (s) { return s.persona || 'admin'; });
+    var can = MC.catalog.can(persona, 'approve');
+    var resume = p.variant === 'resume' || (!p.variant && fz.on);
+    function go() {
+      var w = MC.store.getState(), sum = GR.freezeSummary(w);
+      var r = MC.store.dispatch({ type: 'workspace/freeze', payload: resume ? { on: false } : { on: true, reason: p.reason || '' } });
+      if (!r.ok) { toastErr(r.error || 'That didn’t work.'); return; }
+      if (resume) {
+        freezeClock = null;
+        var x = [plural(sum.sends, 'send') + ' go out again', plural(sum.steps - sum.proposals, 'agent step') + ' carry on'];
+        MC.uiStore.addToast({ text: 'Resumed. ' + x.join(' and ') + (sum.proposals ? '; ' + plural(sum.proposals, 'held suggestion') + ' waiting for you in Approvals' : '') + '. Nothing from while it was stopped is replayed.', tone: 'good' });
+      } else freezeClock = { since: MC.store.getState().meta.tick, ms: Date.now() };
+      if (p.onDone) p.onDone();
+    }
+    return html`<${U.Button} id=${p.id} kind=${resume ? 'primary' : 'danger'} size=${p.size || 'md'} className=${p.className}
+      disabled=${!can} title=${can ? null : 'Your role can’t stop or resume everything.'} onClick=${go}>${resume ? 'Resume' : 'Stop everything'}<//>`;
+  };
 })();

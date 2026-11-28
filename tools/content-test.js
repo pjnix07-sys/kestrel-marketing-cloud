@@ -416,6 +416,7 @@ async function agents() {
 /* ================= missions: the copy step assembles messages from approved blocks ================= */
 async function missionCopy() {
   const MC = await boot(), K = MC.content; let w = MC.store.getState();
+  ['audiences', 'copy', 'budgets'].forEach(k => MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: k, value: true } }));   // this tests the copy step, not the autonomy policy
   const r = MC.missions.createSync('Win back 400 lapsed hikers before Dec 15 without discounting more than 15%');
   w = adv(MC, 50);
   for (let k = 0; k < 40 && MC.missions.hasWork(MC.store.getState()); k++) MC.engine.pulse();

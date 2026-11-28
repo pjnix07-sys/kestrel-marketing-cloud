@@ -66,7 +66,7 @@
     if (MC.runtime && typeof MC.runtime.runDue === 'function') MC.runtime.runDue(world, t);
     // Daily mission work (check-in, re-plan, resume) rides the world clock. Mission STEPS run on the work pulse; only the
     // catch-up region (ticks up to meta.seedTarget, generated unlogged in both live boot and replay) runs them per tick.
-    if (MC.missions) {
+    if (MC.missions && !(MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world))) {   // Stop everything holds mission work too
       if (typeof MC.missions.advance === 'function') MC.missions.advance(world, t);
       if (typeof MC.missions.work === 'function' && t <= (world.meta.seedTarget || 0)) MC.missions.work(world, t);
     }
@@ -160,7 +160,7 @@
   // stalled, so the pulse stays off until something (a tick, an answer, a steer) changes them.
   E.pulse = function () {
     var w = MC.store.getState();
-    if (!w || !MC.missions || !MC.missions.hasWork(w)) return false;
+    if (!w || !MC.missions || !MC.missions.hasWork(w) || MC.guardrails.frozen(w)) return false;
     var before = w.missions, ok = false;
     try {
       var r = MC.store.dispatch({ type: 'mission/work', payload: {}, by: null });
@@ -171,7 +171,7 @@
   };
   function pulsePending() {
     var w = MC.store.getState();
-    return !!w && !!MC.missions && stalled !== w.missions && MC.missions.hasWork(w);
+    return !!w && !!MC.missions && stalled !== w.missions && !MC.guardrails.frozen(w) && MC.missions.hasWork(w);
   }
   // Arms the next pulse only if mission work is pending; otherwise there is no timer at all.
   function kick() {

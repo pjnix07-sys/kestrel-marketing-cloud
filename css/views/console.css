@@ -265,3 +265,9 @@
 .v-team .tm-settings-wrap { grid-column: 1 / -1; }
 .v-team .tm-settings-wrap .mc-details-sum { font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .v-team .tm-led { animation: none !important; }
+
+
+/* ---- Stop everything button in the Agents header (Phase 1) ---- */
+.v-team .tm-head { position: relative; }
+.v-team .tm-stop { position: absolute; top: 0; right: 0; }
+@media (max-width: 520px) { .v-team .tm-stop { position: static; } }

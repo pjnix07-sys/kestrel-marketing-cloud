@@ -743,3 +743,58 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
 h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .mc-details, .mc-details-body { min-width: 0; max-width: 100%; }
 .mc-details-body { overflow-x: auto; }
+
+/* ===== reversibility notes (Lane C): "Can be undone" lines on asks, decisions and proposals ===== */
+.ag-undo { margin: 0; font-size: 12px; line-height: 1.4; }
+.mr-ask-main .ag-undo { margin-top: 8px; }
+.dec-row .ag-undo { margin: 6px 0 0; }
+
+/* =========================== goal intake (js/ui/goal-intake.js) =========================== */
+.gi { display: flex; flex-direction: column; gap: var(--space-3); max-width: 640px; }
+.gi-h { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); line-height: var(--lh-tight); font-weight: var(--weight-display); color: var(--ink); }
+.gi-h:focus { outline: none; }
+.gi-lead { margin: 0; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.gi-text { font-size: 18px; font-weight: 600; line-height: 1.25; }
+.gi-field { display: flex; flex-direction: column; gap: 6px; }
+.gi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gi-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.gi-hint { font-size: 12px; color: var(--ink-3); }
+.gi-lines { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.gi-line { padding: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gi-line:first-child { border-top: 0; }
+.gi-line.is-question { background: var(--warn-soft); }
+.gi-line-head { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: baseline; }
+.gi-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.gi-value { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.gi-question { margin: 0; grid-column: 1 / -1; font-size: 14px; font-weight: 600; color: var(--ink); }
+.gi-line.is-question .gi-line-head { grid-template-columns: 1fr; }
+.gi-edit-btn { border: 0; background: transparent; color: var(--lake); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 6px 4px; min-height: 32px; }
+.gi-edit-btn:hover { text-decoration: underline; }
+.gi-edit-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.gi-edit { display: flex; flex-direction: column; gap: 8px; }
+.gi-edit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.gi-edit-row .k-input-wrap, .gi-edit-row .k-input { max-width: 14rem; }
+.gi-worst { margin: 0; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 14px; color: var(--ink); }
+@media (max-width: 520px) { .gi-line-head { grid-template-columns: 1fr auto; } .gi-label { grid-column: 1 / -1; } }
+/* dark ask cards (goal page, Approvals): the note inherits the card's light text */
+.mr-ask .ag-undo, .app-ask .ag-undo { color: #B9C5BD !important; margin-top: 6px; }
+.mr-ask .ag-undo strong, .app-ask .ag-undo strong { color: #E6ECE7 !important; }
+.mr-ask .ag-undo.is-final, .app-ask .ag-undo.is-final, .mr-ask .ag-undo.is-final strong, .app-ask .ag-undo.is-final strong { color: #F2B26B !important; }
+
+
+/* =========================== autonomy policy and Stop everything (Phase 1) =========================== */
+.app-freeze { position: sticky; top: 0; z-index: 40; margin: calc(var(--space-4) * -1) calc(var(--app-gutter) * -1) 0; padding: var(--space-3) var(--app-gutter); background: var(--crit-soft); border-bottom: 2px solid var(--crit); color: var(--ink); }
+.app-shell.is-compact .app-freeze { margin-top: calc(var(--space-3) * -1); }
+.app-freeze-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.app-freeze-text { margin: 0; font-size: 15px; flex: 1 1 22rem; }
+.app-freeze-list { margin: 6px 0 4px; padding-left: 18px; font-size: 14px; }
+.app-menu-stop .app-menu-note { padding: 0; }
+.pol-editor { display: flex; flex-direction: column; gap: var(--space-2); }
+.pol-row .k-check { align-items: flex-start; }
+.pol-row--num { display: grid; grid-template-columns: max-content 9rem; justify-content: start; gap: 4px var(--space-3); align-items: center; }
+.pol-row--num .pol-hint { grid-column: 1 / -1; }
+.pol-num-label { font-size: 14px; color: var(--ink); }
+.pol-hint, .pol-note { margin: 0; font-size: 12px; color: var(--ink-3); }
+.pol-foot { padding-top: 2px; }
+.pol-pop { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.pol-pop-title { margin: 0; font-size: 15px; font-weight: 700; }

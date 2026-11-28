@@ -292,7 +292,7 @@
     var open = (world.proposals && world.proposals.open) || [];
     open.slice().forEach(function (pid) {
       var p = prop(world, pid);
-      if (p && p.status === 'pending' && isNum(p.expiresTick) && p.expiresTick <= t) RT.expire(world, pid, 'Expired after 48 hours without a decision.', t);
+      if (p && p.status === 'pending' && !p.held && isNum(p.expiresTick) && p.expiresTick <= t) RT.expire(world, pid, 'Expired after 48 hours without a decision.', t);
     });
   }
 
@@ -546,6 +546,10 @@
       put(world, 'proposals', p);
 
       var autoOk = mode === 'autopilot' && !p.mustQueue && !bf && rank(p.risk) <= maxRisk;
+      // Autonomy is the ceiling; the policy (what agents may do without asking) and Stop everything are the filter inside it.
+      var gate = autoOk && MC.guardrails.policyGate ? MC.guardrails.policyGate(world, p) : null;
+      var isHeld = autoOk && !!MC.guardrails.frozen && MC.guardrails.frozen(world);
+      if (isHeld || gate) autoOk = false;
       var applied = false;
       if (autoOk) {
         var r = applyProposal(world, pid, 'agent:' + id, true);
@@ -555,9 +559,11 @@
           aRows.push({ proposal: p.title, result: 'Applied on Autopilot' });
         } else aRows.push({ proposal: p.title, result: 'Couldn’t apply: ' + r.error });
       } else {
-        var why = mode === 'suggest' ? 'Suggested'
+        var why = isHeld ? 'Held: everything is stopped'
+          : gate ? 'Needs you: ' + gate.text
+          : mode === 'suggest' ? 'Suggested'
           : 'Needs you: ' + (bf ? bf.label : (p.mustQueue ? 'Always reviewed' : (p.risk === 'high' ? 'High risk' : 'Medium risk')));
-        put(world, 'proposals', assign({}, prop(world, pid), { reason: why }));
+        put(world, 'proposals', assign({}, prop(world, pid), isHeld ? { reason: why, held: true } : { reason: why }));
         world.proposals = assign({}, world.proposals, { open: [pid].concat(world.proposals.open || []) });
         aRows.push({ proposal: p.title, result: why });
       }

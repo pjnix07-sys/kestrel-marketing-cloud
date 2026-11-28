@@ -193,6 +193,7 @@
     if (a.field) out.field = a.field;
     if (Array.isArray(a.values)) out.values = a.values.slice();
     if (a.fix) out.fix = clone(a.fix);
+    if (a.policyKey) out.policyKey = String(a.policyKey);
     return out;
   }
 
@@ -323,6 +324,7 @@
         ids[sid] = true;
         var o = L().step(sid, s.kind, String(s.title || L().KIND_TITLE[s.kind]).slice(0, 120), (s.needs || []).filter(function (n) { return ids[n] && n !== sid; }));
         ['limit', 'channel'].forEach(function (k2) { if (s[k2] !== undefined) o[k2] = s[k2]; });
+        o.steered = true;   // you asked for this in Steer: the autonomy policy does not ask again (spend limits still apply)
         normalized.push(o);
       });
       mm.plan = mm.plan.concat(normalized);
@@ -380,7 +382,59 @@
       return M.createSync(goalText, w2);
     }, function () { return M.createSync(goalText, w); });
   };
-  M.answer = function (id, askId, answer) { return MC.store.dispatch({ type: 'mission/answer', payload: { id: id, askId: askId, answer: String(answer) } }); };
+  /* ---- brief-back intake (docs/GAPS-PLAN.md Phase 1; UI: js/ui/goal-intake.js) ----
+     briefBack: the Planner restates the goal line by line before anything runs; lines it can't read are questions and canStart is false.
+     start: dispatches the ordinary mission/create with the CONFIRMED objective and constraints (the rules plan, or Claude's steps when
+     connected and they match the confirmed template; Claude never changes the confirmed numbers). Always resolves { ok, id?, brain?, error? }. */
+  M.briefBack = function (goalText, o, world) { return L().briefBack(world || liveWorld(), String(goalText || ''), o || {}); };
+  M.startSync = function (goalText, brief, world) {
+    var w = world || liveWorld();
+    if (!w) return { ok: false, error: 'The sample world is still loading.' };
+    if (!brief || !brief.canStart || !brief.objective) return { ok: false, error: 'Answer the open questions first.' };
+    var plan = L().planFromBrief(w, goalText, brief);
+    plan.data = assign({}, plan.data, { briefSteps: (plan.plan || []).map(function (s) { return s.id; }) });
+    var r = MC.store.dispatch({ type: 'mission/create', payload: createPayload(goalText, plan, 'rules') });
+    return r.ok ? { ok: true, id: r.created && r.created[0], brain: 'rules' } : { ok: false, error: r.error };
+  };
+  M.start = function (goalText, brief) {
+    var w = liveWorld();
+    if (!w) return Promise.resolve({ ok: false, error: 'The sample world is still loading.' });
+    if (!brief || !brief.canStart || !brief.objective) return Promise.resolve({ ok: false, error: 'Answer the open questions first.' });
+    var tk = MC.ai && MC.ai.tasks && MC.ai.tasks.planFromGoal;
+    if (!tk || !(MC.ai.isOn && MC.ai.isOn())) return Promise.resolve(M.startSync(goalText, brief, w));
+    return tk(goalText, w).then(function (r) {
+      var w2 = liveWorld() || w;
+      if (!r || r.source !== 'ai' || !r.plan || !r.data || r.data.template !== brief.template) return M.startSync(goalText, brief, w2);
+      var base = L().planFromBrief(w2, goalText, brief);
+      var d = MC.store.dispatch({ type: 'mission/create', payload: { goalText: goalText, title: base.title, objective: base.objective, plan: r.plan, asks: [],
+        data: assign({}, base.data, r.data, { audience: base.data.audience, missing: [], briefSteps: (r.plan || []).map(function (s) { return s.id; }) }), brain: 'claude' } });
+      return d.ok ? { ok: true, id: d.created && d.created[0], brain: 'claude' } : M.startSync(goalText, brief, w2);
+    }, function () { return M.startSync(goalText, brief, w); });
+  };
+  // Spend ceiling: the goal's maxSpend caps the budget of the campaign it made. A raise past it by an agent or a mission step is refused
+  // (the agent asks instead); people can always change a budget. Returns an error sentence or null. Used by campaign/setBudget.
+  M.spendError = function (world, campaignId, nextTotal, prevTotal) {
+    var s = world && world.missions;
+    if (!s || !(nextTotal > prevTotal + 1)) return null;
+    for (var i = 0; i < s.order.length; i++) {
+      var m = s.byId[s.order[i]];
+      if (!m || m.status === 'stopped' || m.status === 'done' || !m.data || m.data.campaignId !== campaignId) continue;
+      var ms = L().constraintOf((m.objective && m.objective.constraints) || [], 'maxSpend');
+      if (ms && nextTotal > ms.value + 0.5) return 'That goes over the ' + money(ms.value) + ' this goal may spend. An agent has to ask you first.';
+    }
+    return null;
+  };
+  M.answer = function (id, askId, answer) {
+    var w = liveWorld(), m = w && getM(w, id), ask = m && (m.asks || []).filter(function (x) { return x.id === askId; })[0];
+    var r = MC.store.dispatch({ type: 'mission/answer', payload: { id: id, askId: askId, answer: String(answer) } });
+    // "Allow for this goal from now on" is the ordinary logged policy/set for this goal (two actions, both replayed).
+    if (r && r.ok && ask && ask.kind === 'policy' && ask.policyKey && /^allow for this goal/i.test(String(answer))) {
+      var G = MC.guardrails, k = G.policyKey(ask.policyKey), v = true;
+      if (k && k.kind === 'money') { var c = m.data && m.data.campaignId && w.campaigns.byId[m.data.campaignId]; v = c ? Math.ceil(c.budget.total / Math.max(1, (c.endTick - c.startTick) / 24)) : 0; }
+      MC.store.dispatch({ type: 'policy/set', payload: { scope: id, key: ask.policyKey, value: v } });
+    }
+    return r;
+  };
   // Parses the new limits in `text` and re-plans the remaining steps. { ok, error? }
   M.steer = function (id, text) { return MC.store.dispatch({ type: 'mission/steer', payload: { id: id, text: String(text) } }); };
   M.setStatus = function (id, status) { return MC.store.dispatch({ type: 'mission/setStatus', payload: { id: id, status: status } }); };
@@ -546,6 +600,8 @@
 
   function finishStep(world, t, m, st) {
     var ex = EXEC[st.kind], r;
+    var pg = policyStepAsk(world, m, st);
+    if (pg) return blockStep(world, t, m, st, pg);
     try { r = ex ? ex(world, t, m, st) : { ok: true, beats: [] }; }
     catch (e) { report(e); r = { error: 'Something went wrong: ' + (e && e.message ? e.message : e) }; }
     if (r.block) return blockStep(world, t, m, st, r.block);
@@ -570,6 +626,37 @@
     if (r.data || r.artifacts || r.progress) extra.mission = { data: r.data || {}, artifacts: r.artifacts || undefined, progress: r.progress || undefined };
     stepAction(world, t, m.id, st.id, patch, extra);
     if (r.asks) r.asks.forEach(function (a) { act(world, t, 'mission/ask', { id: m.id, ask: a }); });
+  }
+  /* Autonomy policy for goal steps (same source as agent proposals: MC.guardrails.policy). A step that would publish new copy, create
+     or change an audience, change a budget or spend more per day than the goal allows raises a goal ask instead of acting. The ask
+     says which policy line caused it; "Allow for this goal from now on" also dispatches policy/set (see M.answer). A step the person
+     has already been asked about (any answered ask on it, including this one) goes ahead. Pure function of the world: replay-safe. */
+  var STEP_POLICY = { audience: ['audiences'], widen: ['audiences'], copy: ['copy'], rewrite: ['copy'], offer: ['copy'],
+    budget: ['budgets'], channel: ['budgets'], extend: ['budgets', 'spend'] };
+  var POLICY_PHRASE = { copy: 'publishing new copy', audiences: 'creating or changing audiences', budgets: 'changing budgets' };
+  function policyStepAsk(world, m, st) {
+    var G = MC.guardrails, keys = STEP_POLICY[st.kind];
+    if (!keys || !G || !G.policy) return null;
+    if ((m.asks || []).some(function (a) { return a.stepId === st.id && a.status === 'answered'; })) return null;
+    var eff = G.policy(world, m.id), c = campaignOf(world, m), hit = null, i;
+    // Steps you approved in the brief-back are covered for audiences and copy: asking again would only repeat the brief.
+    // Budget and spend still follow the policy, and anything added later (re-plans, steering) asks as set.
+    var briefed = !!st.steered || ((m.data || {}).briefSteps || []).indexOf(st.id) >= 0;
+    for (i = 0; i < keys.length && !hit; i++) {
+      var k = keys[i];
+      if (briefed && (k === 'audiences' || k === 'copy' || (st.steered && k === 'budgets'))) continue;
+      if (k === 'spend') {
+        var days = c ? Math.max(1, (c.endTick - c.startTick) / 24) : 1, daily = c ? Math.round(c.budget.total / days) : 0;
+        if (c && daily > eff.spend) hit = { key: k, line: 'This goal is set to ask before spending more than ' + (eff.spend > 0 ? money(eff.spend) : '$0') + ' a day. This would run about ' + money(daily) + ' a day.' };
+      } else if (!eff[k]) hit = { key: k, line: 'This goal is set to ask before ' + POLICY_PHRASE[k] + '.' };
+    }
+    if (!hit) return null;
+    var label = lowerFirst(st.title), ag = L().agentName(st.agentId), fc = (m.data || {}).planForecast || {};
+    return { say: ag + ' is ready to ' + label + ' and is checking with you first.',
+      ask: { kind: 'policy', policyKey: hit.key, agentId: st.agentId, blocking: true,
+        question: ag + ' wants to ' + label + '. Go ahead?', why: hit.line,
+        impact: { metric: L().metricNoun(m.objective.metric), lo: fc.lo || 0, hi: fc.hi || 0 },
+        options: ['Yes, go ahead', 'Allow for this goal from now on', 'Skip this step'], default: 'Yes, go ahead' } };
   }
   function lowerFirst(s) { s = String(s || ''); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
 

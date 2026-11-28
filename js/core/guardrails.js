@@ -465,4 +465,140 @@
     else item('start', 'Dates', 'pass', 'Starts ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(c.startTick) : 'later') + ', runs ' + Math.round(days) + (Math.round(days) === 1 ? ' day.' : ' days.'));
     return out;
   };
+
+  /* ======================= autonomy policy and Stop everything (Phase 1, lane B) =======================
+     ONE source of truth for "what may agents do without asking". world.policy = { workspace: {key: value}, goals: {goalId: {key: value}} };
+     a missing key falls back goal -> workspace -> POLICY_DEFAULTS. world.freeze = { on, since, reason, by, last } is Stop everything.
+     Mapping with the per-agent control: an agent's Off / Suggest / Autopilot is its CEILING; the policy is the filter inside it.
+       Off      the agent does not run.
+       Suggest  every change queues for you, whatever the policy says.
+       Autopilot a change applies by itself only when its risk is within the agent's limit AND every kind of thing it touches is
+                 allowed here (send, new copy, audiences, budgets, spend per day); otherwise it queues with the reason.
+     While frozen nothing sends and nothing an agent decided applies; proposals still queue and are marked held. Pure functions of the world. */
+  G.POLICY_KEYS = [
+    { key: 'send', label: 'Send approved messages', kind: 'bool', plain: 'Send messages you have already approved' },
+    { key: 'copy', label: 'Publish new copy', kind: 'bool', plain: 'Publish new copy' },
+    { key: 'audiences', label: 'Create or change audiences', kind: 'bool', plain: 'Create or change audiences' },
+    { key: 'budgets', label: 'Change budgets', kind: 'bool', plain: 'Change budgets' },
+    { key: 'spend', label: 'Spend per day', kind: 'money', plain: 'Spend new money, up to a daily amount' }
+  ];
+  // Recommended: approved sends go out; anything new (copy, audiences, budgets, money) asks first.
+  G.POLICY_DEFAULTS = { send: true, copy: false, audiences: false, budgets: false, spend: 0 };
+  G.policyKey = function (key) { for (var i = 0; i < G.POLICY_KEYS.length; i++) if (G.POLICY_KEYS[i].key === key) return G.POLICY_KEYS[i]; return null; };
+
+  // Effective policy for a goal (mission id) or the workspace (goalId falsy): values plus where each came from.
+  G.policy = function (world, goalId) {
+    var P = (world && world.policy) || {}, ws = P.workspace || {}, go = (goalId && P.goals && P.goals[goalId]) || {};
+    var out = { source: {} };
+    G.POLICY_KEYS.forEach(function (k) {
+      var key = k.key;
+      if (go[key] !== undefined) { out[key] = go[key]; out.source[key] = 'goal'; }
+      else if (ws[key] !== undefined) { out[key] = ws[key]; out.source[key] = 'workspace'; }
+      else { out[key] = G.POLICY_DEFAULTS[key]; out.source[key] = 'default'; }
+    });
+    return out;
+  };
+  // One plain line per setting: "Send approved messages: yes".
+  G.policyLines = function (eff) {
+    return G.POLICY_KEYS.map(function (k) {
+      var v = eff[k.key], on = k.kind === 'money' ? v > 0 : !!v;
+      return { key: k.key, label: k.label, on: on, value: v,
+        text: k.kind === 'money' ? (v > 0 ? 'Spend up to ' + fmtMoney(v) + ' a day' : 'Ask before spending') : (on ? k.label : 'Ask before: ' + k.label.charAt(0).toLowerCase() + k.label.slice(1)) };
+    });
+  };
+  G.goalOfCampaign = function (world, cid) {
+    var s = world.missions;
+    if (!s || !cid) return null;
+    for (var i = 0; i < s.order.length; i++) {
+      var m = s.byId[s.order[i]], arts = (m && m.artifacts) || [];
+      for (var j = 0; j < arts.length; j++) if (arts[j].kind === 'campaign' && arts[j].id === cid) return m.id;
+    }
+    return null;
+  };
+
+  // What a proposal touches, as policy keys, and the daily spend it commits.
+  var ACTION_KEYS = {
+    'campaign/create': ['send', 'copy'], 'campaign/setStatus': [], 'variant/setStatus': [], 'campaign/setChannelPaused': [],
+    'variant/create': ['copy'], 'variant/update': ['copy'], 'block/create': ['copy'], 'block/update': ['copy'],
+    'message/create': ['copy'], 'message/update': ['copy'], 'message/publish': ['copy'],
+    'segment/create': ['audiences'], 'segment/update': ['audiences'], 'segment/remove': ['audiences'], 'campaign/setSegment': ['audiences'],
+    'campaign/setBudget': ['budgets'], 'campaign/setEnd': ['budgets']
+  };
+  function sumObj(o) { var s = 0; sortedKeys(o).forEach(function (k) { if (isNum(o[k]) && o[k] > 0) s += o[k]; }); return s; }
+  function dailySpendOf(world, a) {
+    var x = pl(a), t = a.type, c = camp(world, x.id), now = world.meta.tick;
+    if (t === 'campaign/create' && x.campaign && x.campaign.budget) {
+      var cc = x.campaign, tot = sumObj(cc.budget.byChannel), days = isNum(cc.startTick) && isNum(cc.endTick) ? Math.max(1, (cc.endTick - cc.startTick) / 24) : 7;
+      return tot / days;
+    }
+    if (t === 'campaign/setBudget' && c && isObj(x.byChannel)) {
+      var by = {}; sortedKeys(c.budget.byChannel).forEach(function (k) { by[k] = c.budget.byChannel[k]; });
+      sortedKeys(x.byChannel).forEach(function (k) { by[k] = x.byChannel[k]; });
+      return Math.max(0, sumObj(by) - c.budget.total) / Math.max(1, ((c.endTick || now) - now) / 24);
+    }
+    if (t === 'campaign/setEnd' && c && isNum(x.endTick) && x.endTick > c.endTick) return c.budget.total / Math.max(1, (c.endTick - c.startTick) / 24);
+    return 0;
+  }
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function startsLive(a) {
+    var x = pl(a);
+    if (a.type === 'campaign/setStatus' || a.type === 'variant/setStatus') return x.status === 'live' || x.status === 'scheduled';
+    if (a.type === 'campaign/setChannelPaused') return x.paused === false;
+    return false;
+  }
+  G.policyNeeds = function (world, p) {
+    var keys = [], spend = 0;
+    acts(p).forEach(function (a) {
+      var ks = (ACTION_KEYS[a.type] || []).slice();
+      if (startsLive(a)) ks.push('send');
+      ks.forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+      spend += dailySpendOf(world, a);
+    });
+    if (spend > 0) keys.push('spend');
+    return { keys: keys, spend: Math.round(spend) };
+  };
+  // null when the policy lets this proposal apply on its own, else { key, text } naming the first thing that must ask.
+  G.policyGate = function (world, p) {
+    var ids = campaignIds(world, p), goal = null;
+    for (var i = 0; i < ids.length && !goal; i++) goal = G.goalOfCampaign(world, ids[i]);
+    var eff = G.policy(world, goal), need = G.policyNeeds(world, p);
+    for (var k = 0; k < need.keys.length; k++) {
+      var key = need.keys[k], def = G.policyKey(key);
+      if (key === 'spend') { if (need.spend > eff.spend) return { key: key, goal: goal, text: 'this adds about ' + fmtMoney(need.spend) + ' a day and your limit is ' + fmtMoney(eff.spend) }; }
+      else if (!eff[key]) return { key: key, goal: goal, text: 'you asked to approve: ' + def.label.charAt(0).toLowerCase() + def.label.slice(1) };
+    }
+    return null;
+  };
+
+  // Stop everything. frozen(world) gates sim sends, the mission pulse and agent auto-apply.
+  G.frozen = function (world) { return !!(world && world.freeze && world.freeze.on); };
+  // Mission steps that cannot move while stopped: working, or queued with every dependency done.
+  function heldSteps(world) {
+    var s = world.missions, n = 0;
+    if (!s) return 0;
+    s.order.forEach(function (id) {
+      var m = s.byId[id];
+      if (!m || m.status === 'stopped' || m.status === 'done' || m.status === 'paused' || world.meta.tick < m.createdTick) return;
+      if (m.status === 'planning') { n++; return; }
+      var snap = {};
+      (m.plan || []).forEach(function (st) { snap[st.id] = st.status; });
+      (m.plan || []).forEach(function (st) {
+        if (st.status === 'working') n++;
+        else if (st.status === 'queued' && (st.needs || []).every(function (d) { return snap[d] === undefined || snap[d] === 'done' || snap[d] === 'skipped'; })) n++;
+      });
+    });
+    return n;
+  }
+  G.heldProposals = function (world) {
+    var P = world.proposals, out = [];
+    ((P && P.open) || []).forEach(function (id) { var p = P.byId[id]; if (p && p.status === 'pending' && p.held) out.push(id); });
+    return out;
+  };
+  // What is held right now: live campaigns whose sends are not going out, mission steps that cannot move, held suggestions.
+  G.freezeSummary = function (world) {
+    var f = (world && world.freeze) || {}, sends = 0;
+    (world.campaigns.order || []).forEach(function (cid) { var c = camp(world, cid); if (c && c.status === 'live') sends++; });
+    var held = G.heldProposals(world), steps = heldSteps(world) + held.length;
+    return { on: !!f.on, since: f.since === undefined ? null : f.since, reason: f.reason || '', by: f.by || null, sends: sends, steps: steps, proposals: held.length, last: f.last || null };
+  };
 })();
