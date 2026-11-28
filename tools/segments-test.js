@@ -133,10 +133,12 @@ function digestRing(w) { const P = w.profiles; let h = 2166136261; for (let i = 
   const scout = MS.runtime.defs().filter(x => x.id === 'scout')[0];
   const sctx = { rng: MS.rng.fork(ws0.meta.seed, 'agent:scout', ws0.meta.tick), tick: ws0.meta.tick, params: Object.assign({ lookbackDays: 14, minSupport: 20, minLift: 1.1, maxDepth: 2, topK: 3 }), world: MS.runtime.observeView(ws0), segments: MS.segments, util: MS.util, agentId: 'scout' };
   const so = scout.observe(sctx.world, sctx), sd = scout.decide(so, sctx);
-  const jp = sd.proposals.filter(x => /Entered .*no order yet/.test(x.title));
-  check('Scout can propose "entered but did not order" for a live campaign', jp.length === 1 && jp[0].actions[0].payload.segment.rule.items[0].attr === 'journey', sd.proposals.map(x => x.title).join(' | '));
-  const sdw = JSON.stringify(sd.proposals.map(x => x.title));
-  check('Scout is deterministic with the new candidates', sdw === JSON.stringify(scout.decide(scout.observe(sctx.world, sctx), sctx).proposals.map(x => x.title)));
+  so.open = [];   // the agent already ran in this world; ask again as if nothing were pending
+  const sd2 = scout.decide(so, sctx);
+  const jp = sd2.proposals.filter(x => /Entered .*no order yet/.test(x.title));
+  check('Scout can propose "entered but did not order" for a live campaign', jp.length === 1 && jp[0].actions[0].payload.segment.rule.items[0].attr === 'journey', sd2.proposals.map(x => x.title).join(' | '));
+  const sdw = JSON.stringify(sd2.proposals.map(x => x.title));
+  check('Scout is deterministic with the new candidates', sdw === JSON.stringify(scout.decide(Object.assign(scout.observe(sctx.world, sctx), { open: [] }), sctx).proposals.map(x => x.title)));
 
   // ---- caps and quiet hours: defaults leave the sample world as it was
   const dflt = MC.guardrails.caps(w);

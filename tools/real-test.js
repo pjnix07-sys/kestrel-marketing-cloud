@@ -85,6 +85,21 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   ['send', 'copy', 'audiences', 'budgets'].forEach(k => MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: k, value: true } }));
   MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: 100000 } });
 
+  // lexicon: a real workspace's audience words come from its own segments and categories, never Fernway's
+  { const lex = MC.lead.lexicon(w), labels = lex.map(x => x.label);
+    check('lexicon has real segments', labels.includes('lapsed customers') && labels.includes('repeat customers'), labels.join('|'));
+    check('lexicon has fixture categories', labels.includes('boots buyers'), labels.join('|'));
+    check('lexicon has no Fernway words', !labels.some(l => /hiker|runner|camper|summit|gift/.test(l)), labels.join('|'));
+    const pa = MC.lead.parse('Win back lapsed customers in 2 weeks', w), pb = MC.lead.parse('Get Boots buyers to order again', w), pc = MC.lead.parse('Win back lapsed hikers', w);
+    check('parse names a fixture segment', pa.audience.segmentId === 's-lapsed' && pa.audience.label === 'lapsed customers', JSON.stringify(pa.audience));
+    check('parse names a category audience', pb.audience.label === 'boots buyers', JSON.stringify(pb.audience));
+    check('Fernway words are not recognised', !pc.audience.segmentId && !/hiker/.test(pc.audience.label), JSON.stringify(pc.audience));
+    const b1 = MC.missions.briefBack('Win back lapsed customers in 2 weeks', {}, w), b2 = MC.missions.briefBack('Grow revenue to $5k in 2 weeks', {}, w);
+    const aud = bb => JSON.stringify((bb.fields || []).filter(f => f.key === 'audience'));
+    check('brief-back names a fixture segment', /Lapsed customers/.test(aud(b1)), aud(b1));
+    check('brief-back asks which audience when none is given', /Which audience\?/.test(aud(b2)) && !/hiker|runner|camper/i.test(aud(b2)), aud(b2));
+  }
+
   // goal: brief-back + start
   const text = 'Win back 100 lapsed customers in 2 weeks';
   const bb = MC.missions.briefBack(text, { edit: { segmentId: 's-lapsed', maxSpend: 2000, by: Math.floor(w.meta.tick / 24) + 14 } }, w);
