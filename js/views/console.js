@@ -951,6 +951,7 @@
     var v = draft.value;
     if (!v) return html`<${Empty} title="Guardrails are loading" />`;
     var NI = kit('NumberInput'), Field = kit('Field'), Check = kit('Checkbox'), CC = kit('ConflictChip'), GL = kit('GuardrailList'), TI = kit('TextInput');
+    var PolicyEd = kit('PolicyEditor');
     function upd(fn) { setMsg(null); draft.set(function (d) { var n = JSON.parse(JSON.stringify(d)); fn(n); return n; }); }
     function numField(id, label, hint, val, min, max, step, onSet, suffix, prefix) {
       var bad = !fin(val) || val < min || val > max || (step === 1 && Math.floor(val) !== val);
@@ -1001,6 +1002,11 @@
       <p className="cn-lede">Every agent change is checked against these limits. Anything that fails waits for you instead of applying.</p>
       ${draft.conflict && CC ? html`<${CC} agentId=${(g && g.updatedBy && String(g.updatedBy).indexOf('agent:') === 0) ? String(g.updatedBy).slice(6) : 'user'}
           onTheirs=${draft.takeTheirs} onMine=${draft.keepMine} />` : null}
+      <section className="cn-guard-sec" aria-labelledby="agents-guard-policy">
+        <h2 id="agents-guard-policy" className="cn-h2">What agents may do without asking</h2>
+        <p className="cn-muted">The workspace default. Each goal can change it for itself. An agent on Autopilot applies a change by itself only when it fits here; on Suggest, every change waits for you. Changes here apply at once.</p>
+        ${PolicyEd ? html`<${PolicyEd} scope="workspace" id="agents-policy" />` : null}
+      </section>
       <section className="cn-guard-sec" aria-labelledby="agents-guard-reach">
         <h2 id="agents-guard-reach" className="cn-h2">Reaching people</h2>
         <div className="cn-grid3">${caps}</div>
@@ -1363,6 +1369,7 @@
     var working = 0, watching = 0, asking = 0;
     ORDER.forEach(function (id) { var s = deriveWork(missions, id, tick).state; if (s === 'work') working++; else if (s === 'watch') watching++; else if (s === 'wait') asking++; });
     var liveMissions = missions.filter(function (m) { return m.status !== 'stopped' && m.status !== 'done'; }).length;
+    var StopBtn = kit('StopControl');
     var body;
     if (ready === undefined) body = html`<p className="cn-muted">Loading agents${ELL}</p>`;
     else if (tab === 'team') body = html`<${TeamBoard} roster=${roster} tick=${tick} focusId=${focus.agentId || null} auditId=${focus.auditId || null} />`;
@@ -1383,6 +1390,7 @@
         <h1 id="page-title" tabIndex="-1" className="tm-title">Agents</h1>
         <p className="cn-sr" role="status" aria-live="polite">${roster.filter(function (r) { return r.awaiting; }).map(function (r) { return displayName(r) + ' is thinking' + ELL; }).join(' ')}</p>
         <p className="tm-sub num">${sub}</p>
+        ${StopBtn ? html`<div className="tm-stop"><${StopBtn} id="agents-stop" size="sm" /></div>` : null}
         <nav className="tm-subnav" aria-label="Agents sections">
           ${SUBNAV.map(function (s) {
             var on = s.id === tab;

@@ -357,9 +357,38 @@
       onChange=${function (v) { setUi({ detail: v }); }} />`;
   }
 
+  /* ---------------- Stop everything: the banner on every page (Phase 1) ---------------- */
+  function FreezeBanner() {
+    var GR = MC.guardrails, SC = ui('StopControl'), Details = ui('Details');
+    var s = MC.hooks.useShallow(function (w) { var x = GR.freezeSummary(w); return { on: x.on, since: x.since, reason: x.reason, sends: x.sends, steps: x.steps, proposals: x.proposals }; });
+    if (!s || !s.on) return null;
+    var w = MC.store.getState();
+    var live = (w.campaigns.order || []).filter(function (id) { return w.campaigns.byId[id] && w.campaigns.byId[id].status === 'live'; }).map(function (id) { return w.campaigns.byId[id].name; });
+    var held = GR.heldProposals(w).map(function (id) { return w.proposals.byId[id].title; });
+    var who = s.since !== null ? MC.ui.freezeStamp(s.since) : '';
+    return html`<section className="app-freeze" id="freeze-banner" role="status" aria-label="Everything is stopped">
+      <div className="app-freeze-row">
+        <p className="app-freeze-text"><strong>Everything is stopped</strong> since ${who}. ${MC.ui.heldLine(s)}.${s.reason ? ' Reason: ' + s.reason + '.' : ''}</p>
+        ${SC ? html`<${SC} variant="resume" id="freeze-resume" />` : null}
+      </div>
+      ${Details ? html`<${Details} summary="What is held">
+        <ul className="app-freeze-list">
+          ${live.map(function (n, i) { return html`<li key=${'c' + i}>Sends for ${n} are not going out</li>`; })}
+          ${held.map(function (n, i) { return html`<li key=${'p' + i}>Agent change waiting: ${n}</li>`; })}
+          ${s.steps - s.proposals > 0 ? html`<li>${s.steps - s.proposals === 1 ? '1 goal step is' : (s.steps - s.proposals) + ' goal steps are'} paused where they are</li>` : null}
+        </ul>
+        <p className="app-menu-note">Resume lets sends and goal steps carry on from then. Nothing missed is replayed. Held changes go back to Approvals for you to decide.</p>
+      <//>` : null}
+    </section>`;
+  }
+
   function SettingsContent(p) {
+    var SC = ui('StopControl');
     return html`<div className="app-menu app-settings">
       <h2 className="app-menu-heading">Settings</h2>
+      ${SC ? html`<div className="app-menu-row app-menu-row--stack app-menu-stop"><span className="app-menu-row-label">Stop everything</span>
+        <${SC} id=${(p.idp || 'app-set') + '-stop'} size="sm" />
+        <span className="app-menu-note">Holds every send and every agent step until you resume. Suggestions still queue.</span></div>` : null}
       <div className="app-menu-row"><span className="app-menu-row-label">Theme</span><${ThemeControl} id=${(p.idp || 'app-set') + '-theme'} /></div>
       <div className="app-menu-row app-menu-row--stack"><span className="app-menu-row-label">Detail level</span><${DetailControl} id=${(p.idp || 'app-set') + '-detail'} />
         <span className="app-menu-note">Simple keeps advanced figures and controls one click away. Detailed opens them everywhere.</span></div>
@@ -1188,6 +1217,7 @@
       <button type="button" className="app-skip" onClick=${focusMain}>Skip to content</button>
       ${compact ? null : html`<${Rail} />`}
       <main id="app-main" className=${cx('app-main', 'app-main--' + route)} tabIndex="-1">
+        ${ready ? html`<${FreezeBanner} />` : null}
         ${ready ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
         <${DevCheck} />
       </main>
