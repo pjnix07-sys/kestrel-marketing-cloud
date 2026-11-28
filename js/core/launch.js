@@ -58,7 +58,13 @@
     if (!vs.length) add('creative', 'exception', '', 'This campaign has no messages yet.', { kind: 'open-content' });
     else if (notApproved.length) add('creative', 'exception', '', plural(notApproved.length, 'message is', 'messages are') + ' not approved yet: ' +
       list(notApproved.slice(0, 4).map(function (v) { return chLower(v.channel) + ' ' + v.name; })) + (notApproved.length > 4 ? ' and more' : '') + '.', { kind: 'approve', ids: notApproved.map(function (v) { return v.id; }) });
-    else add('creative', 'pass', 'All ' + vs.length + ' messages are approved in Content Studio.');
+    else {
+      // Approved copy still has to look right on every device: the preview check (MC.preview) lists what to fix where.
+      var pc = null;
+      try { pc = MC.preview && MC.preview.checkCampaign ? MC.preview.checkCampaign(world, c.id) : null; } catch (e) { pc = null; }
+      if (pc && !pc.ok) add('creative', 'exception', '', 'Approved, but the device preview found ' + (pc.summary || 'something to fix') + '.', { kind: 'open-content' });
+      else add('creative', 'pass', 'All ' + vs.length + ' messages are approved' + (pc ? ' and look right on every device' : ' in Content Studio') + '.');
+    }
 
     // claims, offer terms and sign-off wording (the legal item)
     var flagged = null, checked = 0;

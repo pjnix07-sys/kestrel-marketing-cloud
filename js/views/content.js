@@ -574,6 +574,8 @@
           ${anyDirty ? h`<p className="ct-meta">Previews on the right already include your unsaved edits.</p>` : null}
         </section>
         <section className="ct-versions" aria-label="Channel versions">
+          ${MC.ui.PreviewButton ? h`<p className="ct-preview-cta"><${MC.ui.PreviewButton} id="ct-preview-devices" kind="primary" messageId=${msgId} channel=${CHANNELS.filter(function (c) { return renders[c] && !renders[c].error; })[0] || 'email'} world=${dw} label="Preview on devices" />
+            <span className="ct-meta"> See it as customers will on phone, tablet and desktop, in every channel, with what to fix.</span></p>` : null}
           <${MC.ui.Details} id="ct-versions-details" summary="Preview by channel (each channel gets its own version, rendered from this message)">
             <div className="ct-chans">${CHANNELS.map(function (ch) { return h`<${ChannelCard} key=${ch} ch=${ch} r=${renders[ch]} w=${dw} />`; })}</div>
           <//>

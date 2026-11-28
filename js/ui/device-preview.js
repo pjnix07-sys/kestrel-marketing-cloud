@@ -505,7 +505,7 @@
   /* ---- email ---- */
   function emailBody(m, d, o) {
     var dark = o.mode === 'dark', c = P.colours(m.theme, o.mode), lay = P.layout.email(m, d), phone = d.kind === 'phone';
-    var vars = { '--em-bg': c.bg, '--em-text': c.text, '--em-head': c.heading, '--em-muted': c.muted, '--em-cta-bg': c.ctaBg, '--em-cta-text': c.ctaText, '--em-foot': c.footerBg, width: lay.width };
+    var vars = { '--em-bg': c.bg, '--em-text': c.text, '--em-head': c.heading, '--em-muted': c.muted, '--em-cta-bg': c.ctaBg, '--em-cta-text': c.ctaText, '--em-foot': c.footerBg, width: phone ? '100%' : lay.width };
     return h`<div className=${cx('dp-em', phone && 'is-phone')} style=${vars}>
       <div className="dp-em-logo" style=${{ padding: '0 ' + lay.pad + 'px' }}>${logo(m, o, dark)}</div>
       ${m.image ? h`<div className="dp-em-img">${pic(m, o, lay.imgH)}</div>` : null}
@@ -790,14 +790,14 @@
       ${more.length && Det ? h`<${Det} id="dp-more-formats" summary="More formats (in-app, direct mail)"><div className="dp-chips">${more.map(function (c) { return h`<${Chip} key=${c} size="sm" label=${chLabel(c)} checked=${ch === c} onChange=${function () { chan(c); }} />`; })}</div><//>` : null}
       ${m.person && m.person.id !== 'sam' ? h`<p className="dp-dim dp-asline">Previewing as ${m.person.label}. Merge tokens are filled; a ${h`<mark className="dp-fb">dotted underline</mark>`} marks a fallback used because a value was missing.</p>`
         : h`<p className="dp-dim dp-asline">Previewing as Sam, a sample person. A ${h`<mark className="dp-fb">dotted underline</mark>`} marks a fallback used because a value is missing; pick someone else above to see it.</p>`}
+      <${CheckPanel} res=${res} m=${m} devices=${chosen} />
+      <${Stats} m=${m} />
       <div className="dp-stagewrap" ref=${ref}>
         ${m.error ? h`<p className="dp-bad" role="alert">${m.error}</p>` : h`<div className=${cx('dp-stage', fit === 'actual' && 'is-actual', narrow && 'is-narrow')}>${list.map(function (d) {
           var s = scale == null ? Math.min(1, (width - 4) / d.w) : scale;
           return h`<${Slot} key=${d.id} m=${m} d=${d} o=${o} scale=${s} fix=${P.forDevice(res, ch, d.id)} />`;
         })}</div>`}
       </div>
-      <${Stats} m=${m} />
-      <${CheckPanel} res=${res} m=${m} devices=${chosen} />
     </div>`;
   }
   MC.ui.DevicePreview = DevicePreview;

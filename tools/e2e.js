@@ -195,7 +195,7 @@ async function secBoot() {
 }
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
-const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
+const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['plan', 'Plan'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
 const RAIL_HASH = { agents: 'team' };
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
@@ -204,7 +204,7 @@ async function secShell() {
   try {
     const { page, w } = await openApp(ctx, 'home');
     const rail = await page.$$eval('nav.rail a.rail-item', els => els.map(e => ({ id: e.id, name: e.getAttribute('aria-label'), href: e.getAttribute('href'), tip: (e.querySelector('.rail-tip') || {}).textContent, text: e.innerText.replace(/\s+/g, ' ').trim() })));
-    await check('rail: Home, Goals, Approvals, Campaigns, Audiences, Content, Results, Agents and Settings (9 links) in that order, each a link', rail.length === 9 && JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
+    await check('rail: Home, Goals, Plan, Approvals, Campaigns, Audiences, Content, Results, Agents and Settings (10 links) in that order, each a link', rail.length === 10 && JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
     const asks0 = await expectedAsks(page);
     await check('rail: every item has an accessible name and a tooltip with the same name', rail.every((r, i) => (r.name || '').indexOf(RAIL[i][1]) === 0 && (r.tip || '').indexOf(RAIL[i][1]) === 0), rail.map(r => r.name + '/' + r.tip).join(' | '), page);
     const btns = await page.evaluate(() => ['app-new-goal', 'app-search-btn', 'app-help', 'app-connect-btn'].map(id => { const e = document.getElementById(id); return { id, tag: e && e.tagName, name: e && e.getAttribute('aria-label'), inRail: !!(e && e.closest('nav.rail')) }; }));
@@ -1250,7 +1250,7 @@ async function secSettings() {
     const conn = ['shopify', 'resend', 'twilio'].map(id => cards.find(c => c.id === id));
     await check('settings: Connections in the sample shows Shopify, Resend and Twilio as connected sample sources', conn.every(c => c && /Connected \(sample\)/.test(c.text) && /Sample/.test(c.text) && /\d/.test(c.text)), conn.map(c => c && c.id + ': ' + c.text.slice(0, 70)).join(' | '), page);
     await check('settings: in the sample every connection action is disabled (writes are off)', conn.every(c => c.btns.length >= 3 && c.btns.every(b => b.d)) && cards.every(c => c.btns.every(b => b.d)), conn.map(c => c.id + ':' + c.btns.map(b => b.t + (b.d ? '(off)' : '')).join('/')).join(' | '), page);
-    await check('settings: Connections points to Workspace for real tools and lists Meta and Google Ads as coming next', /Create your workspace in Workspace/.test((await page.innerText('.sd')).replace(/\s+/g, ' ')) && cards.filter(c => /Coming next/.test(c.text)).length === 2, cards.map(c => c.id).join(','), page);
+    await check('settings: Connections points to Workspace for real tools and lists Meta, Google Ads and the search, display, in-app and direct mail channels as coming next', /Create your workspace in Workspace/.test((await page.innerText('.sd')).replace(/\s+/g, ' ')) && cards.filter(c => /Coming next/.test(c.text)).length === 6, cards.map(c => c.id).join(','), page);
 
     await page.evaluate(h => { location.hash = h; }, '#settings/people');
     await page.waitForSelector('#st-persona');
@@ -1347,7 +1347,7 @@ async function secSettings() {
 
     /* Connections */
     const provs = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' ') })));
-    await check('settings real: Connections lists the stubbed providers (Shopify, Resend, Twilio), not sample sources', provs.map(p => p.id).join() === 'shopify,resend,twilio' && provs.every(p => /Not connected/.test(p.text)) && !/sample/i.test(provs.map(p => p.text).join(' ')), provs.map(p => p.id + ': ' + p.text.slice(0, 40)).join(' | '), page);
+    await check('settings real: Connections lists the stubbed providers (Shopify, Resend, Twilio), not sample sources', provs.filter(p => !/^ch-/.test(p.id)).map(p => p.id).join() === 'shopify,resend,twilio' && provs.filter(p => !/^ch-/.test(p.id)).every(p => /Not connected/.test(p.text)) && !/sample/i.test(provs.map(p => p.text).join(' ')), provs.map(p => p.id + ': ' + p.text.slice(0, 40)).join(' | '), page);
     await page.click('li.sd-conn[data-provider=twilio] button:has-text("Connect Twilio")');
     await page.waitForSelector('#sd-c-twilio-auth_token');
     const types = await page.evaluate(() => ({ sid: document.getElementById('sd-c-twilio-account_sid').type, auth: document.getElementById('sd-c-twilio-auth_token').type, ac: document.getElementById('sd-c-twilio-auth_token').autocomplete }));
