@@ -467,6 +467,8 @@
         if (!w.ok) { patch({ busy: false, error: w.error }); return; }
         if (!cleanText(s.url)) { patch({ busy: false, wsId: w.id, proposal: null, found: false, step: 1.5 }); return; }
         patch({ wsId: w.id });
+        // The website host becomes the link store address (links fall back to it), so the link check passes without extra setup.
+        try { var hostOf = MC.links && MC.links.cleanDomain(cleanText(s.url, 500).replace(/^(?!https?:\/\/)/i, 'https://')); if (hostOf && !MC.links.domainError(hostOf)) { api().local(w.id, 'siteHost', hostOf); api().request('PATCH', '/api/workspace', { body: { settings: { siteHost: hostOf } }, workspace: w.id }).catch(function () { /* local copy stays */ }); } } catch (e) { /* optional */ }
         return api().request('POST', '/api/site/inspect', { workspace: w.id, body: { url: cleanText(s.url, 500) }, timeout: 30000 }).then(function (r) {
           if (!r.ok) { patch({ busy: false, wsId: w.id, error: (r.error || 'Couldn’t read that page.') + ' You can continue without it.', step: 1 }); return; }
           var prop = buildProposal(r.data, name);

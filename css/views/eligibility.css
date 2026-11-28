@@ -1,0 +1,73 @@
+/* Who gets this, and when (js/views/eligibility.js). Flat surfaces, straight lines, tokens only; one hue for bars, warnings in words as well as colour. */
+.el { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.el-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; }
+.el-h { margin: 0; font-family: var(--font-display); font-size: 16px; color: var(--ink); }
+.el-h4 { margin: 0 0 var(--space-1); font-family: var(--font-display); font-size: 14px; color: var(--ink); }
+.el-sentence { margin: 2px 0 0; color: var(--ink); font-size: var(--text-md); max-width: 70ch; }
+.el-muted, .el-rule { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
+.el-foot { margin: 0; font-size: var(--text-sm); }
+.el-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.el-link { font: inherit; color: var(--ink); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; min-height: 28px; }
+.el-link:hover { color: var(--accent); }
+.el-msg { margin: 0; font-size: var(--text-sm); }
+.el-msg.is-good { color: var(--good); }
+.el-msg.is-crit { color: var(--crit); }
+.el-chan { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.el-chip { font: inherit; font-size: var(--text-sm); min-height: 32px; padding: 0 var(--space-3); background: var(--surface); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); cursor: pointer; }
+.el-chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* the agent's note */
+.el-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.el-note { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-2) var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.el-note.is-warn { background: var(--warn-soft); }
+.el-note-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--agent); flex: none; }
+.el-note-text { flex: 1 1 260px; min-width: 0; font-size: var(--text-sm); color: var(--ink); }
+.el-note-who { color: var(--agent); font-weight: 600; margin-right: 4px; }
+
+/* funnel bars: one hue, length is people left */
+.el-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.el-step { border-top: 1px solid var(--line); }
+.el-step:first-child { border-top: 0; }
+.el-step-btn { width: 100%; display: grid; grid-template-columns: minmax(120px, 190px) 1fr 64px minmax(80px, 150px); align-items: center; gap: var(--space-3); padding: var(--space-2) 0; min-height: 40px; font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer; text-align: left; }
+.el-step-btn:hover .el-step-label { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.el-step-label { font-size: var(--text-sm); color: var(--ink); overflow-wrap: anywhere; }
+.el-step-track { display: block; height: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.el-step-bar { display: block; height: 100%; background: var(--seq-3); }
+.el-step.is-final .el-step-bar { background: var(--accent); }
+.el-step.is-shift .el-step-bar, .el-step.is-hold .el-step-bar { background: var(--seq-1); }
+.el-step.is-final .el-step-label, .el-step.is-final .el-step-n { font-weight: 700; }
+.el-step-n { text-align: right; font-size: var(--text-md); }
+.el-step-delta { font-size: var(--text-sm); color: var(--ink-3); }
+.el-step-delta.is-loss { color: var(--signal-ink); }
+.el-step-more { padding: 0 0 var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); max-width: 70ch; }
+.el-ex { margin: 0; font-size: var(--text-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.el-ex-k { color: var(--ink-3); margin-right: 4px; }
+
+/* the calendar strip */
+.el-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.el-day { min-width: 0; }
+.el-day-btn { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 76px; padding: var(--space-2); font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); cursor: pointer; text-align: left; }
+.el-day.is-ok .el-day-btn { background: var(--accent-soft); }
+.el-day.is-busy .el-day-btn { background: var(--warn-soft); }
+.el-day.is-over .el-day-btn { background: var(--crit-soft); border-color: var(--crit); }
+.el-day.is-held .el-day-btn { border-style: dashed; border-color: var(--warn); }
+.el-day.is-sel .el-day-btn { box-shadow: var(--ring-selected); }
+.el-day-dow { font-size: var(--text-xs); color: var(--ink-3); }
+.el-day-date { font-size: var(--text-sm); }
+.el-day-n { font-size: var(--text-lg); font-weight: 700; }
+.el-day-flag { font-size: var(--text-xs); color: var(--ink-2); min-height: 14px; }
+.el-day.is-over .el-day-flag { color: var(--crit); font-weight: 600; }
+.el-detail { padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-1); }
+.el-list { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); color: var(--ink); display: flex; flex-direction: column; gap: 2px; }
+
+.el-table-wrap { overflow-x: auto; }
+.el-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.el-table th, .el-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.el-table thead th { color: var(--ink-3); font-weight: 500; }
+.el-table .num { text-align: right; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .el-step-btn { grid-template-columns: 1fr 56px; grid-template-areas: "label n" "track track" "delta delta"; row-gap: 4px; }
+  .el-step-label { grid-area: label; } .el-step-n { grid-area: n; } .el-step-track { grid-area: track; } .el-step-delta { grid-area: delta; }
+  .el-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

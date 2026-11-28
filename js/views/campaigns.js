@@ -1222,7 +1222,7 @@
     goal: 'Reached the goal (they ordered)', finished: 'Finished the journey', dead: 'Reached a step with nowhere to go', removed: 'Their step was removed'
   };
   var JSKIP = { paused: 'That channel was paused', holdout: 'In the held-out group (never messaged)', noContent: 'No message was ready', consent: 'No consent, or unsubscribed' };
-  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard' };
+  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard', plan: 'Waited for a blackout or hold in the plan' };
   function JR() { return MC.journey; }
   function medianText(hrs) {
     if (!fin(hrs)) return 'Not enough people yet';
@@ -1614,6 +1614,11 @@
         ${msg ? h`<${Msg} text=${msg.text} tone=${msg.tone} />` : null}
       <//>
       <${MessageLoad} campaign=${c} segCount=${s ? s.count : 0} />
+      ${/* Phase 4b (lane E): who gets this, and the next 14 days for this audience (js/views/eligibility.js) */ ''}
+      ${MC.eligibility && c.status !== 'completed' ? h`<${Panel} id="cmp-eligibility" title="Who gets this" sub="Your audience, cut step by step down to the people who will be sent it.">
+          <${MC.eligibility.Mount} part="Funnel" spec=${{ campaignId: c.id }} />
+          ${s ? h`<${ui('Details')} id="cmp-collisions" summary="Messages in the next 14 days"><${MC.eligibility.Mount} part="Collisions" who=${{ segmentId: s.id }} days=${14} /><//>` : null}
+        <//>` : null}
       ${(c.include || EMPTY).length ? h`<${Panel} id="cmp-include" title="Also included" sub="Extra segments whose members join this campaign.">
           <ul className="cm-rows">${c.include.map(function (sid) {
             var x = byId[sid];

@@ -1322,8 +1322,12 @@ async function secSettings() {
     await page.click('.st-decide button:has-text("Done editing")');
     await page.click('#st-brand-use');
     await page.waitForSelector('#st-iv-csv-file', { state: 'attached', timeout: 8000 });
-    const patch = callsTo(be, 'PATCH', '/api/workspace');
+    const allPatch = callsTo(be, 'PATCH', '/api/workspace');
+    const patch = allPatch.filter(r => r.body && r.body.settings && r.body.settings.brand);
     const brand = patch[0] && patch[0].body && patch[0].body.settings && patch[0].body.settings.brand;
+    const hostPatch = allPatch.filter(r => r.body && r.body.settings && r.body.settings.siteHost);
+    const hostLocal = await page.evaluate(() => { const k = Object.keys(localStorage).filter(x => /\.siteHost$/.test(x))[0]; return { local: k ? JSON.parse(localStorage.getItem(k)) : null }; });
+    await check('settings real: the interview saves the website host as the link store address (kept for the workspace, PATCHed once)', hostPatch.length === 1 && hostPatch[0].body.settings.siteHost === 'acme.example' && hostLocal.local === 'acme.example', JSON.stringify({ patch: hostPatch.map(r => r.body.settings), hostLocal }), page);
     await check('settings real: accepting the card PATCHes settings.brand (name, colours, voice) to /api/workspace', patch.length === 1 && patch[0].auth === 'Bearer ' + WS_TOKEN && brand && brand.brandName === 'Acme Outfitters' && brand.colors.includes('#0a5c36') && brand.colors.includes('#f2b134') && brand.voice.length > 10, JSON.stringify(brand).slice(0, 200), page);
 
     const csv = 'Email,First name,Marketing consent\nann@example.com,Ann,yes\nbo@example.com,Bo,no\ncy@example.com,Cy,yes\n';

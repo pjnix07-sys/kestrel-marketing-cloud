@@ -842,6 +842,8 @@
     var elig = [{}, {}], quota = {}, rng = null, sentHere = 0, seasonD = SIM.season(d);
     var slot7 = ((d % 7) + 7) % 7;
     var nextDay = T().tickOf(d + 1, 0);
+    // Phase 4b (lane E): a blackout or hold in the Plan stops owned sends that day; they wait and go once it ends (MC.plan.holdsFor).
+    var planHeld = !!(MC.plan && MC.plan.holdsFor && MC.plan.holdsFor(world, c, d).length);
 
     function eligible(k, ch) {
       if (elig[k][ch] !== undefined) return elig[k][ch];
@@ -893,6 +895,7 @@
       var ch = s.channel, ci = chIdx[ch], bit = BIT[ch];
       if (OWNED_NAMES.indexOf(ch) < 0 || c.channels.indexOf(ch) < 0 || pol[k].paused[ch]) return skipped(s, 'paused');
       if (uh[i]) return skipped(s, 'holdout');
+      if (planHeld) return delayed(i, s, 'plan', nextDay);
       var el = eligible(k, ch);
       if (!el) return skipped(s, 'noContent');
       if (!(P.consent[i] & bit) || (P.unsub[i] & bit)) return skipped(s, 'consent');

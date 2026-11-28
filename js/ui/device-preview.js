@@ -820,7 +820,7 @@
   // <PhonePreview variant world? channel?>  (variant = { channel, fields, offer, productId, campaignId })
   MC.ui.PhonePreview = function PhonePreview(p) {
     var React = R(), w = useWorld(p), v = p.variant, ch = v && v.channel || p.channel || 'email';
-    var devs = P.devices(ch), d = devs[0], m = React.useMemo(function () { return P.model(w, { variant: v, channel: ch, fields: v && v.fields, offer: v && v.offer, productId: v && v.productId, campaignId: v && v.campaignId }); }, [w, v]);
+    var devs = P.devices(ch), d = devs[0], m = React.useMemo(function () { return P.model(w, { variant: v, channel: ch, fields: v && v.fields, offer: v && v.offer, productId: v && v.productId, campaignId: v && v.campaignId, person: p.person }); }, [w, v, p.person && p.person.name]);   // person: optional {name} (the customer view)
     var res = React.useMemo(function () { return P.check(m); }, [m]);
     if (!d) return null;
     var o = { mode: 'light', images: true, view: 'open', surface: 'lock' }, fx = P.forDevice(res, ch, d.id), s = ch === 'sms' || ch === 'push' ? 0.6 : 0.5;
