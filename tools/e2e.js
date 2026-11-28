@@ -327,8 +327,8 @@ async function secShell() {
     await check('home: the revenue chart is drawn', info.chart >= 1, info.chart + ' svg(s)', page);
     const acts = await page.$$eval('.act-list .act-text', els => els.map(e => e.textContent.trim()));
     await check('home: Recent agent work lists plain facts, none in the first person', acts.length >= 1 && !acts.some(t => FIRST_PERSON.test(t)), acts.slice(0, 2).join(' | '), page);
-    const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length }));
-    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
+    const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length, mRev: MC.metrics.asks(MC.store.getState()).reviews || 0 }));
+    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.n === dec.mAsks + dec.mProps + dec.mRev && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
     const before = await askCount(page);
     await page.locator('.dec-row[data-ask] .dec-btn.is-default').first().click();
     await page.waitForTimeout(350);
@@ -578,7 +578,8 @@ async function secAsks() {
     const n = await askCount(page), exp = await expectedAsks(page);
     const sel = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).missionAsks.length);
     const props = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).proposals.length);
-    await check('approvals: the rail count = open goal asks + pending proposals', n === exp && n === sel + props, `rail ${n}, goal asks ${sel}, proposals ${props}`, page);
+    const revs = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).reviews || 0);
+    await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === exp && n === sel + props + revs, `rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
     await check('approvals: the count is shown as a badge', (await page.innerText('#rail-approvals .rail-badge')).trim() === String(n), (await page.innerText('#rail-approvals')).replace(/\s+/g, ' '), page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
@@ -589,7 +590,8 @@ async function secAsks() {
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);
     const pc = await pg.locator('.app-asks article:not(.app-ask)').count();
     await check('approvals: the page lists the pending proposals', pc === props || pc >= Math.min(props, 30), `${pc} proposal cards, ${props} pending`, page);
-    await check('approvals: the page count matches the rail', cards + props === n, `${cards} + ${props} = ${cards + props}, rail ${n}`, page);
+    const rc = await pg.locator('.rv-card').count();
+    await check('approvals: the page count matches the rail (decisions + suggestions + content reviews)', cards + props + rc === n && rc === revs, `${cards} + ${props} + ${rc} = ${cards + props + rc}, rail ${n}`, page);
     const groups = await pg.locator('.app-asks-mission').evaluateAll(els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, href: e.querySelector('h3 a').getAttribute('href') })));
     const liveIds = await page.evaluate(() => MC.missions.list(MC.store.getState()).filter(m => m.status !== 'done' && m.status !== 'stopped').map(m => m.id));
     await check('approvals: asks and proposals are grouped under the goal they belong to, each linking to its page', groups.length >= 1 && groups.every(g => liveIds.indexOf(g.id) >= 0 && g.h.length > 10 && g.href === '#missions/' + g.id), groups.map(g => g.id + ' ' + g.href).join(' | '), page);
@@ -1087,7 +1089,7 @@ async function secConsistency() {
 
     /* Approvals: one count, grouped by goal */
     const n = await askCount(page), mc = await page.evaluate(() => MC.metrics.asks(MC.store.getState()));
-    await check('approvals: one count - the rail, MC.metrics.asks and the Approvals page agree', n === mc.count && mc.count === mc.missionAsks.length + mc.proposals.length, `bar ${n}, metrics ${mc.count} = ${mc.missionAsks.length} + ${mc.proposals.length}`, page);
+    await check('approvals: one count - the rail, MC.metrics.asks and the Approvals page agree', n === mc.count && mc.count === mc.missionAsks.length + mc.proposals.length + (mc.reviews || 0), `bar ${n}, metrics ${mc.count} = ${mc.missionAsks.length} + ${mc.proposals.length} + ${mc.reviews || 0} reviews`, page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
     const groups = await page.$$eval('.app-approvals-page .app-asks-mission', els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, asks: e.querySelectorAll('.app-ask').length, props: e.querySelectorAll('article:not(.app-ask)').length })));
@@ -1742,8 +1744,8 @@ async function secContent5() {
     } else await warn('brand: Brand tab not found', 'lane J UI absent');
     /* ---- lane K: review queue and version history ---- */
     await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('.ct-compose', { timeout: 8000 });
-    const hist = await page.evaluate(() => !!(MC.history && MC.ui && MC.ui.History) || !!(MC.views && MC.views.history));
-    if (hist) await check('history: version history is available for content', await has('.ct-compose details summary:has-text("Version history")'), '', page); else await warn('history: version history UI not found', 'lane K UI absent');
+    const hist = await page.evaluate(() => !!(MC.history && MC.views && MC.views.History));
+    if (hist) await check('history: changes and restore are available for content', await has('.ct-compose .ct-changes details[id^="hx-message-"]'), '', page); else await warn('history: version history UI not found', 'lane K UI absent');
 
     /* ---- lane L: layouts, personalisation, languages, test sends ---- */
     await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
@@ -1815,12 +1817,17 @@ async function secStudio() {
     let opened = false;
     await page.evaluate(() => MC.nav.go('content')).catch(() => {});
     await page.waitForTimeout(300);
-    if (await has('#st-open')) { await page.click('#st-open'); opened = true; }
-    else await warn('studio: the Design entry point is not in Compose yet; opening the studio directly', 'no #st-open', page);
+    await page.click('#ct-tab-compose').catch(() => {}); await page.waitForTimeout(300);
+    const entry = await page.waitForSelector('#ct-design', { timeout: 5000 }).then(() => true).catch(() => false);
+    await check('studio: Compose has a Design button that opens the studio', entry, entry ? '#ct-design' : 'no #ct-design in Compose', page);
+    if (entry) { await page.click('#ct-design'); opened = true; }
     if (!opened) await page.evaluate(() => { if (MC.studio && MC.studio.open) MC.studio.open({ kind: 'email' }); });
     const up = await page.waitForSelector('#st-save', { timeout: 8000 }).then(() => true).catch(() => false);
     await check('studio: opens full screen with the canvas, palette, inspector and a Save button', up && await has('.st-stage'), up ? 'open' : 'did not open', page);
     if (up) {
+      await page.click('#st-issues').catch(() => {}); await page.waitForTimeout(200);
+      await check('studio: the checks panel lists issues with one-click fixes', await has('#studio-lint'), 'lint panel', page);
+      await page.click('#st-issues').catch(() => {}); await page.waitForTimeout(100);
       /* ---- insert, move, delete, undo, redo ---- */
       const n0 = (await nodes()).length;
       await page.click('#st-add-heading').catch(() => {}); await page.waitForTimeout(150);

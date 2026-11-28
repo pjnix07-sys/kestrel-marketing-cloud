@@ -346,6 +346,7 @@
         title=${M.DEVICE_LABEL[d] + (c ? ', ' + c + (c === 1 ? ' block differs' : ' blocks differ') : '')}><${Icon} name=${icon} /><span className="st-dev-l">${M.DEVICE_LABEL[d]}</span>${c ? h`<small className="st-dev-n num" aria-label=${c + ' differ'}>${c}</small>` : null}</button>`;
     };
     var warn = issues.filter(function (i) { return i.level === 'warn' || i.level === 'error'; });
+    var lintRes = null; try { if (S.lint && S.lint.Panel) lintRes = S.lint.lint(doc, { world: world }); } catch (e) { lintRes = null; }
     var zoomLabel = zoom === 'fit' ? 'Fit' : Math.round(zoom * 100) + '%';
     function stepZoom(dir) { var cur = zoom === 'fit' ? (document.querySelector('.st-frame') && parseFloat(document.querySelector('.st-frame').style.zoom)) || 1 : zoom, nz = Math.max(0.25, Math.min(2, Math.round((cur + dir * 0.25) * 100) / 100)); setZoom(nz); }
     var R = S.render, Code = S.CodeEditor;
@@ -363,7 +364,7 @@
             <button type="button" className="st-zoom-v num" title="Fit to the window" onClick=${function () { setZoom('fit'); }}>${zoomLabel}</button><button type="button" className="st-tool" aria-label="Zoom in" onClick=${function () { stepZoom(1); }}><${Icon} name="plus" /></button></span>`}
         </div>
         <div className="st-actions">
-          ${warn.length ? h`<button type="button" className=${cx('st-chip', warn.some(function (i) { return i.level === 'error'; }) && 'is-bad')} id="st-issues" aria-expanded=${issuesOpen ? 'true' : 'false'} onClick=${function () { setIssuesOpen(!issuesOpen); }}>${warn.length} to check</button>` : null}
+          ${lintRes || warn.length ? h`<button type="button" className=${cx('st-chip', (lintRes ? lintRes.counts.error : warn.some(function (i) { return i.level === 'error'; })) && 'is-bad')} id="st-issues" aria-expanded=${issuesOpen ? 'true' : 'false'} onClick=${function () { setIssuesOpen(!issuesOpen); }}>${lintRes ? (lintRes.issues.length ? lintRes.issues.length + ' to check' : 'Checks') : warn.length + ' to check'}</button>` : null}
           <${Btn} size="sm" id="st-preview" onClick=${function () { setPreviewing(true); }}>Preview<//>
           ${narrow ? null : h`<${Btn} size="sm" id="st-code" disabled=${!Code} title=${Code ? 'Edit the HTML and CSS' : 'Code editing is not available yet'} onClick=${function () { if (Code) setCodeMode(true); }}>Code<//>`}
           <${Btn} size="sm" kind="primary" id="st-save" disabled=${!role.edit} onClick=${save}>${dirty ? 'Save' : 'Saved'}<//>
@@ -373,7 +374,8 @@
         <${Btn} size="sm" kind="primary" onClick=${function () { if (save()) close(true); }}>Save and close<//><${Btn} size="sm" onClick=${function () { close(true); }}>Discard<//><${Btn} size="sm" kind="ghost" onClick=${function () { setConfirmClose(false); }}>Keep editing<//></div>` : null}
       ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} role=${msg.tone === 'crit' ? 'alert' : 'status'}><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
       ${!role.edit ? h`<div className="st-bar st-bar--warn" role="status"><span>Your role can look at designs but not change them.</span></div>` : null}
-      ${issuesOpen && warn.length ? h`<ul className="st-issues" aria-label="Things to check">${warn.map(function (i, k) { return h`<li key=${k}><button type="button" className="st-issue" onClick=${function () { if (i.nodeId) { setSelected(i.nodeId); setIssuesOpen(false); } }}><span className=${cx('st-issue-l', 'is-' + i.level)}>${i.level === 'error' ? 'Fix' : 'Check'}</span>${i.text}</button></li>`; })}</ul>` : null}
+      ${issuesOpen && S.lint && S.lint.Panel ? h`<div className="st-issues st-issues--panel"><${S.lint.Panel} doc=${doc} world=${world} onApply=${function (nd, label) { if (role.edit) { commit(function () { return nd; }, 'lint'); toast(label + '. Undo brings it back.', 'info'); } }} onSelect=${function (id) { setSelected(id); }} /></div>` : null}
+      ${issuesOpen && !(S.lint && S.lint.Panel) && warn.length ? h`<ul className="st-issues" aria-label="Things to check">${warn.map(function (i, k) { return h`<li key=${k}><button type="button" className="st-issue" onClick=${function () { if (i.nodeId) { setSelected(i.nodeId); setIssuesOpen(false); } }}><span className=${cx('st-issue-l', 'is-' + i.level)}>${i.level === 'error' ? 'Fix' : 'Check'}</span>${i.text}</button></li>`; })}</ul>` : null}
       ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); ask(); }}>
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make the hero shorter, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />

@@ -218,12 +218,16 @@
       snap.missionAsks.forEach(function (x) { var m = w.missions.byId[x.missionId]; if (m) asks.push({ ask: x.ask, m: m }); });
       props = snap.proposals;
     }
-    var n = asks.length + props.length;
+    var reviews = snap ? (snap.reviews || 0) : 0;
+    var n = asks.length + props.length + reviews;   // the one count (MC.metrics.asks): decisions, suggestions and content reviews
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
       <h2 id="hm-dec-h" className="hm-h">Waiting on you${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
       ${n ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}
         ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} world=${w} />`; })}
+        ${reviews ? html`<li key="reviews" className="dec-row dec-review" data-review="1"><p className="dec-from">Content review</p>
+          <h3 className="dec-q dec-q--sm">${plural(reviews, 'message is', 'messages are')} waiting for your review</h3>
+          <div className="dec-act"><button type="button" className="dec-btn is-default" onClick=${function () { go('approvals'); }}>Review</button></div></li>` : null}
       </ul>
       ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in Approvals</a></p>` : null}`
       : html`<p className="hm-quiet">Nothing is waiting on you. Agents ask here when a choice is yours to make.</p>`}

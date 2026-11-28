@@ -167,3 +167,4 @@
   .st-stage { padding: 12px; }
 }
 @media (max-width: 1100px) and (min-width: 900px) { .st-work { grid-template-columns: 208px minmax(0, 1fr) 270px; } }
+.st-issues--panel { max-height: 280px; }
