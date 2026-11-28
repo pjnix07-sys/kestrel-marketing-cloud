@@ -2011,8 +2011,8 @@ async function secReports() {
     const q = await page.evaluate(() => ({ chips: [...document.querySelectorAll('#rp-reading .rp-chip')].map(c => c.innerText), q: (document.querySelector('#rp-reading .rp-question') || {}).innerText || '' }));
     await check('reports: "Build me a report on…" shows its reading as chips and asks which revenue (never guesses)', q.chips.length === 5 && /Which revenue/.test(q.q), q.chips.join(' | ') + ' || ' + q.q.slice(0, 60), page);
     await page.click('#rp-reading button:has-text("Credited to campaigns")'); await page.waitForTimeout(700);
-    const built = await page.evaluate(() => ({ metric: document.getElementById('rp-metric').value, dim: document.getElementById('rp-dim').value, range: document.getElementById('rp-range').value, spec: JSON.stringify(MC.reports.norm({ metrics: ['credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })) }));
-    await check('reports: answering the question builds the same report as choosing the same options by hand', built.metric === 'credited' && built.dim === 'channel' && built.range === '14', JSON.stringify(built), page);
+    const built = await page.evaluate(() => ({ metric: document.getElementById('rp-metric').value, dim: document.getElementById('rp-dim').value, range: document.getElementById('rp-range').value, spec: JSON.stringify(MC.reports.norm({ metrics: ['revenue_credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })) }));
+    await check('reports: answering the question builds the same report as choosing the same options by hand', built.metric === 'revenue_credited' && built.dim === 'channel' && built.range === '14', JSON.stringify(built), page);
     // keyboard-only change
     await page.focus('#rp-dim'); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300);
     await check('reports: the breakdown can be changed from the keyboard and the report updates', (await page.inputValue('#rp-dim')) !== 'channel' && / by goal/.test(await page.innerText('#rp-preview-title')) && (await page.locator('.rp-card .rp-summary').count()) === 1, await page.innerText('#rp-preview-title'), page);
@@ -2021,7 +2021,7 @@ async function secReports() {
     const dl = page.waitForEvent('download', { timeout: 8000 }).catch(() => null);
     await page.click('#rp-csv'); const d = await dl;
     let csv = ''; if (d) { csv = fs.readFileSync(await d.path(), 'utf8'); }
-    const tbl = await page.evaluate(() => { const r = MC.reports.run(MC.store.getState(), MC.reports.norm({ metrics: ['credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })); return { rows: MC.reports.table(r).rows.length, csv: MC.reports.csv(MC.store.getState(), r) }; });
+    const tbl = await page.evaluate(() => { const r = MC.reports.run(MC.store.getState(), MC.reports.norm({ metrics: ['revenue_credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })); return { rows: MC.reports.table(r).rows.length, csv: MC.reports.csv(MC.store.getState(), r) }; });
     await check('reports: the CSV download is exactly the on-screen table', !!d && csv.trim().split(/\r?\n/).length === tbl.rows + 1 && csv === tbl.csv, (d ? 'rows ' + csv.trim().split(/\r?\n/).length : 'no download'), page);
     // save, reload restores, link
     await page.fill('#rp-name', 'Channel revenue'); await page.click('#rp-save'); await page.waitForTimeout(500);
@@ -2030,7 +2030,7 @@ async function secReports() {
     const hash = await page.evaluate(() => location.hash);
     const pg2 = await ctx.newPage(); await pg2.goto(BASE + hash, { waitUntil: 'load' }); await pg2.waitForFunction(READY, null, { timeout: 120000 }); await pg2.waitForSelector('#rp-reports', { timeout: 20000 }); await pg2.waitForTimeout(500);
     const re = await pg2.evaluate(() => ({ dim: document.getElementById('rp-dim').value, metric: document.getElementById('rp-metric').value, range: document.getElementById('rp-range').value }));
-    await check('reports: reloading the copied address restores the metric, breakdown and period', re.dim === 'channel' && re.metric === 'credited' && re.range === '14', JSON.stringify(re), pg2);
+    await check('reports: reloading the copied address restores the metric, breakdown and period', re.dim === 'channel' && re.metric === 'revenue_credited' && re.range === '14', JSON.stringify(re), pg2);
     await pg2.close();
     // digest preview
     await page.click('#rp-digest-details summary'); await page.fill('#rp-dg-' + (await page.evaluate(() => MC.reports.reports(MC.store.getState())[0].id)) + '-to', 'cmo@fernway.example'); 
