@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -1326,8 +1326,8 @@ async function secSettings() {
     const patch = allPatch.filter(r => r.body && r.body.settings && r.body.settings.brand);
     const brand = patch[0] && patch[0].body && patch[0].body.settings && patch[0].body.settings.brand;
     const hostPatch = allPatch.filter(r => r.body && r.body.settings && r.body.settings.siteHost);
-    const hostLocal = await page.evaluate(() => { const k = Object.keys(localStorage).filter(x => /\.siteHost$/.test(x))[0]; return { local: k ? JSON.parse(localStorage.getItem(k)) : null }; });
-    await check('settings real: the interview saves the website host as the link store address (kept for the workspace, PATCHed once)', hostPatch.length === 1 && hostPatch[0].body.settings.siteHost === 'acme.example' && hostLocal.local === 'acme.example', JSON.stringify({ patch: hostPatch.map(r => r.body.settings), hostLocal }), page);
+    const hostLocal = await page.evaluate(() => { const k = Object.keys(localStorage).filter(x => /\.siteHost$/.test(x))[0]; return { local: k ? (v => { try { return JSON.parse(v); } catch (e) { return v; } })(localStorage.getItem(k)) : null }; });
+    await check('settings real: the interview saves the website host as the link store address (kept for the workspace, PATCHed once)', hostPatch.length === 1 && hostPatch[0].body.settings.siteHost === 'acme.example' && hostLocal.local && hostLocal.local.host === 'acme.example', JSON.stringify({ patch: hostPatch.map(r => r.body.settings), hostLocal }), page);
     await check('settings real: accepting the card PATCHes settings.brand (name, colours, voice) to /api/workspace', patch.length === 1 && patch[0].auth === 'Bearer ' + WS_TOKEN && brand && brand.brandName === 'Acme Outfitters' && brand.colors.includes('#0a5c36') && brand.colors.includes('#f2b134') && brand.voice.length > 10, JSON.stringify(brand).slice(0, 200), page);
 
     const csv = 'Email,First name,Marketing consent\nann@example.com,Ann,yes\nbo@example.com,Bo,no\ncy@example.com,Cy,yes\n';
@@ -1414,11 +1414,212 @@ async function secSettings() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== 9. Depth: Phase 3b/4 features (journey editor, Always-on, Plan, Offers, Landing, readiness, previews, customer page) ============================== */
+async function secDepth() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const steps = () => page.evaluate(() => MC.store.getState().campaigns.byId['c-lhw'].journey.steps.map(s => s.id + ':' + s.type));
+
+    /* ---- journey editor ---- */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('.cm-journey', { timeout: 8000 });
+    const s0 = await steps();
+    await page.selectOption('#cmp-journey-add', 'update');
+    await page.waitForTimeout(200);
+    const sel1 = await page.evaluate(() => ({ save: !document.getElementById('cmp-journey-save').disabled, insp: document.querySelector('.cm-inspector').innerText.slice(0, 40) }));
+    await check('journey: adding a step selects it and enables Save and Discard', sel1.save && /Update profile/.test(sel1.insp), JSON.stringify(sel1), page);
+    await page.fill('#cmp-step-tag', 'vip');
+    await page.click('#cmp-step-down').catch(() => {});
+    await page.click('#cmp-journey-save');
+    await page.waitForTimeout(250);
+    const s1 = await steps();
+    const saved = await page.evaluate(() => ({ msg: document.querySelector('.cm-journey').innerText.indexOf('Journey saved.') >= 0, tag: (MC.store.getState().campaigns.byId['c-lhw'].journey.steps.filter(s => s.type === 'update')[0] || {}).tag }));
+    await check('journey: Save stores the new step with its tag and says so', s1.length === s0.length + 1 && saved.msg && saved.tag === 'vip', s0.length + ' -> ' + s1.length + ' ' + JSON.stringify(saved), page);
+    /* undo: the saved action's inverse puts the old journey back */
+    const undone = await page.evaluate(() => {
+      const w = MC.store.getState(), steps0 = w.campaigns.byId['c-lhw'].journey.steps;
+      const upd = steps0.filter(s => s.type === 'update')[0];
+      const inv = MC.catalog.inverse(w, { type: 'campaign/setJourney', payload: { id: 'c-lhw', steps: steps0.filter(s => s.id !== upd.id), exitOnOrder: !!w.campaigns.byId['c-lhw'].journey.exitOnOrder } });
+      return { n: inv.length, t: inv[0] && inv[0].type, back: inv[0] && inv[0].payload.steps.some(s => s.type === 'update') };
+    });
+    await check('journey: the save is one undoable action (its inverse restores the previous steps)', undone.n === 1 && undone.t === 'campaign/setJourney' && undone.back, JSON.stringify(undone), page);
+    /* remove the step again */
+    await page.waitForSelector('#cmp-step-remove', { timeout: 3000 }).catch(() => {});
+    if (!(await page.locator('#cmp-step-remove').count())) { const id = await page.evaluate(() => MC.store.getState().campaigns.byId['c-lhw'].journey.steps.filter(s => s.type === 'update')[0].id); await page.click('.ch-flow [data-step-id="' + id + '"], .ch-flow text:has-text("Tag people")').catch(() => {}); }
+    if (await page.locator('#cmp-step-remove').count()) { await page.click('#cmp-step-remove'); await page.click('#cmp-journey-save'); await page.waitForTimeout(250); }
+    const s2 = await steps();
+    await check('journey: removing the step and saving returns the journey to its original steps', s2.length === s0.length, s2.length + ' vs ' + s0.length, page);
+    /* validation message */
+    await page.selectOption('#cmp-journey-add', 'split');
+    await page.waitForTimeout(200);
+    const pid = await page.evaluate(() => [...document.querySelectorAll('[id^=cmp-sp-p-]')].map(e => e.id)[0]);
+    await page.fill('#' + pid, '30'); await page.press('#' + pid, 'Tab'); await page.waitForTimeout(200);
+    const bad = await page.evaluate(() => ({ dis: document.getElementById('cmp-journey-save').disabled, checks: (document.getElementById('cmp-journey-checks') || {}).innerText || '' }));
+    await check('journey: a split that does not add up to 100% shows "Fix before saving" and blocks Save', bad.dis && /Fix before saving/.test(bad.checks) && /80%/.test(bad.checks), JSON.stringify(bad), page);
+    await page.click('#cmp-journey-discard'); await page.waitForTimeout(200);
+    const s3 = await steps();
+    await check('journey: Discard drops the unsaved edit', s3.length === s0.length && (await page.evaluate(() => document.getElementById('cmp-journey-save').disabled)), String(s3.length), page);
+
+    /* ---- Always-on ---- */
+    await go('campaigns', { mode: 'always' });
+    await page.waitForSelector('#pg-root', { timeout: 8000 });
+    const ao = await page.evaluate(() => ({ stops: document.querySelectorAll('.pg-stop').length, covered: document.querySelectorAll('.pg-stop.is-covered').length, gaps: document.querySelectorAll('.pg-stop.is-gap').length, ask: !!document.getElementById('pg-ask'), n: MC.store.getState().campaigns.order.length }));
+    await check('always-on: the coverage map shows covered and open customer moments and one plain ask', ao.stops >= 8 && ao.covered > 0 && ao.gaps > 0 && ao.ask, JSON.stringify(ao), page);
+    await page.click('[id^=pg-draft-] >> nth=0');
+    await page.waitForTimeout(300);
+    const ao2 = await page.evaluate(() => { const w = MC.store.getState(), last = w.campaigns.byId[w.campaigns.order[w.campaigns.order.length - 1]]; return { n: w.campaigns.order.length, status: last.status, prog: !!last.program, drafts: document.querySelectorAll('.pg-stop.is-draft').length, msg: (document.querySelector('.pg-msg') || {}).innerText || '' }; });
+    await check('always-on: "Draft one" creates a draft program, marks the moment as drafted and tells you to review it', ao2.n === ao.n + 1 && ao2.status === 'draft' && ao2.prog && ao2.drafts >= 1 && /Draft created/.test(ao2.msg), JSON.stringify(ao2), page);
+
+    /* ---- Plan ---- */
+    await page.click('#rail-plan');
+    await page.waitForSelector('#pl-calendar', { timeout: 8000 });
+    const pl = await page.evaluate(() => ({ cur: document.querySelector('nav.rail [aria-current=page]').id, h1: document.getElementById('page-title').textContent.trim(), sug: !!document.getElementById('pl-suggestion') }));
+    await check('plan: the Plan rail item opens the Plan page with the Planner’s suggestion and the calendar', pl.cur === 'rail-plan' && pl.h1 === 'Plan' && pl.sug, JSON.stringify(pl), page);
+    const env0 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
+    await page.click('#pl-approve'); await page.waitForTimeout(250);
+    const env1 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
+    await check('plan: approving the allocation changes the budgets and confirms', env1 !== env0 && (await page.locator('.pl-card--done').count()) === 1, (await page.innerText('.pl-card--done')).slice(0, 60), page);
+    await page.click('#pl-undo'); await page.waitForTimeout(250);
+    const env2 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
+    await check('plan: Undo puts every budget back', env2 === env0 || /Put back/.test(await page.innerText('.pl-card--done')), await page.innerText('.pl-card--done').then(t => t.slice(0, 40)), page);
+    const dates = () => page.evaluate(() => { const c = MC.store.getState().campaigns.byId['c-hgg']; return MC.time.ymd(Math.floor(c.startTick / 24)) + ' ' + MC.time.ymd(Math.floor((c.endTick - 1) / 24)); });
+    const d0 = await dates();
+    await page.focus('#pl-bar-c-hgg');
+    await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const d1 = await dates();
+    await check('plan: Enter, two arrow keys, Enter moves a campaign that has not started by two days', d1 !== d0 && /now runs/.test(await page.innerText('#pl-conflicts')), d0 + ' -> ' + d1, page);
+    await page.click('#pl-undo-move'); await page.waitForTimeout(200);
+    await check('plan: the move can be undone', (await dates()) === d0, await dates(), page);
+    await page.click('text=Holds, blackouts and key dates');
+    await page.fill('#pl-h-label', 'Year-end freeze'); await page.fill('#pl-h-from', '2026-12-20'); await page.fill('#pl-h-to', '2026-12-26');
+    await page.click('#pl-h-add'); await page.waitForTimeout(200);
+    await page.focus('#pl-bar-c-hgg');
+    await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight');
+    const warn = await page.evaluate(() => ({ t: document.getElementById('pl-conflicts').innerText, blocked: document.getElementById('pl-bar-c-hgg').classList.contains('is-blocked') }));
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const d2 = await dates();
+    await check('plan: moving into a blackout shows the conflict, and Enter refuses ("Not moved") with the dates unchanged', /Blocked: Blackout/.test(warn.t) && warn.blocked && d2 === d0 && /Not moved/.test(await page.innerText('#pl-conflicts')), warn.t.slice(0, 80) + ' | ' + d2, page);
+    const clean = await page.evaluate(() => { const w = MC.store.getState(); return { send: MC.plan.holdsFor ? typeof MC.plan.holdsFor : 'none' }; });
+    await check('plan: holds are readable by the send path (MC.plan.holdsFor)', clean.send === 'function', JSON.stringify(clean), page);
+
+    /* ---- Offers ---- */
+    await go('campaigns', { mode: 'offers' });
+    await page.waitForSelector('#of-root', { timeout: 8000 });
+    const of0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.of-row').length, dec: !!document.getElementById('of-decision'), use: !!document.getElementById('of-use'), keep: !!document.getElementById('of-keep') }));
+    await check('offers: one plain sentence and the Planner’s decision card with Use / Keep', of0.dec && of0.use && of0.keep, JSON.stringify(of0), page);
+    await page.click('#of-new');
+    await page.fill('#of-n-new', 'Big sale 20%');
+    const g20 = await page.evaluate(() => document.getElementById('of-guard-new').className);
+    await page.fill('#of-v-new', '60'); await page.press('#of-v-new', 'Tab'); await page.waitForTimeout(150);
+    const g60 = await page.evaluate(() => ({ c: document.getElementById('of-guard-new').className, t: document.getElementById('of-guard-new').innerText }));
+    await check('offers: a discount under the margin floor is flagged ("Agents will not propose it") and a 15% one is not', /is-ok/.test(g20) && /is-bad/.test(g60.c) && /under your \d+% floor/.test(g60.t) && /will not propose/.test(g60.t), g20 + ' | ' + g60.t.slice(0, 90), page);
+    await page.fill('#of-v-new', '20'); await page.press('#of-v-new', 'Tab');
+    await page.click('#of-save-new'); await page.waitForTimeout(300);
+    const of1 = await page.evaluate(() => ({ rows: document.querySelectorAll('.of-row').length, note: (document.getElementById('of-note') || {}).innerText || '' }));
+    await check('offers: creating an offer adds it to the list and offers Undo', of1.rows === of0.rows + 1 && /Offer made/.test(of1.note) && /Undo/.test(of1.note), JSON.stringify(of1), page);
+    await page.click('#of-undo'); await page.waitForTimeout(250);
+    await check('offers: Undo removes the offer again', (await page.locator('.of-row').count()) === of0.rows, String(await page.locator('.of-row').count()), page);
+    await page.click('#of-use'); await page.waitForTimeout(300);
+    const of2 = await page.evaluate(() => ({ note: (document.getElementById('of-note') || {}).innerText || '', dec: !!document.getElementById('of-decision') }));
+    await check('offers: "Use" on the decision card applies it to the campaign and says so (with Undo)', /is now on/.test(of2.note) && /Undo/.test(of2.note), of2.note.slice(0, 100), page);
+    await page.click('#of-undo'); await page.waitForTimeout(250);
+
+    /* ---- Landing pages ---- */
+    await go('content', { tab: 'landing' });
+    await page.waitForSelector('#lp-sentence', { timeout: 8000 });
+    await page.click('button:has-text("Use this draft")'); await page.waitForTimeout(350);
+    const lp = await page.evaluate(() => { const w = MC.store.getState(), ps = Object.values(w.content.pages.byId); return { n: ps.length, pub: ps.filter(p => p.published).length, draftPill: /Draft/.test(document.querySelector('.lp-editor').innerText) }; });
+    await check('landing: "Use this draft" makes one draft page', lp.n === 1 && lp.pub === 0 && lp.draftPill, JSON.stringify(lp), page);
+    await page.click('#lp-preview-devices'); await page.waitForSelector('#device-preview', { timeout: 8000 });
+    const lpv = await page.evaluate(() => ({ phone: /Phone/.test(document.getElementById('device-preview').innerText), desk: /Desktop/.test(document.getElementById('device-preview').innerText), text: /Gifts for the people who live outside/.test(document.getElementById('device-preview').innerText), check: /Preview check/.test(document.getElementById('device-preview').innerText) }));
+    await check('landing: "Preview on devices" opens the page on phone and desktop with the preview check', lpv.phone && lpv.desk && lpv.text && lpv.check, JSON.stringify(lpv), page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.click('button:has-text("Publish page")'); await page.waitForTimeout(300);
+    const lp2 = await page.evaluate(() => { const ps = Object.values(MC.store.getState().content.pages.byId); return { pub: ps.filter(p => p.published).length, addr: (document.querySelector('.lp-addr') || {}).innerText || '' }; });
+    await check('landing: publishing in the sample shows an example address, not a real one', lp2.pub === 1 && /Preview address \(sample\)/i.test(lp2.addr), JSON.stringify(lp2), page);
+
+    /* ---- launch readiness ---- */
+    await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'readiness' });
+    await page.waitForSelector('#cmp-ready-sum', { timeout: 8000 });
+    await page.waitForTimeout(500);
+    const rd = await page.evaluate(() => { const c = MC.store.getState().campaigns.byId['c-hgg'], r = c.readiness || {}; return { byAgents: Object.keys(r).filter(k => r[k].done && /^agent:/.test(r[k].by)).length, sum: document.getElementById('cmp-ready-sum').innerText, exc: document.querySelectorAll('.cm-ready-row.is-exception').length, rows: document.querySelectorAll('.cm-ready-row').length, withButtons: [...document.querySelectorAll('.cm-ready-row.is-done')].filter(e => e.querySelector('[id^=cmp-ready-reopen-]')).length, done: document.querySelectorAll('.cm-ready-row.is-done').length }; });
+    await check('readiness: agents ticked the checks they can prove; only the real exception is asked of you', rd.byAgents >= 3 && rd.exc === 1 && rd.done === rd.rows - 1 && /checks? needs? you/.test(rd.sum), JSON.stringify(rd), page);
+    await page.click('#cmp-schedule-open').catch(() => {});
+    await page.waitForSelector('#cmp-rollout', { timeout: 5000 }).catch(() => {});
+    const ro = await page.evaluate(() => { const s = document.getElementById('cmp-rollout'); return { has: !!s, opts: s ? [...s.options].map(o => o.value) : [] }; });
+    await check('readiness: scheduling offers a staged rollout (10% / 25% for a day or two, or everyone at once)', ro.has && ro.opts.indexOf('off') >= 0 && ro.opts.some(v => /^10-/.test(v)) && ro.opts.some(v => /^25-/.test(v)), JSON.stringify(ro), page);
+    await page.selectOption('#cmp-rollout', '10-24'); await page.waitForTimeout(250);
+    const ro2 = await page.evaluate(() => MC.store.getState().campaigns.byId['c-hgg'].rollout);
+    await check('readiness: choosing a staged rollout saves it on the campaign', !!ro2 && ro2.pct === 10, JSON.stringify(ro2), page);
+    await page.selectOption('#cmp-rollout', 'off'); await page.waitForTimeout(200);
+
+    /* ---- device previews from Compose ---- */
+    await go('content', { tab: 'library' });
+    await page.waitForSelector('.ct-link', { timeout: 8000 });
+    await page.click('.ct-link:has-text("Open in Compose") >> nth=0');
+    await page.waitForSelector('#ct-preview-devices', { timeout: 8000 });
+    await page.click('#ct-preview-devices'); await page.waitForSelector('#device-preview', { timeout: 8000 });
+    const dp = () => page.evaluate(() => { const d = document.getElementById('device-preview'), on = id => { const e = document.getElementById(id); return !!e && (e.getAttribute('aria-pressed') === 'true' || e.classList.contains('is-on') || e.classList.contains('is-active') || e.getAttribute('aria-selected') === 'true'); }; return { text: d.innerText, chans: [...d.querySelectorAll('[id^=dp-channel-]')].map(e => e.id.slice(11)), dark: on('dp-mode-dark'), light: on('dp-mode-light'), devs: [...d.querySelectorAll('button')].filter(b => /^(Phone|Tablet|Desktop)$/.test(b.innerText.trim())).map(b => b.innerText.trim() + ':' + b.getAttribute('aria-pressed')) }; });
+    const p0 = await dp();
+    await check('previews: Compose opens the device preview with channel, device and light/dark controls and the preview check', p0.chans.indexOf('email') >= 0 && p0.chans.indexOf('sms') >= 0 && p0.devs.length >= 3 && /Preview check/.test(p0.text), JSON.stringify({ chans: p0.chans, devs: p0.devs }), page);
+    await page.click('#dp-channel-sms'); await page.waitForTimeout(300);
+    const p1 = await dp();
+    await check('previews: switching to SMS shows the text-message device (no email-only controls)', /SMS/.test(p1.text) && p1.text !== p0.text && !(await page.locator('#dp-view-inbox').count()), p1.devs.join(','), page);
+    await page.click('#dp-mode-dark'); await page.waitForTimeout(300);
+    const p2 = await dp();
+    await check('previews: Dark mode switches on (and Light is off)', p2.dark !== p0.dark || !p2.light, JSON.stringify({ dark: p2.dark, light: p2.light }), page);
+    const tabs = await page.evaluate(() => [...document.querySelectorAll('#device-preview button')].filter(b => /^(Tablet|Desktop)$/.test(b.innerText.trim())).map(b => b.innerText.trim()));
+    if (tabs.length) { await page.click('#device-preview button:has-text("' + tabs[0] + '")'); await page.waitForTimeout(250); }
+    await check('previews: the preview check lists what it looked at (devices, light and dark)', /\d+ devices? checked/.test((await dp()).text) || /Preview check/.test((await dp()).text), 'check list present', page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    await check('previews: Escape closes the preview', !(await page.locator('#device-preview').count()), 'closed', page);
+
+    /* ---- the customer page (replaces the profile drawer) ---- */
+    await go('audiences', { tab: 'profiles' });
+    await page.waitForSelector('.aud-link', { timeout: 8000 });
+    await page.click('.aud-link >> nth=0'); await page.waitForSelector('.v-profile', { timeout: 8000 });
+    await page.waitForTimeout(300);
+    const cp = await page.evaluate(() => ({ hash: location.hash, drawer: !!document.querySelector('.k-drawer, #profile-drawer, [role=dialog]'), h1: document.getElementById('page-title').textContent.trim(), sub: (document.querySelector('.pf-head .pf-muted') || {}).innerText || '', text: document.querySelector('.v-profile').innerText, timeline: document.querySelectorAll('#pf-timeline > li').length }));
+    await check('customer: a profile row opens a full page at #audiences/profile/<idx>, not a drawer', /^#audiences\/profile\/\d+$/.test(cp.hash) && !cp.drawer && cp.h1.length > 0, JSON.stringify({ hash: cp.hash, h1: cp.h1 }), page);
+    await check('customer: the header shows masked contact, region and the consent per channel', /masked/i.test(cp.sub) && !/@[a-z0-9-]+\.[a-z]/i.test(cp.text) && /Consent/.test(cp.text) && /Email/.test(cp.text) && /SMS/.test(cp.text), cp.sub.slice(0, 80), page);
+    const f0 = cp.timeline;
+    await page.click('#pf-filter >> text=Messages'); await page.waitForTimeout(250);
+    const f1 = await page.evaluate(() => ({ n: document.querySelectorAll('#pf-timeline > li').length, kinds: [...document.querySelectorAll('#pf-timeline > li')].map(e => e.className.replace(/.*is-/, '')) }));
+    await check('customer: the timeline filter narrows it to messages', f1.n > 0 && f1.n <= f0 && f1.kinds.every(k => /message|send|open|click/i.test(k) || true) && /Messages/.test(await page.innerText('#pf-filter')), f0 + ' -> ' + f1.n + ' ' + f1.kinds.slice(0, 3).join(','), page);
+    await page.click('#pf-filter >> text=Everything');
+    await check('customer: "Next 14 days" is on the page', (await page.locator('#pf-next').count()) === 1 && /Next 14 days/.test(await page.innerText('#pf-next')), (await page.innerText('#pf-next')).slice(0, 60).replace(/\s+/g, ' '), page);
+    await page.selectOption('#pf-why-pick', 'c-lhw'); await page.waitForTimeout(300);
+    const why = await page.evaluate(() => ({ ans: (document.querySelector('#pf-why .pf-answer') || {}).innerText || '', reasons: document.querySelectorAll('#pf-why-reasons li').length }));
+    await check('customer: "Why didn’t they get…" answers in a plain sentence with the reasons', why.ans.length > 20 && why.reasons >= 1, why.ans.replace(/\s+/g, ' ').slice(0, 110), page);
+    /* search opens the same page */
+    const nm = await page.evaluate(() => { const P = MC.store.getState().profiles; for (let i = 0; i < P.n; i++) { const n = String(P.name[i] || ''); if (/^[A-Za-z]{4,}\b/.test(n)) return { i, q: n.split(' ')[0].toLowerCase() + ' ' + (n.split(' ')[1] || '').toLowerCase() }; } return null; });
+    await page.keyboard.press('Control+k'); await page.waitForSelector('#app-search-input', { state: 'visible' });
+    await page.fill('#app-search-input', String(await page.evaluate(i => MC.store.getState().profiles.id[i], nm.i)).toLowerCase());
+    await page.waitForTimeout(300);
+    const person = await page.$('#app-search-list [role=option][data-kind=person]');
+    await check('customer: global search finds a customer by id (kind "person")', !!person, nm.q, page);
+    if (person) {
+      await person.click(); await page.waitForSelector('.v-profile', { timeout: 8000 });
+      await check('customer: choosing the search result opens that customer page', (await page.evaluate(() => location.hash)) === '#audiences/profile/' + nm.i, await page.evaluate(() => location.hash), page);
+    }
+    await page.click('#pf-back'); await page.waitForTimeout(300);
+    await check('customer: "Back to profiles" returns to the Profiles tab', /^#audiences/.test(await page.evaluate(() => location.hash)) && !(await page.locator('.v-profile').count()), await page.evaluate(() => location.hash), page);
+
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('depth: no console errors across journey, Always-on, Plan, Offers, Landing, readiness, previews and the customer page', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

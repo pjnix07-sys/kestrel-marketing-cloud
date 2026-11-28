@@ -45,7 +45,7 @@
     try {
       var id = w && w.meta && w.meta.real && w.meta.real.workspaceId, api = MC.api;
       var h = id && api && api.local ? api.local(id, 'siteHost') : null;
-      h = typeof h === 'string' ? L.cleanDomain(h) : null;
+      h = h && typeof h.host === 'string' ? L.cleanDomain(h.host) : null;
       return h && !L.domainError(h) ? h : null;
     } catch (e) { return null; }
   };

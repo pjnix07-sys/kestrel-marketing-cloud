@@ -129,6 +129,8 @@
         ${dirty ? h`<${Btn} kind="secondary" onClick=${function () { setD(draftOf(c)); setMsg(null); }}>Discard<//>` : null}
       </div>
       ${msg ? h`<p className=${cx('pg-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
+      ${/* Phase 4b lane G (D4): test a person against this program's journey */ MC.ui.JourneyTest ? h`<${MC.ui.Details} id=${'pg-test-' + c.id} summary="Test a person: walk someone through this program">
+        <${MC.ui.JourneyTest} campaign=${c} id=${'pg-test-body-' + c.id} /><//>` : null}
     </div>`;
   }
 

@@ -1135,6 +1135,7 @@
         </dl>
         <p className="cm-muted cm-small cm-gap-top">${chList(c.channels)}${MID}${toneLabel(c.tone)} tone${MID}${offerLabel(c.offer)}</p>
         ${c.status === 'draft' || c.status === 'scheduled' ? h`<div className="cm-gap-top"><${Forecast} campaign=${c} /></div>` : null}
+        ${/* Phase 4b lane G (D5): sliders that redraw the forecast range */ (c.status === 'draft' || c.status === 'scheduled') && MC.ui && MC.ui.WhatIf ? h`<div className="cm-gap-top"><${MC.ui.WhatIf} mode="campaign" campaign=${c} /></div>` : null}
       <//>`;
     if (!started) {
       return h`<div className="cm-overview">
@@ -1505,6 +1506,9 @@
             return h`<li key=${s.id}><button type="button" className="cm-sends-step" onClick=${function () { setSel(s.id); }}>${s.label || chLabel(s.channel)}</button><${StepSends} campaign=${c} step=${s} /></li>`;
           })}</ul>
         </section>
+        ${/* Phase 4b lane G (D4): walk a person through the journey as it is on screen, and see expected counts per step */ MC.ui && MC.ui.JourneyTest ? h`<${MC.ui.Details} id="cmp-journey-test" summary="Test this journey: walk a person through it, see who reaches each step">
+          <${MC.ui.JourneyTest} campaign=${c} steps=${draft.value} exitOnOrder=${!!exitDraft.value} id="cmp-journey-test-body" />
+        <//>` : null}
       <//>
     </div>`;
   }

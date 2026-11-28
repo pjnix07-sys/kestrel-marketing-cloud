@@ -183,6 +183,8 @@
         })}
       </ul>
       ${brief.worstCase ? html`<p className="gi-worst" id="gi-worst"><strong>Worst case.</strong> ${brief.worstCase}</p>` : null}
+      ${/* Phase 4b lane G (D5): the forecast range for this plan, with sliders that redraw it */ MC.ui.WhatIf && brief.metric ? html`<${MC.ui.WhatIf} mode="goal" brief=${brief}
+        onApply=${function (patch) { setEdit(Object.assign({}, edit, patch)); setOpenKey(null); }} />` : null}
       <${U.Details} summary="How the Planner read your sentence">
         <p className="k-hint">It reads the goal, the number, the date, the audience and any limits straight from your words. Anything it can’t read is asked, not guessed. The plan it will run: ${MC.lead && brief.objective ? MC.lead.objectiveText(brief.objective) : 'waiting on your answers'}.</p>
       <//>

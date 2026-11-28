@@ -1,0 +1,79 @@
+/* What-if screens (js/views/whatif.js): journey test, forecast sliders, offer calculator. Flat surfaces, tokens only. */
+.wi { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.wi-body { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-2); }
+.wi-line { margin: 0; color: var(--ink); max-width: 72ch; }
+.wi-note { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
+.wi-hint { margin: 0; color: var(--ink-3); font-size: var(--text-sm); max-width: 72ch; }
+.wi-dim { color: var(--ink-3); font-size: var(--text-sm); }
+.wi-neg { color: var(--crit); }
+.wi-h3 { margin: var(--space-2) 0 0; font-family: var(--font-display); font-size: 16px; color: var(--ink); }
+.wi-link { font: inherit; color: var(--ink); background: none; border: 0; padding: 2px 0; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; min-height: 28px; }
+.wi-link:hover { color: var(--accent); }
+.wi-msg { margin: 0; font-size: var(--text-sm); }
+.wi-msg.is-good { color: var(--good); }
+.wi-msg.is-crit { color: var(--crit); }
+.wi-notes { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: var(--text-sm); }
+.wi-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.wi-confirm { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.wi-confirm p { margin: 0; }
+.wi-grid, .wi-ctls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3) var(--space-4); }
+.wi-ctl { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wi-ctl-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.wi-ctl-val { font-size: 13px; font-weight: 600; color: var(--ink); text-align: right; }
+.wi-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.wi-inline { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: 4px; }
+.wi-pick { max-width: 360px; display: flex; flex-direction: column; gap: 4px; }
+.wi-curve { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wi-made { padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-md); }
+/* the forecast range bar: track, likely range, likely value, goal */
+.wi-bar { display: flex; flex-direction: column; gap: 4px; }
+.wi-bar-track { position: relative; height: 44px; border-bottom: 1px solid var(--line-strong); }
+.wi-bar-band { position: absolute; bottom: 0; height: 22px; background: var(--chart-band); border: 1px solid var(--chart-1); border-radius: 3px; box-sizing: border-box; min-width: 4px; }
+.wi-bar-base { position: absolute; bottom: 0; height: 22px; border: 1px dashed var(--ink-3); border-radius: 3px; box-sizing: border-box; min-width: 4px; }
+.wi-bar-mid { position: absolute; bottom: 0; width: 3px; height: 30px; margin-left: -1px; background: var(--chart-1); border-radius: 2px; }
+.wi-bar-goal { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--ink-2); }
+.wi-bar-goal-l { position: absolute; top: -2px; left: 4px; font-size: 12px; color: var(--ink-2); white-space: nowrap; background: var(--surface); padding: 0 2px; }
+.wi-bar-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); }
+.wi-bar-table { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; font-size: var(--text-sm); }
+.wi-bar-table div { display: flex; gap: 6px; }
+.wi-bar-table dt { color: var(--ink-3); }
+.wi-bar-table dd { margin: 0; color: var(--ink); }
+/* the walk */
+.wi-walk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wi-step { display: grid; grid-template-columns: 150px 1fr; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.wi-step:first-child { border-top: 0; }
+.wi-step-when { display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--ink); }
+.wi-step-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wi-step-title, .wi-step-what { margin: 0; }
+.wi-step-what { color: var(--ink-2); font-size: var(--text-sm); }
+.wi-step.is-skip .wi-step-title { color: var(--ink-2); }
+.wi-step.is-shift { background: transparent; }
+.wi-pill { font-size: 12px; font-weight: 400; color: var(--ink-2); border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+.wi-pill.is-warn { color: var(--ink); background: var(--warn-soft); border-color: transparent; }
+.wi-shifts { margin: 2px 0 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink); }
+.wi-msg-wrap { margin-top: 4px; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+/* expected counts */
+.wi-proj-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wi-proj-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(60px, 1fr) minmax(90px, 150px); gap: var(--space-3); align-items: center; font-size: var(--text-sm); }
+.wi-proj-name { color: var(--ink); overflow-wrap: anywhere; }
+.wi-proj-bar { height: 10px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.wi-proj-bar i { display: block; height: 100%; background: var(--chart-1); border-radius: 2px; }
+.wi-proj-n { text-align: right; color: var(--ink); }
+.wi-proj-skip { grid-column: 1 / -1; margin-top: -4px; }
+/* offer calculator */
+.wi-chart { min-width: 0; }
+.wi-table-wrap { overflow-x: auto; }
+.wi-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.wi-table th, .wi-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.wi-table thead th { color: var(--ink-3); font-weight: 500; }
+.wi-table .num { text-align: right; white-space: nowrap; }
+.wi-table tr.is-best th, .wi-table tr.is-best td { background: var(--surface-2); }
+.wi-table tr.is-sel th { background: var(--surface-2); }
+.wi-table tr.is-under td:last-child { color: var(--crit); }
+@media (max-width: 760px) {
+  .wi-step { grid-template-columns: 1fr; gap: 2px; }
+  .wi-step-when { flex-direction: row; gap: var(--space-2); flex-wrap: wrap; }
+  .wi-proj-row { grid-template-columns: 1fr auto; }
+  .wi-proj-bar { grid-column: 1 / -1; order: 3; }
+  .wi-table .num { white-space: normal; }
+}

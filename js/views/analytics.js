@@ -1239,117 +1239,14 @@
     out.hi = out.newRev + Z80 * sd;
     return out;
   }
+  // Phase 4b lane G (D5): the budget simulator moved into MC.ui.WhatIf (js/views/whatif.js, mode "spend"); Results keeps the card and the link.
   function WhatIf(p) {
-    var React = R(), H = hooks(), f = p.f;
-    var campaigns = H.useSelect(selCampaigns);
-    var candidates = React.useMemo(function () {
-      if (!campaigns) return EMPTY;
-      return campaigns.order.filter(function (id) { var c = campaigns.byId[id]; return c && (c.status === 'live' || c.status === 'paused'); });
-    }, [campaigns]);
-    var lc = React.useState(null), localCid = lc[0], setLocalCid = lc[1];
-    var pref = f.campaignIds && f.campaignIds.length === 1 && candidates.indexOf(f.campaignIds[0]) >= 0 ? f.campaignIds[0] : null;
-    var cid = localCid && candidates.indexOf(localCid) >= 0 ? localCid : (pref || candidates[0] || null);
-    var data = H.useSelect(React.useCallback(function (w) { return cid ? whatIfData(w, cid) : null; }, [cid]));
+    var f = p.f, W = MC.ui && MC.ui.WhatIf;
+    var pref = f.campaignIds && f.campaignIds.length === 1 ? f.campaignIds[0] : null;
     return html`<${Card} id="analytics-whatif" title="What-if budget" className="an-span-12"
-        sub="Move daily spend between channels and see predicted revenue on each channel's fitted response curve. Nothing changes until you apply it."
-        actions=${candidates.length > 1 ? html`<div className="an-inline-controls">
-            <label className="an-filter-label" htmlFor="analytics-whatif-campaign">Campaign</label>
-            <select id="analytics-whatif-campaign" className="an-select" value=${cid || ''} onChange=${function (e) { setLocalCid(e.target.value); }}>
-              ${candidates.map(function (id) { return html`<option key=${id} value=${id}>${campaigns.byId[id].name}</option>`; })}
-            </select></div>` : null}>
-      ${!cid ? html`<${Empty} title="Nothing is live right now." body="What-if works on live or paused campaigns with spend history." />`
-        : data ? html`<${WhatIfBody} key=${cid} data=${data} />` : null}
+        sub="Move daily spend between channels and see predicted revenue on each channel's fitted response curve. Nothing changes until you apply it.">
+      ${W ? html`<${W} mode="spend" campaignId=${pref} />` : html`<${Empty} title="The what-if tool is still loading." />`}
     <//>`;
-  }
-  function WhatIfBody(p) {
-    var React = R(), data = p.data;
-    var ds = React.useState(null), draft = ds[0], setDraft = ds[1];
-    var cs = React.useState(false), confirming = cs[0], setConfirming = cs[1];
-    var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
-    var plan = {};
-    data.channels.forEach(function (c) { plan[c.ch] = draft && fin(draft[c.ch]) ? draft[c.ch] : c.current; });
-    var sim = simulate(data, plan);
-    var dirty = !!draft && data.channels.some(function (c) { return Math.abs(plan[c.ch] - c.current) > 0.005; });
-    var L = data.daysLeft;
-    var RC = chartOr('ResponseCurve');
-    function setCh(ch, v) {
-      setMsg(null); setConfirming(false);
-      setDraft(function (prev) { var n = assign({}, plan, prev || {}); n[ch] = v; return n; });
-    }
-    function bestSplit() {
-      var curves = {}, total = 0;
-      data.channels.forEach(function (c) { if (c.curve) { curves[c.ch] = c.curve; total += plan[c.ch]; } });
-      var opt = optimizeSplit(curves, total);
-      if (!opt) return;
-      setMsg(null); setConfirming(false);
-      setDraft(function (prev) {
-        var n = assign({}, plan, prev || {});
-        Object.keys(opt).forEach(function (k) { n[k] = Math.round(opt[k] * 100) / 100; });
-        return n;
-      });
-    }
-    function byChannel() {
-      var out = {};
-      Object.keys(data.budgetByCh || {}).sort().forEach(function (ch) { out[ch] = data.budgetByCh[ch]; });
-      data.channels.forEach(function (c) { out[c.ch] = Math.max(0, Math.round(c.spentBefore + plan[c.ch] * L)); });
-      return out;
-    }
-    function apply() {
-      var r = dispatch({ type: 'campaign/setBudget', payload: { id: data.cid, byChannel: byChannel() } });
-      setConfirming(false);
-      if (r.ok) { setDraft(null); setMsg({ tone: 'good', text: 'Budget updated for ' + data.name + '. Budget Pacer works from the new totals at its next run.' }); }
-      else setMsg({ tone: 'crit', text: r.error || 'The budget change was not applied.' });
-    }
-    function askPacer() {
-      var r = dispatch({ type: 'agent/runNow', payload: { id: 'pacer' } });
-      setMsg(r.ok ? { tone: 'agent', text: 'Budget Pacer will review ' + data.name + ' shortly and post any proposal to Approvals.' }
-        : { tone: 'crit', text: r.error || 'Could not queue Budget Pacer.' });
-    }
-    if (L <= 0) return html`<${Empty} title="This campaign has no days left to plan." />`;
-    if (!sim.fitted) return html`<${Empty} title="Not enough spend history to fit response curves yet." body="Curves need at least one complete day of spend on a channel." />`;
-    var dSpend = (sim.newSpend - sim.nowSpend) / L;
-    var nowRoas = sim.nowSpend > 0 ? sim.nowRev / sim.nowSpend : null, newRoas = sim.newSpend > 0 ? sim.newRev / sim.newSpend : null;
-    var summary = 'Predicted revenue ' + moneyC(sim.newRev) + ' (' + moneyC(sim.lo) + EN + moneyC(sim.hi) + ') vs ' + moneyC(sim.nowRev) + ' now';
-    var bc = byChannel();
-    var confirmText = 'Set ' + data.name + ' budgets to ' + data.channels.map(function (c) { return chLabel(c.ch) + ' ' + money(bc[c.ch]); }).join(MID) + '? Agents work from the new totals at their next run.';
-    return html`<div className="an-whatif">
-      <div className="an-whatif-summary">
-        <p className="an-headline"><span className="num">${summary}</span>${MID}Return <span className="num">${ratio(nowRoas) + ARROW + ratio(newRoas)}</span></p>
-        <p className="an-muted num">Over the ${L} remaining day${L === 1 ? '' : 's'}${MID}daily spend ${money(sim.nowSpend / L) + ARROW + money(sim.newSpend / L)}
-          ${Math.abs(dSpend) >= 1 ? ' (' + (dSpend > 0 ? '+' : '-') + money(Math.abs(dSpend)) + '/day)' : ''}${MID}80% range from curve fit error.</p>
-        ${sim.unfitted.length ? html`<p className="an-muted">No spend history yet on ${sim.unfitted.map(chLabel).join(', ')}; ${sim.unfitted.length === 1 ? 'it is' : 'they are'} left out of the prediction.</p>` : null}
-      </div>
-      <div className="an-curves">
-        ${data.channels.map(function (c) {
-          var max = sliderMax(c), step = sliderStep(max), val = plan[c.ch], id = 'analytics-whatif-' + c.ch;
-          var mNow = c.curve ? marginal(c.curve, val) : null;
-          return html`<div key=${c.ch} className="an-curve">
-            <div className="an-curve-head">
-              <label htmlFor=${id} className="an-curve-label"><span className="an-swatch" style=${{ background: 'var(--' + chColor(c.ch) + ')' }} aria-hidden="true"></span>${chLabel(c.ch)}</label>
-              <span className="an-curve-val num">${money(val) + '/day'}</span>
-            </div>
-            <input id=${id} type="range" className="an-range" min="0" max=${max} step=${step} value=${Math.min(val, max)}
-              aria-valuetext=${money(val) + ' per day'} disabled=${!c.curve}
-              onChange=${function (e) { setCh(c.ch, Number(e.target.value)); }} />
-            <div className="an-curve-meta num">
-              <span>Now ${money(c.current)}/day</span>
-              <span>${mNow != null ? 'Next $1 returns $' + mNow.toFixed(2) : 'No spend history'}</span>
-            </div>
-            ${c.curve && RC ? html`<${RC} curve=${c.curve} current=${c.current} proposed=${Math.abs(val - c.current) > 0.005 ? val : undefined}
-                maxSpend=${max} height=${140} label=${chLabel(c.ch) + ' response curve'} color=${chColor(c.ch)} />` : null}
-            ${c.curve && c.curve.prior ? html`<p className="an-note">Weak fit (r² ${fin(c.curve.r2) ? c.curve.r2.toFixed(2) : DASH}); using a prior curve.</p>` : null}
-          </div>`;
-        })}
-      </div>
-      ${confirming ? html`<${Confirm} message=${confirmText} confirmLabel="Apply budget" cancelLabel="Keep editing" onConfirm=${apply} onCancel=${function () { setConfirming(false); }} />`
-        : html`<div className="an-actions">
-          <${Btn} kind="ghost" onClick=${function () { setDraft(null); setMsg(null); }} disabled=${!draft}>Reset<//>
-          <${Btn} kind="secondary" onClick=${bestSplit}>Best split for this spend<//>
-          <${Btn} kind="primary" onClick=${function () { setConfirming(true); }} disabled=${!dirty}>Apply to campaign${ELL}<//>
-          <${Btn} kind="secondary" onClick=${askPacer}>Ask Budget Pacer to evaluate<//>
-        </div>`}
-      ${msg ? html`<p className=${'an-msg an-tone-' + msg.tone}>${msg.text}</p>` : null}
-    </div>`;
   }
 
   /* ---------------- Insights (narratives) ---------------- */

@@ -606,7 +606,8 @@
     var by = {}, cur = c.budget && c.budget.byChannel || {}, tot = 0;
     chans.forEach(function (ch) { tot += cur[ch] || 0; });
     chans.forEach(function (ch) { by[ch] = tot > 0 ? (cur[ch] || 0) / tot * budget : budget / chans.length; });
-    var cc = Object.assign({}, c, { channels: chans, budget: { total: budget, byChannel: by }, endTick: c.startTick + Math.round(days) * 24 });
+    var curDays = Math.round((c.endTick - c.startTick) / 24);
+    var cc = Object.assign({}, c, { channels: chans, budget: budget === c.budget.total ? c.budget : { total: budget, byChannel: by }, endTick: Math.round(days) === curDays ? c.endTick : c.startTick + Math.round(days) * 24 });
     var lf = MC.launch.forecast(world, cc);
     if (!lf.ok) return none(lf.text);
     var base = { lo: lf.lo, mid: lf.mid, hi: lf.hi }, notes = [];

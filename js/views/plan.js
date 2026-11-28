@@ -156,7 +156,7 @@
     return h`<div className="pl-pool">
       <p className="pl-sentence">${over ? 'Goals hold ' + money(-pool.free, true) + ' more than the quarter budget of ' + money(pool.total, true) + '.' : money(pool.free, true) + ' of ' + money(pool.total, true) + ' is not assigned to any goal.'}</p>
       <${Meter} value=${Math.min(pool.allocated, pool.total)} max=${Math.max(1, pool.total)} tone=${over ? 'warn' : 'accent'} label=${'Assigned ' + money(pool.allocated, true) + ' of ' + money(pool.total, true)} />
-      <p className="pl-muted">${pool.assumed ? 'This quarter budget is assumed from the campaigns planned (15% above them). ' : ''}${editing ? '' : h`<button type="button" className="pl-link" id="pl-set-quarter" onClick=${function () { setV(pool.total); setEditing(true); }}>${pool.assumed ? 'Set your own' : 'Edit'}</button>`}</p>
+      <p className="pl-muted">${pool.assumed ? 'This quarter budget is assumed from the campaigns planned (15% above them). ' : ''}${editing ? '' : h`<button type="button" className="pl-link" id="pl-set-quarter" onClick=${function () { setV(pool.total); setEditing(true); }}>${pool.assumed ? 'Set your own' : 'Edit'}</button>`}${/* Phase 4b lane G (D5): the budget what-if lives in Results */ ' '}<button type="button" className="pl-link" id="pl-whatif" onClick=${function () { MC.uiStore.setFocus('analytics', { section: 'whatif' }); MC.nav.go('analytics'); }}>What if a campaign's budget moved?</button></p>
       ${editing ? QForm() : null}
     </div>`;
   }
