@@ -220,6 +220,30 @@ default still hold: the agent can do it from a sentence and proposes; the full c
 Build order: Phase 5 (base content lanes, running) → **Phase 5b: content studio (F1)** → Phase 6 measurement with **F2/F3** → Phase 7
 usability, collaboration and power tools (D13–D18, F4–F7).
 
+## Research-backed requirements (Nov 28)
+Five research reports set the bar for each area (docs/research/*.md) and the cross-app UX standard (docs/UX-STANDARD.md).
+Every phase spec from here on lists the "must" requirements from the matching report and its acceptance checks. The most
+important, by phase:
+- **Phase 5 / 5b (content):** inline lint with one-click fixes; agent edits as block-level diffs accepted per change; brand score
+  always with line reasons and a rewrite; where-used for modules and assets with update-all or detach; approvals anchored to a
+  version with block comments and "changed since you looked"; fallbacks required for every merge field; visual/code round-trip
+  never loses work.
+- **Phase 6 (measurement):** one governed metric dictionary used by reports, dashboards, agents and natural-language answers;
+  report builder with live preview and a plain-sentence title; "build me a report" shows its reading as editable chips;
+  drill any point to people and save as audience; experiments with a plain power calculator, SRM check and no winner when
+  under-powered; as-of time and lineage on every number; attribution models side by side with the spread as the headline;
+  digests that skip unchanged weeks.
+- **Phase 6–7 (lifecycle and audiences):** one entry panel per program; one cap-and-priority model with visible "skipped (cap)"
+  events; journey publish guard; audience builder with live count, sample people and a round-trip query view; consent ledger
+  and preference centre with one-click unsubscribe; deliverability health page; predictive/lookalike audiences shown honestly;
+  sync log.
+- **Phase 6–7 (campaigns and planning):** unified calendar with an undated planned lane; channel × month budget grid with pacing
+  and agent-explained reallocation; plain-language offer builder with stacking and caps; controlled UTM vocabulary with a link
+  audit; generated launch checklist with waive-with-reason; anchored comments; notification inbox with done/snooze.
+- **Phase 7 (platform):** decision-card standard everywhere; per-action autonomy dial; undo-first for low-risk work; escalate
+  instead of guess; policy matrix with "can they?" preview; audit log naming agents with diffs; connection health and schema
+  drift handling; palette that runs actions; WCAG 2.2 AA gate and two-tap phone approvals; scoped API keys and a webhook log.
+
 ## How we will build it
 Same harness as before: the lead prototypes each new surface on real state and looks at it first; Sonnet workers
 build lanes with strict file ownership; every phase ends with e2e, smoke (identical twice), missions, metrics,

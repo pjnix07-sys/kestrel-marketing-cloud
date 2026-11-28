@@ -1696,7 +1696,8 @@
         if (!x) return 'That ' + label + ' no longer exists.';
         if (REVIEWS.indexOf(p.review) < 0) return 'Unknown review state.';
         if (x.retired || x.archived) return 'Retired ' + label + 's can’t be reviewed.';
-        if (x.review === p.review) return 'This ' + label + ' is already ' + p.review.replace('_', ' ') + '.';
+        // An approval belongs to one version (approvedVer): after an edit it no longer counts and can be given again (Phase 5 lane K).
+        if (x.review === p.review && !(p.review === 'approved' && x.approvedVer !== undefined && x.approvedVer < x.ver)) return 'This ' + label + ' is already ' + p.review.replace('_', ' ') + '.';
         var e;
         if (p.review === 'approved' || p.review === 'changes') {
           // Reviewers and anyone who can write copy may approve or return content (Phase 5 lane K); claims go through Legal.
@@ -1717,7 +1718,7 @@
         return null;
       },
       reduce: function (world, p, ctx) {
-        var x = getter(world, p.id), nx = touch(x, ctx, { review: p.review }, false);
+        var x = getter(world, p.id), nx = touch(x, ctx, p.review === 'approved' ? { review: p.review, approvedVer: x.ver } : { review: p.review }, false);
         nx.history = (x.history || []).concat([{ ver: x.ver, kind: 'review', review: p.review, by: ctx.by || 'user', tick: ctx.tick, note: cleanNote(p.note) }]).slice(-30);
         putContent(world, ent === 'block' ? 'blocks' : 'messages', nx);
       },

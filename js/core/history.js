@@ -191,6 +191,10 @@
     } else if (!created && inv && inv.length && inv.length <= 3 && JSON.stringify(inv).length <= INV_MAX) invs = U().clone(inv);
     var e = { id: 'h' + (hist.n + 1), tick: ctx.tick, by: actorOf(ctx), type: tok.type, kind: c.kind, eid: id, text: tok.text || tok.type, changes: changes };
     if (c.facet) e.facet = c.facet;
+    // An approval names the exact version it covers; an edit after approval reopens review and the entry says so.
+    var cur = after || tok.before;
+    if (/\/setReview$/.test(tok.type) && cur) e.ver = cur.ver;
+    else if (tok.before && tok.before.review === 'approved' && after && after.review !== 'approved') e.reopened = tok.before.ver;
     var ref = c.kind === 'variant' ? ((after || tok.before) && (after || tok.before).campaignId) : null;
     if (c.kind === 'page' && after && after.campaignId) ref = after.campaignId;
     if (ref) e.ref = ref;
@@ -215,7 +219,10 @@
   // "edited the offer “X”": the catalog's own sentence, without the leading "You".
   H.line = function (e) {
     var t = String(e.text || '').replace(/^You\s+/, '');
-    return t.charAt(0).toLowerCase() + t.slice(1);
+    t = t.charAt(0).toLowerCase() + t.slice(1);
+    if (e.ver && /setReview$/.test(e.type || '') && /approved/.test(t)) t += ' at version ' + e.ver;
+    if (e.reopened) t += '. Approval of version ' + e.reopened + ' no longer counts, so it needs review again';
+    return t;
   };
 
   // Newest first. For a campaign this includes its channel versions, journey and program changes.
@@ -277,7 +284,7 @@
   H.reviewCount = function (w) {
     var c = w && w.content, n = 0;
     if (!c) return 0;
-    if (c.messages) c.messages.order.forEach(function (id) { var m = c.messages.byId[id]; if (m && m.review === 'in_review' && !m.retired && !m.archived) n++; });
+    if (c.messages) c.messages.order.forEach(function (id) { var m = c.messages.byId[id]; if (m && (m.review === 'in_review' || H.staleApproval(m)) && !m.retired && !m.archived) n++; });
     if (c.blocks) c.blocks.order.forEach(function (id) { var b = c.blocks.byId[id]; if (b && b.review === 'in_review' && !b.retired && !b.archived) n++; });
     return n;
   };
@@ -286,6 +293,33 @@
     for (i = hh.length - 1; i >= 0; i--) if (hh[i].kind === 'review' && hh[i].review === state) return hh[i];
     return null;
   }
+  // An approval covers one version. If the message changed since (for example a block in it was edited), it needs a look again.
+  H.staleApproval = function (ent) { return !!ent && ent.review === 'approved' && ent.approvedVer !== undefined && ent.approvedVer < ent.ver; };
+  // What changed on a message after version `ver`: its own history entries plus the wording of edited blocks.
+  H.changedSince = function (w, m, ver) {
+    var out = [], K0 = K();
+    (m.history || []).forEach(function (e) {
+      if (!(e.ver > ver) || e.kind === 'review' || e.kind === 'create') return;
+      var b = e.blockId ? K0.block(w, e.blockId) : null, diff = null, what;
+      if (e.kind === 'block' && b) {
+        what = 'edited the ' + (K0.KIND_LABEL[b.kind] || 'block').toLowerCase();
+        var hh = b.history || [], i;
+        for (i = hh.length - 1; i > 0; i--) if (hh[i].tick === e.tick && hh[i].value !== undefined) { diff = { a: blockValueText(w, b.kind, hh[i - 1].value), b: blockValueText(w, b.kind, hh[i].value) }; break; }
+      } else if (e.kind === 'slot') what = 'swapped the ' + e.slot;
+      else if (e.kind === 'override') what = 'changed the ' + e.channel + ' ' + e.slot;
+      else if (e.kind === 'edit') what = 'renamed or retagged it';
+      else what = 'changed it';
+      out.push({ ver: e.ver, by: e.by, tick: e.tick, what: what, diff: diff });
+    });
+    return out;
+  };
+  // The version this person last looked at: where they last commented or decided.
+  H.lastSeen = function (m, by) {
+    var v = null;
+    (m.comments || []).forEach(function (c) { if (c.by === by && c.ver !== undefined) v = Math.max(v === null ? 0 : v, c.ver); });
+    (m.history || []).forEach(function (e) { if (e.kind === 'review' && e.by === by && e.ver !== undefined) v = Math.max(v === null ? 0 : v, e.ver); });
+    return v;
+  };
   H.reviewQueue = function (w) {
     var c = w && w.content, out = [];
     if (!c) return out;
@@ -294,9 +328,9 @@
       var flags = H.legalFlags(w, kind, e);
       out.push({ kind: kind, id: e.id, name: nameOf(w, kind, e), tick: sub ? sub.tick : e.updatedTick, by: sub ? (sub.by || 'user') : (e.author || 'user'),
         note: sub && sub.note || null, flags: flags, legal: flags.length > 0, comments: (e.comments || []).length, open: (e.comments || []).filter(function (x) { return !x.resolved; }).length,
-        blockKind: kind === 'block' ? e.kind : null });
+        blockKind: kind === 'block' ? e.kind : null, stale: H.staleApproval(e) ? e.approvedVer : null, ver: e.ver });
     }
-    if (c.messages) c.messages.order.forEach(function (id) { var m = c.messages.byId[id]; if (m && m.review === 'in_review' && !m.retired && !m.archived) add('message', m); });
+    if (c.messages) c.messages.order.forEach(function (id) { var m = c.messages.byId[id]; if (m && (m.review === 'in_review' || H.staleApproval(m)) && !m.retired && !m.archived) add('message', m); });
     if (c.blocks) c.blocks.order.forEach(function (id) { var b = c.blocks.byId[id]; if (b && b.review === 'in_review' && !b.retired && !b.archived) add('block', b); });
     out.sort(function (a, b) { return (a.tick - b.tick) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
     return out;
@@ -366,12 +400,14 @@
           if (!pc) return 'The comment you are replying to is gone.';
           if (pc.parent) return 'Reply to the first comment in the thread.';
         }
+        if (p.anchor !== undefined && p.anchor !== null && K().blockIdsOf(m).indexOf(p.anchor) < 0) return 'That block is not part of this message.';
         return null;
       },
       reduce: function (world, p, ctx) {
         var m = K().message(world, p.id), cs = (m.comments || []).slice();
         var id = p.id + ':c' + (cs.length + 1);
-        cs.push({ id: id, by: ctx.user ? (ctx.by || 'user') : ctx.origin, tick: ctx.tick, text: p.text.trim(), parent: p.parent || null, resolved: false });
+        // ver: the message version the comment was written on; anchor: the block it is about (null for the whole message).
+        cs.push({ id: id, by: ctx.user ? (ctx.by || 'user') : ctx.origin, tick: ctx.tick, ver: m.ver, text: p.text.trim(), parent: p.parent || null, anchor: p.anchor || null, resolved: false });
         putMsg(world, assign({}, m, { comments: cs }));
       },
       inverse: function () { return []; },
@@ -416,8 +452,8 @@
       m = assign({}, m, { review: state, history: (m.history || []).concat([{ ver: m.ver, kind: 'review', review: state, by: by, tick: tick, note: noteText || null }]) });
       return m;
     }
-    function comment(m, id, by, tick, text, parent, resolved) {
-      var cs = (m.comments || []).concat([{ id: m.id + ':c' + ((m.comments || []).length + 1), by: by, tick: tick, text: text, parent: parent || null, resolved: !!resolved }]);
+    function comment(m, id, by, tick, text, parent, resolved, anchorId) {
+      var cs = (m.comments || []).concat([{ id: m.id + ':c' + ((m.comments || []).length + 1), by: by, tick: tick, ver: m.ver, text: text, parent: parent || null, anchor: anchorId || null, resolved: !!resolved }]);
       return assign({}, m, { comments: cs });
     }
     var mn = function (m) { return 'the message “' + m.name + '”'; };
@@ -427,8 +463,8 @@
     if (a) {
       var ta = t0 - 30;
       a = review(a, 'in_review', 'content', ta, 'Ready for a look. New short headline for trail shoes.');
-      a = comment(a, 0, 'content', ta + 1, 'Reworked the body for the shoe launch. I kept “Field-tested by the Fernway crew” from the claims list.');
-      a = comment(a, 0, 'legal', ta + 5, 'Can we show where the field-testing is documented? I want the source on file before this goes out.', a.comments[0].id);
+      a = comment(a, 0, 'content', ta + 1, 'Reworked the body for the shoe launch. I kept “Field-tested by the Fernway crew” from the claims list.', null, false, 'b-cl-tested');
+      a = comment(a, 0, 'legal', ta + 5, 'Can we show where the field-testing is documented? I want the source on file before this goes out.', a.comments[0].id, false, 'b-cl-tested');
       a = comment(a, 0, 'content', ta + 8, 'It is the 2025 crew test log. I will link it in the brand book claim. Marking this for you.', a.comments[0].id);
       put(a);
       note(a, ta, 'content', 'message/setReview', 'sent ' + mn(a) + ' to review', { note: 'Ready for a look. New short headline for trail shoes.' });
@@ -442,7 +478,7 @@
       var tb = t0 - 52;
       b = review(b, 'in_review', 'content', tb, null);
       b = review(b, 'changes', 'manager', tb + 6, 'The gift line is too long for SMS and push. Shorten it, then send it back.');
-      b = comment(b, 0, 'manager', tb + 6, 'The gift line runs over the SMS limit. Can the SMS use the shorter headline?');
+      b = comment(b, 0, 'manager', tb + 6, 'The gift line runs over the SMS limit. Can the SMS use the shorter headline?', null, false, 'b-h-gift-pick');
       put(b);
       note(b, tb, 'content', 'message/setReview', 'sent ' + mn(b) + ' to review');
       note(b, tb + 6, 'manager', 'message/setReview', 'asked for changes to ' + mn(b), { note: 'The gift line is too long for SMS and push. Shorten it, then send it back.' });
@@ -454,11 +490,11 @@
       var td = d.createdTick + 2;
       d = review(d, 'in_review', 'content', td, 'First look at the winter layering test.');
       d = comment(d, 0, 'legal', td + 3, 'PrimaLoft is a brand we are licensed to name. Fine to use.', null, true);
-      d = review(d, 'approved', 'legal', td + 4, 'Approved. The claim is on the list.');
+      d = review(d, 'approved', 'legal', td + 4, 'Approved. The claim is on the list.'); d.approvedVer = d.ver;
       put(d);
       note(d, td, 'content', 'message/setReview', 'sent ' + mn(d) + ' to review', { note: 'First look at the winter layering test.' });
       note(d, td + 3, 'legal', 'message/comment', 'commented on ' + mn(d), { note: d.comments[0].text });
-      note(d, td + 4, 'legal', 'message/setReview', 'approved ' + mn(d), { note: 'Approved. The claim is on the list.' });
+      note(d, td + 4, 'legal', 'message/setReview', 'approved ' + mn(d), { note: 'Approved. The claim is on the list.', ver: d.ver });
     }
     entries.sort(function (x, y) { return (x.tick - y.tick) || (x.id < y.id ? -1 : 1); });
     entries.forEach(function (e, i) { e.id = 'h' + (i + 1); });

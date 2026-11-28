@@ -31,16 +31,26 @@
   // <BrandScore variant={channel, fields, offer?, productId?} world? onApply?(edit) compact? />
   function BrandScore(p) {
     var sw = useW(), w = p.world || sw, res = React_memo(function () { return B().score(w, p.variant); }, [w, p.variant]);
-    var band = B().band(res.score), shown = res.failing.slice(0, 1);
+    var band = B().band(res.score);
     return h`<div className=${cx('bk-score', 'is-' + band)}>
       <p className="bk-score-line"><span className="bk-num" aria-label=${'Brand score ' + res.score + ' out of 100'}>${res.score}</span>
         <b>${B().bandLabel(res.score)}</b>
-        <span className="bk-dim">${res.failing.length ? ' ' + DOT + ' ' + res.failing[0].label + ': ' + res.failing[0].detail : ' ' + DOT + ' Passes your brand rules.'}</span></p>
-      ${res.suggested.length ? h`<p className="bk-edit"><span className="bk-k">Suggested edit</span> ${res.suggested[0].label}: <q>${res.suggested[0].value}</q>
-        ${p.onApply ? h`<${Btn} size="sm" kind="secondary" onClick=${function () { p.onApply(res.suggested[0]); }}>Use this<//>` : null}</p>` : null}
-      ${res.failing.length > shown.length || res.suggested.length > 1 ? h`<${Details} summary=${'All ' + res.rules.length + ' brand checks'}>
-        <ul className="bk-rules">${res.rules.map(function (r) { return h`<li key=${r.id} className=${'is-' + r.status}><b>${r.label}</b> ${DOT} ${r.status === 'pass' ? 'passed' : r.status === 'warn' ? 'warning' : 'failed'}. ${r.detail}</li>`; })}</ul><//>` : null}
+        <span className="bk-dim">${res.failing.length ? ' ' + DOT + ' ' + plural(res.failing.length, 'thing') + ' to fix' : ' ' + DOT + ' Passes your brand rules.'}</span></p>
+      ${res.failing.length ? h`<ul className="bk-fails">${res.failing.map(function (r) {
+        var ed = res.suggested.filter(function (x) { return x.rule === r.label && r.fix && x.field === r.fix.field; })[0];
+        return h`<li key=${r.id} className=${'is-' + r.status}><p><b>${r.label}.</b> ${r.detail}</p>
+          ${ed ? h`<${Diff} label=${ed.label} before=${ed.before} after=${ed.value} onApply=${p.onApply ? function () { p.onApply(ed); } : null} />` : h`<p className="bk-dim">No automatic rewrite. Reword it by hand.</p>`}</li>`;
+      })}</ul>` : null}
+      <${Details} summary=${'All ' + res.rules.length + ' brand checks'}>
+        <ul className="bk-rules">${res.rules.map(function (r) { return h`<li key=${r.id} className=${'is-' + r.status}><b>${r.label}</b> ${DOT} ${r.status === 'pass' ? 'passed' : r.status === 'warn' ? 'warning' : 'failed'}. ${r.detail}</li>`; })}</ul><//>
     </div>`;
+  }
+  // The agent's fix as a reviewable change: what it says now, what it would say, one button to take it.
+  function Diff(p) {
+    return h`<div className="bk-diff"><p className="bk-k">Suggested rewrite ${DOT} ${p.label}</p>
+      <p className="bk-del"><span className="bk-sr">Now: </span><del>${p.before}</del></p>
+      <p className="bk-ins"><span className="bk-sr">Rewrite: </span><ins>${p.after}</ins></p>
+      ${p.onApply ? h`<${Btn} size="sm" kind="secondary" onClick=${p.onApply}>Use this rewrite<//>` : null}</div>`;
   }
   function React_memo(fn, deps) { return R().useMemo(fn, deps); }
   MC.ui.BrandScore = BrandScore;
@@ -81,9 +91,8 @@
               <p className="bk-mini"><span className=${'is-' + B().band(l.brand)}>Brand ${l.brand}</span><span className=${'is-' + B().band(l.claims)}>Claims ${l.claims}</span>
                 <span className=${'is-' + B().band(l.readability)}>${l.grade === null ? 'Reading n/a' : 'Grade ' + l.grade}</span>
                 <span className=${'is-' + B().band(l.length)}>${l.len}${l.max ? '/' + l.max : ''} chars</span></p>
-              ${l.issues.length ? h`<p className="bk-issue">${l.issues[0].detail}</p>` : null}
-              ${l.edit ? h`<p className="bk-edit"><span className="bk-k">Suggested edit</span> <q>${l.edit.value}</q>
-                ${v.id && w.variants.byId[v.id] && !p.readOnly ? h`<${Btn} size="sm" kind="secondary" onClick=${function () { var f = {}; f[l.edit.field] = l.edit.value; dispatch('variant/update', { id: v.id, fields: f, note: 'Brand edit: ' + l.edit.why }); }}>Use this<//>` : null}</p>` : null}</li>`;
+              ${l.issues.map(function (is, k) { return h`<p key=${k} className="bk-issue">${is.detail}</p>`; })}
+              ${l.edit ? h`<${Diff} label=${l.label} before=${l.text} after=${l.edit.value} onApply=${v.id && w.variants.byId[v.id] && !p.readOnly ? function () { var f = {}; f[l.edit.field] = l.edit.value; dispatch('variant/update', { id: v.id, fields: f, note: 'Brand edit: ' + l.edit.why }); } : null} />` : (l.issues.length ? h`<p className="bk-dim">No automatic rewrite. Reword it by hand.</p>` : null)}</li>`;
           })}</ul>
         </section>`;
       })}</div></div>`;

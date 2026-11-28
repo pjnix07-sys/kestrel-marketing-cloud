@@ -84,3 +84,12 @@
 .bk-mini { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; }
 .bk-issue { font-size: 12.5px; color: var(--warn); }
 @media (max-width: 720px) { .bk-cols { grid-template-columns: 1fr !important; } }
+
+.bk-fails { display: flex; flex-direction: column; gap: 8px; }
+.bk-fails li { border-left: 2px solid var(--warn); padding-left: 8px; }
+.bk-fails li.is-fail { border-left-color: var(--crit); }
+.bk-diff { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; align-items: flex-start; }
+.bk-del del { color: var(--crit); text-decoration-thickness: 1px; }
+.bk-ins ins { text-decoration: none; background: var(--accent-soft); color: var(--ink); padding: 0 3px; }
+.bk-diff p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.bk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
