@@ -2054,9 +2054,34 @@ async function secReports() {
     await page.click('.rp-note button:has-text("Undo"), .rp-note .an-link:has-text("Undo")'); await page.waitForTimeout(400);
     const t2 = await page.evaluate(() => document.querySelector('.rp-tile .rp-tile-title').innerText);
     await check('reports: arranging tiles works with buttons and can be undone', t0 !== t1 && t2 === t0, [t0, t1, t2].join(' | '), page);
-    // experiments / explore mounts
-    await page.click('#analytics-tabs-experiments'); await page.waitForTimeout(500);
-    await check('reports: the Experiments and Explore tabs open without errors', (await page.locator('#analytics-tab-panel').count()) === 1, 'panel', page);
+    // drill-down: any chart or row opens the people behind it; two clicks to a saved audience
+    await page.click('#analytics-tabs-reports'); await page.waitForSelector('#rp-reports', { timeout: 10000 });
+    await page.selectOption('#rp-metric', 'conversions'); await page.selectOption('#rp-dim', 'campaign'); await page.waitForTimeout(500);
+    await page.click('#rp-live-details summary, .rp-card summary:has-text("Table of the numbers")'); await page.waitForTimeout(200);
+    const drillBtn = page.locator('.rp-card .rp-drill').first();
+    await check('reports: rows of a report are buttons that open the drill-down', (await drillBtn.count()) >= 1, String(await drillBtn.count()), page);
+    const segsBefore = await page.evaluate(() => MC.store.getState().segments.order.length);
+    await drillBtn.click(); await page.waitForSelector('#ex-drill', { timeout: 10000 }); await page.waitForTimeout(500);
+    const dd = await page.evaluate(() => ({ t: document.getElementById('ex-drill').innerText, can: !!document.querySelector('#ex-drill .ex-save') }));
+    await check('reports: the drill-down lists the underlying people (masked) with their count', /As of/.test(dd.t) && /masked/.test(dd.t), dd.t.slice(0, 100).replace(/\s+/g, ' '), page);
+    if (dd.can) {
+      await page.fill('#ex-save-name', 'Report drill audience'); await page.click('#ex-drill button:has-text("as an audience")'); await page.waitForTimeout(600);
+      const segsAfter = await page.evaluate(() => MC.store.getState().segments.order.length);
+      await check('reports: Save as audience from a report drill-down creates the audience', segsAfter === segsBefore + 1, segsBefore + ' -> ' + segsAfter, page);
+    } else await warn('reports: this drill-down had no savable people', dd.t.slice(0, 80), page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    // charts: a bar opens the same drill-down
+    await page.selectOption('#rp-dim', 'channel'); await page.waitForTimeout(500);
+    const bars = await page.locator('.rp-card .ch-bar g.ch-mark, .rp-card .ch-bar rect').count();
+    await check('reports: the day picker under a daily chart opens the drill-down for that day', await (async () => { await page.selectOption('#rp-dim', 'day'); await page.waitForTimeout(500); await page.click('#rp-live-daydrill'); await page.waitForSelector('#ex-drill', { timeout: 8000 }).catch(() => {}); const ok = (await page.locator('#ex-drill').count()) === 1; await page.keyboard.press('Escape'); return ok; })(), 'day drill', page);
+    // experiments and explore mounts
+    await page.click('#analytics-tabs-experiments'); await page.waitForTimeout(800);
+    const xp = await page.evaluate(() => (document.getElementById('analytics-tab-panel') || {}).innerText || '');
+    await check('reports: the Experiments tab shows the experiment card builder', /What do you want to find out/.test(xp), xp.slice(0, 80).replace(/\s+/g, ' '), page);
+    await page.click('#analytics-tabs-explore'); await page.waitForSelector('#ex-f-level', { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
+    await check('reports: the Explore tab shows the funnel builder', (await page.locator('#ex-f-level').count()) === 1, 'funnel', page);
+    await page.click('#analytics-tabs-overview'); await page.waitForTimeout(500);
+    await check('reports: Overview still shows the Results page as before', (await page.locator('#analytics-overview').count()) === 1 && (await page.locator('#analytics-advanced').count()) === 1, 'overview', page);
     const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|Content Security Policy|violates|serviceWorker/.test(e));
     await check('reports: no console errors', !errs.length, errs.join(' / ') || 'none', page);
     await page.close();

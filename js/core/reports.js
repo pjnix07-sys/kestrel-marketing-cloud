@@ -355,9 +355,9 @@
           var prv = hasPrev && b.i0 >= 0 ? valueOf(m, comp, b.i0, b.i1) : null;
           cells[id] = { v: cur.v, n: cur.n, thin: cur.thin, p: prv && !b.partial ? prv.v : null };
         });
-        res.points.push({ key: b.key, label: b.label, x: b.x, partial: !!b.partial, cells: cells });
+        res.points.push({ key: b.key, label: b.label, x: b.x, d0: rg.from + b.i0, d1: rg.from + b.i1, partial: !!b.partial, cells: cells });
       });
-      res.rows = res.points.map(function (p) { return { key: p.key, label: p.label, cells: p.cells, partial: p.partial }; });
+      res.rows = res.points.map(function (p) { return { key: p.key, label: p.label, cells: p.cells, partial: p.partial, d0: p.d0, d1: p.d1 }; });
       if (spec.dim === 'week' && bks.length && bks[0].i0 > 0) res.notes.push('Weeks are whole 7-day blocks counted back from ' + dayText(rg.to) + '; the first ' + bks[0].i0 + ' days are not shown.');
       if (res.points.some(function (p) { return p.partial; })) res.notes.push('A month marked "so far" has only some of its days in this range.');
     } else if (spec.dim !== 'none') {
@@ -366,7 +366,7 @@
         var f = { campaignIds: g.ids || [], channel: g.channel ? g.channel : baseF.channel };
         if (spec.dim !== 'channel' && g.ids && !g.ids.length) return;
         var cells = stripAll(cellsFor(f));
-        rows.push({ key: g.key, label: g.label, link: g.link || null, cells: cells });
+        rows.push({ key: g.key, label: g.label, link: g.link || null, cells: cells, ids: g.ids || null });
       });
       var first = spec.metrics[0];
       rows = rows.filter(function (r) {   // keep rows with any activity in either period
@@ -530,7 +530,7 @@
       });
       return assign({ text: t, raw: r }, extra || {});
     }
-    src.forEach(function (r) { rows.push(rowOf(r.label + (r.partial ? ' (so far)' : ''), r.cells, { key: r.key, link: r.link || null, rest: !!r.rest })); });
+    src.forEach(function (r) { rows.push(rowOf(r.label + (r.partial ? ' (so far)' : ''), r.cells, { key: r.key, link: r.link || null, rest: !!r.rest, d0: r.d0, d1: r.d1 })); });
     if (!res.timeDim && spec.dim !== 'none' && rows.length) rows.push(rowOf('All of it', res.total, { key: '_total', total: true }));
     if (spec.dim === 'none') rows = [rowOf('Total for ' + rangeWords(spec, res.range), res.total, { key: '_total', total: true })];
     return { columns: cols, rows: rows };
@@ -542,6 +542,26 @@
     t.rows.forEach(function (r) { out.push(t.columns.map(function (c) { return csvCell(c.key === 'label' ? r.raw.label : r.raw[c.key]); }).join(',')); });
     return out.join('\r\n') + '\r\n';
   };
+
+  /* ======================= drill-down: the people, sends or orders behind a number (MC.explore, lane M4) ======================= */
+  var DRILL_METRIC = { revenue: 'revenue', revenue_credited: 'revenue', conversions: 'conversions', reactivations: 'conversions', sends: 'sends', delivered: 'sends', opens: 'clicks', clicks: 'clicks', unsubs: 'unsubs',
+    spend: 'cost', roas: 'roas', ctr: 'ctr', open_rate: 'openRate', cvr: 'convRate', unsub_rate: 'unsubRate' };
+  var DRILL_STEP = { revenue: 'ordered', revenue_credited: 'ordered', conversions: 'ordered', reactivations: 'ordered', roas: 'ordered', cvr: 'ordered', clicks: 'clicked', ctr: 'clicked', opens: 'opened', open_rate: 'opened', delivered: 'delivered' };
+  // The MC.explore.drillOpen spec for one row (or day) of a result and one metric; null when there is nothing to open.
+  R.drillSpec = function (res, row, metricId) {
+    var spec = res.spec, step = DRILL_STEP[metricId] || 'sent', rg = res.range, c = row && row.cells && row.cells[metricId];
+    var vt = row ? row.label + ': ' + R.metricLabel(metricId) + ' ' + (c ? R.format(metricId, c.v) : '') : R.metricLabel(metricId);
+    if (!row || row.rest) return null;
+    if (res.timeDim) {
+      if (spec.dim === 'day') return { who: 'day', day: row.d0, metric: DRILL_METRIC[metricId] || 'revenue', valueText: vt };
+      return { who: 'messages', from: row.d0, to: row.d1, step: step, valueText: vt };
+    }
+    if (spec.dim === 'campaign') return { who: 'campaign', campaignId: row.key, outcome: step === 'ordered' || step === 'clicked' || step === 'opened' ? step : 'enrolled', valueText: vt };
+    if (spec.dim === 'audience' && row.key !== '_none') return { who: 'segment', segmentId: row.key, valueText: vt };
+    if (spec.dim === 'channel') return { who: 'messages', from: rg.from, to: rg.to, step: step, channel: row.key, valueText: vt };
+    return { who: 'messages', from: rg.from, to: rg.to, step: step, valueText: vt };
+  };
+  R.drillSpecDay = function (res, day, metricId) { return { who: 'day', day: day, metric: DRILL_METRIC[metricId] || 'revenue', valueText: R.metricLabel(metricId) + ', ' + dayText(day) }; };
 
   /* ======================= share links ======================= */
   // #analytics/reports/<encoded spec> : the spec, pinned to the as-of day, so the link reproduces the same numbers.

@@ -1510,7 +1510,7 @@
   var TAB_VIEW = { reports: 'reports', dashboards: 'dashboards', experiments: 'experiments', explore: 'explore' };
   var TAB_WORDS = { experiments: 'Experiments are not available in this build yet.', explore: 'Explore is not available in this build yet.' };
   function TabMount(p) {
-    var View = MC.views && MC.views[TAB_VIEW[p.tab]];
+    var View = p.tab === 'explore' && MC.explore && typeof MC.explore.Mount === 'function' ? MC.explore.Mount : (MC.views && MC.views[TAB_VIEW[p.tab]]);   // Explore loads its own view (lane M4)
     if (typeof View !== 'function') return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;
     return html`<${View} focus=${p.focus} />`;
   }

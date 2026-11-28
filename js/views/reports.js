@@ -74,6 +74,8 @@
   function setHash(h) { try { if (window.location.hash !== '#' + h) window.history.replaceState(null, '', '#' + h); } catch (e) { /* no history */ } }
 
   /* ---------------- the report body: sentence, chart(s), table. Shared by the builder and dashboard tiles ---------------- */
+  function openDrill(spec, el) { var X = MC.explore; if (spec && X && typeof X.drillOpen === 'function') X.drillOpen(spec, el || null); }
+  function canDrill() { return !!(MC.explore && typeof MC.explore.drillOpen === 'function'); }
   function chartTable(res, id) {
     var t = RP().table(res);
     return html`<div className="an-table-wrap k-scroll-x rp-table-wrap" tabIndex="0" role="region" aria-label=${'Table: ' + RP().title(world(), res.spec)}>
@@ -81,7 +83,10 @@
         <thead><tr>${t.columns.map(function (c) { return html`<th key=${c.key} scope="col" className=${c.key === 'label' ? '' : 'num-col'}>${c.label}</th>`; })}</tr></thead>
         <tbody>${t.rows.map(function (r) {
           return html`<tr key=${r.key} className=${r.total ? 'rp-total' : (r.rest ? 'rp-rest' : '')}>${t.columns.map(function (c) {
-            if (c.key === 'label') return html`<th key=${c.key} scope="row">${r.text.label}</th>`;
+            if (c.key === 'label') {
+              var rowObj = (res.timeDim ? res.points : res.rows).filter(function (x) { return x.key === r.key; })[0], ds = canDrill() && rowObj && !r.total ? RP().drillSpec(res, rowObj, res.spec.metrics[0]) : null;
+              return html`<th key=${c.key} scope="row">${ds ? html`<button type="button" className="an-link rp-drill" title="See the people, sends or orders behind this row" onClick=${function (e) { openDrill(ds, e.currentTarget); }}>${r.text.label}</button>` : r.text.label}</th>`;
+            }
             var txt = r.text[c.key], tone = '';
             if (c.change && r.raw[c.key] !== '') {
               var m = RP().metric(c.metric), up = r.raw[c.key] > 0, down = r.raw[c.key] < 0;
@@ -93,6 +98,16 @@
       </table></div>`;
   }
   function xFmt(d) { return MC.time.dayLabel(d, { style: 'short' }); }
+  function DayDrill(p) {
+    var React = R(), res = p.res, st = React.useState(String(res.range.to)), day = st[0], setDay = st[1], ms = React.useState(res.spec.metrics[0]), met = ms[0], setMet = ms[1];
+    var days = []; for (var d = res.range.to; d >= res.range.from; d--) days.push(d);
+    return html`<div className="rp-daydrill" role="group" aria-label="See what is behind a day">
+      <label className="rp-label" htmlFor=${p.id + '-day'}>See what is behind a day</label>
+      <select id=${p.id + '-day'} className="rp-select" value=${day} onChange=${function (e) { setDay(e.target.value); }}>${days.map(function (d) { return html`<option key=${d} value=${String(d)}>${dayText(d)}</option>`; })}</select>
+      ${res.spec.metrics.length > 1 ? html`<select aria-label="Metric" className="rp-select" value=${met} onChange=${function (e) { setMet(e.target.value); }}>${res.spec.metrics.map(function (m) { return html`<option key=${m} value=${m}>${RP().metricLabel(m)}</option>`; })}</select>` : null}
+      <${Btn} id=${p.id + '-daydrill'} onClick=${function (e) { openDrill(RP().drillSpecDay(res, +day, met), e.currentTarget); }}>Open the people and orders<//>
+    </div>`;
+  }
   function ChartFor(p) {
     var res = p.res, w = world(), pick = RP().chartFor(res), spec = res.spec;
     var LC = MC.charts && MC.charts.LineChart, BC = MC.charts && MC.charts.BarChart;
@@ -101,7 +116,7 @@
     var h = p.compact ? 190 : 260;
     if (pick.kind === 'line' || pick.kind === 'trend') {
       var rows = pick.kind === 'trend' ? RP().trend(w, res) : null;
-      return html`<div className="rp-charts">${spec.metrics.map(function (id, mi) {
+      return html`<div className="rp-chartwrap"><div className="rp-charts">${spec.metrics.map(function (id, mi) {
         var m = RP().metric(id), series, ariaLabel;
         if (rows) {
           var tr = rows[mi];
@@ -119,7 +134,7 @@
         ariaLabel = m.label + ' ' + (rows ? 'by day' : 'by ' + spec.dim) + ', ' + RP().rangeText(res.range);
         return LC ? html`<div key=${id} className="rp-chart"><p className="rp-chart-title">${m.label}</p>
           <${LC} series=${series} yFormat=${function (n) { return RP().format(id, n); }} xFormat=${xFmt} height=${h} ariaLabel=${ariaLabel} yZero=${m.unit !== 'rate'} /></div>` : null;
-      })}</div>`;
+      })}</div>${canDrill() && !p.compact && (rows || spec.dim === 'day') ? html`<${DayDrill} res=${res} id=${p.id} />` : null}</div>`;
     }
     // bars
     var vertical = pick.orient === 'v';
@@ -130,7 +145,7 @@
         return { key: r.key, label: r.label + (r.partial ? ' (so far)' : ''), value: r.cells[id].v, color: r.rest ? 'chart-6' : 'chart-1' };
       });
       return BC ? html`<div key=${id} className="rp-chart"><p className="rp-chart-title">${m.label}${res.range.prev ? html` <span className="rp-chart-sub">(the table shows the previous period)</span>` : null}</p>
-        <${BC} data=${data} orientation=${vertical ? 'v' : 'h'} format=${function (n) { return RP().format(id, n); }} valueLabel=${m.label} categoryLabel=${RP().DIMS.filter(function (d) { return d.id === spec.dim; })[0].label}
+        <${BC} data=${data} onSelect=${canDrill() ? function (key) { var row = src.filter(function (x) { return x.key === key; })[0]; openDrill(RP().drillSpec(res, row, id), null); } : null} orientation=${vertical ? 'v' : 'h'} format=${function (n) { return RP().format(id, n); }} valueLabel=${m.label} categoryLabel=${RP().DIMS.filter(function (d) { return d.id === spec.dim; })[0].label}
           height=${h} ariaLabel=${m.label + ' ' + RP().DIMS.filter(function (d) { return d.id === spec.dim; })[0].plain + ', ' + RP().rangeText(res.range)} emptyText="Too few messages behind these rates to chart them yet." /></div>` : null;
     })}</div>`;
   }
@@ -143,6 +158,7 @@
     var res = p.res, w = world();
     return html`<div className="rp-body">
       <p className="rp-summary">${RP().summary(w, res)}</p>
+      ${RP().lineage(w, res.spec).filter(function (l) { return l.quality === 'stale'; }).map(function (l) { return html`<p key=${l.id} className="rp-note rp-note-warn" role="status">${l.text}</p>`; })}
       ${res.empty ? null : html`<${ChartFor} res=${res} id=${p.id} compact=${p.compact} />`}
       ${res.empty || p.compact ? null : html`<${Details} id=${p.id + '-details'} summary="Table of the numbers">${chartTable(res, p.id + '-datatable')}<//>`}
       ${p.compact ? null : html`<${Lineage} res=${res} />`}
@@ -318,7 +334,7 @@
     }
     function exportCsv() { if (res.empty) return; if (download(fileSafe(title) + '.csv', RP().csv(w, res))) setNote({ text: 'Downloaded the table as a CSV file.' }); }
     function printPdf() { document.body.classList.add('rp-printing'); setTimeout(function () { try { window.print(); } catch (e) { /* ignore */ } document.body.classList.remove('rp-printing'); }, 50); }
-    var changed = openRep ? RP().changedDefs(openRep) : [];
+    var changed = openRep ? RP().changedDefs(w, openRep) : [];
     var isSaved = !!saved.filter(function (r) { return sameJson(RP().norm(r.spec), RP().norm(spec)) && (r.name || '') === name.trim(); }).length;
     return html`<div className="rp" id="rp-reports">
       <p className="rp-lead">Ask for a report in a sentence, or pick the numbers yourself. Every report is live: it reads today's data each time you open it.</p>
@@ -345,8 +361,9 @@
           <${Note} note=${note} onClose=${function () { setNote(null); }} />
           ${openId ? html`<${Details} id="rp-digest-details" summary="Email this report on a schedule"><${DigestPanel} key=${openId} kind="report" id=${openId} /><//>` : null}
           <${Details} id="rp-query" summary="How this report is worked out">
-            <ul className="rp-defs">${spec.metrics.map(function (id) { var m = RP().metric(id); return html`<li key=${id}><strong>${m.label}</strong>: ${m.plain} <span className="rp-small">(definition version ${m.version}, ${m.from})</span></li>`; })}</ul>
+            <ul className="rp-defs">${spec.metrics.map(function (id) { var m = RP().metric(id); return html`<li key=${id}><strong>${m.label}</strong>: ${m.plain} <span className="rp-small">(definition version ${m.version}, from the ${m.from})</span></li>`; })}</ul>
             <p className="rp-small">A rate is the total of the top number divided by the total of the bottom number over the whole period, never an average of daily rates. Rates with too few messages behind them are not shown. Weeks are 7-day blocks counted back from the last complete day.</p>
+            ${RP().lineage(w, spec).map(function (l) { return html`<div key=${l.id} className="rp-lineage"><p><strong>${l.name}</strong>: ${l.text}</p><ul className="rp-defs">${l.path.map(function (x, i) { return html`<li key=${i}>${x}</li>`; })}${l.sources.map(function (x) { return html`<li key=${x.id}>${x.text || x.label}</li>`; })}</ul></div>`; })}
             <pre className="rp-mail">${JSON.stringify(RP().compact(spec), null, 1)}</pre>
           <//>
         </div>
@@ -354,7 +371,7 @@
       <section className="rp-saved" aria-labelledby="rp-saved-title">
         <h2 id="rp-saved-title" className="rp-h2">Your reports</h2>
         ${saved.length ? html`<ul className="rp-list" id="rp-saved-list">${saved.map(function (r) {
-          var ch = RP().changedDefs(r), used = RP().usedBy(w, 'reports', r.id);
+          var ch = RP().changedDefs(w, r), used = RP().usedBy(w, 'reports', r.id);
           return html`<li key=${r.id} className="rp-item" data-report=${r.id}>
             <div className="rp-item-main"><strong>${RP().reportTitle(w, r)}</strong>
               <span className="rp-small">${r.name ? RP().title(w, r.spec) : ''}${used.length ? (r.name ? ' · ' : '') + 'Used on ' + used.map(function (u) { return u.name; }).join(', ') : ''}${ch.length ? ' · Definition changed' : ''}</span></div>

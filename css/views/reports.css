@@ -88,3 +88,7 @@
   body.rp-printing .rp-tile, body.rp-printing .an-card { break-inside: avoid; border-color: #999; }
 }
 .v-analytics .rp-note .an-link { margin-left: 12px; }
+.v-analytics .rp-daydrill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.v-analytics .rp-drill { text-align: left; }
+.v-analytics .rp-chartwrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.v-analytics .rp-lineage p { margin: 4px 0; font-size: 13px; }
