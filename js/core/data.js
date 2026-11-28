@@ -29,6 +29,14 @@
   D.STATES = [];
   D.REGIONS.forEach(function (r) { r.states.forEach(function (s) { D.STATES.push(s); }); });
   D.CHANNELS = ['email', 'sms', 'push', 'social', 'web'];
+  // Channels that are planned but not connected yet (docs/GAPS-PLAN.md Phase 4, lane C). They never enter the simulator or MC.CH:
+  // planning shows them as "connect to use" and Settings → Connections lists them as coming next. MC.links.channels reads this list.
+  D.CHANNELS_NEXT = [
+    { id: 'search', label: 'Search ads', kind: 'Ads', brings: 'Spend, clicks and conversions by keyword and campaign, so agents can move budget between search and your other channels.' },
+    { id: 'display', label: 'Display ads', kind: 'Ads', brings: 'Spend, reach and results by placement, so agents can judge display against email, SMS and social.' },
+    { id: 'inapp', label: 'In-app messages', kind: 'Messages', brings: 'Messages shown inside your app, with views and taps, for people who are in the app right now.' },
+    { id: 'directmail', label: 'Direct mail', kind: 'Print', brings: 'Postcards and catalogues to chosen audiences, with a code or link to see who responded.' }
+  ];
   // Each category's first product is its "top product".
   D.PRODUCTS = [
     { id: 'p-trail-boot', name: 'Ridgeline Trail Boot', cat: 'hike', price: 159, margin: 0.46 },

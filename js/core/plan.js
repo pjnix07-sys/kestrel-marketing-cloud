@@ -71,6 +71,7 @@
       }
     });
     row.campaignsLabel = cs.map(function (c) { return c.name; });
+    row.short = row.kind === 'goal' && cs.length ? cs[0].name : row.title;
     row.startDay = cs.length ? Math.min.apply(null, cs.map(function (c) { return T().dayOf(c.startTick); })) : now;
     row.endDay = Math.max(cs.length ? Math.max.apply(null, cs.map(lastDay)) : now, isNum(row.by) ? row.by : -1e9);
     var allDone = cs.length > 0 && cs.every(function (c) { return c.status === 'completed'; });
@@ -154,9 +155,9 @@
   // "X needs about $Y to hit its target; its campaigns have $Z; gap $W." with the range.
   P.needText = function (row) {
     var n = row.need;
-    if (!n.ok) return row.title + ': ' + n.why + (row.committed > 0 ? ' Its campaigns have ' + money(row.committed, true) + '.' : '');
-    if (n.far) return row.title + ' would need far more than its ' + money(row.committed, true) + ' to hit its target at this return (' + k(n.lo) + ' or more). The target looks out of reach with budget alone.';
-    var base = row.title + ' needs about ' + k(n.mid) + ' (' + k(n.lo) + ' to ' + k(n.hi) + ') to hit its target; its campaigns have ' + money(row.committed, true) + '; ';
+    if (!n.ok) return row.short + ': ' + n.why + (row.committed > 0 ? ' Its campaigns have ' + money(row.committed, true) + '.' : '');
+    if (n.far) return row.short + ' would need far more than its ' + money(row.committed, true) + ' to hit its target at this return (' + k(n.lo) + ' or more). The target looks out of reach with budget alone.';
+    var base = row.short + ' needs about ' + k(n.mid) + ' (' + k(n.lo) + ' to ' + k(n.hi) + ') to hit its target; its campaigns have ' + money(row.committed, true) + '; ';
     if (row.gap > Math.max(100, 0.03 * row.committed)) return base + 'gap ' + k(row.gap) + ' (' + k(Math.max(0, n.lo - row.committed)) + ' to ' + k(Math.max(0, n.hi - row.committed)) + ').';
     return base + 'no gap' + (row.gap < -100 ? ', about ' + k(-row.gap) + ' to spare.' : '.');
   };
@@ -217,7 +218,7 @@
       take = Math.floor(take / STEP) * STEP;
       if (take < 100) return;
       var rem = x.r.unspentPaid, loss = Math.max(0, x.r.fc.value - x.r.value) * (1 - Math.pow((rem - take) / rem, E));
-      moves.push({ from: x.r.id, label: x.r.title, amount: take, loss: { mid: loss, lo: loss * (1 - SPREAD), hi: loss * (1 + SPREAD), row: x.r } });
+      moves.push({ from: x.r.id, label: x.r.short, amount: take, loss: { mid: loss, lo: loss * (1 - SPREAD), hi: loss * (1 + SPREAD), row: x.r } });
       got += take;
     });
     if (got < MIN_MOVE) return null;
@@ -242,15 +243,15 @@
     });
     if (!ok) return null;
     var days = Math.max(1, Math.round((toC.endTick - w.meta.tick) / 24));
-    var head = 'Move ' + money(got, true) + ' to ' + to.title;
+    var head = 'Move ' + money(got, true) + ' to ' + to.short;
     var fromTxt = moves.map(function (m) { return money(m.amount, true) + ' from ' + (m.from === 'pool' ? 'the unassigned pool' : m.label); }).join(' and ');
     var nowTxt = fmtVal(to, to.fc.value);
     return {
       id: 'alloc-' + to.id + '-' + now + '-' + got, toId: to.id, to: to, total: got, moves: moves, gain: gain, actions: actions, campaignId: toC.id, days: days,
       headline: head,
-      why: to.title + ' is ' + to.verdict + ': ' + fmtVal(to, to.value) + ' of ' + fmtVal(to, to.target) + ' ' + to.unit + ' so far, heading for ' + nowTxt + ' (' + fmtVal(to, to.fc.lo) + ' to ' + fmtVal(to, to.fc.hi) + '). ' +
+      why: to.short + ' is ' + to.verdict + ': ' + fmtVal(to, to.value) + ' of ' + fmtVal(to, to.target) + ' ' + to.unit + ' so far, heading for ' + nowTxt + ' (' + fmtVal(to, to.fc.lo) + ' to ' + fmtVal(to, to.fc.hi) + '). ' +
         'So far its campaigns returned ' + fmtVal(to, to.value / to.spent * 1000) + ' per $1,000 spent. I would take ' + fromTxt + '.',
-      gainText: 'Expected ' + (to.isMoney ? '+' + money(gain.lo, true) + ' to +' + money(gain.hi, true) : '+' + num(gain.lo) + ' to +' + num(gain.hi)) + ' ' + to.unit + ' more from ' + to.title +
+      gainText: 'Expected ' + (to.isMoney ? '+' + money(gain.lo, true) + ' to +' + money(gain.hi, true) : '+' + num(gain.lo) + ' to +' + num(gain.hi)) + ' ' + to.unit + ' more from ' + to.short +
         (to.isMoney ? '' : ', on top of ' + fmtVal(to, to.fc.value)) + '.'
     };
   };

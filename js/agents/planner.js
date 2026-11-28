@@ -81,7 +81,8 @@
     var prod = typeof b.productFocus === 'string' && productById(world, b.productFocus) ? b.productFocus : null;
     var tones = (MC.copy && MC.copy.TONES) || ['practical', 'adventurous', 'warm', 'urgent'];
     var offers = (MC.copy && MC.copy.OFFERS) || ['none', 'freeship', 'pct15', 'pct25', 'gift'];
-    return {
+    var learned = typeof b.learnedFrom === 'string' && world.campaigns.byId[b.learnedFrom] ? b.learnedFrom : null;   // lane D: "use what we learned from ..."
+    var nb = {
       name: (typeof b.name === 'string' && b.name.trim()) ? b.name.trim().slice(0, 80) : 'New campaign',
       goal: { type: type, target: isNum(goal.target) && goal.target > 0 ? goal.target : null },
       productFocus: prod, segmentId: seg,
@@ -92,6 +93,8 @@
       notes: typeof b.notes === 'string' ? b.notes : '',
       eventDay: isNum(b.eventDay) ? b.eventDay : null
     };
+    if (learned) nb.learnedFrom = learned;   // only present when set, so briefs without it keep their digest
+    return nb;
   }
   function ticksOf(world, br) {
     var now = world.meta.tick;
@@ -388,10 +391,16 @@
     var br = normBrief(world, brief);
     var digest = U().digest(br);
     var tk = ticksOf(world, br);
+    var learnedNote = null;
+    if (br.learnedFrom && MC.launch && typeof MC.launch.review === 'function') {
+      var lrv = null; try { lrv = MC.launch.review(world, br.learnedFrom); } catch (e) { lrv = null; }
+      if (lrv) learnedNote = lrv;
+    }
     function rn(sec) { return isNum(regen[sec]) ? Math.max(0, Math.floor(regen[sec])) : 0; }
     trace.push({ step: 'observe', text: 'Read the brief: ' + (GOAL_LABEL[br.goal.type] || 'Revenue').toLowerCase() + ' goal, ' + money(br.budget) + ' over ' +
       (Math.round(tk.days * 10) / 10) + ' days on ' + listJoin(br.channels.map(chLower)) + '.' });
 
+    if (learnedNote) trace.push({ step: 'observe', text: 'Used what we learned from ' + learnedNote.name + ': ' + learnedNote.worked.slice(0, 3).map(function (x) { return x.text; }).join(' ') });
     var aud = buildAudience(world, br, params, rn('audience'));
     var chosen = aud.options[aud.chosen] || null;
     trace.push({ step: 'decide', text: 'Ranked ' + aud.options.length + ' audiences by expected value (people reachable \u00d7 chance to buy \u00d7 order value \u00d7 goal fit).',
@@ -416,12 +425,13 @@
 
     var sendHour = {};
     br.channels.forEach(function (ch) { if (SEND_HOUR[ch] !== undefined) sendHour[ch] = SEND_HOUR[ch]; });
+    var campaignBrief = briefText(br, chosen ? chosen.name : 'your audience') + (learnedNote ? ' Built on what we learned from ' + learnedNote.name + '.' : '');
     var campaign = {
       name: br.name, goal: { type: br.goal.type, target: target }, startTick: tk.start, endTick: tk.end,
       segmentId: chosen && chosen.segmentId ? chosen.segmentId : (chosen ? '$1' : null),
       suppress: [], include: [], channels: br.channels.slice(), productFocus: br.productFocus, tone: br.tone, offer: br.offer,
       budget: { total: br.budget, byChannel: bud.byChannel }, alloc: ct.alloc, sendHour: sendHour,
-      journey: { steps: jr.steps }, brief: briefText(br, chosen ? chosen.name : 'your audience'), eventDay: br.eventDay
+      journey: { steps: jr.steps }, brief: campaignBrief, eventDay: br.eventDay
     };
     var payload = opts.draftId ? { id: opts.draftId, campaign: campaign, variants: ct.variants } : { campaign: campaign, variants: ct.variants };
     if (chosen && !chosen.segmentId) payload.segment = { name: chosen.segment.name, rule: U().clone(chosen.segment.rule) };

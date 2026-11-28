@@ -76,7 +76,7 @@
 
   /* ======================= ui store ======================= */
   var LS_KEY = 'mc.ui.v1';
-  var ROUTES = MC.ROUTES || ['home', 'campaigns', 'content', 'audiences', 'analytics', 'agents'];
+  var ROUTES = MC.ROUTES || ['home', 'plan', 'campaigns', 'content', 'audiences', 'analytics', 'agents'];
   if (ROUTES.indexOf('settings') < 0) ROUTES.push('settings');   // the Settings page (#settings, #settings/<section>)
   var THEMES = ['system', 'light', 'dark'];
   var NOTIFY_LEVELS = ['all', 'changes', 'silent'];

@@ -211,6 +211,49 @@
     return out;
   }
 
+  /* ---------------- staged rollout and post-campaign review (Phase 4, lane D) ---------------- */
+  function rolloutDecisions(world) {
+    var out = { proposals: [], rows: [] };
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid], ro = c && c.rollout;
+      if (!c || c.status !== 'live' || !ro || ro.state !== 'held') return;
+      var res = ro.result || {}, hasF = ro.forecast && isNum(ro.forecast.mid);
+      var rest = hasF ? Math.max(0, ro.forecast.mid * (1 - ro.pct / 100)) : 0, restLo = hasF ? Math.max(0, ro.forecast.lo * (1 - ro.pct / 100)) : 0, restHi = hasF ? Math.max(0, ro.forecast.hi * (1 - ro.pct / 100)) : 0;
+      out.rows.push({ campaign: c.name, stage: ro.pct + '% held', result: res.text || '' });
+      out.proposals.push({
+        kind: 'release-rollout', risk: 'medium', mustQueue: true, horizon: 0,
+        target: { kind: 'campaign', id: c.id },
+        title: 'Release the rest of ' + c.name + ' to everyone?',
+        rationale: 'Stage one went to ' + ro.pct + '% of the audience and ' + (res.text || 'fell short of the forecast') + ' The rest has not been sent. ' +
+          'Releasing it sends to everyone else now; holding keeps it where it is while you look at the copy, offer or audience.',
+        evidence: [
+          { label: 'Stage one', value: ro.pct + '% for ' + ro.hours + ' hours' },
+          { label: 'Result', value: isNum(res.revenue) ? money(res.revenue) + ' of ' + (isNum(res.expected) ? money(res.expected) + ' expected' : 'no forecast') : 'too few sends' }
+        ],
+        impact: hasF ? { metric: 'revenue', unit: '$', delta: Math.round(rest), lo: Math.round(restLo), hi: Math.round(restHi), horizonDays: Math.max(1, Math.round((c.endTick - c.startTick) / 24)), confidence: 0.4 } : null,
+        actions: [{ type: 'campaign/setRollout', payload: { id: c.id, state: 'released' } }],
+        diff: [{ label: 'Audience sent to', before: ro.pct + '%', after: '100%' }]
+      });
+    });
+    return out;
+  }
+  function reviewInsights(world, t) {
+    var out = { insights: [], rows: [] };
+    if (!MC.launch || typeof MC.launch.review !== 'function') return out;
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid];
+      if (!c || c.status !== 'completed' || c.program || t - c.endTick > 168 || c.endTick > t) return;
+      var key = 'review|' + cid;
+      if ((world.insights || []).some(function (x) { return x.key === key; })) return;
+      var rv = null; try { rv = MC.launch.review(world, cid); } catch (e) { rv = null; }
+      if (!rv) return;
+      var body = rv.worked.map(function (x) { return x.text; }).join(' ') + (rv.next.length ? ' Next: ' + rv.next.join(' ') : '');
+      out.rows.push({ campaign: c.name, review: rv.headline });
+      out.insights.push({ kind: 'review', severity: 'info', key: key, title: 'Review: ' + rv.headline, body: body, entity: { kind: 'campaign', id: cid } });
+    });
+    return out;
+  }
+
   /* ---------------- decide ---------------- */
   function decide(obs, ctx) {
     var p = ctx.params, t = ctx.tick, world = ctx.world, today = obs.day, yday = today - 1;
@@ -312,6 +355,14 @@
     var ci = contentInsights(world, t);
     ci.insights.forEach(function (x) { insights.push(x); });
     if (ci.rows.length) trace.push({ step: 'decide', text: ci.insights.length ? 'Compared headline angles on every channel from the content ledger.' : 'Compared headline angles on every channel; nothing new to report.', rows: ci.rows });
+    // 5. Staged rollouts whose first stage fell short of the forecast: hold, and ask whether to release the rest.
+    var ro = rolloutDecisions(world);
+    ro.proposals.forEach(function (x) { proposals.push(x); });
+    if (ro.rows.length) trace.push({ step: 'decide', text: 'Checked staged rollouts against their forecast.', rows: ro.rows });
+    // 6. Post-campaign review: a short write-up of what worked once a campaign has finished (lane D).
+    var rvw = reviewInsights(world, t);
+    rvw.insights.forEach(function (x) { insights.push(x); });
+    if (rvw.rows.length) trace.push({ step: 'decide', text: 'Wrote a review of each campaign that just finished.', rows: rvw.rows });
     if (!insights.length && !proposals.length) trace.push({ step: 'decide', text: 'Nothing unusual and every goal looks reachable.' });
     return { proposals: proposals, insights: insights, trace: trace };
   }
@@ -343,13 +394,13 @@
       goalRiskThreshold: { label: 'Goal risk below', type: 'pct', 'default': 0.5, min: 0.2, max: 0.8, step: 0.05, help: 'Warn when the chance of hitting a goal drops below this.' },
       maxExtendDays: { label: 'Longest extension', type: 'int', 'default': 7, min: 1, max: 14, step: 1, help: 'The most days an extension may add.' }
     },
-    emits: ['campaign/setEnd'],
+    emits: ['campaign/setEnd', 'campaign/setRollout'],
     guardrails: ['protectDrafts', 'targetFresh', 'budgetCap'],
     notifyDefault: 'changes',
     materiality: { metric: 'revenue', min: 0 },
     horizon: 0,
     observe: observe,
     decide: decide,
-    risk: function (draft) { return draft.kind === 'extend-campaign' ? 'medium' : 'low'; }
+    risk: function (draft) { return draft.kind === 'extend-campaign' || draft.kind === 'release-rollout' ? 'medium' : 'low'; }
   });
 })();

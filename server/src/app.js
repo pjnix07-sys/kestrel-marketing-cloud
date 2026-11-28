@@ -156,6 +156,9 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
   app.post('/hooks/email/:provider/:ws', hook);
   app.post('/hooks/:provider/:ws', hook);
 
+  // ---- public landing pages (Phase 4 lane C): no token; GET /p/:ws/:slug renders a published page with a strict CSP
+  require('./pages').mount(app, { pool });
+
   // ---- authenticated scope
   await app.register(async (api) => {
     api.addHook('preHandler', async (req) => {
@@ -471,6 +474,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       return out;
     });
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr });
+    require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
     api.get('/api/audit', async (req) => {
       const limit = Math.min(parseInt(req.query.limit) || 50, 200); const p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
       if (req.query.cursor) { p.push(req.query.cursor); w += ` AND id < $${p.length}`; }

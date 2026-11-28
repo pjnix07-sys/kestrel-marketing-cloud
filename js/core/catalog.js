@@ -3024,4 +3024,148 @@
     inverse: function () { return [{ type: 'segment/remove', payload: { id: '$created:0' } }]; },
     describe: function (world, p) { return 'You saved the list “' + (p && p.name) + '”'; }
   });
+
+  /* ================= Phase 4 lane A: plan (quarter budget, goal envelopes, holds and blackouts, moving dates) =================
+     world.plan = { ver, quarterBudget, envelopes: {goalOrCampaignId: dollars}, holds: [{id, kind, label, fromDay, toDay, channels}] }.
+     It is created the first time one of these actions runs; MC.plan (js/core/plan.js) reads it with defaults when it is absent.
+     plan/setQuarter {budget|null}      what the workspace plans to spend this quarter (null clears it)
+     plan/setEnvelope {id, amount|null} the money one goal may use (id is a goal or a campaign with its own target; null follows its campaigns)
+     plan/addHold {kind, label, fromDay, toDay, channels?}  kind: hold (agents ask first), blackout (nothing sends), key (a date to plan around)
+     plan/removeHold {id}
+     campaign/setDates {id, startTick, endTick}  moves a campaign that has not started (drag on the Plan calendar). */
+  var HOLD_KINDS = ['hold', 'blackout', 'key'];
+  C.HOLD_KINDS = HOLD_KINDS;
+  function planOf(world) { return world.plan || { ver: 0, quarterBudget: null, envelopes: {}, holds: [] }; }
+  function putPlan(world, patch, ctx) {
+    var P = planOf(world);
+    world.plan = assign({}, P, patch, { ver: (P.ver || 0) + 1, updatedBy: ctx.origin, updatedTick: ctx.tick });
+  }
+  function planMoney(x) { return MC.fmt.money(x); }
+  function envelopeTarget(world, id) { return (world.missions && world.missions.byId && world.missions.byId[id]) || camp(world, id) || null; }
+  function envelopeName(world, id) {
+    var m = world.missions && world.missions.byId && world.missions.byId[id];
+    return m ? (m.title || id) : cname(world, id);
+  }
+
+  C.define('plan/setQuarter', {
+    by: ['user'],
+    label: 'Set the quarter budget',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change the quarter budget'); if (re) return re;
+      if (!isObj(p)) return 'Missing budget.';
+      if (p.budget === null) return null;
+      return isNum(p.budget) && p.budget >= 0 && p.budget <= 100000000 ? null : 'The quarter budget must be zero or more.';
+    },
+    reduce: function (world, p, ctx) { putPlan(world, { quarterBudget: p.budget === null ? null : Math.round(p.budget) }, ctx); },
+    inverse: function (world) { var q = planOf(world).quarterBudget; return [{ type: 'plan/setQuarter', payload: { budget: q === undefined ? null : q } }]; },
+    describe: function (world, p) { return p.budget === null ? 'You cleared the quarter budget' : 'You set the quarter budget to ' + planMoney(p.budget); }
+  });
+
+  C.define('plan/setEnvelope', {
+    by: ['user'],
+    label: 'Set a goal budget',
+    entity: function (p) { return feedEntity(p && envKind(p), p && p.id); },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'change goal budgets'); if (re) return re;
+      if (!isObj(p) || typeof p.id !== 'string' || !envelopeTarget(world, p.id)) return 'That goal no longer exists.';
+      if (p.amount === null) return null;
+      if (!(isNum(p.amount) && p.amount >= 0 && p.amount <= 10000000)) return 'A goal budget must be zero or more.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var E = assign({}, planOf(world).envelopes);
+      if (p.amount === null) delete E[p.id]; else E[p.id] = Math.round(p.amount);
+      var TC = assign({}, planOf(world).touched); TC[p.id] = ctx.tick;
+      putPlan(world, { envelopes: E, touched: TC }, ctx);
+    },
+    inverse: function (world, p) {
+      var cur = planOf(world).envelopes[p.id];
+      return [{ type: 'plan/setEnvelope', payload: { id: p.id, amount: cur === undefined ? null : cur } }];
+    },
+    describe: function (world, p) {
+      return p.amount === null ? 'You set “' + envelopeName(world, p.id) + '” back to the budget of its campaigns'
+        : 'You set the budget for “' + envelopeName(world, p.id) + '” to ' + planMoney(p.amount);
+    }
+  });
+  function envKind(p) { return p.id && String(p.id).indexOf('m-') === 0 ? 'mission' : 'campaign'; }
+
+  C.define('plan/addHold', {
+    by: ['user'],
+    label: 'Add a hold, blackout or key date',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'add holds to the plan'); if (re) return re;
+      if (!isObj(p)) return 'Missing details.';
+      if (HOLD_KINDS.indexOf(p.kind) < 0) return 'Choose a hold, a blackout or a key date.';
+      if (typeof p.label !== 'string' || !p.label.trim()) return 'Give it a name.';
+      if (p.label.length > 60) return 'Names are limited to 60 characters.';
+      if (!isInt(p.fromDay) || !isInt(p.toDay)) return 'Pick the dates.';
+      if (p.toDay < p.fromDay) return 'The last day must not come before the first.';
+      if (p.toDay - p.fromDay > 120) return 'Keep it under 120 days.';
+      if (p.channels !== undefined && p.channels !== null) {
+        if (!Array.isArray(p.channels) || p.channels.some(function (ch) { return CH().ALL.indexOf(ch) < 0; })) return 'Unknown channel.';
+      }
+      if ((planOf(world).holds || []).length >= 80) return 'That is a lot of holds. Remove some first.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'h-' + nextSeq(world), P = planOf(world);
+      var chs = Array.isArray(p.channels) && p.channels.length ? p.channels.slice().sort() : null;
+      var hold = { id: id, kind: p.kind, label: p.label.trim(), fromDay: p.fromDay, toDay: p.toDay, channels: chs, by: ctx.by || null, tick: ctx.tick };
+      putPlan(world, { holds: (P.holds || []).concat([hold]).sort(function (a, b) { return a.fromDay - b.fromDay || (a.id < b.id ? -1 : 1); }) }, ctx);
+      ctx.created.push(id);
+    },
+    inverse: function () { return [{ type: 'plan/removeHold', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) {
+      var T = MC.time, word = { hold: 'a hold', blackout: 'a blackout', key: 'a key date' }[p.kind] || 'a hold';
+      return 'You added ' + word + ' “' + (p.label || '') + '” (' + T.dayLabel(p.fromDay, { style: 'short' }) + (p.toDay !== p.fromDay ? ' to ' + T.dayLabel(p.toDay, { style: 'short' }) : '') + ')';
+    }
+  });
+
+  C.define('plan/removeHold', {
+    by: ['user'],
+    label: 'Remove a hold',
+    entity: function () { return undefined; },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'change the plan'); if (re) return re;
+      return (planOf(world).holds || []).some(function (h) { return h.id === (p && p.id); }) ? null : 'That hold is already gone.';
+    },
+    reduce: function (world, p, ctx) { putPlan(world, { holds: planOf(world).holds.filter(function (h) { return h.id !== p.id; }) }, ctx); },
+    inverse: function (world, p) {
+      var h = (planOf(world).holds || []).filter(function (x) { return x.id === p.id; })[0];
+      return h ? [{ type: 'plan/addHold', payload: { kind: h.kind, label: h.label, fromDay: h.fromDay, toDay: h.toDay, channels: h.channels } }] : [];
+    },
+    describe: function (world, p) {
+      var h = (planOf(world).holds || []).filter(function (x) { return x.id === p.id; })[0];
+      return 'You removed “' + (h ? h.label : 'a hold') + '” from the plan';
+    }
+  });
+
+  C.define('campaign/setDates', {
+    by: ['user'],
+    label: 'Move campaign dates',
+    entity: function (p) { return feedEntity('campaign', p.id); },
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'schedule', 'move campaigns'); if (re) return re;
+      var e = campErr(world, p && p.id, ctx); if (e) return e;
+      var c = camp(world, p.id);
+      if (c.program) return 'Always-on programs have no dates to move.';
+      if (c.status !== 'draft' && c.status !== 'scheduled') return 'Only a campaign that has not started can move. Change the end date instead.';
+      if (!isInt(p.startTick) || !isInt(p.endTick)) return 'Pick valid dates.';
+      if (p.endTick <= p.startTick) return 'The end date must come after the start date.';
+      if (p.startTick <= ctx.tick) return 'A campaign can’t start in the past.';
+      return null;
+    },
+    reduce: function (world, p, ctx) { putCampaign(world, stamp(camp(world, p.id), ctx, { startTick: p.startTick, endTick: p.endTick })); },
+    inverse: function (world, p) {
+      var c = camp(world, p.id);
+      return c ? [{ type: 'campaign/setDates', payload: { id: p.id, startTick: c.startTick, endTick: c.endTick } }] : [];
+    },
+    describe: function (world, p) {
+      var T = MC.time;
+      return 'You moved “' + cname(world, p.id) + '” to ' + T.dayLabel(T.dayOf(p.startTick), { style: 'short' }) + ' to ' + T.dayLabel(T.dayOf(p.endTick - 1), { style: 'short' });
+    }
+  });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['campaign/setDates'] = ['setting', 'restores the previous dates'];
 })();

@@ -1045,10 +1045,15 @@
     }
 
     var order = E.order, step = E.step, due = E.due, ctl = E.ctl, maxTr = CONST.maxTransitions;
+    // Staged rollout (Phase 4, lane D): while stage one runs, or is held, only a stable share of the audience (by id hash) leaves the
+    // entry step; everyone else waits there, still due, and goes the moment the rest is released. Treatment and holdout are cut alike.
+    var RO = c.rollout && (c.rollout.state === 'stage' || c.rollout.state === 'held') ? c.rollout : null;
+    var roEntry = RO ? entryIndex(c) : -1, roKey = RO ? '|' + c.id + '|ro' : '', roFnv = U().fnv1a;
     for (var oi = 0; oi < order.length; oi++) {
       if (sentHere >= CONST.capCampaign || G.left <= 0) break;
       var i = order[oi];
       if (step[i] < 0 || due[i] > t) continue;
+      if (RO && step[i] === roEntry && (roFnv(P.id[i] + roKey) % 100) >= RO.pct) continue;
       var k = ctl[i] ? 1 : 0, tr = 0, lastK = step[i];   // lastK: the last step where time passes (wait or send); exits are credited to it
       for (;;) {
         if (tr >= maxTr) { due[i] = t + 1; break; }
@@ -1229,7 +1234,12 @@
           feed(world, { tick: t, kind: 'campaign', entity: { kind: 'campaign', id: cid }, tone: 'good',
             text: c.name + ' went live with ' + MC.fmt.num(E ? E.entered : 0) + ' people in its journey' });
         }
-      } else if ((c.status === 'live' || c.status === 'paused') && c.endTick <= t) {
+      } else if (c.status === 'live' && c.rollout && c.rollout.state === 'stage' && MC.launch && MC.launch.rolloutVerdict) {
+        // Staged rollout (lane D): when stage one is over, release the rest if it held up to the forecast, otherwise hold and ask.
+        var rv = MC.launch.rolloutVerdict(world, c, t);
+        if (rv) MC.catalog.apply(world, { type: 'campaign/setRollout', payload: { id: cid, state: rv.state, result: rv.result } }, { origin: 'sim', tick: t });
+      }
+      if ((c.status === 'live' || c.status === 'paused') && c.endTick <= t) {
         var r2 = MC.catalog.apply(world, { type: 'campaign/setStatus', payload: { id: cid, status: 'completed' } }, { origin: 'sim', tick: t });
         if (r2.ok) {
           var tgt = c.goal && c.goal.target > 0 ? c.goal.target : 0;
