@@ -610,7 +610,7 @@
       ${/* Phase 5 lane K: comments on the message, and the timeline of changes with restore (js/views/review.js, history.js) */ null}
       ${MC.views.ReviewThread ? h`<section className="ct-review" aria-label="Review comments"><h3 className="ct-h">Review</h3>
         <${MC.views.ReviewThread} messageId=${m.id} /></section>` : null}
-      ${MC.views.History ? h`<section className="ct-history" aria-label="Changes and restore"><${MC.views.History} kind="message" id=${m.id} label="Changes and restore" /></section>` : null}
+      ${MC.views.History ? h`<section className="ct-changes" aria-label="Changes and restore"><${MC.views.History} kind="message" id=${m.id} label="Changes and restore" /></section>` : null}
     </div>`;
   }
 
