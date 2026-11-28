@@ -1,0 +1,1 @@
+[{"id":5,"domain":"fernway.test","valid":false,"dns":{"mail_cname":{"host":"em1.fernway.test","type":"cname","data":"u.sendgrid.net","valid":true},"dkim1":{"host":"s1._domainkey.fernway.test","type":"cname","data":"s1.dkim.sendgrid.net","valid":false}}}]
