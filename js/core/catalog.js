@@ -2708,6 +2708,223 @@
     }
   });
 
+  /* ================= links, landing pages and link rules (Phase 4, lane C) =================
+     Landing pages live in world.content.pages (js/core/landing.js); the link rules (UTM naming, store address) in world.content.linkConvention
+     (js/core/links.js). Pages are plain text and https links only, because the backend renders a published page for the public from the
+     snapshot in landing/publish (server/src/pages.js, GET /p/:ws/:slug). Publishing and unpublishing carry the page address (slug) so the
+     backend can find the latest state of an address in the action log.
+     landing/create {page:{title, slug?, messageId?, campaignId?, blocks}} | landing/update {id, patch:{title?, slug?, messageId?, campaignId?}} | landing/setBlocks {id, blocks}
+     landing/publish {id, slug, snapshot:{title, blocks}} | landing/unpublish {id, slug} | landing/remove {id} | links/setConvention {patch:{campaign?, content?, domain?}} */
+  function LD() { return MC.landing; }
+  function LK() { return MC.links; }
+  function pg(world, id) { return LD().page(world, id); }
+  function pgName(world, id) { var x = pg(world, id); return x ? x.title : id; }
+  function putPages(world, slice) { world.content = assign({}, cslice(world), { pages: slice }); }
+  function putPage(world, page) {
+    var s = LD().slice(world), byId = assign({}, s.byId);
+    byId[page.id] = page;
+    putPages(world, { byId: byId, order: s.order.indexOf(page.id) < 0 ? s.order.concat([page.id]) : s.order });
+  }
+  function pageTexts(blocks) {
+    var out = [];
+    (blocks || []).forEach(function (b) {
+      ['headline', 'sub', 'title', 'text', 'code', 'ends'].forEach(function (k) { if (typeof b[k] === 'string') out.push(b[k]); });
+      if (b.cta && b.cta.label) out.push(b.cta.label);
+      (b.items || []).forEach(function (it) { ['name', 'q', 'a'].forEach(function (k) { if (typeof it[k] === 'string') out.push(it[k]); }); });
+    });
+    return out;
+  }
+  // The brand's banned words apply to public pages as they do to messages.
+  function bannedWord(world, blocks) {
+    var banned = (world.guardrails && world.guardrails.brand && world.guardrails.brand.banned) || [], text = pageTexts(blocks).join(' \n ').toLowerCase();
+    for (var i = 0; i < banned.length; i++) if (banned[i] && text.indexOf(String(banned[i]).toLowerCase()) >= 0) return banned[i];
+    return null;
+  }
+  function pageMsgErr(world, id) {
+    if (id === null || id === undefined) return null;
+    return typeof id === 'string' && KC().message(world, id) ? null : 'Pick a message that exists.';
+  }
+  function pageCampErr(world, id) {
+    if (id === null || id === undefined) return null;
+    return typeof id === 'string' && camp(world, id) ? null : 'Pick a campaign that exists.';
+  }
+  function pubPayload(page) { return { id: page.id, slug: page.slug, snapshot: { title: page.published.title, blocks: U().clone(page.published.blocks) } }; }
+
+  C.define('landing/create', {
+    by: ['user', 'agent:*'],
+    label: 'Add landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      if (!isObj(p) || !isObj(p.page)) return 'Missing page.';
+      if (p.restoreId !== undefined) {
+        if (typeof p.restoreId !== 'string' || pg(world, p.restoreId)) return 'That page already exists.';
+        var r = p.page, lim = LD().slugError(world, r.slug, null);
+        return lim || LD().blocksError(r.blocks);
+      }
+      e = LD().titleError(p.page.title); if (e) return e;
+      e = LD().blocksError(p.page.blocks); if (e) return e;
+      if (p.page.slug !== undefined && p.page.slug !== null && p.page.slug !== '') { e = LD().slugError(world, p.page.slug, null); if (e) return e; }
+      return pageMsgErr(world, p.page.messageId === undefined ? null : p.page.messageId) || pageCampErr(world, p.page.campaignId === undefined ? null : p.page.campaignId);
+    },
+    reduce: function (world, p, ctx) {
+      var src = p.page, restore = typeof p.restoreId === 'string', id = restore ? p.restoreId : 'lp-' + nextSeq(world);
+      ctx.created.push(id);
+      if (restore) { putPage(world, assign({}, U().clone(src), { id: id })); return; }
+      var title = src.title.replace(/\s+/g, ' ').trim(), blocks = LD().normalize(src.blocks).blocks;
+      putPage(world, { id: id, slug: src.slug ? src.slug : LD().uniqueSlug(world, title), title: title, messageId: src.messageId || null, campaignId: src.campaignId || null, blocks: blocks,
+        ver: 1, published: null, author: actorOf(ctx), createdTick: ctx.tick, updatedBy: ctx.origin, updatedTick: ctx.tick });
+    },
+    inverse: function () { return [{ type: 'landing/remove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You added the landing page “' + ((p.page && p.page.title) || '') + '”'; }
+  });
+
+  C.define('landing/update', {
+    by: ['user'],
+    label: 'Edit landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      var pt = p.patch;
+      if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
+      var ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['title', 'slug', 'messageId', 'campaignId'].indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if (pt.title !== undefined && (e = LD().titleError(pt.title))) return e;
+      if (pt.slug !== undefined) {
+        if (x.published && pt.slug !== x.slug) return 'Unpublish the page first to change its address.';
+        if ((e = LD().slugError(world, pt.slug, x.id))) return e;
+      }
+      if (pt.messageId !== undefined && (e = pageMsgErr(world, pt.messageId))) return e;
+      if (pt.campaignId !== undefined && (e = pageCampErr(world, pt.campaignId))) return e;
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = pg(world, p.id), pt = p.patch, patch = {};
+      if (pt.title !== undefined) patch.title = pt.title.replace(/\s+/g, ' ').trim();
+      if (pt.slug !== undefined) patch.slug = pt.slug;
+      if (pt.messageId !== undefined) patch.messageId = pt.messageId;
+      if (pt.campaignId !== undefined) patch.campaignId = pt.campaignId;
+      putPage(world, stamp(x, ctx, patch));
+    },
+    inverse: function (world, p) {
+      var x = pg(world, p.id), pt = p.patch;
+      if (!x || !isObj(pt)) return [];
+      var prior = {};
+      ['title', 'slug', 'messageId', 'campaignId'].forEach(function (k) { if (pt[k] !== undefined) prior[k] = x[k] === undefined ? null : x[k]; });
+      return [{ type: 'landing/update', payload: { id: p.id, patch: prior } }];
+    },
+    describe: function (world, p) { return 'You edited the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/setBlocks', {
+    by: ['user', 'agent:*'],
+    label: 'Change landing page blocks',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      e = LD().blocksError(p.blocks); if (e) return e;
+      if (JSON.stringify(LD().normalize(p.blocks).blocks) === JSON.stringify(x.blocks)) return 'Nothing changed.';
+      return null;
+    },
+    reduce: function (world, p, ctx) { putPage(world, stamp(pg(world, p.id), ctx, { blocks: LD().normalize(p.blocks).blocks })); },
+    inverse: function (world, p) { var x = pg(world, p.id); return x ? [{ type: 'landing/setBlocks', payload: { id: p.id, blocks: U().clone(x.blocks) } }] : []; },
+    describe: function (world, p) { return 'You changed the content of the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/publish', {
+    by: ['user'],
+    label: 'Publish landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'publish pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      if (p.slug !== x.slug) return 'The address changed. Try again.';
+      if (!isObj(p.snapshot)) return 'Missing page content.';
+      e = LD().publishError(p.snapshot.title, p.snapshot.blocks); if (e) return e;
+      var bad = bannedWord(world, p.snapshot.blocks);
+      if (bad) return 'This page uses “' + bad + '”, which the brand rules don’t allow. Reword it and publish again.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = pg(world, p.id), nb = LD().normalize(p.snapshot.blocks).blocks;
+      putPage(world, stamp(x, ctx, { published: { title: p.snapshot.title.replace(/\s+/g, ' ').trim(), blocks: nb, tick: ctx.tick, ver: (x.ver || 0) + 1 } }));
+    },
+    inverse: function (world, p) {
+      var x = pg(world, p.id);
+      if (!x) return [];
+      return x.published ? [{ type: 'landing/publish', payload: pubPayload(x) }] : [{ type: 'landing/unpublish', payload: { id: p.id, slug: x.slug } }];
+    },
+    describe: function (world, p) { return 'You published the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('landing/unpublish', {
+    by: ['user'],
+    label: 'Take landing page down',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'approve', 'take pages down'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      if (!x.published) return 'That page isn’t published.';
+      return p.slug === x.slug ? null : 'The address changed. Try again.';
+    },
+    reduce: function (world, p, ctx) { var x = pg(world, p.id), n = stamp(x, ctx, {}); n.published = null; putPage(world, n); },
+    inverse: function (world, p) { var x = pg(world, p.id); return x && x.published ? [{ type: 'landing/publish', payload: pubPayload(x) }] : []; },
+    describe: function (world, p) { return 'You took the landing page “' + pgName(world, p.id) + '” down'; }
+  });
+
+  C.define('landing/remove', {
+    by: ['user'],
+    label: 'Delete landing page',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'delete landing pages'); if (e) return e;
+      var x = isObj(p) && pg(world, p.id);
+      if (!x) return 'That page no longer exists.';
+      return x.published ? 'Take the page down before deleting it.' : null;
+    },
+    reduce: function (world, p) {
+      var s = LD().slice(world), byId = assign({}, s.byId); delete byId[p.id];
+      putPages(world, { byId: byId, order: s.order.filter(function (i) { return i !== p.id; }) });
+    },
+    inverse: function (world, p) { var x = pg(world, p.id); return x ? [{ type: 'landing/create', payload: { page: U().clone(x), restoreId: p.id } }] : []; },
+    describe: function (world, p) { return 'You deleted the landing page “' + pgName(world, p.id) + '”'; }
+  });
+
+  C.define('links/setConvention', {
+    by: ['user'],
+    label: 'Change link rules',
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'check', 'change link rules'); if (e) return e;
+      var pt = isObj(p) && p.patch;
+      if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
+      var ks = sortedKeys(pt);
+      for (var i = 0; i < ks.length; i++) if (['campaign', 'content', 'domain'].indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
+      if (pt.campaign !== undefined && LK().CAMPAIGN_NAMING.indexOf(pt.campaign) < 0) return 'Name campaigns in links by name or by id.';
+      if (pt.content !== undefined && LK().CONTENT_NAMING.indexOf(pt.content) < 0) return 'Name the content tag by version, by message, or leave it out.';
+      if (pt.domain !== undefined) { var d = LK().cleanDomain(pt.domain); if ((e = LK().domainError(d))) return e; }
+      return null;
+    },
+    reduce: function (world, p) {
+      var cur = assign({}, (world.content && world.content.linkConvention) || {}), pt = p.patch;
+      if (pt.campaign !== undefined) cur.campaign = pt.campaign;
+      if (pt.content !== undefined) cur.content = pt.content;
+      if (pt.domain !== undefined) cur.domain = LK().cleanDomain(pt.domain) || null;
+      world.content = assign({}, cslice(world), { linkConvention: cur });
+    },
+    inverse: function (world, p) {
+      var cv = LK().convention(world), prior = {};
+      sortedKeys(p.patch).forEach(function (k) { prior[k] = cv[k] === undefined ? null : cv[k]; });
+      return [{ type: 'links/setConvention', payload: { patch: prior } }];
+    },
+    describe: function (world, p) {
+      var pt = p.patch || {}, bits = [];
+      if (pt.campaign !== undefined) bits.push('how campaigns are named');
+      if (pt.content !== undefined) bits.push('the content tag');
+      if (pt.domain !== undefined) bits.push('the store address');
+      return 'You changed ' + (bits.join(' and ') || 'the link rules');
+    }
+  });
+
   /* ================= always-on programs (Phase 3, lane P) =================
      A program is a campaign with `program` (js/core/programs.js). It is created with campaign/create (campaign.program) and edited here, in one
      undoable action: what starts it, who may enter, re-entry, priority, the exit rule, the daily cap, the holdout, and "start now" for a draft.
