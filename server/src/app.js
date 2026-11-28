@@ -66,6 +66,11 @@ function validateSettings(cur, b, err) {
       categories: Array.isArray(br.categories) ? br.categories.filter(c => typeof c === 'string').map(c => c.slice(0, 60)).slice(0, 20) : [] };
   }
   Object.assign(out, real.validateSend(b, err));
+  if (b.siteHost !== undefined) {
+    const h = b.siteHost && typeof b.siteHost === 'object' ? b.siteHost.host : b.siteHost;
+    if (h !== null && (typeof h !== 'string' || !/^[a-z0-9.-]{3,253}$/i.test(h) || h.indexOf('.') < 0)) throw bad('siteHost must be a domain like shop.example.com');
+    out.siteHost = h ? { host: h.toLowerCase() } : null;
+  }
   ['legalFooter', 'postalAddress'].forEach(k => {
     if (b[k] === undefined) return;
     if (typeof b[k] !== 'string' || b[k].length > 1000) throw bad(k + ' must be text of at most 1000 characters');

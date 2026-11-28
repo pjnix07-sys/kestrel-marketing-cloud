@@ -37,7 +37,17 @@
   L.domain = function (w) {
     var d = L.convention(w).domain;
     if (d) return d;
-    return isReal(w) ? null : SAMPLE_DOMAIN;
+    return isReal(w) ? L.siteHost(w) : SAMPLE_DOMAIN;
+  };
+  // Phase 4b H: the website host the person gave in the setup interview (kept in the browser for the workspace).
+  // A real workspace with no saved link rules falls back to it so the link check passes without extra setup.
+  L.siteHost = function (w) {
+    try {
+      var id = w && w.meta && w.meta.real && w.meta.real.workspaceId, api = MC.api;
+      var h = id && api && api.local ? api.local(id, 'siteHost') : null;
+      h = h && typeof h.host === 'string' ? L.cleanDomain(h.host) : null;
+      return h && !L.domainError(h) ? h : null;
+    } catch (e) { return null; }
   };
   L.domainError = function (d) {
     if (d === null || d === '') return null;

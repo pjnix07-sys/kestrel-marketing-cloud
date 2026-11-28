@@ -300,6 +300,7 @@
         <h2 className="of-h2" id="of-old-title">Used by older campaigns <span className="of-count num">${legacy.length}</span></h2>
         <ul className="of-rows">${legacy.map(function (o) { return h`<${Row} key=${o.id} offer=${o} onSaved=${done} onMake=${function (x) { setDraft({ from: x }); }} bump=${bump} />`; })}</ul>
       </section>` : null}
+      ${/* Phase 4b lane G (D6): what each discount depth gives away and adds */ MC.ui.OfferCalc ? h`<${MC.ui.Details} id="of-calc" summary="How deep a discount? Margin given away against extra orders, with your floor marked"><${MC.ui.OfferCalc} /><//>` : null}
       <${MC.ui.Details} id="of-guard" summary="Margin guardrail and costs"><${Guardrail} key=${JSON.stringify(MC.offers.settings(w))} /><//>
     </div>`;
   }

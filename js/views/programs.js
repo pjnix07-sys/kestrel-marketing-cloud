@@ -121,12 +121,16 @@
         </div>
       <//>
       <p className="pg-preview" id=${'pg-pv-' + c.id}>In the last 30 days this would have taken in <strong className="num">${num(pv.entered)}</strong> ${pv.entered === 1 ? 'person' : 'people'}, <span className="num">${num(pv.reachable)}</span> they can message, about <span className="num">${num(pv.perWeek)}</span> a week.</p>
+      ${/* Phase 4b (lane E): who would be sent this program's messages (js/views/eligibility.js) */ ''}
+      ${MC.eligibility ? h`<${MC.ui.Details} id=${'pg-elig-' + c.id} summary="Who can get these messages"><${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ programId: c.id }} /><//>` : null}
       <div className="pg-actions">
         <${Btn} kind="primary" id=${'pg-save-' + c.id} disabled=${!dirty} onClick=${save}>Save changes<//>
         <${Btn} kind="secondary" onClick=${function () { openCampaign(c.id, { tab: 'journey' }); }}>Edit the journey<//>
         ${dirty ? h`<${Btn} kind="secondary" onClick=${function () { setD(draftOf(c)); setMsg(null); }}>Discard<//>` : null}
       </div>
       ${msg ? h`<p className=${cx('pg-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
+      ${/* Phase 4b lane G (D4): test a person against this program's journey */ MC.ui.JourneyTest ? h`<${MC.ui.Details} id=${'pg-test-' + c.id} summary="Test a person: walk someone through this program">
+        <${MC.ui.JourneyTest} campaign=${c} id=${'pg-test-body-' + c.id} /><//>` : null}
     </div>`;
   }
 

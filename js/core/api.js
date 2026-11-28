@@ -83,7 +83,7 @@
   // Forgets a workspace in this browser only (the data stays on the server; the token is dropped).
   A.forgetWorkspace = function (id) {
     write(LIST_KEY, A.workspaces().filter(function (x) { return x.id !== id; }));
-    drop('mc.ws.' + id + '.token'); drop('mc.ws.' + id + '.brand');
+    drop('mc.ws.' + id + '.token'); drop('mc.ws.' + id + '.brand'); drop('mc.ws.' + id + '.siteHost');
     if (ls() && ls().getItem(ACTIVE_KEY) === id) A.setActive(SAMPLE); else emit();
   };
   // Per-workspace browser-side extras (brand proposal the person accepted, interview progress).

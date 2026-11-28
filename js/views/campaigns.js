@@ -1135,6 +1135,7 @@
         </dl>
         <p className="cm-muted cm-small cm-gap-top">${chList(c.channels)}${MID}${toneLabel(c.tone)} tone${MID}${offerLabel(c.offer)}</p>
         ${c.status === 'draft' || c.status === 'scheduled' ? h`<div className="cm-gap-top"><${Forecast} campaign=${c} /></div>` : null}
+        ${/* Phase 4b lane G (D5): sliders that redraw the forecast range */ (c.status === 'draft' || c.status === 'scheduled') && MC.ui && MC.ui.WhatIf ? h`<div className="cm-gap-top"><${MC.ui.WhatIf} mode="campaign" campaign=${c} /></div>` : null}
       <//>`;
     if (!started) {
       return h`<div className="cm-overview">
@@ -1222,7 +1223,7 @@
     goal: 'Reached the goal (they ordered)', finished: 'Finished the journey', dead: 'Reached a step with nowhere to go', removed: 'Their step was removed'
   };
   var JSKIP = { paused: 'That channel was paused', holdout: 'In the held-out group (never messaged)', noContent: 'No message was ready', consent: 'No consent, or unsubscribed' };
-  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard' };
+  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard', plan: 'Waited for a blackout or hold in the plan' };
   function JR() { return MC.journey; }
   function medianText(hrs) {
     if (!fin(hrs)) return 'Not enough people yet';
@@ -1505,6 +1506,9 @@
             return h`<li key=${s.id}><button type="button" className="cm-sends-step" onClick=${function () { setSel(s.id); }}>${s.label || chLabel(s.channel)}</button><${StepSends} campaign=${c} step=${s} /></li>`;
           })}</ul>
         </section>
+        ${/* Phase 4b lane G (D4): walk a person through the journey as it is on screen, and see expected counts per step */ MC.ui && MC.ui.JourneyTest ? h`<${MC.ui.Details} id="cmp-journey-test" summary="Test this journey: walk a person through it, see who reaches each step">
+          <${MC.ui.JourneyTest} campaign=${c} steps=${draft.value} exitOnOrder=${!!exitDraft.value} id="cmp-journey-test-body" />
+        <//>` : null}
       <//>
     </div>`;
   }
@@ -1614,6 +1618,11 @@
         ${msg ? h`<${Msg} text=${msg.text} tone=${msg.tone} />` : null}
       <//>
       <${MessageLoad} campaign=${c} segCount=${s ? s.count : 0} />
+      ${/* Phase 4b (lane E): who gets this, and the next 14 days for this audience (js/views/eligibility.js) */ ''}
+      ${MC.eligibility && c.status !== 'completed' ? h`<${Panel} id="cmp-eligibility" title="Who gets this" sub="Your audience, cut step by step down to the people who will be sent it.">
+          <${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ campaignId: c.id }} />
+          ${s ? h`<${ui('Details')} id="cmp-collisions" summary="Messages in the next 14 days"><${MC.eligibility.Mount} part="Collisions" bare=${true} who=${{ segmentId: s.id }} days=${14} /><//>` : null}
+        <//>` : null}
       ${(c.include || EMPTY).length ? h`<${Panel} id="cmp-include" title="Also included" sub="Extra segments whose members join this campaign.">
           <ul className="cm-rows">${c.include.map(function (sid) {
             var x = byId[sid];

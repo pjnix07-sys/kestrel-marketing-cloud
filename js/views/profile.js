@@ -1,0 +1,442 @@
+/* Marketing Cloud - Customer view (#audiences/profile/<idx>): MC.profile (pure data model, loads in Node) and MC.views.profile
+   (the page). One person on one page: who they are (masked contact, region, consent per channel), what they are worth, what the
+   models predict they respond to, and a timeline of everything that touched them: messages (with a small device preview of the
+   message as it reads today), site events, orders, rests and releases, program and journey steps, and agent actions.
+   "Next 14 days" and "Why didn't they get this?" come from MC.eligibility (lane E) and are shown only when it is present.
+   Everything is read from the world (sample or a real workspace's snapshot plus ingested outcomes); nothing is invented, and no
+   raw email or phone is ever shown: contact lines are masked here too. Read-only except the one logged action it offers
+   (profiles/release). Reached by MC.nav.go('audiences', { profileIdx }) which sets the hash #audiences/profile/<idx>. */
+(function () {
+  'use strict';
+  var MC = window.MC = window.MC || {};
+  MC.views = MC.views || {};
+  var PF = MC.profile = MC.profile || {};
+
+  var EMPTY = [], DOT = '·', DASH = '–', ELL = '…';
+  function fin(x) { return typeof x === 'number' && isFinite(x); }
+  function has(o, n) { return !!o && typeof o[n] === 'function'; }
+  function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function plural(n, a, b) { return (MC.fmt && MC.fmt.num ? MC.fmt.num(n) : String(n)) + ' ' + (n === 1 ? a : (b || a + 's')); }
+  function NEVER() { return (MC.data && typeof MC.data.NEVER === 'number') ? MC.data.NEVER : -9999; }
+  function chLabel(ch) { return (MC.CH && MC.CH.LABEL && MC.CH.LABEL[ch]) || ch; }
+  function stamp(t) { return fin(t) ? (MC.time && MC.time.stampLabel ? MC.time.stampLabel(t) : String(t)) : DASH; }
+  function dayLabel(d) { return fin(d) ? (MC.time && MC.time.dayLabel ? MC.time.dayLabel(d, { style: 'short' }) : String(d)) : DASH; }
+
+  /* ---------------- masking: never show an address or number ---------------- */
+  // A display value is masked when it looks like an address or phone number; otherwise it is a name and stays as is.
+  PF.mask = function (s) {
+    s = String(s === undefined || s === null ? '' : s);
+    if (/@/.test(s)) {
+      var at = s.indexOf('@'), local = s.slice(0, at), dom = s.slice(at + 1), dot = dom.lastIndexOf('.');
+      if (/[*•]/.test(local)) return s;   // already masked upstream
+      return (local.charAt(0) || '') + '•••@' + (dom.charAt(0) || '') + '•••' + (dot > 0 ? dom.slice(dot) : '');
+    }
+    var digits = s.replace(/\D/g, '');
+    if (digits.length >= 7 && !/[a-z]/i.test(s.replace(/[\s()+\-.]/g, ''))) return '•••• ' + digits.slice(-2);
+    return s;
+  };
+  PF.looksLikeContact = function (s) { s = String(s || ''); return /@/.test(s) || (s.replace(/\D/g, '').length >= 7 && !/[a-z]/i.test(s.replace(/[\s()+\-.]/g, ''))); };
+  // The contact line: the workspace's masked address when the display name is one; otherwise a generic masked form that
+  // reveals nothing (we do not hold or show an address for sample customers).
+  PF.contactLine = function (world, i) {
+    var P = world && world.profiles, nm = P ? String(P.name[i] || '') : '';
+    if (PF.looksLikeContact(nm)) return PF.mask(nm);
+    return 'Contact on file, masked';
+  };
+  PF.displayName = function (world, i) {
+    var P = world && world.profiles, nm = P ? String(P.name[i] || '') : '';
+    return PF.looksLikeContact(nm) ? PF.mask(nm) : (nm || (P && P.id[i]) || 'Customer');
+  };
+
+  /* ---------------- sources ---------------- */
+  var LIFE = { signup: 'Signed up', checkout: 'Started checkout and left', browse: 'Browsed products', birthday: 'Birthday', vip: 'Reached the top tier' };
+  function catLabel(code) {
+    var D = MC.data || {}, c = D.CATEGORIES && D.CATEGORIES[code];
+    return c ? (c.label || c.name || c.id) : null;
+  }
+  function campaignName(w, cid) {
+    var c = cid && w.campaigns && w.campaigns.byId ? w.campaigns.byId[cid] : null;
+    return c ? c.name : null;
+  }
+  function agentLabel(id) {
+    if (!id) return 'An agent';
+    if (MC.ui && MC.ui.agentName) { try { return MC.ui.agentName(id); } catch (e) { /* fall through */ } }
+    return id;
+  }
+  // The version of a campaign's message on a channel as it reads today (the most-used one).
+  function variantFor(w, cid, ch) {
+    var V = w.variants && w.variants.byId, c = w.campaigns && w.campaigns.byId && w.campaigns.byId[cid], best = null, bs = -1;
+    if (!V || !c) return null;
+    var keys = Object.keys(V);
+    for (var k = 0; k < keys.length; k++) {
+      var v = V[keys[k]];
+      if (!v || v.campaignId !== cid || v.channel !== ch) continue;
+      var sh = (c.alloc && c.alloc[ch] && c.alloc[ch][v.id]) || 0;
+      if (sh > bs) { bs = sh; best = v; }
+    }
+    return best;
+  }
+  PF.variantFor = variantFor;
+
+  function consentOf(w, i) {
+    var P = w.profiles, tick = w.meta ? w.meta.tick : 0, BIT = MC.CH.BIT, out = [];
+    [['email', 'Email'], ['sms', 'SMS'], ['push', 'Push'], ['social', 'Ads']].forEach(function (c) {
+      var bit = BIT[c[0]], given = !!(P.consent[i] & bit), unsub = !!(P.unsub[i] & bit), ci = MC.CH.IDX[c[0]];
+      var until = ci <= 2 && P.supUntil ? P.supUntil[i * 3 + ci] : 0, resting = fin(until) && until > tick;
+      var state = !given ? 'none' : unsub ? 'unsubscribed' : resting ? 'resting' : 'yes';
+      out.push({ channel: c[0], label: c[1], state: state, until: resting ? until : null,
+        text: state === 'yes' ? 'Can be messaged' : state === 'resting' ? 'Resting until ' + stamp(until) : state === 'unsubscribed' ? 'Unsubscribed' : 'No consent' });
+    });
+    return out;
+  }
+
+  function touches(w, i) {
+    var P = w.profiles, all = (w.campaigns && w.campaigns.all) || (w.campaigns && w.campaigns.order) || [], out = [];
+    if (!P.touchC) return out;
+    for (var s = 0; s < 8; s++) {
+      var k = i * 8 + s, c = P.touchC[k];
+      if (c < 0 || c >= all.length) continue;
+      out.push({ cid: all[c], ch: MC.CH.ALL[P.touchCh[k]] || 'email', t: P.touchT[k], slot: s });
+    }
+    return out;
+  }
+
+  function lifecycle(w, i, tick) {
+    var L = w.lifecycle, out = [];
+    if (!L || !L.ev) return out;
+    Object.keys(L.ev).forEach(function (type) {
+      var lane = L.ev[type];
+      if (!lane || !lane.i) return;
+      for (var k = 0; k < lane.i.length; k++) {
+        if (lane.i[k] !== i || lane.t[k] > tick) continue;
+        out.push({ type: type, t: lane.t[k], x: lane.x[k] });
+      }
+    });
+    return out;
+  }
+
+  function enrolments(w, i) {
+    var C = w.campaigns, en = w.enroll || {}, out = [];
+    if (!C || !C.order) return out;
+    C.order.forEach(function (cid) {
+      var E = en[cid], c = C.byId[cid];
+      if (!E || !E.step || !c || i >= E.step.length) return;
+      var st = E.step[i];
+      if (st === -1 || st === undefined) return;
+      var steps = (c.journey && c.journey.steps) || [], sp = st >= 0 ? steps[st] : null;
+      out.push({ cid: cid, name: c.name, program: !!c.program, status: c.status, state: st >= 0 ? 'in' : 'out',
+        step: sp ? (sp.label || sp.type) : null, due: st >= 0 && E.due && E.due[i] > 0 ? E.due[i] : null, held: !!(E.ctl && E.ctl[i]) });
+    });
+    return out;
+  }
+
+  function personAffected(a, i) { return !!(a && a.payload && Array.isArray(a.payload.idx) && a.payload.idx.indexOf(i) >= 0); }
+  function whoOf(by) { return by ? String(by) : 'You'; }
+
+  function consentEvents(w, i) {
+    var out = [], log = w.log || EMPTY;
+    for (var k = 0; k < log.length; k++) {
+      var e = log[k];
+      if (!e || (e.type !== 'profiles/suppress' && e.type !== 'profiles/release') || !personAffected(e, i)) continue;
+      var p = e.payload, ch = chLabel(p.channel);
+      out.push({ id: 'log' + e.seq, t: e.tick, kind: 'consent', channel: p.channel,
+        title: e.type === 'profiles/suppress' ? 'Rested from ' + ch + (fin(p.untilTick) ? ' until ' + stamp(p.untilTick) : '') : 'Released back to ' + ch,
+        detail: whoOf(e.by) + (e.note ? ': ' + e.note : '') });
+    }
+    return out;
+  }
+
+  function agentEvents(w, i, tch) {
+    var out = [], PR = w.proposals && w.proposals.byId ? w.proposals.byId : {}, seen = {};
+    Object.keys(PR).forEach(function (id) {
+      var p = PR[id];
+      if (!p || !p.actions) return;
+      var direct = p.actions.some(function (a) { return personAffected(a, i); });
+      var cid = p.target && (p.target.id || p.target.campaignId) || null;
+      if (!cid) p.actions.forEach(function (a) { if (!cid && a.payload && (a.payload.campaignId || a.payload.id) && w.campaigns && w.campaigns.byId[a.payload.campaignId || a.payload.id]) cid = a.payload.campaignId || a.payload.id; });
+      var done = p.status === 'applied' || p.status === 'approved' || p.status === 'auto';
+      if (!done) { if (!direct) return; }
+      var t = fin(p.decidedTick) ? p.decidedTick : p.tick;
+      if (direct) {
+        out.push({ id: 'ag' + id, t: t, kind: 'agent', title: p.title || 'An agent acted on them', detail: agentLabel(p.agentId) + (done ? '' : ' (suggested, ' + p.status + ')') });
+        return;
+      }
+      // An applied change to a campaign they received, after they received it: the agents shaped what they saw.
+      var last = -1;
+      tch.forEach(function (x) { if (x.cid === cid && x.t > last) last = x.t; });
+      if (cid && last >= 0 && t >= last && !seen[cid + p.kind]) {
+        seen[cid + p.kind] = 1;
+        out.push({ id: 'ag' + id, t: t, kind: 'agent', title: p.title || 'Changed a campaign', detail: agentLabel(p.agentId) + ' changed ' + (campaignName(w, cid) || 'a campaign') + ' after they received it' });
+      }
+    });
+    return out.sort(function (a, b) { return b.t - a.t; }).slice(0, 8);
+  }
+
+  /* ---------------- the model: build(world, idx) ---------------- */
+  PF.FILTERS = [['all', 'Everything'], ['message', 'Messages'], ['activity', 'Activity and orders'], ['consent', 'Consent'], ['agent', 'Agents']];
+
+  PF.build = function (w, i) {
+    var P = w && w.profiles;
+    if (!P || !(i >= 0 && i < P.n) || Math.floor(i) !== i) return { ok: false, error: 'This customer isn’t available.' };
+    var tick = w.meta ? w.meta.tick : 0, row = null;
+    try { row = MC.select && MC.select.profileRow ? MC.select.profileRow(w, i) : null; } catch (e) { row = null; }
+    if (!row) return { ok: false, error: 'This customer isn’t available.' };
+    var aff = null;
+    try { aff = MC.affinity && MC.affinity.forProfile ? MC.affinity.forProfile(w, i) : null; } catch (e2) { aff = null; }
+    var bestAngle = aff && aff.bestAngle ? aff.angles.filter(function (a) { return a.angle === aff.bestAngle; })[0] : null;
+    var cons = consentOf(w, i);
+    var header = {
+      idx: i, id: P.id[i], name: PF.displayName(w, i), contact: PF.contactLine(w, i),
+      where: [row.stateLabel || row.state, row.regionLabel].filter(Boolean).filter(function (x, k, a) { return a.indexOf(x) === k; }).join(', '),
+      tier: row.tierLabel || null, tenureDays: row.tenureDays,
+      consent: cons,
+      value: { orders: row.orders, spend: row.spend, aov: row.aov, lastOrderDays: row.lastOrderDays, ltv: row.ltv, topCategory: row.topCategoryLabel || row.topCategory || null },
+      predicted: { angle: bestAngle ? bestAngle.label : null, angleBasis: aff ? aff.basis : null, channel: row.bestCh, hour: row.bestHr, buy: row.prop, churn: row.churn },
+      fatigue: { score: row.fatigue, sent7: row.sent7 }
+    };
+    var items = [], tch = touches(w, i);
+    tch.forEach(function (x) {
+      var nm = campaignName(w, x.cid), v = variantFor(w, x.cid, x.ch);
+      items.push({ id: 'tc' + x.slot, t: x.t, kind: 'message', channel: x.ch, campaignId: x.cid,
+        title: chLabel(x.ch) + (MC.CH.PAID.indexOf(x.ch) >= 0 ? ' ad' : ' message'), detail: nm || 'A past campaign', variant: v });
+    });
+    var orderDays = {};
+    lifecycle(w, i, tick).forEach(function (e, k) {
+      if (e.type === 'order') {
+        var cat = catLabel(e.x >> 1);
+        orderDays[Math.floor(e.t / 24)] = 1;
+        items.push({ id: 'ev' + k, t: e.t, kind: 'activity', sub: 'order', title: (e.x & 1) ? 'Placed their first order' : 'Placed an order', detail: cat ? cat : '' });
+      } else if (LIFE[e.type]) {
+        items.push({ id: 'ev' + k, t: e.t, kind: 'activity', sub: e.type, title: LIFE[e.type], detail: '' });
+      }
+    });
+    if (row.lastOrderDay !== null && fin(row.lastOrderDay) && !orderDays[row.lastOrderDay]) {
+      items.push({ id: 'lo', t: row.lastOrderDay * 24 + 12, kind: 'activity', sub: 'order', title: 'Placed an order', detail: 'Most recent on record (' + dayLabel(row.lastOrderDay) + ')' });
+    }
+    consentEvents(w, i).forEach(function (e) { items.push(e); });
+    agentEvents(w, i, tch).forEach(function (e) { items.push(e); });
+    items.sort(function (a, b) { return (b.t - a.t) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    // Lifetime engagement by owned channel (counts only: the world keeps no per-message open or click time).
+    var eng = [];
+    MC.CH.OWNED.forEach(function (ch, c) {
+      var s = P.eng[i * 9 + c * 3], o = P.eng[i * 9 + c * 3 + 1], k2 = P.eng[i * 9 + c * 3 + 2];
+      if (s > 0) eng.push({ channel: ch, label: chLabel(ch), sent: s, opened: o, clicked: k2 });
+    });
+    var segs = [];
+    try {
+      var S = MC.segments, W = w;
+      if (S && w.segments && has(S, 'members')) w.segments.order.forEach(function (id) { var b = S.members(W, id); if (b && b[i]) segs.push({ id: id, name: w.segments.byId[id].name }); });
+    } catch (e3) { /* memberships are a convenience */ }
+    return { ok: true, header: header, timeline: items, programs: enrolments(w, i), engagement: eng, segments: segs, tick: tick,
+      empty: !items.length };
+  };
+
+  PF.filter = function (items, kind) {
+    return kind && kind !== 'all' ? items.filter(function (x) { return x.kind === kind; }) : items;
+  };
+  PF.href = function (idx) { return '#audiences/profile/' + idx; };
+
+  /* ---------------- Next 14 days and "why didn't they get": adapters over MC.eligibility (lane E) ---------------- */
+  // MC.eligibility.schedule(world, {personIdx}, 14) -> { ok, days:[{day, level, messages:[{tick, hour, channel, campaignId, name, maybe, shifted}]}], sentence, fixes }
+  PF.nextDays = function (w, i, days) {
+    var E = MC.eligibility;
+    if (!E || !has(E, 'schedule')) return null;
+    var res = null;
+    try { res = E.schedule(w, { personIdx: i }, days || 14); } catch (e) { return null; }
+    if (!res || res.ok === false) return null;
+    var list = Array.isArray(res) ? res : (res.days || []), out = [];
+    list.forEach(function (d) {
+      (d.messages || EMPTY).forEach(function (m) {
+        out.push({ day: fin(m.day) ? m.day : d.day, tick: m.tick, hour: m.hour, channel: m.channel, name: m.name || campaignName(w, m.campaignId) || 'A message', campaignId: m.campaignId || null,
+          maybe: !!m.maybe, shifted: m.shifted === 'plan' ? 'Moved because of a hold or blackout in the plan.' : (m.shifted || null), crowded: d.level === 'over' });
+      });
+    });
+    return { items: out, sentence: Array.isArray(res) ? null : (res.sentence || null), fixes: res.fixes || EMPTY, over: Array.isArray(res) ? 0 : (res.collisions || EMPTY).length };
+  };
+  // MC.eligibility.explain(world, idx, campaignId) -> { ok, verdict: yes|later|no, headline, reasons:[{id,label,pass,text,checked}] }
+  PF.whyNot = function (w, i, cid) {
+    var E = MC.eligibility;
+    if (!E || !has(E, 'explain') || !cid) return null;
+    var r = null;
+    try { r = E.explain(w, i, cid); } catch (e) { return { ok: false, text: 'This can\u2019t be worked out right now.', reasons: [] }; }
+    if (!r) return null;
+    if (r.ok === false) return { ok: false, text: r.error || 'This can\u2019t be worked out right now.', reasons: [] };
+    var reasons = (r.reasons || EMPTY).filter(function (x) { return x && x.text && x.checked !== false; }).map(function (x) { return { text: x.text, label: x.label || null, pass: x.pass }; });
+    var verdict = r.verdict || (reasons.some(function (x) { return x.pass === false; }) ? 'no' : 'yes');
+    return { ok: true, verdict: verdict, will: verdict !== 'no', text: r.headline || (verdict === 'no' ? 'They won\u2019t get this.' : 'They will get this.'), reasons: reasons };
+  };
+
+  /* ---------------- the page ---------------- */
+  function R() { return window.React; }
+  function h() { return MC.html.apply(null, arguments); }
+  function ui(n) { return MC.ui && MC.ui[n]; }
+  function world() { return MC.store && has(MC.store, 'getState') ? MC.store.getState() : null; }
+  function cx() { var o = []; for (var k = 0; k < arguments.length; k++) if (arguments[k]) o.push(arguments[k]); return o.join(' '); }
+  function money(n) { return fin(n) ? (MC.fmt && MC.fmt.money ? MC.fmt.money(n) : '$' + Math.round(n)) : DASH; }
+  function pct(n) { return fin(n) ? (MC.fmt && MC.fmt.pct ? MC.fmt.pct(n, 0) : Math.round(n * 100) + '%') : DASH; }
+  function hour(n) { return fin(n) ? (MC.fmt && MC.fmt.hour ? MC.fmt.hour(n) : n + ':00') : DASH; }
+  function goPage(route, focus) { try { MC.nav.go(route, focus); } catch (e) { /* no nav */ } }
+  var BESTCH = { email: 'Email', sms: 'SMS', push: 'Push', none: 'No clear favourite' };
+
+  var memo = { filter: 'all' };
+
+  function MessageRow(p) {
+    var React = R(), st = React.useState(false), open = st[0], setOpen = st[1], x = p.item, PP = ui('PhonePreview');
+    var pid = 'pf-prev-' + x.id;
+    return h`<li className=${cx('pf-item', 'is-' + x.kind)} key=${x.id}>
+      <span className="pf-when num">${stamp(x.t)}</span>
+      <div className="pf-what">
+        <p className="pf-title">${x.title}${x.campaignId ? h`: <button type="button" className="pf-link" onClick=${function () { goPage('campaigns', { mode: 'detail', id: x.campaignId, tab: 'overview' }); }}>${x.detail}</button>` : null}</p>
+        ${x.variant && PP ? h`<button type="button" className="pf-link" aria-expanded=${open ? 'true' : 'false'} aria-controls=${pid} onClick=${function () { setOpen(!open); }}>${open ? 'Hide message' : 'Show the message'}</button>` : null}
+        ${open && x.variant && PP ? h`<div id=${pid} className="pf-prev"><p className="pf-muted">The message as it reads today, with their first name filled in.</p>
+          <${PP} variant=${x.variant} person=${p.person} /></div>` : null}
+      </div>
+    </li>`;
+  }
+
+  function Timeline(p) {
+    var React = R(), st = React.useState(memo.filter), f = st[0], setF = st[1], ms = React.useState(12), more = ms[0], setMore = ms[1];
+    var Seg = ui('Segmented'), all = p.items, shown = PF.filter(all, f), list = shown.slice(0, more);
+    var counts = {};
+    PF.FILTERS.forEach(function (x) { counts[x[0]] = PF.filter(all, x[0]).length; });
+    function pick(v) { memo.filter = v; setF(v); setMore(12); }
+    return h`<section className="pf-card" aria-labelledby="pf-tl-h">
+      <div className="pf-card-head"><h2 className="pf-h2" id="pf-tl-h">Timeline</h2>
+        ${Seg ? h`<${Seg} id="pf-filter" label="Show" size="sm" value=${f} onChange=${pick}
+          options=${PF.FILTERS.filter(function (x) { return x[0] === 'all' || counts[x[0]]; }).map(function (x) { return { value: x[0], label: x[1] }; })} />` : null}</div>
+      ${!list.length ? h`<p className="pf-muted" id="pf-tl-empty">${all.length ? 'Nothing of that kind yet.' : 'Nothing on record yet. When they get a message, order or browse, it shows up here.'}</p>`
+        : h`<ol className="pf-list" id="pf-timeline">${list.map(function (x) {
+          if (x.kind === 'message') return h`<${MessageRow} key=${x.id} item=${x} person=${p.person} />`;
+          return h`<li className=${cx('pf-item', 'is-' + x.kind)} key=${x.id}><span className="pf-when num">${stamp(x.t)}</span>
+            <div className="pf-what"><p className="pf-title">${x.title}</p>${x.detail ? h`<p className="pf-muted">${x.detail}</p>` : null}</div></li>`;
+        })}</ol>`}
+      ${shown.length > list.length ? h`<button type="button" className="pf-link" id="pf-more" onClick=${function () { setMore(more + 12); }}>Show ${Math.min(12, shown.length - list.length)} more</button>` : null}
+    </section>`;
+  }
+
+  function NextDays(p) {
+    var nd = PF.nextDays(p.world, p.idx, 14);
+    if (!nd) return null;
+    var byDay = {}, days = [];
+    nd.items.forEach(function (m) { var d = fin(m.day) ? m.day : (fin(m.tick) ? Math.floor(m.tick / 24) : 0); if (!byDay[d]) { byDay[d] = []; days.push(d); } byDay[d].push(m); });
+    days.sort(function (a, b) { return a - b; });
+    var over = nd.over;
+    return h`<section className="pf-card" aria-labelledby="pf-nx-h" id="pf-next">
+      <h2 className="pf-h2" id="pf-nx-h">Next 14 days</h2>
+      ${!nd.items.length ? h`<p className="pf-muted">Nothing is planned for them in the next 14 days.</p>`
+        : h`<p className="pf-sentence">${nd.sentence || plural(nd.items.length, 'message') + ' planned.'}</p>
+          <ul className="pf-list">${days.map(function (d) {
+            return byDay[d].map(function (m, k) {
+              return h`<li key=${d + '-' + k} className=${cx('pf-item', m.crowded && 'is-crowded')}><span className="pf-when num">${dayLabel(d)}${fin(m.hour) ? ', ' + hour(m.hour) : ''}</span>
+                <div className="pf-what"><p className="pf-title">${m.channel ? chLabel(m.channel) + ': ' : ''}${m.name}${m.maybe ? ' (if they qualify by then)' : ''}</p>${m.shifted ? h`<p className="pf-muted">${String(m.shifted)}</p>` : null}</div></li>`;
+            });
+          })}</ul>`}
+    </section>`;
+  }
+
+  function WhyNot(p) {
+    var React = R(), E = MC.eligibility;
+    var st = React.useState(''), cid = st[0], setCid = st[1];
+    var camps = React.useMemo(function () {
+      var C = p.world.campaigns, out = [];
+      (C.order || []).forEach(function (id) { var c = C.byId[id]; if (c && c.status !== 'draft') out.push({ id: id, name: c.name, status: c.status }); });
+      return out;
+    }, [p.world.campaigns]);
+    if (!E || !has(E, 'explain') || !camps.length) return null;
+    var res = cid ? PF.whyNot(p.world, p.idx, cid) : null;
+    return h`<section className="pf-card" aria-labelledby="pf-why-h" id="pf-why">
+      <h2 className="pf-h2" id="pf-why-h">Why didn’t they get…</h2>
+      <label className="pf-label" htmlFor="pf-why-pick">Pick a campaign</label>
+      <select id="pf-why-pick" className="pf-select" value=${cid} onChange=${function (e) { setCid(e.target.value); }}>
+        <option value="">Choose a campaign${ELL}</option>
+        ${camps.map(function (c) { return h`<option key=${c.id} value=${c.id}>${c.name} (${c.status})</option>`; })}
+      </select>
+      ${res ? h`<div className="pf-answer" role="status"><p className="pf-sentence"><strong>${res.text}</strong></p>
+        ${res.reasons.length ? h`<ul className="pf-list" id="pf-why-reasons">${res.reasons.map(function (r, k) { return h`<li key=${k} className=${cx('pf-reason', r.pass === false && 'is-stop', r.pass === 'shift' && 'is-shift')}>${r.text}</li>`; })}</ul>` : null}</div>` : null}
+    </section>`;
+  }
+
+  function Programs(p) {
+    if (!p.items.length) return null;
+    return h`<section className="pf-card" aria-labelledby="pf-pg-h" id="pf-programs">
+      <h2 className="pf-h2" id="pf-pg-h">Programs and journeys</h2>
+      <ul className="pf-list">${p.items.map(function (x) {
+        return h`<li key=${x.cid} className="pf-item"><span className="pf-when">${x.state === 'in' ? 'In now' : 'Left'}</span>
+          <div className="pf-what"><p className="pf-title"><button type="button" className="pf-link" onClick=${function () { goPage('campaigns', { mode: 'detail', id: x.cid, tab: 'overview' }); }}>${x.name}</button></p>
+            <p className="pf-muted">${x.held ? 'Held back as part of the comparison group, so they are not messaged. ' : ''}${x.state === 'in' ? (x.step ? 'At “' + x.step + '”' : 'In the journey') + (x.due ? ', next step ' + stamp(x.due) : '') : 'Finished or left (for example after ordering).'}${x.status !== 'live' ? ' Campaign is ' + x.status + '.' : ''}</p></div></li>`;
+      })}</ul></section>`;
+  }
+
+  function Consent(p) {
+    var React = R(), st = React.useState(null), msg = st[0], setMsg = st[1], Btn = ui('Button'), c = p.consent;
+    function release(ch) {
+      var res = MC.store.dispatch({ type: 'profiles/release', payload: { channel: ch, idx: [p.idx] } });
+      setMsg(res && res.ok ? { ok: true, text: 'They can receive ' + chLabel(ch) + ' again.' } : { ok: false, text: (res && res.error) || 'Couldn’t release.' });
+    }
+    return h`<ul className="pf-consent" aria-label="Consent by channel">${c.map(function (x) {
+      return h`<li key=${x.channel} className=${cx('pf-cons', 'is-' + x.state)}><span className="pf-cons-l">${x.label}</span><span className="pf-cons-t">${x.text}</span>
+        ${x.state === 'resting' && Btn ? h`<${Btn} kind="ghost" size="sm" onClick=${function () { release(x.channel); }}>Release<//>` : null}</li>`;
+    })}${msg ? h`<li className=${cx('pf-msg', msg.ok ? 'is-good' : 'is-crit')} role="status">${msg.text}</li>` : null}</ul>`;
+  }
+
+  function ProfilePage(p) {
+    var React = R(), idx = p.idx;
+    MC.hooks.useSelect(function (w) { return w && w.meta ? w.meta.tick : 0; });
+    MC.hooks.useSelect(function (w) { return w && w.rev ? w.rev.profiles : 0; });
+    MC.hooks.useSelect(function (w) { return w && w.log ? w.log.length : 0; });
+    var w = world(), m = w ? PF.build(w, idx) : { ok: false, error: 'Loading' + ELL };
+    var Details = ui('Details');
+    function back() { goPage('audiences', { profileIdx: null, tab: 'profiles' }); }
+    React.useEffect(function () { var el = document.getElementById('page-title'); if (el && el.focus) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } }, [idx]);
+    if (!m.ok) {
+      return h`<section className="v-profile"><button type="button" className="pf-back" id="pf-back" onClick=${back}>Back to profiles</button>
+        <header className="pf-head"><h1 id="page-title" tabIndex="-1" className="pf-h1">Customer</h1><p className="pf-sub">${m.error}</p></header></section>`;
+    }
+    var H = m.header, person = { id: 'p' + idx, name: String(H.name).split(' ')[0], label: H.name, idx: idx };
+    var sentence = H.value.orders ? plural(H.value.orders, 'order') + ', ' + money(H.value.spend) + ' spent' + (fin(H.value.lastOrderDays) ? ', last ' + (H.value.lastOrderDays === 0 ? 'today' : plural(H.value.lastOrderDays, 'day') + ' ago') : '') + '.'
+      : 'No orders yet.';
+    var best = [H.predicted.angle ? 'responds to ' + H.predicted.angle.toLowerCase() + ' content' : null,
+      H.predicted.channel && H.predicted.channel !== 'none' ? 'best on ' + (BESTCH[H.predicted.channel] || H.predicted.channel) : null, fin(H.predicted.hour) && H.predicted.channel !== 'none' ? 'around ' + hour(H.predicted.hour) : null].filter(Boolean);
+    return h`<section className="v-profile" aria-labelledby="page-title">
+      <button type="button" className="pf-back" id="pf-back" onClick=${back}>Back to profiles</button>
+      <header className="pf-head">
+        <div><h1 id="page-title" tabIndex="-1" className="pf-h1">${H.name}</h1>
+          <p className="pf-sub" id="pf-sentence">${sentence}${best.length ? ' Likely ' + best.join(', ') + '.' : ''}</p>
+          <p className="pf-muted">${[H.contact, H.where, H.tier ? H.tier + ' tier' : null, fin(H.tenureDays) && H.tenureDays > 0 ? 'customer for ' + plural(Math.round(H.tenureDays / 30), 'month') : null].filter(Boolean).join(' ' + DOT + ' ')}</p></div>
+      </header>
+      <div className="pf-grid">
+        <div className="pf-main">
+          <${Timeline} items=${m.timeline} person=${person} />
+        </div>
+        <aside className="pf-side">
+          <section className="pf-card" aria-labelledby="pf-cs-h"><h2 className="pf-h2" id="pf-cs-h">Consent</h2><${Consent} consent=${H.consent} idx=${idx} /></section>
+          <section className="pf-card" aria-labelledby="pf-val-h"><h2 className="pf-h2" id="pf-val-h">Value</h2>
+            <dl className="pf-facts">
+              <div><dt>Orders</dt><dd className="num">${MC.fmt && MC.fmt.num ? MC.fmt.num(H.value.orders) : H.value.orders}</dd></div>
+              <div><dt>Spend</dt><dd className="num">${money(H.value.spend)}</dd></div>
+              <div><dt>Predicted lifetime value</dt><dd className="num">${money(H.value.ltv)}</dd></div>
+              <div><dt>Likely to buy soon</dt><dd className="num">${pct(H.predicted.buy)}</dd></div>
+            </dl></section>
+          <${NextDays} world=${w} idx=${idx} />
+          <${WhyNot} world=${w} idx=${idx} />
+          <${Programs} items=${m.programs} />
+        </aside>
+      </div>
+      ${Details ? h`<${Details} summary="More about this customer" id="pf-details">
+        <dl className="pf-facts">
+          <div><dt>Customer ID</dt><dd className="num">${H.id}</dd></div>
+          <div><dt>Top category</dt><dd>${H.value.topCategory || DASH}</dd></div>
+          <div><dt>Churn risk</dt><dd className="num">${pct(H.predicted.churn)}</dd></div>
+          <div><dt>Messages in the last 7 days</dt><dd className="num">${H.fatigue.sent7}</dd></div>
+        </dl>
+        ${m.engagement.length ? h`<h3 className="pf-h3">Lifetime engagement</h3><ul className="pf-list">${m.engagement.map(function (e) {
+          return h`<li key=${e.channel}>${e.label}: ${e.sent} sent, ${e.opened} opened, ${e.clicked} clicked</li>`;
+        })}</ul>` : null}
+        ${m.segments.length ? h`<h3 className="pf-h3">In these audiences</h3><p>${m.segments.map(function (s) { return s.name; }).join(', ')}</p>` : null}
+        ${H.predicted.angleBasis ? h`<p className="pf-muted">${H.predicted.angleBasis}</p>` : null}
+      <//>` : null}
+    </section>`;
+  }
+
+  MC.views.profile = ProfilePage;
+})();

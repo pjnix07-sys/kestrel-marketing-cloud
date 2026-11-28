@@ -65,7 +65,7 @@
   var VQ = '?v=' + encodeURIComponent(MC.BUILD || '0');
   var LAZY = {
     missions: { js: 'mission', css: 'mission' }, plan: { js: 'plan', css: 'plan' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
-    audiences: { js: 'audiences', css: 'audiences' }, analytics: { js: 'analytics', css: 'analytics' },
+    audiences: { js: 'audiences', css: 'audiences', also: [{ js: 'profile', css: 'profile', view: 'profile' }] }, analytics: { js: 'analytics', css: 'analytics' },
     agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' },
     settings: { js: 'settings', css: 'settings' }   // also draws Home and the empty pages while a real workspace is open (MC.real)
   };
@@ -74,7 +74,9 @@
   function lazyReady(key) {
     if (key === 'connect') return !!MC.connect;
     if (key === 'tour') return !!MC.tour;
-    return !!(MC.views && typeof MC.views[key] === 'function');
+    var def = LAZY[key], ok = !!(MC.views && typeof MC.views[key] === 'function');
+    if (ok && def && def.also) def.also.forEach(function (a) { if (!(MC.views && typeof MC.views[a.view] === 'function')) ok = false; });   // the customer page loads with Audiences
+    return ok;
   }
   function addTag(tag, attrs) {
     var el = document.createElement(tag);
@@ -100,6 +102,20 @@
         addTag('link', { rel: 'stylesheet', href: 'css/views/' + def.css + '.css' + VQ, onload: resolve, onerror: resolve }).setAttribute('data-lazy', key);
       }));
     }
+    (def.also || []).forEach(function (a) {
+      parts.push(new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = 'js/views/' + a.js + '.js' + VQ;
+        sc.onload = function () { resolve(); };
+        sc.onerror = function () { sc.remove(); reject(new Error('Could not load ' + key)); };
+        document.body.appendChild(sc);
+      }));
+      if (a.css && !document.querySelector('link[data-lazy="' + a.view + '"]')) {
+        parts.push(new Promise(function (resolve) {
+          addTag('link', { rel: 'stylesheet', href: 'css/views/' + a.css + '.css' + VQ, onload: resolve, onerror: resolve }).setAttribute('data-lazy', a.view);
+        }));
+      }
+    });
     st.promise = Promise.all(parts).then(function () { lazyNotify(); }, function (e) { st.error = true; lazyNotify(); throw e; });
     st.promise.catch(function () { /* reported through lazyStatus */ });
     return st.promise;
@@ -290,6 +306,12 @@
       return;
     }
     if (route === 'team' || route === 'agents') { navTo('agents', focus, 'team'); return; }
+    if (route === 'audiences') {   // the customer page: #audiences/profile/<idx> (js/views/profile.js); any other way in clears it
+      var pi = focus && typeof focus === 'object' && typeof focus.profileIdx === 'number' ? focus.profileIdx : null;
+      var f2 = Object.assign({}, focus || {}); if (!('profileIdx' in f2)) f2.profileIdx = null;
+      navTo('audiences', f2, pi !== null ? 'audiences/profile/' + pi : 'audiences');
+      return;
+    }
     storeGo(route, focus);
   };
   function applyHash() {
@@ -299,6 +321,16 @@
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
     if (r === 'plan') { MC.uiStore.set({ route: 'plan', missionFocus: null }); return; }
+    if (r === 'audiences') {   // #audiences/profile/<idx> opens the customer page
+      var pidx = parts[1] === 'profile' && /^\d+$/.test(parts[2] || '') ? parseInt(parts[2], 10) : null;
+      MC.uiStore.set(function (st) {
+        var f = Object.assign({}, st.focus), a = Object.assign({}, f.audiences, { profileIdx: pidx });
+        if (pidx !== null) a.tab = 'profiles';
+        f.audiences = a;
+        return { route: 'audiences', missionFocus: null, focus: f };
+      });
+      return;
+    }
     if (r === 'settings') {
       var sec = null;
       try { sec = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { sec = null; }
@@ -705,8 +737,8 @@
   }
 
   /* ---------------- global search (Cmd/Ctrl+K or "/"): missions, campaigns, audiences, messages, blocks, agents ---------------- */
-  var KIND_NOUN = { mission: 'Goal', campaign: 'Campaign', segment: 'Audience', message: 'Message', block: 'Block', agent: 'Agent' };
-  var KIND_RANK = { mission: 0, campaign: 1, segment: 2, message: 3, agent: 4, block: 5 };
+  var KIND_NOUN = { mission: 'Goal', campaign: 'Campaign', segment: 'Audience', message: 'Message', block: 'Block', agent: 'Agent', person: 'Customer' };
+  var KIND_RANK = { mission: 0, campaign: 1, segment: 2, message: 3, agent: 4, block: 5, person: 6 };
   function plainText(t) { return String(t || '').replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return fb || n.replace(/_/g, ' '); }); }
   function clip(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL : t; }
   function buildIndex(w) {
@@ -744,6 +776,21 @@
     }
     return sc;
   }
+  // Customers by ID or name (a customer's page is #audiences/profile/<idx>); only when the text is long enough to mean something.
+  // Masked contact lines are searched as the masked text, never an address.
+  function peopleMatches(q) {
+    var w = MC.store.getState(), P = w && w.profiles, out = [];
+    if (!P || q.length < 3) return out;
+    for (var i = 0; i < P.n && out.length < 4; i++) {
+      var nm = String(P.name[i] || ''), id = String(P.id[i] || '');
+      if (id.toLowerCase().indexOf(q) < 0 && nm.toLowerCase().indexOf(q) < 0) continue;
+      var shown = nm;
+      if (/@/.test(nm)) shown = nm.charAt(0) + '\u2022\u2022\u2022@\u2022\u2022\u2022';   // never an address
+      else if (nm.replace(/\D/g, '').length >= 7 && !/[a-z]/i.test(nm)) shown = '\u2022\u2022\u2022\u2022 ' + nm.replace(/\D/g, '').slice(-2);
+      out.push({ kind: 'person', id: String(i), label: shown || id, sub: 'Customer ' + id, hay: '' });
+    }
+    return out;
+  }
   function runSearch(index, q) {
     q = String(q || '').trim().toLowerCase();
     var words = q.split(/\s+/).filter(Boolean), res = [];
@@ -752,6 +799,7 @@
       return res.map(function (r) { return r.e; }).slice(0, 8);
     }
     index.forEach(function (e) { var sc = searchScore(e, words); if (sc >= 0) res.push({ e: e, s: sc }); });
+    peopleMatches(q).forEach(function (e) { res.push({ e: e, s: 1 }); });
     res.sort(function (a, b) { return (b.s - a.s) || (KIND_RANK[a.e.kind] - KIND_RANK[b.e.kind]) || (a.e.label < b.e.label ? -1 : a.e.label > b.e.label ? 1 : 0); });
     return res.slice(0, 14).map(function (r) { return r.e; });
   }
@@ -783,6 +831,7 @@
     function choose(e) {
       if (!e) return;
       close();
+      if (e.kind === 'person') { go('audiences', { profileIdx: parseInt(e.id, 10), tab: 'profiles' }); return; }
       if (MC.xref) MC.xref.go(e.kind, e.id);
     }
     function onKey(ev) {

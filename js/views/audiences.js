@@ -1496,8 +1496,9 @@
     }
     function setSegFilter(id) { viewMemo.segFilter = id; setSegFilterSt(id); }
     function setOverlap(ids) { viewMemo.overlap = ids; setOverlapSt(ids); }
-    function openProfile(i) { setFocus({ profileIdx: i }); }
-    function closeProfile() { setFocus({ profileIdx: null }); }
+    // The customer view is a full page (js/views/profile.js) at #audiences/profile/<idx>; app.js maps the hash and the focus.
+    function openProfile(i) { go('audiences', { profileIdx: i }); }
+    function closeProfile() { go('audiences', { profileIdx: null, tab: 'profiles' }); }
 
     var tabs = TABS.map(function (t) {
       if (t.id === 'segments') return Object.assign({}, t, { count: segCount || undefined });
@@ -1512,6 +1513,8 @@
       onProfilesFor=${function (id) { setSegFilter(id); jumpTab('profiles'); }}
       onOverlapWith=${function (id) { var next = overlap.indexOf(id) >= 0 ? overlap : [id].concat(overlap).slice(0, MAX_OVERLAP); setOverlap(next); jumpTab('overlap'); }} />`;
 
+    var ProfilePage = MC.views && MC.views.profile;
+    if (openIdx !== null && ProfilePage) return h`<${ProfilePage} idx=${openIdx} />`;
     return h`<section className="v-audiences">
       <header className="aud-header">
         <div>
@@ -1525,9 +1528,9 @@
         <${Tabs} id="aud-tabs" label="Audience sections" tabs=${tabs} value=${tab} onChange=${setTab} />
       </div>
       <div className="aud-panel" role="tabpanel" id=${'aud-panel-' + tab} aria-labelledby=${'aud-tabs-' + tab}>${body}</div>
-      <${Drawer} open=${openIdx !== null && !!profileName} onClose=${closeProfile} title=${profileName || 'Profile'} width=${440}>
-        ${openIdx !== null && profileName ? h`<${ProfileDetail} idx=${openIdx} />` : null}
-      <//>
+      ${openIdx !== null && !ProfilePage ? h`<${Drawer} open=${!!profileName} onClose=${closeProfile} title=${profileName || 'Profile'} width=${440}>
+        ${profileName ? h`<${ProfileDetail} idx=${openIdx} />` : null}
+      <//>` : null}
     </section>`;
   }
 
