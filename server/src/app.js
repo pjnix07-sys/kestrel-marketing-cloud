@@ -8,11 +8,72 @@ const { migrate } = require('./db');
 const C = require('./crypto');
 const { makeCtx, normEmail, normPhone, uuid, CH_FIELD } = require('./ctx');
 const connectors = require('./connectors');
+const site = require('./site');
 
 const ORIGIN_OK = o => o === 'https://pjnix07-sys.github.io' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 const SETTINGS_KEYS = ['timezone', 'currency', 'locale', 'fiscal_year_start'];
 
-async function buildApp({ pool, secretKey, production = false, logger = false } = {}) {
+const ROLES = ['owner', 'editor', 'viewer'];
+const ATTR_MODELS = ['last_click', 'first_click', 'linear', 'time_decay', 'position_based', 'data_driven'];
+
+// Validate the structured workspace settings; returns the patch to merge, throws 400 with a plain message.
+function validateSettings(cur, b, err) {
+  const out = {}, bad = m => err(400, m);
+  if (b === null || typeof b !== 'object' || Array.isArray(b)) throw bad('settings must be an object');
+  const known = ['timezone', 'currency', 'locale', 'fiscalYearStart', 'attribution', 'holdoutPct', 'notifications', 'preferenceTopics'];
+  for (const k of Object.keys(b)) if (!known.includes(k)) throw bad('Unknown setting: ' + k);
+  if (b.timezone !== undefined) {
+    try { new Intl.DateTimeFormat('en', { timeZone: String(b.timezone) }); } catch (e) { throw bad('timezone is not a valid time zone'); }
+    out.timezone = String(b.timezone);
+  }
+  if (b.currency !== undefined) { if (!/^[A-Za-z]{3}$/.test(String(b.currency))) throw bad('currency must be a 3-letter code'); out.currency = String(b.currency).toUpperCase(); }
+  if (b.locale !== undefined) {
+    try { out.locale = Intl.getCanonicalLocales(String(b.locale))[0]; } catch (e) { throw bad('locale is not valid'); }
+    if (!out.locale) throw bad('locale is not valid');
+  }
+  if (b.fiscalYearStart !== undefined) {
+    const f = b.fiscalYearStart;
+    if (Number.isInteger(f) && f >= 1 && f <= 12) out.fiscalYearStart = f;
+    else if (typeof f === 'string' && /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(f)) out.fiscalYearStart = f;
+    else throw bad('fiscalYearStart must be a month (1-12) or MM-DD');
+  }
+  if (b.attribution !== undefined) {
+    const a = b.attribution; if (!a || typeof a !== 'object' || Array.isArray(a)) throw bad('attribution must be an object');
+    const o = Object.assign({}, cur.attribution || {});
+    if (a.model !== undefined) { if (!ATTR_MODELS.includes(a.model)) throw bad('attribution.model must be one of ' + ATTR_MODELS.join(', ')); o.model = a.model; }
+    if (a.windowDays !== undefined) { if (!Number.isInteger(a.windowDays) || a.windowDays < 1 || a.windowDays > 365) throw bad('attribution.windowDays must be a whole number from 1 to 365'); o.windowDays = a.windowDays; }
+    out.attribution = o;
+  }
+  if (b.holdoutPct !== undefined) { const h = b.holdoutPct; if (typeof h !== 'number' || !isFinite(h) || h < 0 || h > 50) throw bad('holdoutPct must be a number from 0 to 50'); out.holdoutPct = h; }
+  if (b.notifications !== undefined) {
+    const n = b.notifications; if (!n || typeof n !== 'object' || Array.isArray(n)) throw bad('notifications must be an object');
+    const o = Object.assign({}, cur.notifications || {});
+    if (n.email !== undefined) {
+      if (n.email === null || n.email === '') o.email = '';
+      else if (typeof n.email === 'string' && n.email.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n.email)) o.email = n.email.trim();
+      else throw bad('notifications.email must be an email address');
+    }
+    if (n.digest !== undefined) { if (!['off', 'daily', 'weekly'].includes(n.digest)) throw bad('notifications.digest must be off, daily or weekly'); o.digest = n.digest; }
+    out.notifications = o;
+  }
+  if (b.preferenceTopics !== undefined) {
+    const t = b.preferenceTopics; if (!Array.isArray(t) || t.length > 20) throw bad('preferenceTopics must be a list of up to 20 topics');
+    const ids = new Set();
+    out.preferenceTopics = t.map(x => {
+      if (!x || typeof x !== 'object') throw bad('Each topic needs an id and a label');
+      const id = String(x.id || '').trim(), label = String(x.label || '').trim();
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) throw bad('Topic ids use lowercase letters, numbers, - and _ (up to 40)');
+      if (ids.has(id)) throw bad('Duplicate topic id: ' + id); ids.add(id);
+      if (!label || label.length > 80) throw bad('Each topic needs a label of up to 80 characters');
+      const description = x.description === undefined || x.description === null ? '' : String(x.description);
+      if (description.length > 300) throw bad('Topic descriptions are limited to 300 characters');
+      return { id, label, description, default: !!x.default };
+    });
+  }
+  return out;
+}
+
+async function buildApp({ pool, secretKey, production = false, logger = false, siteOpts = null } = {}) {
   const key = C.loadKey(secretKey, production);
   const box = key ? C.make(key) : null;
   const app = Fastify({ logger: logger ? { level: 'info', redact: ['req.headers.authorization'] } : false, bodyLimit: 10 * 1024 * 1024, trustProxy: true });
@@ -88,9 +149,9 @@ async function buildApp({ pool, secretKey, production = false, logger = false } 
       const m = /^Bearer (\S+)$/.exec(h);
       if (!m) throw err(401, 'missing token');
       const hash = C.sha256(m[1]);
-      const r = await pool.query('UPDATE tokens SET last_used_at=now() WHERE hash=$1 RETURNING workspace_id, role', [hash]);
+      const r = await pool.query('UPDATE tokens SET last_used_at=now() WHERE hash=$1 RETURNING id, workspace_id, role', [hash]);
       if (!r.rows[0]) throw err(401, 'invalid token');
-      req.ws = r.rows[0].workspace_id; req.role = r.rows[0].role; req.actor = 'token:' + hash.slice(0, 8);
+      req.ws = r.rows[0].workspace_id; req.role = r.rows[0].role; req.tokenId = r.rows[0].id; req.actor = 'token:' + hash.slice(0, 8);
       if (req.method !== 'GET' && req.role === 'viewer') throw err(403, 'read-only token');
     });
     const A = (req, action, target, summary) => audit(req.ws, req.actor, action, target, summary);
@@ -103,11 +164,74 @@ async function buildApp({ pool, secretKey, production = false, logger = false } 
     api.patch('/api/workspace', async (req) => {
       const b = req.body || {}; const s = {};
       for (const k of SETTINGS_KEYS) if (b[k] !== undefined) s[k] = String(b[k]).slice(0, 80);
+      if (b.settings !== undefined) {
+        const cur = (await pool.query('SELECT settings FROM workspaces WHERE id=$1', [req.ws])).rows[0].settings || {};
+        Object.assign(s, validateSettings(cur, b.settings, err));
+      }
       const name = b.name !== undefined ? String(b.name).trim().slice(0, 120) : null;
       if (name === '') throw err(400, 'name cannot be empty');
       const r = await pool.query('UPDATE workspaces SET name=COALESCE($2,name), settings=settings||$3::jsonb WHERE id=$1 RETURNING id,name,created_at,settings', [req.ws, name, JSON.stringify(s)]);
       await A(req, 'workspace.update', req.ws, 'Updated ' + Object.keys({ ...(name ? { name } : {}), ...s }).join(', '));
       return r.rows[0];
+    });
+
+    // ---- people and access (owner only)
+    const ownerOnly = req => { if (req.role !== 'owner') throw err(403, 'Only an owner can manage access'); };
+    const tokPub = r => ({ id: r.id, label: r.label, role: r.role, created_at: r.created_at, last_used_at: r.last_used_at });
+    api.get('/api/tokens', async (req) => {
+      ownerOnly(req);
+      return (await pool.query('SELECT id,label,role,created_at,last_used_at FROM tokens WHERE workspace_id=$1 ORDER BY created_at, id', [req.ws]))
+        .rows.map(r => ({ ...tokPub(r), current: r.id === req.tokenId }));
+    });
+    api.post('/api/tokens', async (req, reply) => {
+      ownerOnly(req);
+      const b = req.body || {}; const label = String(b.label || '').trim().slice(0, 80);
+      if (!label) throw err(400, 'label is required');
+      if (!ROLES.includes(b.role)) throw err(400, 'role must be owner, editor or viewer');
+      const n = (await pool.query('SELECT count(*)::int n FROM tokens WHERE workspace_id=$1', [req.ws])).rows[0].n;
+      if (n >= 50) throw err(409, 'Too many tokens; remove some first');
+      const token = C.newToken();
+      const r = await pool.query('INSERT INTO tokens(workspace_id,hash,role,label) VALUES($1,$2,$3,$4) RETURNING id,label,role,created_at,last_used_at', [req.ws, C.sha256(token), b.role, label]);
+      await A(req, 'token.create', r.rows[0].id, `Created ${b.role} token "${label}"`);
+      reply.code(201);
+      return { ...tokPub(r.rows[0]), token, note: 'Copy this token now; it is not shown again.' };
+    });
+    api.delete('/api/tokens/:id', async (req) => {
+      ownerOnly(req);
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw err(404, 'token not found');
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query('SELECT 1 FROM workspaces WHERE id=$1 FOR UPDATE', [req.ws]); // serialise concurrent deletes
+        const t = (await c.query('SELECT id,role,label FROM tokens WHERE workspace_id=$1 AND id=$2', [req.ws, req.params.id])).rows[0];
+        if (!t) { await c.query('ROLLBACK'); throw err(404, 'token not found'); }
+        if (t.role === 'owner') {
+          const owners = (await c.query("SELECT count(*)::int n FROM tokens WHERE workspace_id=$1 AND role='owner'", [req.ws])).rows[0].n;
+          if (owners <= 1) { await c.query('ROLLBACK'); throw err(409, 'You cannot remove the last owner token'); }
+        }
+        await c.query('DELETE FROM tokens WHERE workspace_id=$1 AND id=$2', [req.ws, t.id]);
+        await c.query('COMMIT');
+        await A(req, 'token.delete', t.id, `Removed ${t.role} token "${t.label || ''}"`);
+        return { ok: true };
+      } catch (e) { try { await c.query('ROLLBACK'); } catch (x) {} throw e; } finally { c.release(); }
+    });
+
+    // ---- site inspection (agents read a public website to propose brand setup)
+    api.post('/api/site/inspect', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+      const url = String((req.body && req.body.url) || '').trim();
+      if (!url) throw err(400, 'url is required');
+      const out = await site.inspect(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url, siteOpts || {});
+      await A(req, 'site.inspect', null, 'Read ' + url.slice(0, 120));
+      return out;
+    });
+
+    api.get('/api/usage', async (req) => {
+      const w = req.ws;
+      const one = async (q) => (await pool.query(q, [w])).rows;
+      const [c] = await one(`SELECT (SELECT count(*)::int FROM profiles WHERE workspace_id=$1) profiles,(SELECT count(*)::int FROM events WHERE workspace_id=$1) events,(SELECT count(*)::int FROM orders WHERE workspace_id=$1) orders,(SELECT count(*)::int FROM connections WHERE workspace_id=$1) connections`);
+      const sends = await one("SELECT channel, count(*)::int n FROM sends WHERE workspace_id=$1 AND at >= date_trunc('month', now()) GROUP BY channel ORDER BY channel");
+      const by = {}; let total = 0; for (const s of sends) { by[s.channel] = s.n; total += s.n; }
+      return { profiles: c.profiles, events: c.events, orders: c.orders, connections: c.connections, sends: { month: new Date().toISOString().slice(0, 7), total, by_channel: by } };
     });
 
     // ---- connections
