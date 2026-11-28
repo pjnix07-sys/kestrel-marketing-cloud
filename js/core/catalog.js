@@ -2615,7 +2615,7 @@
       var sum = GR().freezeSummary(world), held = GR().heldProposals(world);
       held.forEach(function (id) {
         var x = prop(world, id);
-        if (x) putProposal(world, assign({}, x, { held: false, reason: 'Held while everything was stopped. Review it now.' }));
+        if (x) putProposal(world, assign({}, x, { held: false, expiresTick: ctx.tick + 48, reason: 'Held while everything was stopped. Review it now.' }));
       });
       world.freeze = { on: false, since: null, reason: '', by: null,
         last: { from: f.since, to: ctx.tick, reason: f.reason || '', by: f.by || null, resumedBy: ctx.by || null, released: { sends: sum.sends, steps: sum.steps, proposals: held.length } } };

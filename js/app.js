@@ -630,13 +630,17 @@
       try { r = MC.missions && MC.missions.answer ? MC.missions.answer(m.id, a.id, o) : null; } catch (e) { report(e); }
       if (!r) setMsg("Couldn't send that answer.");
       else if (r.ok === false) setMsg(r.error || "Couldn't send that answer.");
+      else if (undoInfo) { try { MC.uiStore.addToast({ text: 'Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
     var imp = a.impact || {};
+    var undoInfo = null, UndoNote = MC.ui && MC.ui.UndoNote;   // reversible or not, before the answer (MC.catalog.askReversibility)
+    try { undoInfo = MC.catalog.askReversibility(MC.store.getState(), m, a); } catch (e) { undoInfo = null; }
     return html`<article className="app-ask" aria-label=${'Ask from ' + leadName(a.agentId)}>
       <p className="app-ask-from">${leadName(a.agentId)}<span className="app-ask-sep"> ${DOT} </span>${missionGoal(m)}</p>
       <h3 className="app-ask-q">${a.question}</h3>
       ${a.why ? html`<p className="app-ask-why">${a.why}</p>` : null}
       ${(imp.lo || imp.hi) ? html`<p className="app-ask-impact">Impact <b>${nfmt(imp.lo) + ' to ' + nfmt(imp.hi)}</b>${imp.metric ? ' ' + imp.metric : ''}</p>` : null}
+      ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
       <div className="app-ask-opts" role="group" aria-label="Your answer">
         ${(a.options || []).map(function (o) {
           var def = o === a.default;

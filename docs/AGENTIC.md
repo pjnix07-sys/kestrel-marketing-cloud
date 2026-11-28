@@ -86,3 +86,23 @@ Existing campaigns become artifacts of these missions.
 ## Non-goals
 No sidebar of objects as primary navigation. No dashboards of KPI tiles. No chat-only interface: conversation is for
 steering, the work is shown, not described. No fake progress: every number comes from the engine.
+
+## Reversibility: shown before you approve (Phase 1)
+Every decision (goal ask) and suggestion (proposal) says whether it can be undone before the button is pressed, and the
+confirmation after says how. Source: `MC.catalog.reversibility(world, proposal)` and `MC.catalog.askReversibility(world, mission, ask)`
+(js/core/catalog.js, "reversibility" block; read-only, no state). Shown by `MC.ui.UndoNote` on ProposalCard (Approvals,
+Agents, drawers), Home decision rows and the goal page ask card. `MC.runtime.undoCheck` still decides, after approval, whether Undo works.
+
+| Level | Wording | When |
+|---|---|---|
+| undo | "Can be undone. Undo restores the previous budget." | a setting, hold, new object or content edit; nothing goes out because of it (on a live campaign: "Messages already sent stay sent.") |
+| until-send | "Can be undone until the first send." | a draft, or a change to a campaign that is not live yet |
+| final | "Can't be undone: messages go out to about 1,203 people." | adds recipients or live content to a campaign that is already sending; Undo only stops later sends |
+
+High-risk proposals add "needs a second person to confirm". Per-action effects (`MC.catalog.UNDO_TABLE`): setting (setBudget, setAlloc,
+setSendHour, setEnd, setSegment, setJourney, update, dropChannel, applyPlan, segment/update, variant/update), hold (suppress,
+setChannelPaused, profiles/suppress, variant paused), create (campaign/create, segment/create, block/create, message/create),
+content (block/retire, message/setSlot, setOverride), reach (campaign/include, setStatus live or scheduled, variant/create,
+variant live, message/publish, profiles/release). Reach is final only while the campaign is live.
+Goal asks by kind: launch and guardrail and offer are until-send (draft only, nothing sends until scheduled); extend, behind,
+goal-template, goal-field and others are undo.

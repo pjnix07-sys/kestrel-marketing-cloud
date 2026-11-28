@@ -292,7 +292,7 @@
     var open = (world.proposals && world.proposals.open) || [];
     open.slice().forEach(function (pid) {
       var p = prop(world, pid);
-      if (p && p.status === 'pending' && isNum(p.expiresTick) && p.expiresTick <= t) RT.expire(world, pid, 'Expired after 48 hours without a decision.', t);
+      if (p && p.status === 'pending' && !p.held && isNum(p.expiresTick) && p.expiresTick <= t) RT.expire(world, pid, 'Expired after 48 hours without a decision.', t);
     });
   }
 

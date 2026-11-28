@@ -548,7 +548,7 @@
     var template = metric ? (!changed && p.template ? p.template : TEMPLATE_OF[metric]) : null;
     var noun = metric ? L.metricNoun(metric) : 'results';
     var GOALS = [{ value: 'reactivations', label: 'Win back lapsed customers' }, { value: 'revenue', label: 'Reach a revenue number' }, { value: 'orders', label: 'Drive orders' }, { value: 'signups', label: 'Get sign-ups' }, { value: 'unsubs', label: 'Keep unsubscribes down' }];
-    field({ key: 'metric', label: 'Goal', value: metric, text: metric ? cap1(L.metricNoun(metric)) : '', editor: 'choice', choices: GOALS,
+    field({ key: 'metric', label: 'Goal', value: metric, text: metric ? GOALS.filter(function (g) { return g.value === metric; })[0].label : '', editor: 'choice', choices: GOALS,
       question: metric ? null : 'What kind of result do you want? The sentence doesn’t say, and the plan is different for each.' });
 
     /* target: only a number the sentence (or the marketer) gave */
@@ -564,7 +564,7 @@
         var people = Math.max(1, Math.round(parseFloat(rate[1]) / 100 * world.profiles.n));
         tq = 'You gave a rate (' + rate[1] + '%), but this goal counts people. ' + rate[1] + '% of your ' + num(world.profiles.n) + ' contacts is about ' + num(people) + '. How many unsubscribes is the most you will accept?';
         vals = [people].concat(vals.filter(function (v) { return v !== people; })).slice(0, 3);
-      } else tq = 'How many ' + noun + ' is the target? The sentence doesn’t give a number, and the plan depends on it.';
+      } else tq = (metric === 'revenue' ? 'How much revenue is the target?' : 'How many ' + noun + ' is the target?') + ' The sentence doesn’t give a number, and the plan depends on it.';
       tchoices = vals.map(function (v) { return { value: v, label: L.fmtMetric(metric, v) }; });
     }
     field({ key: 'target', label: metric === 'unsubs' ? 'Limit' : 'Target', value: target, text: target === null ? '' : (metric === 'unsubs' ? 'Under ' : '') + L.fmtMetric(metric, target) + (metric === 'revenue' ? '' : ' ' + L.metricNoun(metric, target !== 1)),

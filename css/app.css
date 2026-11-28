@@ -776,3 +776,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .gi-edit-row .k-input-wrap, .gi-edit-row .k-input { max-width: 14rem; }
 .gi-worst { margin: 0; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 14px; color: var(--ink); }
 @media (max-width: 520px) { .gi-line-head { grid-template-columns: 1fr auto; } .gi-label { grid-column: 1 / -1; } }
+/* dark ask cards (goal page, Approvals): the note inherits the card's light text */
+.mr-ask .ag-undo, .app-ask .ag-undo { color: #B9C5BD !important; margin-top: 6px; }
+.mr-ask .ag-undo strong, .app-ask .ag-undo strong { color: #E6ECE7 !important; }
+.mr-ask .ag-undo.is-final, .app-ask .ag-undo.is-final, .mr-ask .ag-undo.is-final strong, .app-ask .ag-undo.is-final strong { color: #F2B26B !important; }

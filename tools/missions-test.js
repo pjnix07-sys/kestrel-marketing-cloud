@@ -396,6 +396,63 @@ const mission = (MC, id) => MC.store.getState().missions.byId[id];
     check('final after-line says sent messages stay sent', /can’t be recalled/.test(rb.after), rb.after);
   }
 
+  // ---- brief-back intake (Phase 1 lane A): the Planner restates the goal before anything runs; unreadable or unbounded lines are questions
+  {
+    const BM = await boot(), bw = BM.store.getState(), bb = (t, o) => BM.missions.briefBack(t, o || {}, bw);
+    const q = b => b.questions.join(',');
+    let b = bb('Grow revenue as much as you can this quarter, spend whatever it takes');
+    check('bb1 revenue goal read as revenue, not sign-ups', b.metric === 'revenue', b.metric);
+    check('bb1 unreadable target is a question', q(b).indexOf('target') >= 0 && !b.fields.filter(f => f.key === 'target')[0].text);
+    check('bb1 unbounded spend is a question, start off', q(b).indexOf('budget') >= 0 && b.unbounded && !b.canStart && b.maxSpend === null);
+    check('bb1 a ceiling answer keeps the target question open', !bb('Grow revenue as much as you can this quarter, spend whatever it takes', { edit: { maxSpend: 8000 } }).canStart);
+    b = bb('Win back 300 lapsed customers before Dec 20 without discounting more than 10%');
+    check('bb2 reads metric, target, deadline, discount', b.metric === 'reactivations' && b.objective === null && q(b) === 'budget' && b.fields.filter(f => f.key === 'discount')[0].value === 10, q(b));
+    check('bb2 asks for a ceiling when none given', !b.canStart && b.maxSpend === null && b.worstCase === '');
+    b = bb('Win back 300 lapsed customers before Dec 20 without discounting more than 10%', { edit: { maxSpend: 2500 } });
+    check('bb2 start allowed with ceiling', b.canStart && b.objective.target === 300 && b.constraints.some(c => c.kind === 'maxSpend' && c.value === 2500) && b.constraints.some(c => c.kind === 'maxDiscountPct' && c.value === 10));
+    check('bb2 worst case states the ceiling', /At most \$2,500 spent.*you get 0 win-backs/.test(b.worstCase), b.worstCase);
+    b = bb('Get more sign-ups');
+    check('bb3 no number or date: target, deadline and budget are questions', q(b) === 'target,deadline,budget' && !b.canStart, q(b));
+    b = bb('Hit $30k from the Holiday Gift Guide by Dec 22 with at most $5k spend, no SMS');
+    check('bb4 fully specified can start', b.canStart && b.objective.metric === 'revenue' && b.objective.target === 30000 && b.maxSpend === 5000 && b.skip.indexOf('sms') >= 0 && b.use.indexOf('sms') < 0, q(b));
+    check('bb4 sms excluded in constraints', b.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms'));
+    b = bb('Hit $30k from the Holiday Gift Guide by Dec 22 with at most $5k spend', { channels: ['email', 'push'], budget: 3000 });
+    check('bb4 form channels and budget apply (budget field wins)', b.use.join() === 'email,push' && b.maxSpend === 3000, b.use.join() + ' ' + b.maxSpend);
+    b = bb('Protect the list: keep unsubscribes under 0.3% this month');
+    check('bb5 a rate becomes a question about people, no spend needed', b.metric === 'unsubs' && q(b) === 'target' && !b.needsSpend && /contacts/.test(b.fields.filter(f => f.key === 'target')[0].question));
+    b = bb('Protect the list: keep unsubscribes under 0.3% this month', { edit: { target: 18 } });
+    check('bb5 answered protect goal starts without a ceiling', b.canStart && b.maxSpend === null && !b.constraints.some(c => c.kind === 'maxSpend') && /Nothing is spent/.test(b.worstCase));
+    b = bb('Launch the Basecamp stove to trail runners by Dec 10');
+    check('bb6 launch without a target asks for it and the ceiling', b.metric === 'orders' && q(b) === 'target,budget', q(b));
+    check('bb deadline in the past is a question', q(bb('Hit $30k by Nov 1 with at most $5k spend')).indexOf('deadline') >= 0);
+    check('bb unreadable deadline text is refused by the parser', BM.lead.parseDeadline(bw, 'whenever') === null && BM.lead.parseDeadline(bw, 'Dec 20').day === BM.time.simDayOfYmd('2026-12-20'));
+    // start: the confirmed values win, no hidden defaults, nothing runs before Start
+    const nBefore = bw.missions.order.length;
+    check('briefBack changes no state', BM.store.getState().missions.order.length === nBefore);
+    b = bb('Get more sign-ups', { edit: { target: 150, by: BM.time.simDayOfYmd('2026-12-18'), maxSpend: 1200 } });
+    check('bb3 answered', b.canStart && b.objective.target === 150, q(b));
+    const bs = BM.missions.startSync('Get more sign-ups', b, bw);
+    const bm = bs.ok && mission(BM, bs.id);
+    check('start creates the mission with the confirmed objective', bs.ok && bm.objective.target === 150 && bm.objective.metric === 'signups' && bm.objective.by === BM.time.simDayOfYmd('2026-12-18')
+      && bm.objective.constraints.some(c => c.kind === 'maxSpend' && c.value === 1200), bs.error);
+    check('start with an open question is refused', !BM.missions.startSync('Get more sign-ups', bb('Get more sign-ups'), bw).ok);
+    // the goal's spend ceiling holds: the drafted campaign and later agent raises stay within it
+    adv(BM, 24 * 6);
+    const bm2 = mission(BM, bs.id), bc = bm2.data && bm2.data.campaignId && BM.store.getState().campaigns.byId[bm2.data.campaignId];
+    check('campaign made for the goal stays within the ceiling', !!bc && bc.budget.total <= 1200, bc && bc.budget.total);
+    if (bc) {
+      const by = Object.assign({}, bc.budget.byChannel), k = Object.keys(by)[0]; by[k] += 5000;
+      const rr = BM.catalog.apply(BM.store.getState(), { type: 'campaign/setBudget', payload: { id: bc.id, byChannel: by } }, { origin: 'agent:pacer', tick: BM.store.getState().meta.tick, mission: true });
+      check('an agent raising it past the ceiling is refused', !rr.ok && /ask you first/.test(rr.error || ''), JSON.stringify(rr.error));
+    }
+    // same inputs, same result, twice, and replay agrees
+    async function bbRun() { const X = await boot(); const bx = X.missions.briefBack('Win back 300 lapsed customers before Dec 20', { edit: { maxSpend: 2500 } }, X.store.getState()); X.missions.startSync('Win back 300 lapsed customers before Dec 20', bx, X.store.getState()); adv(X, 48); return X; }
+    const X1 = await bbRun(), X2 = await bbRun(), xs = X1.store.getState();
+    check('brief-back start is deterministic', X1.replay.digestWorld(xs).state === X2.replay.digestWorld(X2.store.getState()).state);
+    const xrep = await X1.replay.run({ seed: xs.meta.seed, seedTarget: xs.meta.seedTarget, log: xs.log.slice(), toTick: xs.meta.tick });
+    check('brief-back start replays exactly', X1.replay.digestWorld(xrep).state === X1.replay.digestWorld(xs).state && !xrep._diverged);
+  }
+
   // ---- determinism + replay
   async function scenario() {
     const M = await boot();
