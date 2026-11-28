@@ -43,7 +43,7 @@
       })}${p.clearable && v ? h`<button type="button" className="st-swatch st-swatch--none" aria-label="No colour" title="No colour" disabled=${p.disabled} onClick=${function () { p.onChange(null, null); }}>×</button>` : null}</div>
       <input id=${id} className="st-in st-in--hex num" value=${v} placeholder="#RRGGBB" aria-label=${p.label + ' hex'} disabled=${p.disabled} maxLength="7"
         onChange=${function (e) { var x = e.target.value.trim(); if (/^#[0-9a-f]{6}$/i.test(x)) p.onChange(x.toUpperCase(), null); else if (x === '' && p.clearable) p.onChange(null, null); else e.target.value = v; }} />
-      ${v && !on.on ? h`<p className="st-warn">Not on brand. Pick a swatch to follow the brand colours.</p>` : (on.on && on.token ? h`<p className="st-f-note">Follows the brand ${(Mo().COLOR_LABEL[on.token.split('.')[1]] || '').toLowerCase()} colour.</p>` : null)}
+      ${v && !on.on && !p.noNote ? h`<p className="st-warn">Not on brand. Pick a swatch to follow the brand colours.</p>` : (on.on && on.token ? h`<p className="st-f-note">Follows the brand ${(Mo().COLOR_LABEL[on.token.split('.')[1]] || '').toLowerCase()} colour.</p>` : null)}
     </div>`;
   }
   function FontSel(p) {
@@ -69,7 +69,7 @@
       <${Section} title="Design">
         <${Field} id="st-d-name" label="Name"><input id="st-d-name" className="st-in" value=${doc.name} maxLength="80" placeholder="Untitled design" onChange=${function (e) { p.onDocPatch({ name: e.target.value }, 'name'); }} /><//>
         <${Field} id="st-d-w" label="Width (px)"><${Num} id="st-d-w" label="Width" value=${doc.settings.width} min=${240} max=${1600} onChange=${function (v) { if (v) p.onDocPatch({ settings: { width: v } }, 'width'); }} /><//>
-        <${Field} id="st-d-bg" label="Page background" wide=${true}><${Colour} id="st-d-bg" label="Page background" doc=${doc} value=${doc.settings.background} onChange=${function (v) { p.onDocPatch({ settings: { background: v } }, 'bg'); }} /><//>
+        <${Field} id="st-d-bg" label="Page background" wide=${true}><${Colour} id="st-d-bg" label="Page background" noNote=${true} doc=${doc} value=${doc.settings.background} onChange=${function (v) { p.onDocPatch({ settings: { background: v } }, 'bg'); }} /><//>
         ${doc.kind === 'email' ? h`<${Field} id="st-d-pre" label="Preheader" wide=${true} note="The grey line after the subject in the inbox."><input id="st-d-pre" className="st-in" value=${str(doc.settings.preheader)} maxLength="140" onChange=${function (e) { p.onDocPatch({ settings: { preheader: e.target.value } }, 'pre'); }} /><//>` : null}
       <//>
       <${Section} title="Brand colours">
@@ -124,7 +124,7 @@
         ${t === 'image' ? h`<${Field} id="st-p-pick" label="Picture" wide=${true}>
             <${Btn} id="st-p-pick" size="sm" disabled=${ro} onClick=${function () { setPicking(!picking); }}>${picking ? 'Close the library' : (pr.imageId ? 'Change picture' : 'Choose picture')}<//>
             ${picking ? h`<div className="st-pics" role="listbox" aria-label="Image library">${recs.map(function (r) {
-              return h`<button type="button" key=${r.id} role="option" aria-selected=${pr.imageId === r.id ? 'true' : 'false'} className=${cx('st-pic', pr.imageId === r.id && 'is-on')} title=${r.name} onClick=${function () { p.onPickImage(n.id, r); setPicking(false); }}>${A && A.img ? A.img(MC.html, { imageId: r.id, style: { width: '100%', height: 56, borderRadius: 4 } }, r.name) : r.name}</button>`; })}</div>` : null}<//>
+              return h`<button type="button" key=${r.id} role="option" aria-selected=${pr.imageId === r.id ? 'true' : 'false'} className=${cx('st-pic', pr.imageId === r.id && 'is-on')} title=${r.name} onClick=${function () { p.onPickImage(n.id, r); setPicking(false); }}>${MC.ui && MC.ui.Scene ? h`<${MC.ui.Scene} imageId=${r.id} title=${r.name} style=${{ width: '100%', height: 56, borderRadius: 4 }} />` : r.name}</button>`; })}</div>` : null}<//>
           <${Field} id="st-p-alt" label="Description for people who can’t see it" wide=${true} note=${!str(pr.alt).trim() ? 'Missing. Screen readers and blocked images need it.' : null}><input id="st-p-alt" className=${cx('st-in', !str(pr.alt).trim() && 'is-bad')} disabled=${ro} value=${str(pr.alt)} maxLength="200" onChange=${function (e) { setProp('alt', e.target.value); }} /><//>
           <${Field} id="st-p-link" label="Click goes to" wide=${true}><input id="st-p-link" className="st-in" disabled=${ro} value=${str(pr.href)} placeholder="https://" onChange=${function (e) { setProp('href', e.target.value); }} /><//>` : null}
         ${t === 'spacer' ? h`<${Field} id="st-p-h" label="Height (px)" dot=${ovP.height !== undefined}><${Num} id="st-p-h" label="Height" min=${0} max=${400} disabled=${ro} value=${pr.height} onChange=${function (v) { if (v !== null) setProp('height', v); }} /><//>` : null}

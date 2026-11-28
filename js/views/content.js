@@ -580,6 +580,7 @@
           ${MC.ui.PreviewButton ? h`<p className="ct-preview-cta"><${MC.ui.PreviewButton} id="ct-preview-devices" kind="primary" messageId=${msgId} channel=${CHANNELS.filter(function (c) { return renders[c] && !renders[c].error; })[0] || 'email'} world=${dw} label="Preview on devices" />
             <span className="ct-meta"> See it as customers will on phone, tablet and desktop, in every channel, with what to fix.</span></p>` : null}
           ${MC.ui.MessageStudio ? h`<${MC.ui.MessageStudio} messageId=${msgId} />` : null}
+          ${MC.ui.DesignButton ? h`<p className="ct-preview-cta"><${MC.ui.DesignButton} id="ct-design" kind="email" messageId=${msgId} channel="email" label="Design this email" /><span className="ct-meta"> Open the visual editor: drag blocks, edit code, or ask an agent.</span></p>` : null}
           <${MC.ui.Details} id="ct-versions-details" summary="Preview by channel (each channel gets its own version, rendered from this message)">
             <div className="ct-chans">${CHANNELS.map(function (ch) { return h`<${ChannelCard} key=${ch} ch=${ch} r=${renders[ch]} w=${dw} />`; })}</div>
           <//>

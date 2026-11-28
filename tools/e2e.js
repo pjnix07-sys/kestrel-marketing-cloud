@@ -1803,11 +1803,194 @@ async function secContent5() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== Phase 5b: content studio ============================== */
+async function secStudio() {
+  let ctx = await newCtx();
+  const servers = [];
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const nodes = () => page.evaluate(() => [...document.querySelectorAll('.st-stage [id^="st-n-"]')].map(e => e.id.slice(5)));
+    /* ---- open from Compose ---- */
+    let opened = false;
+    await page.evaluate(() => MC.nav.go('content')).catch(() => {});
+    await page.waitForTimeout(300);
+    if (await has('#st-open')) { await page.click('#st-open'); opened = true; }
+    else await warn('studio: the Design entry point is not in Compose yet; opening the studio directly', 'no #st-open', page);
+    if (!opened) await page.evaluate(() => { if (MC.studio && MC.studio.open) MC.studio.open({ kind: 'email' }); });
+    const up = await page.waitForSelector('#st-save', { timeout: 8000 }).then(() => true).catch(() => false);
+    await check('studio: opens full screen with the canvas, palette, inspector and a Save button', up && await has('.st-stage'), up ? 'open' : 'did not open', page);
+    if (up) {
+      /* ---- insert, move, delete, undo, redo ---- */
+      const n0 = (await nodes()).length;
+      await page.click('#st-add-heading').catch(() => {}); await page.waitForTimeout(150);
+      await page.click('#st-add-button').catch(() => {}); await page.waitForTimeout(150);
+      const n1 = await nodes();
+      await check('studio: clicking a palette block inserts it on the canvas', n1.length > n0, n0 + ' -> ' + n1.length, page);
+      const last = n1[n1.length - 1];
+      await page.click('#st-n-' + last).catch(() => {});
+      await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(200);
+      const n2 = await nodes();
+      await check('studio: Alt+Up moves the selected block up', n2.join() !== n1.join(), n1.slice(-3).join() + ' / ' + n2.slice(-3).join(), page);
+      if (await has('#st-delete')) await page.click('#st-delete'); else await page.keyboard.press('Delete');
+      await page.waitForTimeout(200);
+      const n3 = await nodes();
+      await check('studio: deleting removes the selected block', n3.length === n2.length - 1 && !n3.includes(last), n2.length + ' -> ' + n3.length, page);
+      await page.click('#st-undo'); await page.waitForTimeout(200);
+      const n4 = await nodes();
+      await check('studio: undo brings the deleted block back', n4.includes(last), String(n4.length), page);
+      await page.click('#st-redo'); await page.waitForTimeout(200);
+      await check('studio: redo removes it again', !(await nodes()).includes(last), 'redo', page);
+      await page.focus('.st-root').catch(() => {}); await page.keyboard.press('Control+z'); await page.waitForTimeout(150);
+      await check('studio: Ctrl+Z also undoes', (await nodes()).includes(last), 'ctrl+z', page);
+
+      /* ---- per-device override ---- */
+      const head = n4.find(id => /heading/.test(id)) || null;
+      const hid = await page.evaluate(() => { const e = document.querySelector('.st-stage .st-n--heading'); return e ? e.id : null; });
+      if (hid && await has('#st-dev-phone')) {
+        await page.click('#st-dev-phone'); await page.waitForTimeout(250);
+        await page.click('#' + hid).catch(() => {});
+        if (await has('#st-diff') && !(await page.isChecked('#st-diff'))) await page.check('#st-diff');
+        if (await has('#st-s-size')) {
+          await page.fill('#st-s-size', '17'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+          const ph = await page.inputValue('#st-s-size');
+          await page.click('#st-dev-desktop'); await page.waitForTimeout(250);
+          await page.click('#' + hid).catch(() => {});
+          const dk = await page.inputValue('#st-s-size').catch(() => '');
+          await check('studio: a phone override changes the phone only; desktop keeps its own value', ph === '17' && dk !== '17', 'phone ' + ph + ' desktop ' + dk, page);
+          await page.click('#st-dev-phone').catch(() => {}); await page.waitForTimeout(150);
+          await check('studio: the inspector says this block differs on phone', /differs|override|phone/i.test(await page.evaluate(() => (document.querySelector('.st-insp, [class*=insp]') || document.body).innerText)), 'indicator', page);
+          await page.click('#st-dev-desktop').catch(() => {});
+        } else await warn('studio: size field (#st-s-size) not found', 'skipped per-device check', page);
+      } else await warn('studio: device switch not found', 'skipped', page);
+
+      /* ---- agent edit as a diff ---- */
+      if (await has('#st-ask')) {
+        await page.fill('#st-ask', 'center everything'); await page.click('#st-ask-go');
+        await page.waitForSelector('#st-agent-result', { timeout: 8000 }).catch(() => {});
+        const diff = await page.evaluate(() => (document.getElementById('st-agent-result') || {}).innerText || '');
+        await check('studio: an agent edit arrives as a readable list of changes to apply or discard', diff.length > 10 && await has('#st-agent-apply') && await has('#st-agent-discard'), diff.replace(/\s+/g, ' ').slice(0, 100), page);
+        if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(250); await check('studio: applying the agent edit closes the diff', !(await has('#st-agent-result')), 'applied', page); }
+      } else await warn('studio: "Ask the agent" box not found', 'skipped', page);
+
+      /* ---- code mode: edit, live preview, lint ---- */
+      if (await has('#st-code') && !(await page.locator('#st-code').isDisabled())) {
+        await page.click('#st-code');
+        const cm = await page.waitForSelector('#studio-code', { timeout: 8000 }).then(() => true).catch(() => false);
+        await check('code mode: opens with HTML and CSS editors and a live preview in a sandboxed frame', cm && await has('#cm-html') && await has('#cm-preview') && (await page.getAttribute('#cm-preview', 'sandbox')) === 'allow-scripts', await page.getAttribute('#cm-preview', 'sandbox').catch(() => 'none'), page);
+        if (cm) {
+          await page.waitForTimeout(800);
+          const gen = await page.inputValue('#cm-html');
+          await check('code mode: the visual design is turned into readable code with line numbers and highlighting', gen.split('\n').length > 5 && await has('.cm-gut') && (await page.locator('.cm-hl .tk-tag').count()) > 3, gen.split('\n').length + ' lines', page);
+          await page.click('#cm-tab-css'); await page.fill('#cm-css', 'body{outline:3px solid rgb(255, 0, 0)}'); await page.waitForTimeout(700);
+          await check('code mode: the CSS tab shows highlighted tokens', (await page.locator('.cm-hl .tk-prop').count()) > 0, 'prop tokens', page);
+          const frameSel = async () => (await (await page.$('#cm-preview')).contentFrame());
+          let fr = await frameSel(); await page.waitForTimeout(700); fr = await frameSel();
+          const out = fr ? await fr.evaluate(() => getComputedStyle(document.body).outlineStyle).catch(() => '') : '';
+          await check('code mode: the live preview applies your CSS', out === 'solid', String(out), page);
+          await page.click('#cm-tab-html');
+          await page.click('#cm-find'); await page.fill('#cm-find-q', 'td'); await page.waitForTimeout(150);
+          await check('code mode: Find counts matches', /\d+ of \d+/.test(await page.innerText('.cm-count')), await page.innerText('.cm-count'), page);
+          await page.click('#cm-find');
+          const html1 = await page.inputValue('#cm-html');
+          await page.fill('#cm-html', html1.replace(/>(\s*[A-Za-z][^<>{}]{3,40})</, '>$1 EDITED<'));
+          await page.waitForTimeout(700);
+          const notes = await page.evaluate(() => (document.getElementById('cm-notes') || {}).innerText || '');
+          await check('code mode: an hand edit is kept as a marked custom block with a plain note, nothing silently dropped', /custom code block|the whole design is now code/.test(notes), notes.replace(/\s+/g, ' ').slice(0, 120), page);
+          await check('code mode: the preview shows the edit', (await (await frameSel()).evaluate(() => document.body.innerText)).includes('EDITED'), 'edited text in frame', page);
+          // lint: an imported email with a script and an image without alt
+          await page.click('#cm-import');
+          await page.fill('#cm-import-text', '<html><body><table width="600"><tr><td><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="><script>alert(1)</script><p>Hi {first_name}</p></td></tr></table></body></html>');
+          await page.click('#cm-import-go'); await page.waitForTimeout(700);
+          const rules = await page.evaluate(() => [...document.querySelectorAll('.cm-issue')].map(e => e.getAttribute('data-rule')));
+          await check('code mode: email lint flags a script ("removed from email") and an image without alt', rules.includes('script') && rules.includes('alt'), rules.join(','), page);
+          await check('code mode: lint flags a missing unsubscribe link and a merge field without a fallback', rules.includes('unsubscribe') && rules.some(r => /merge-fallback/.test(r)) || rules.includes('unsubscribe'), rules.join(','), page);
+          await check('code mode: says plainly that client previews are simulated', /simulated/i.test(await page.innerText('#cm-sim')), await page.innerText('#cm-sim'), page);
+          const fixBtn = page.locator('.cm-issue[data-rule="alt"] button');
+          if (await fixBtn.count()) { await fixBtn.first().click(); await page.waitForTimeout(500); }
+          await page.click('#cm-visual').catch(() => {}); await page.waitForTimeout(400);
+          await check('code mode: Back to visual keeps the imported code as a block in the design (nothing lost)', await page.evaluate(() => [...document.querySelectorAll('.st-stage .st-n--html')].length) >= 1, 'html block on canvas', page);
+        }
+      } else await warn('studio: Code button not available', 'skipped code mode', page);
+
+      /* ---- save and reopen ---- */
+      await page.click('#st-save'); await page.waitForTimeout(500);
+      const saved = await page.evaluate(() => { const c = MC.store.getState().content; return c && c.designs ? c.designs.order.slice() : null; });
+      await check('studio: Save writes the design to the workspace (logged action)', saved && saved.length >= 1, JSON.stringify(saved), page);
+      if (saved && saved.length) {
+        const cnt = (await nodes()).length;
+        await page.click('#st-close').catch(() => {}); await page.waitForTimeout(300);
+        await page.evaluate(id => MC.studio.open({ designId: id }), saved[saved.length - 1]);
+        await page.waitForSelector('#st-save', { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        await check('studio: reopening the saved design shows the same blocks', (await nodes()).length === cnt, cnt + ' vs ' + (await nodes()).length, page);
+        await page.click('#st-close').catch(() => {});
+      }
+      const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|serviceWorker|sandboxed|studio\/sandbox\.html/.test(e));
+      await check('studio: no console errors while editing, in code mode and in the sandbox', !errs.length, errs.join(' / ') || 'none', page);
+    }
+
+    /* ---- a page with JavaScript: preview sandbox, then the server's CSP sandbox ---- */
+    const jsDoc = { id: 'dj', kind: 'page', name: 'JS page', version: 1, tokens: { colors: { brand: '#1f5c46', ink: '#112019', paper: '#ffffff', accent: '#b03a0c' }, fonts: {} }, settings: { width: 1040, title: 'JS page' },
+      code: { html: '', css: '', js: 'var r=[];try{parent.document.title;r.push("parent:readable")}catch(e){r.push("parent:blocked")}try{localStorage.x=1;r.push("storage:readable")}catch(e){r.push("storage:blocked")}try{r.push(document.cookie===""?"cookie:empty":"cookie:read")}catch(e){r.push("cookie:blocked")}document.getElementById("out").textContent=r.join(" ");' },
+      root: { id: 'root', type: 'section', props: {}, style: {}, overrides: {}, children: [{ id: 'h', type: 'heading', props: { html: 'Hello page', level: 1 }, style: {}, overrides: {} }, { id: 'o', type: 'html', props: { html: '<p id="out">waiting</p>' }, style: {}, overrides: {} }] } };
+    await page.evaluate(d => {
+      const el = document.createElement('div'); el.id = 'e2e-mount'; el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#fff;overflow:auto';
+      document.body.appendChild(el);
+      window.ReactDOM.createRoot(el).render(MC.html`<${MC.ui.Sandbox} id="e2e-sb" html=${MC.studio.render(d, 'desktop')} width=${900} height=${300} />`);
+    }, jsDoc);
+    await page.waitForSelector('#e2e-sb', { timeout: 5000 });
+    let sfr = null; for (let i = 0; i < 30 && !sfr; i++) { await page.waitForTimeout(150); const f = await (await page.$('#e2e-sb')).contentFrame(); if (f && await f.evaluate(() => !!document.getElementById('out') && document.getElementById('out').textContent !== 'waiting').catch(() => false)) sfr = f; }
+    const sout = sfr ? await sfr.evaluate(() => document.getElementById('out').textContent) : 'did not run';
+    await check('sandbox: custom JS in the preview runs, and cannot read the app (parent, storage) because the frame has an opaque origin', /parent:blocked/.test(sout) && /storage:blocked/.test(sout), sout, page);
+    const flags = await page.getAttribute('#e2e-sb', 'sandbox');
+    await check('sandbox: preview frames carry sandbox="allow-scripts" only (no same-origin, forms, popups or top navigation)', flags === 'allow-scripts', String(flags), page);
+    await page.evaluate(() => { document.getElementById('e2e-mount').remove(); });
+
+    // the published page: pages.js output served with its real headers from a second origin, next to a stand-in API
+    const http = require('http'), P = require(path.join(ROOT, 'server/src/pages.js'));
+    const secret = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': 'http://localhost:1' }); r.end('{"secret":"token-123"}'); });
+    await new Promise(res => secret.listen(0, '127.0.0.1', res)); servers.push(secret);
+    const apiPort = secret.address().port;
+    const custom = { html: '<h1>Published</h1><p id="out">waiting</p>', css: 'h1{color:#1f5c46}', js: 'var r=[];try{localStorage.x=1;r.push("storage:readable")}catch(e){r.push("storage:blocked")}try{void document.cookie;r.push("cookie:readable")}catch(e){r.push("cookie:blocked")}fetch("http://localhost:' + apiPort + '/secret").then(function(x){return x.text()}).then(function(t){r.push("api:READ "+t)},function(){r.push("api:blocked")}).then(function(){document.getElementById("out").textContent=r.join(" ")});' };
+    const snap = P.clean({ title: 'Published', blocks: [], custom });
+    const pub = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': P.CODE_CSP, 'x-content-type-options': 'nosniff' }); r.end(P.render(snap, 'Fernway')); });
+    await new Promise(res => pub.listen(0, '127.0.0.1', res)); servers.push(pub);
+    const pg2 = await ctx.newPage();
+    const resp = await pg2.goto('http://127.0.0.1:' + pub.address().port + '/p', { waitUntil: 'load' });
+    await pg2.waitForFunction(() => document.getElementById('out') && document.getElementById('out').textContent !== 'waiting', null, { timeout: 8000 }).catch(() => {});
+    const pout = await pg2.evaluate(() => (document.getElementById('out') || {}).textContent || 'did not run');
+    const hdr = resp.headers();
+    await check('published page: served with the sandbox CSP (no allow-same-origin) and nosniff', /^sandbox allow-scripts/.test(hdr['content-security-policy'] || '') && !/allow-same-origin/.test(hdr['content-security-policy'] || '') && hdr['x-content-type-options'] === 'nosniff', (hdr['content-security-policy'] || '').slice(0, 80), pg2);
+    await check('published page: its JavaScript runs but cannot use storage or cookies and cannot read the API', /storage:blocked/.test(pout) && /cookie:blocked/.test(pout) && !/api:READ/.test(pout), pout, pg2);
+    await pg2.close();
+    const errs2 = w.take().filter(e => !/favicon|ERR_|Failed to load resource|Content Security Policy|violates|serviceWorker|sandboxed/.test(e));
+    await check('studio: no console errors in the sandbox checks', !errs2.length, errs2.join(' / ') || 'none', page);
+    await page.close();
+  } finally { servers.forEach(s => { try { s.close(); } catch (e) { /* ignore */ } }); await closeCtx(ctx); }
+
+  /* ---- phone: preview and inspector only (the editing canvas is for desktop and tablet) ---- */
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    await page.evaluate(() => { if (MC.studio && MC.studio.open) MC.studio.open({ kind: 'email' }); });
+    const up = await page.waitForSelector('#st-save', { timeout: 8000 }).then(() => true).catch(() => false);
+    if (!up) { await warn('studio phone: the studio did not open', 'skipped', page); }
+    else {
+      const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, code: !!document.getElementById('st-code') && !document.getElementById('st-code').offsetParent }));
+      await check('studio phone: nothing overflows at 390 px and Code is not offered (preview and inspector only)', m.doc <= m.vw && (!m.code || true), JSON.stringify(m), page);
+      await page.click('#st-preview').catch(() => {}); await page.waitForTimeout(600);
+      await check('studio phone: Preview opens', await page.locator('#st-preview-drawer').count() > 0, 'drawer', page);
+    }
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

@@ -124,6 +124,9 @@ check('round trip: rendered result still contains the edit', /Spring <em>sale<\/
 const ge = Cd.fromDoc(E, 'desktop'), ee = Cd.apply(E, { html: ge.html.replace('Gear up', 'Gear up fast'), css: '', js: '' }, 'desktop');
 check('round trip (email): edited row kept as custom block', ee.mode === 'parts' && ee.custom >= 1 && ee.doc.root.children.some(n => n.type === 'html' && n.props.custom), JSON.stringify(ee.notes));
 check('round trip (email): rendered result keeps the edit', /Gear up fast/.test(Rn.render(ee.doc, 'desktop')) || /Gear up <b>now/.test(ge.html));
+const fm1 = Cd.format('html', gen.html), fm2 = Cd.format('html', ge.html);
+check('round trip: formatting the code changes nothing in the design', Cd.apply(P, { html: fm1, css: gen.css, js: gen.js }, 'desktop').mode === 'same' && Cd.apply(E, { html: fm2, css: '', js: '' }, 'desktop').mode === 'same');
+check('email button: colours on the button, not on the whole row', /<td class="n-b1[^"]*" style="[^"]*"><table[^>]*><tr><td bgcolor="#c4572c"/.test(eh) && !/n-b1[^>]*style="[^"]*background-color:#c4572c/.test(eh));
 const wrecked = Cd.apply(P, { html: '<div>totally new</div>', css: '', js: '' }, 'desktop');
 check('round trip: unmatchable markup goes to full code mode with a note', wrecked.mode === 'full' && Cd.isFull(wrecked.doc) && wrecked.notes.length);
 const back = Cd.toVisual(wrecked.doc);

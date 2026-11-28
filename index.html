@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://kestrel-marketing-cloud.onrender.com; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://kestrel-marketing-cloud.onrender.com; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Marketing Cloud</title>
@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="css/views/connect.css?v=2026.11.28-10">
 <link rel="stylesheet" href="css/views/tour.css?v=2026.11.28-10">
 <link rel="stylesheet" href="css/ui/device-preview.css?v=2026.11.28-10">
+<link rel="stylesheet" href="css/studio/code.css?v=2026.11.28-10">
 <!-- Phase 5 lane L: layout, personalise, languages and test-send panels -->
 <link rel="stylesheet" href="css/views/templates.css?v=2026.11.28-10">
 <!-- Phase 4b lane G: what-if screens -->
@@ -23,6 +24,8 @@
 <link rel="stylesheet" href="css/views/history.css?v=2026.11.28-10">
 <!-- Phase 5 lane J: brand book -->
 <link rel="stylesheet" href="css/views/brand.css?v=2026.11.28-10">
+<!-- Phase 5b lane S1: content studio -->
+<link rel="stylesheet" href="css/studio/studio.css?v=2026.11.28-10">
 </head>
 <body>
 <div id="app"><div class="app-boot" role="status">Loading Marketing Cloud…</div></div>
@@ -83,6 +86,10 @@
 <script src="js/ui/agent-ui.js?v=2026.11.28-10"></script>
 <script src="js/ui/goal-intake.js?v=2026.11.28-10"></script>
 <script src="js/ui/device-preview.js?v=2026.11.28-10"></script>
+<script src="js/studio/render.js?v=2026.11.28-10"></script>
+<script src="js/studio/lint.js?v=2026.11.28-10"></script>
+<script src="js/studio/sandbox.js?v=2026.11.28-10"></script>
+<script src="js/studio/code.js?v=2026.11.28-10"></script>
 <script src="js/views/templates.js?v=2026.11.28-10"></script>
 <!-- Phase 4b lane G: journey test, what-if sliders, offer calculator (MC.ui.JourneyTest, WhatIf, OfferCalc) -->
 <script src="js/views/whatif.js?v=2026.11.28-10"></script>
@@ -100,6 +107,13 @@
 <script src="js/agents/planner.js?v=2026.11.28-10"></script>
 <script src="js/agents/lead.js?v=2026.11.28-10"></script>
 <script src="js/views/home.js?v=2026.11.28-10"></script>
+<!-- Phase 5b lane S1: content studio (S2 adds render, code, lint, sandbox) -->
+<script src="js/studio/model.js?v=2026.11.28-10"></script>
+<script src="js/studio/agent.js?v=2026.11.28-10"></script>
+<script src="js/studio/canvas.js?v=2026.11.28-10"></script>
+<script src="js/studio/layers.js?v=2026.11.28-10"></script>
+<script src="js/studio/inspector.js?v=2026.11.28-10"></script>
+<script src="js/studio/editor.js?v=2026.11.28-10"></script>
 <script src="js/app.js?v=2026.11.28-10"></script>
 </body>
 </html>

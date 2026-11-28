@@ -87,6 +87,7 @@
 
   /* ---------------- helpers over the document ---------------- */
   function each(doc, fn) {
+    if (S.render && S.render.isFullCode && S.render.isFullCode(doc)) return;   // in full code mode the block tree is not what is sent
     (function go(n, parent, bg) {
       var s = isObj(n.style) ? n.style : {}, b = s.background ? colorOfToken(doc, s.background) : bg;
       fn(n, parent, b);
@@ -208,6 +209,8 @@
     function scanCode(nodeId, html, css, js, inNode) {
       var where = nodeId ? 'in a custom code block' : 'in your code';
       var root = html ? Rn.parse(html) : { children: [] }, sheets = [css];
+      var bt = bareTokens(html ? Rn.textOf(root) : '');
+      if (bt.length) add('merge-fallback', 'warn', nodeId, 'Merge field without a fallback: {' + bt[0] + '}', 'Someone with no ' + bt[0].replace('_', ' ') + ' on file sees a blank or the raw field. Write one, like {' + bt[0] + '|' + tokenFallbacks()[bt[0]] + '}.', null, 'code-' + bt[0]);
       if (/<script/i.test(html) || js) {
         if (email) add('script', 'warn', nodeId, 'Scripts are removed from email', 'Email apps strip JavaScript ' + where + ', so it will never run. The email is sent without it.', nodeId ? { label: 'Remove the script', op: { kind: 'strip', nodeId: nodeId } } : (js ? { label: 'Clear the script', op: { kind: 'code', key: 'js', value: '' } } : null), 'js');
       }
@@ -325,4 +328,25 @@
     });
   };
   if (MC.preview) MC.preview.studioCheck = L.forPreview;
+
+  /* ---------------- the panel (React) ---------------- */
+  // <LintPanel doc world onApply(newDoc, label) onSelect(nodeId) compact>: the checks as a list, each with its one-click fix.
+  // The editor passes onApply through its normal logged update so a fix can be undone. Shown honestly: previews are simulated.
+  if (!MC.html || !window.React) return;
+  var React = window.React, h = MC.html;
+  function plural(n, a, b2) { return n + ' ' + (n === 1 ? a : (b2 || a + 's')); }
+  L.Panel = function LintPanel(p) {
+    var res = React.useMemo(function () { return L.lint(p.doc, { world: p.world }); }, [p.doc, p.world]), Btn = MC.ui && MC.ui.Button, c = res.counts;
+    var fixable = res.issues.filter(function (i) { return i.fix; }).length;
+    return h`<section className="lp" id="studio-lint" aria-label="Checks">
+      <p className="lp-h"><strong>${res.issues.length ? plural(c.error, 'problem') + ', ' + plural(c.warn, 'warning') + ', ' + plural(c.info, 'note') : 'No problems found.'}</strong>
+        ${fixable && Btn ? h`<${Btn} size="sm" kind="secondary" id="lp-fix-all" onClick=${function () { var r = L.fixAll(p.doc, { world: p.world }); if (p.onApply) p.onApply(r.doc, 'Fixed ' + plural(r.applied.length, 'problem')); }}>Fix all (${fixable})<//>` : null}</p>
+      <ul className="lp-list">${res.issues.map(function (i) {
+        return h`<li key=${i.id} className=${'lp-i is-' + i.severity} data-rule=${i.rule} data-node=${i.nodeId || ''}>
+          <button type="button" className="lp-t" onClick=${function () { if (p.onSelect && i.nodeId) p.onSelect(i.nodeId); }}><strong>${i.title}</strong><span>${i.detail}</span></button>
+          ${i.fix && Btn ? h`<${Btn} size="sm" kind="secondary" className="lp-fix" onClick=${function () { if (p.onApply) p.onApply(L.applyFix(p.doc, i, { world: p.world }), i.fix.label); }}>${i.fix.label}<//>` : null}</li>`;
+      })}</ul>
+      ${res.note ? h`<p className="lp-sim" id="lp-sim">${res.note}</p>` : null}</section>`;
+  };
+  MC.ui = MC.ui || {}; MC.ui.StudioLint = L.Panel;
 })();

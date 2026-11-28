@@ -130,6 +130,7 @@
             ${!live || changed ? h`<${Btn} kind="primary" onClick=${publish}>${live ? 'Publish changes' : 'Publish page'}<//>` : null}
             ${live ? h`<${Btn} onClick=${function () { var r = dispatch('landing/unpublish', LD().unpublishPayload(world(), pg.id)); setMsg(r.ok ? '' : r.error); }}>Take down<//>` : null}
             ${MC.ui && MC.ui.PreviewButton ? h`<${MC.ui.PreviewButton} id="lp-preview-devices" kind="default" size="md" pageId=${pg.id} label="Preview on devices" />` : null}
+            ${MC.ui && MC.ui.DesignButton ? h`<${MC.ui.DesignButton} id="lp-design" kind="page" pageId=${pg.id} name=${pg.title} label="Design" />` : null}
             <${Btn} kind="ghost" onClick=${function () { setEditing(!editing); }} aria-expanded=${editing ? 'true' : 'false'}>${editing ? 'Close editor' : 'Edit page'}<//>
           </div>
           ${msg ? h`<p className="lp-err" role="alert">${msg}</p>` : null}

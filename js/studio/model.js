@@ -561,7 +561,7 @@
     });
     // moved: a different parent, or a different order among the siblings both versions have
     var parents = {};
-    Object.keys(B).forEach(function (id) { if (A[id]) { var pa = B[id].parent; if (A[id].parent !== pa) out.push({ op: 'move', id: id, label: M.label(B[id].node), text: 'Moved ' + M.label(B[id].node) + ' into ' + (pa ? M.label(B[pa].node) : 'the page') }); else (parents[pa] = parents[pa] || []).push(id); } });
+    Object.keys(B).forEach(function (id) { if (A[id]) { var pa = B[id].parent; if (A[id].parent !== pa) out.push({ op: 'move', id: id, label: M.label(B[id].node), text: 'Moved ' + M.label(B[id].node) + ' into ' + (pa ? M.label(B[pa].node) : 'the page') }); else if (pa) (parents[pa] = parents[pa] || []).push(id); } });
     Object.keys(parents).forEach(function (pid) {
       var seqA = (A[pid].node.children || []).map(function (c) { return c.id; }).filter(function (i) { return parents[pid].indexOf(i) >= 0; });
       var seqB = (B[pid].node.children || []).map(function (c) { return c.id; }).filter(function (i) { return parents[pid].indexOf(i) >= 0; });

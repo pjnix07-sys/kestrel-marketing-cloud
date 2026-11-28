@@ -29,18 +29,19 @@
 
   // <Sandbox html width height title scale onDrawn id className>  one frame per distinct html (a new document remounts the frame).
   function Sandbox(p) {
-    var ref = React.useRef(null), key = p.html ? String(p.html.length) + ':' + hashStr(p.html) : 'empty';
+    var ref = React.useRef(null), au = React.useState(640), auto = au[0], setAuto = au[1], key = p.html ? String(p.html.length) + ':' + hashStr(p.html) : 'empty';
     React.useEffect(function () {
       function onMsg(e) {
         var f = ref.current;
         if (!f || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;   // only our own frame
         if (e.data.mcSandbox === 'ready') { try { f.contentWindow.postMessage({ mcSandbox: 'render', html: String(p.html || '') }, '*'); } catch (x) { /* frame gone */ } }
         else if (e.data.mcSandbox === 'drawn' && p.onDrawn) p.onDrawn();
+        else if (e.data.mcSandbox === 'size' && !p.height && typeof e.data.h === 'number') setAuto(Math.max(120, Math.min(4000, Math.ceil(e.data.h))));
       }
       window.addEventListener('message', onMsg);
       return function () { window.removeEventListener('message', onMsg); };
     }, [key]);
-    var w = p.width || '100%', ht = p.height || 480, sc = p.scale || 1;
+    var w = p.width || '100%', ht = p.height || auto, sc = p.scale || 1;
     var style = { width: w, height: ht, border: 0, background: '#fff', display: 'block' };
     if (sc !== 1) { style.transform = 'scale(' + sc + ')'; style.transformOrigin = '0 0'; }
     return h`<iframe ref=${ref} key=${key} id=${p.id} className=${'sb-frame' + (p.className ? ' ' + p.className : '')} title=${p.title || 'Preview'} sandbox=${B.FLAGS} src=${B.src()} style=${style} referrerPolicy="no-referrer" />`;

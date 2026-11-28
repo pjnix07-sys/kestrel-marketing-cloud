@@ -12,7 +12,9 @@
   'use strict';
   var MC = window.MC = window.MC || {};
   var S = MC.studio = MC.studio || {};
-  var R = S.render = S.render || {};
+  // MC.studio.render is callable (render(doc, device, opts) -> HTML) and also carries the helpers (parse, inline, plainText, parts, ...).
+  var R = S.render = (typeof S.render === 'function' && S.render.__studio) ? S.render : function (doc, device, opts) { return R.render(doc, device, opts); };
+  R.__studio = true;
 
   function str(x) { return typeof x === 'string' ? x : (x === undefined || x === null ? '' : String(x)); }
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -308,6 +310,7 @@
     var f = tok(doc).fonts || {};
     v = str(v).trim();
     if (!v) v = fallbackKey || 'body';
+    if ((v === 'body' || v === 'heading') && !Object.prototype.hasOwnProperty.call(f, v)) return '';
     var stack = Object.prototype.hasOwnProperty.call(f, v) ? str(f[v]) : v;
     if (!stack) return '';
     return /,/.test(stack) ? stack : (/^[\w ]+$/.test(stack) ? "'" + stack + "', " + (/mono|code/i.test(stack) ? 'monospace' : (/serif/i.test(stack) && !/sans/i.test(stack) ? 'Georgia, serif' : 'Arial, Helvetica, sans-serif')) : stack);
@@ -332,6 +335,18 @@
     return out;
   }
   R.styleDecls = styleDecls;
+  // For button, image and divider, align places the block itself (text-align would do nothing on them).
+  function blockAlign(type, decls) {
+    if (type !== 'button' && type !== 'image' && type !== 'divider') return decls;
+    var out = [];
+    decls.forEach(function (d) {
+      if (d[0] !== 'text-align') { out.push(d); return; }
+      if (type === 'button') out.push(['display', 'block'], ['width', 'fit-content']);
+      if (d[1] === 'center') out.push(['margin-left', 'auto'], ['margin-right', 'auto']);
+      else if (d[1] === 'right') out.push(['margin-left', 'auto']);
+    });
+    return out;
+  }
   function declStr(decls) { return decls.map(function (d) { return d[0] + ':' + d[1]; }).join(';'); }
 
   /* ======================= device resolution ======================= */
@@ -473,7 +488,7 @@
       var href = safeHref(p.href) || '#', label = inlineText(doc, { text: p.label !== undefined ? p.label : p.text }, ''), s = e.style;
       var bg = colorOf(doc, s.background) || E.brand, fg = colorOf(doc, s.color) || '#ffffff', rad = num(s.borderRadius) ? s.borderRadius : 4;
       var vmlW = num(s.width) ? s.width : 200;
-      var a = '<a href="' + esc(href) + '" target="_blank" style="display:inline-block;background-color:' + esc(bg) + ';color:' + esc(fg) + ';font-family:' + esc(E.body) + ';font-size:' + (num(s.fontSize) ? s.fontSize : 16) + 'px;font-weight:700;line-height:20px;text-decoration:none;padding:14px 28px;border-radius:' + rad + 'px;mso-padding-alt:0">' + label + '</a>';
+      var a = '<a href="' + esc(href) + '" target="_blank" style="display:inline-block;background-color:' + esc(bg) + ';color:' + esc(fg) + ';font-family:' + esc(fontOf(doc, s.fontFamily) || E.body) + ';font-size:' + (num(s.fontSize) ? s.fontSize : 16) + 'px;font-weight:' + (num(+s.fontWeight) && +s.fontWeight ? +s.fontWeight : 700) + ';line-height:20px;text-decoration:none;padding:' + esc(spacing(s.padding !== undefined && s.padding !== '' ? s.padding : '14px 28px')) + ';border-radius:' + rad + 'px">' + label + '</a>';
       var vml = '<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="' + esc(href) + '" style="height:48px;v-text-anchor:middle;width:' + vmlW + 'px" arcsize="' + Math.min(50, Math.round(rad / 24 * 100)) + '%" stroke="f" fillcolor="' + esc(bg) + '"><w:anchorlock/><center style="color:' + esc(fg) + ';font-family:Arial,sans-serif;font-size:16px;font-weight:bold">' + label.replace(/<[^>]+>/g, '') + '</center></v:roundrect><![endif]--><!--[if !mso]><!-- -->';
       return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate"' + (s.align === 'center' ? ' align="center"' : (s.align === 'right' ? ' align="right"' : '')) + '><tr><td bgcolor="' + esc(bg) + '" style="border-radius:' + rad + 'px;background-color:' + esc(bg) + '">' + vml + a + '<!--<![endif]--></td></tr></table>';
     }
@@ -489,7 +504,7 @@
         var hr = safeHref(p.href);
         return row(node, e, hr ? '<a href="' + esc(hr) + '" target="_blank" style="text-decoration:none">' + im + '</a>' : im, null);
       }
-      if (t === 'button') return row(node, e, button(node, e, p), null);
+      if (t === 'button') { var lay = { style: {}, props: e.props }; if (s.align) lay.style.align = s.align; if (s.margin) lay.style.margin = s.margin; return row(node, lay, button(node, e, p), null); }
       if (t === 'spacer') { var hh = num(+p.height) && +p.height >= 0 ? +p.height : 24; return '<tr><td height="' + hh + '" style="height:' + hh + 'px;font-size:0;line-height:0" class="' + nodeClass(node) + '">&nbsp;</td></tr>'; }
       if (t === 'divider') return '<tr><td class="' + nodeClass(node) + '" style="padding:' + esc(spacing(s.padding !== undefined ? s.padding : '8px 0')) + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid ' + esc(colorOf(doc, s.color) || '#cccccc') + ';font-size:0;line-height:0;height:1px">&nbsp;</td></tr></table></td></tr>';
       if (t === 'product') {
@@ -583,11 +598,11 @@
     var width = +set.width || (inapp ? 360 : (web ? 970 : 1040));
     function cid(node) { return 'n-' + str(node.id).replace(/[^\w-]/g, '_'); }
     function rules(node, cls, only) {
-      var d = eff(node, 'desktop'), tb = eff(node, 'tablet'), p = eff(node, 'phone'), dd = styleDecls(doc, d.style);
+      var d = eff(node, 'desktop'), tb = eff(node, 'tablet'), p = eff(node, 'phone'), dd = blockAlign(node.type, styleDecls(doc, d.style));
       if (dd.length) base.push('.' + cls + '{' + declStr(dd) + '}');
       [['tablet', d, tb], ['phone', tb, p]].forEach(function (x) {
-        var fm = {}; styleDecls(doc, x[1].style).forEach(function (f) { fm[f[0]] = f[1]; });
-        var diff = styleDecls(doc, x[2].style).filter(function (y) { return fm[y[0]] !== y[1]; }).map(function (y) { return y[0] + ':' + y[1]; });
+        var fm = {}; blockAlign(node.type, styleDecls(doc, x[1].style)).forEach(function (f) { fm[f[0]] = f[1]; });
+        var diff = blockAlign(node.type, styleDecls(doc, x[2].style)).filter(function (y) { return fm[y[0]] !== y[1]; }).map(function (y) { return y[0] + ':' + y[1]; });
         if (x[2].hidden && !x[1].hidden) diff.push('display:none');
         if (!x[2].hidden && x[1].hidden) diff.push('display:revert');
         if (diff.length) media[x[0]].push('.' + cls + '{' + diff.join(';') + '}');

@@ -136,7 +136,7 @@
       return d;
     }, []);
     var hs = React.useReducer(histReducer, { past: [], present: init, future: [], key: null, at: 0 }), hist = hs[0], hd = hs[1], doc = hist.present;
-    var ds = React.useState('desktop'), device = ds[0], setDevice = ds[1];
+    var ds = React.useState(window.innerWidth < 900 ? 'phone' : 'desktop'), device = ds[0], setDevice = ds[1];
     var zs = React.useState('fit'), zoom = zs[0], setZoom = zs[1];
     var ss = React.useState(null), selectedId = ss[0], setSelected = ss[1];
     var es = React.useState(null), editingId = es[0], setEditing = es[1];
@@ -459,9 +459,16 @@
   };
   S.isOpen = function () { return !!mount; };
 
+  // The saved design attached to a message ({messageId, channel}) or a landing page ({pageId}), if any.
+  S.attachedDesign = function (p) {
+    var w = MC.store && MC.store.getState && MC.store.getState(), ds = w && w.content && w.content.designs, hit = null;
+    if (!ds) return undefined;
+    ds.order.forEach(function (id) { var a = ds.byId[id].attached; if (a && ((p.pageId && a.kind === 'page' && a.id === p.pageId) || (p.messageId && !p.pageId && a.kind === 'message' && a.id === p.messageId))) hit = id; });
+    return hit || undefined;
+  };
   // <DesignButton kind designId messageId channel pageId label size> opens the studio.
   MC.ui = MC.ui || {};
   MC.ui.DesignButton = function DesignButton(p) {
-    return h`<${Btn} kind=${p.kindName || 'secondary'} size=${p.size || 'sm'} id=${p.id || 'st-open'} icon=${p.icon} onClick=${function () { S.open({ designId: p.designId, kind: p.kind, messageId: p.messageId, channel: p.channel, pageId: p.pageId, name: p.name }); }}>${p.label || 'Design'}<//>`;
+    return h`<${Btn} kind=${p.kindName || 'secondary'} size=${p.size || 'sm'} id=${p.id || 'st-open'} icon=${p.icon} onClick=${function () { S.open({ designId: p.designId || S.attachedDesign(p), kind: p.kind, messageId: p.messageId, channel: p.channel, pageId: p.pageId, name: p.name }); }}>${p.label || 'Design'}<//>`;
   };
 })();

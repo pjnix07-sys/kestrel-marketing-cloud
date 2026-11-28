@@ -62,6 +62,7 @@
 
   function assetImg(n, style) {
     var p = n.props, A = MC.assets;
+    if (p.imageId && MC.ui && MC.ui.Scene) return h`<${MC.ui.Scene} imageId=${p.imageId} title=${str(p.alt) || 'Picture'} style=${style} />`;
     if (p.imageId && A && A.img) return A.img(MC.html, { imageId: p.imageId, style: style }, str(p.alt) || 'Picture');
     if (/^https:\/\//.test(str(p.src))) return h`<img src=${p.src} alt=${str(p.alt)} style=${style} referrerPolicy="no-referrer" />`;
     return h`<span className="st-img-missing" style=${style}>Choose a picture</span>`;
@@ -84,8 +85,8 @@
       own = cssOf(n, { display: 'flex', flexDirection: stacked ? 'column' : 'row', gap: (pr.gap || 0) + 'px' });
       body = kids.map(function (c) { return h`<${Node} key=${c.id} node=${c} ctx=${ctx} stacked=${stacked} />`; });
     } else if (n.type === 'column') {
-      own = cssOf(n, { flex: p.stacked ? '0 0 auto' : '1 1 0', width: p.stacked ? '100%' : st.width ? px(st.width) : undefined, minWidth: 0 });
-      if (!p.stacked && st.width) own.flex = '0 0 ' + (typeof st.width === 'number' ? st.width + 'px' : 'calc(' + st.width + ' - ' + ((n.__gap || 0)) + 'px)');
+      var pct = typeof st.width === 'string' && /%$/.test(st.width) ? parseFloat(st.width) : null;
+      own = cssOf(n, { flex: p.stacked ? '0 0 auto' : (pct ? pct + ' 1 0' : (typeof st.width === 'number' ? '0 0 ' + st.width + 'px' : '1 1 0')), width: p.stacked ? '100%' : undefined, minWidth: 0 });
       body = kids.length ? kids.map(function (c) { return h`<${Node} key=${c.id} node=${c} ctx=${ctx} />`; }) : h`<p className="st-empty">Drop a block here.</p>`;
     } else if (n.type === 'heading') {
       var lv = Math.max(1, Math.min(4, pr.level | 0 || 2));

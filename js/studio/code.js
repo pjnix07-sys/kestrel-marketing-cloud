@@ -206,7 +206,7 @@
     var p = R().parts(doc, device || 'desktop');
     return { html: p.html, css: str(doc.code && doc.code.css), js: str(doc.code && doc.code.js), generatedCss: p.css, text: p.text };
   };
-  function norm(s) { return str(s).replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim(); }
+  function norm(s) { return str(s).replace(/\s*(<[^>]*>)\s*/g, '$1').replace(/\s+/g, ' ').trim(); }
   function sid(id) { return str(id).replace(/[^\w-]/g, '_'); }
   function unitsOf(html, kind) {
     var root = R().parse(html), box = null, units = [];
@@ -328,8 +328,9 @@
   // <CodeMode doc device world onApply(doc, notes) onClose>. Edits are a working copy: the preview and the lint follow it as you
   // type; "Use this code" writes it to the design (through onApply, which the studio logs and can undo).
   function CodeMode(p) {
+    function apply(d, n) { var f = p.onApply || p.onChange; if (f) { f(d, n); return true; } return false; }
     var doc = p.doc, email = doc.kind === 'email', device = p.device || 'desktop';
-    var seed = React.useMemo(function () { return C.fromDoc(doc, device); }, [doc]);
+    var seed = React.useMemo(function () { var x = C.fromDoc(doc, device); x.html = C.format('html', x.html).replace(/\n$/, ''); return x; }, [doc]);
     var st = useState({ html: seed.html, css: seed.css, js: seed.js }), t = st[0], setT = st[1];
     var tb = useState('html'), tab = tb[0], setTab = tb[1];
     var dd = useState(false), dirty = dd[0], setDirty = dd[1];
@@ -343,6 +344,8 @@
     var lang = langs.indexOf(tab) >= 0 ? tab : 'html';
     var cand = React.useMemo(function () { try { return C.apply(doc, t, pdev); } catch (e) { return { doc: doc, notes: ['The code could not be read: ' + e.message], mode: 'same', custom: 0 }; } }, [doc, t, pdev]);
     var rendered = React.useMemo(function () { return S.render.render(cand.doc, pdev, { world: p.world }); }, [cand, pdev]);
+    var rs = React.useState(rendered), shown = rs[0], setShown = rs[1];   // the frame is replaced only after typing pauses
+    React.useEffect(function () { var id = window.setTimeout(function () { setShown(rendered); }, 250); return function () { window.clearTimeout(id); }; }, [rendered]);
     var lint = React.useMemo(function () { return S.lint.lint(cand.doc, { world: p.world, rendered: email ? rendered : undefined }); }, [cand, rendered]);
     var matches = C.findAll(t[lang], find.q, false);
     function set(k, v) { var n = assign({}, t); n[k] = v; setT(n); setDirty(true); }
@@ -357,18 +360,18 @@
     }
     function use() {
       var r = C.apply(doc, t, 'desktop'); setNotes(r.notes); setDirty(false);
-      if (p.onApply) p.onApply(r.doc, r.notes);
+      if (apply(r.doc, r.notes)) return;
     }
     function backToVisual() {
       var r = C.apply(doc, t, 'desktop'), v = C.toVisual(r.doc);
       setNotes(r.notes.concat(v.notes)); setDirty(false);
-      if (p.onApply) p.onApply(v.doc, r.notes.concat(v.notes));
+      apply(v.doc, r.notes.concat(v.notes));
       if (p.onClose) p.onClose();
     }
     function doImport() {
       var r = C.importHtml(doc, imp.text, 'desktop');
       setImp({ open: false, text: '' }); setNotes(r.notes); setDirty(false);
-      if (p.onApply) p.onApply(r.doc, r.notes);
+      apply(r.doc, r.notes);
     }
     function onFile(e) {
       var f = e.target.files && e.target.files[0]; if (!f) return;
@@ -406,7 +409,7 @@
         <div className="cm-right">
           <div className="cm-pv-bar"><span className="cm-label">Live preview</span>
             <div role="group" aria-label="Preview width">${['phone', 'tablet', 'desktop'].map(function (d) { return h`<button key=${d} className=${'cm-chip' + (pdev === d ? ' is-on' : '')} aria-pressed=${pdev === d} onClick=${function () { setPdev(d); }}>${d[0].toUpperCase() + d.slice(1)}</button>`; })}</div></div>
-          <div className="cm-pv"><${Sb} id="cm-preview" title="Preview of your code" html=${rendered} width=${w} height=${520} /></div>
+          <div className="cm-pv"><${Sb} id="cm-preview" title="Preview of your code" html=${shown} width=${w} height=${520} /></div>
           <p className="cm-sim" id="cm-sim">${email ? S.lint.SIM_NOTE : 'This preview runs your code inside a sandbox: it cannot reach your account, this app or other pages.'}</p>
         </div>
       </div>
@@ -414,7 +417,7 @@
       <div className="cm-lint" id="cm-lint" aria-label="Checks">
         <p className="cm-lint-h">${counts.error + counts.warn + counts.info ? plural(counts.error, 'problem') + ', ' + plural(counts.warn, 'warning') + ', ' + plural(counts.info, 'note') : 'No problems found.'}</p>
         <ul>${lint.issues.slice(0, 12).map(function (i) { return h`<li key=${i.id} className=${'cm-issue is-' + i.severity} data-rule=${i.rule}><div><strong>${i.title}</strong><span>${i.detail}</span></div>
-          ${i.fix ? h`<${Btn} size="sm" kind="secondary" onClick=${function () { var nd = S.lint.applyFix(cand.doc, i, { world: p.world }); if (p.onApply) p.onApply(nd, []); setDirty(false); }}>${i.fix.label}<//>` : null}</li>`; })}</ul>
+          ${i.fix ? h`<${Btn} size="sm" kind="secondary" onClick=${function () { var nd = S.lint.applyFix(cand.doc, i, { world: p.world }); apply(nd, []); setDirty(false); }}>${i.fix.label}<//>` : null}</li>`; })}</ul>
       </div>
       <div className="cm-foot">
         <${Btn} kind="primary" id="cm-use" onClick=${use} disabled=${!dirty}>Use this code<//>
@@ -423,5 +426,5 @@
       </div></div>`;
   }
   MC.ui = MC.ui || {};
-  MC.ui.CodeMode = C.CodeMode = CodeMode;
+  MC.ui.CodeMode = C.CodeMode = S.CodeEditor = CodeMode;
 })();
