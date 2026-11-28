@@ -926,6 +926,229 @@
     };
   };
 
+  /* ---------------- real workspaces: D.fromSnapshot (docs/BACKEND.md GET /api/snapshot) ----------------
+     Builds a world with the SAME schema as the sample world from backend data. Nothing is simulated: latent truths are neutral,
+     there are no seeded campaigns, content or goals, and world.meta.real = {workspaceId, sendMode} switches the simulator off
+     (js/core/real.js runs the world instead). Deterministic for a given snapshot + opts.
+     Snapshot (rows or columns; names are matched loosely, see pick()):
+       asOf, cursor, products:[{id,name,category,price}],
+       profiles:[{id, name?, emailMasked?, phoneMasked?, region?, state?, createdAt, consent:{email,sms,push,ads}, unsub:{email,sms,push},
+                  attrs:{age?}, orders:{count,spend,aov,firstDay,lastDay,topCategory}, events:{<type>:count}}],
+       revenueByDay:[{day:'YYYY-MM-DD', revenue, orders}]
+     opts: {workspaceId, name, sendMode, seedCount, anchorYmd (day 0), tz, seed} */
+  var US_REGION = { WA: 0, OR: 0, ID: 0, CA: 1, NV: 1, AZ: 1, UT: 1, CO: 2, MT: 2, WY: 2, NM: 2, IL: 3, MN: 3, MI: 3, WI: 3, OH: 3, IN: 3, IA: 3, MO: 3, KS: 3, NE: 3, ND: 3, SD: 3,
+    TX: 4, GA: 4, NC: 4, TN: 4, FL: 4, AL: 4, SC: 4, VA: 4, LA: 4, MS: 4, AR: 4, OK: 4, KY: 4, WV: 4, NY: 5, MA: 5, VT: 5, PA: 5, ME: 5, NH: 5, CT: 5, RI: 5, NJ: 5, DE: 5, MD: 5, DC: 5, AK: 0, HI: 1 };
+  function pick(o, names, d) {
+    if (!o) return d;
+    for (var i = 0; i < names.length; i++) { var v = o[names[i]]; if (v !== undefined && v !== null) return v; }
+    return d;
+  }
+  function num(v, d) { v = +v; return isFinite(v) ? v : d; }
+  function ymdOf(v, tz) {
+    if (v === undefined || v === null || v === '') return null;
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    var t = typeof v === 'number' ? v : Date.parse(v);
+    if (!isFinite(t)) return null;
+    if (tz && tz !== 'UTC') {
+      try {
+        var parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(parts)) return parts;
+      } catch (e) { /* unknown zone: UTC */ }
+    }
+    return new Date(t).toISOString().slice(0, 10);
+  }
+  D.ymdOf = ymdOf;
+  // Joins the columnar pages of GET /api/snapshot into one row-based snapshot for fromSnapshot.
+  D.joinSnapshotPages = function (pages) {
+    var out = { profiles: [], revenueByDay: [], products: [], categories: [], asOf: null, cursor: null, workspace: null, senders: [] };
+    (pages || []).forEach(function (pg) {
+      if (!pg) return;
+      if (pg.workspace) out.workspace = pg.workspace;
+      if (pg.senders) out.senders = pg.senders;
+      if (pg.dailyRevenue) out.revenueByDay = pg.dailyRevenue;
+      if (pg.products) out.products = pg.products;
+      if (pg.categories) out.categories = pg.categories;
+      if (pg.outcomesCursor !== undefined && pg.outcomesCursor !== null) out.cursor = pg.outcomesCursor;
+      if (pg.asOf) out.asOf = pg.asOf;
+      var P = pg.profiles || {}, O = pg.orders || {}, EV = pg.events || {}, ids = P.id || [], types = EV.types || [];
+      for (var i = 0; i < ids.length; i++) {
+        var ev = {};
+        types.forEach(function (t) { var c = EV.counts && EV.counts[t] ? EV.counts[t][i] : 0; if (c) ev[t] = c; });
+        out.profiles.push({ id: ids[i], name: (P.name || [])[i], emailMasked: (P.emailMasked || [])[i], phoneMasked: (P.phoneMasked || [])[i],
+          region: (P.region || [])[i], createdAt: (P.createdAt || [])[i], attrs: (P.attrs || [])[i] || {},
+          consent: { email: P.consent && P.consent.email ? P.consent.email[i] : 0, sms: P.consent && P.consent.sms ? P.consent.sms[i] : 0 },
+          unsub: { email: P.unsub && P.unsub.email ? P.unsub.email[i] : 0, sms: P.unsub && P.unsub.sms ? P.unsub.sms[i] : 0 },
+          orders: { count: (O.count || [])[i] || 0, spend: (O.spend || [])[i] || 0, aov: (O.aov || [])[i] || 0, firstDay: (O.firstDay || [])[i],
+            lastDay: (O.lastDay || [])[i], topCategory: (O.topCategory || [])[i] }, events: ev });
+      }
+    });
+    return out;
+  };
+  function rowsOf(x) {
+    if (Array.isArray(x)) return x;
+    if (!x || typeof x !== 'object') return [];
+    var keys = Object.keys(x).filter(function (k) { return Array.isArray(x[k]); });
+    if (!keys.length) return [];
+    var n = x[keys[0]].length, out = [];
+    for (var i = 0; i < n; i++) { var o = {}; keys.forEach(function (k) { o[k] = x[k][i]; }); out.push(o); }
+    return out;
+  }
+  function titleCase(s) { s = String(s || '').replace(/[-_]+/g, ' ').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+  function slug(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
+  var SAMPLE_TAXONOMY = null;
+  // Restores the sample taxonomy (used when a page goes back to the sample workspace).
+  D.resetTaxonomy = function () {
+    if (!SAMPLE_TAXONOMY) return;
+    D.CATEGORIES.length = 0; SAMPLE_TAXONOMY.cats.forEach(function (c) { D.CATEGORIES.push(c); });
+    D.PRODUCTS.length = 0; SAMPLE_TAXONOMY.prods.forEach(function (p) { D.PRODUCTS.push(p); });
+  };
+  var REAL_SEGMENTS = [
+    { id: 's-buyers30', name: 'Bought in the last 30 days', rule: { op: 'all', items: [C('lastOrderDays', 'lte', 30)] } },
+    { id: 's-lapsed', name: 'Lapsed customers (120+ days)', rule: { op: 'all', items: [C('orders', 'gte', 1), C('lastOrderDays', 'gt', 120)] } },
+    { id: 's-repeat', name: 'Repeat customers', rule: { op: 'all', items: [C('orders', 'gte', 2)] } },
+    { id: 's-new', name: 'New customers (90 days)', rule: { op: 'all', items: [C('tenureDays', 'lt', 90)] } },
+    { id: 's-email', name: 'Can receive email', rule: { op: 'all', items: [C('canEmail', 'is', true)] } }
+  ];
+
+  D.fromSnapshot = function (snap, opts) {
+    snap = snap || {}; opts = opts || {};
+    var T = MC.time, tz = opts.tz || null;
+    if (!SAMPLE_TAXONOMY) SAMPLE_TAXONOMY = { cats: D.CATEGORIES.slice(), prods: D.PRODUCTS.slice() };
+    var rows = rowsOf(snap.profiles).slice(0, 50000), n = rows.length;
+    var asOf = pick(snap, ['asOf', 'as_of', 'generatedAt', 'generated_at'], null);
+    var anchor = opts.anchorYmd || ymdOf(asOf, tz) || '2026-11-07';
+    // The display calendar stays the internal one (day 0 = 2026-11-07), so every date label agrees with the sim* helpers; a real
+    // workspace simply starts on its own day (anchor), which is sim day D0.
+    var D0 = T.simDayOfYmd(anchor);
+    if (D0 === null) { anchor = '2026-11-07'; D0 = 0; }
+    T.anchorDisplay('2026-11-07', 0);
+    function dayOf(v) { var y = ymdOf(v, tz); if (!y) return null; return T.simDayOfYmd(y); }
+
+    // taxonomy: up to five categories (the columns the world has room for), products as seen
+    var catCount = {}, prodRows = rowsOf(snap.products);
+    prodRows.forEach(function (p) { var c = pick(p, ['category', 'cat'], null); if (c) catCount[slug(c)] = (catCount[slug(c)] || 0) + (num(p.orders, 0) || 1); });
+    rows.forEach(function (r) { var o = pick(r, ['orders'], null) || r, c = pick(o, ['topCategory', 'top_category'], null); if (c) catCount[slug(c)] = (catCount[slug(c)] || 0) + 3; });
+    var catIds = Object.keys(catCount).sort(function (a, b) { return (catCount[b] - catCount[a]) || (a < b ? -1 : 1); }).slice(0, 5);
+    var catLabel = {};
+    prodRows.forEach(function (p) { var c = pick(p, ['category', 'cat'], null); if (c) catLabel[slug(c)] = titleCase(c); });
+    rows.forEach(function (r) { var o = pick(r, ['orders'], null) || r, c = pick(o, ['topCategory', 'top_category'], null); if (c && !catLabel[slug(c)]) catLabel[slug(c)] = titleCase(c); });
+    if (!catIds.length) catIds = ['general'];
+    D.CATEGORIES.length = 0;
+    catIds.forEach(function (id) { D.CATEGORIES.push({ id: id, label: catLabel[id] || titleCase(id) }); });
+    D.PRODUCTS.length = 0;
+    prodRows.slice(0, 200).forEach(function (p) {
+      var cs = slug(pick(p, ['category', 'cat'], '')), ci = catIds.indexOf(cs);
+      D.PRODUCTS.push({ id: String(pick(p, ['id', 'sku'], slug(pick(p, ['name', 'title'], '')) || 'p' + D.PRODUCTS.length)), name: String(pick(p, ['name', 'title'], 'Product')), cat: catIds[ci >= 0 ? ci : 0],
+        price: Math.max(1, num(pick(p, ['price'], 0), 0)) || 50, margin: num(pick(p, ['margin'], 0.5), 0.5) });
+    });
+    // every category needs a top product for the simulator-free helpers that read the catalog
+    catIds.forEach(function (id) {
+      if (!D.PRODUCTS.some(function (p) { return p.cat === id; })) D.PRODUCTS.push({ id: 'p-' + id, name: catLabel[id] || titleCase(id), cat: id, price: 50, margin: 0.5 });
+    });
+
+    var w = skeleton(opts.seed === undefined ? 'real' : opts.seed);
+    w.meta = Object.assign({}, w.meta, { tick: T.tickOf(D0, 0), tenant: opts.name || 'Your workspace', sample: false, seedTarget: 0, monthGoal: {},
+      real: { workspaceId: opts.workspaceId || null, sendMode: opts.sendMode || 'test', seedCount: opts.seedCount | 0, anchorYmd: anchor, today: D0, tz: tz, asOf: asOf || null, cursor: pick(snap, ['cursor'], null) } });
+    var P = {
+      n: n, id: new Array(n), name: new Array(n), state: new Uint8Array(n), region: new Uint8Array(n), age: new Uint8Array(n),
+      tenure: new Int16Array(n), tier: new Uint8Array(n), cat: new Uint8Array(n), aff: new Float32Array(n * 5),
+      orders: new Uint16Array(n), spend: new Float32Array(n), aov: new Float32Array(n), lastOrder: new Int16Array(n),
+      visits30: new Uint8Array(n), consent: new Uint8Array(n), unsub: new Uint8Array(n), fatigue: new Float32Array(n),
+      sent7: new Uint8Array(n * 21), supUntil: new Int32Array(n * 3), eng: new Uint16Array(n * 9), openHr: new Uint8Array(n * 24),
+      touchC: new Int16Array(n * 8), touchCh: new Uint8Array(n * 8), touchT: new Int32Array(n * 8), tPtr: new Uint8Array(n),
+      prop: new Float32Array(n), churn: new Float32Array(n), ltv: new Float32Array(n), bestCh: new Uint8Array(n), bestHr: new Uint8Array(n)
+    };
+    P.touchC.fill(-1);
+    var stateIdx = {}; D.STATES.forEach(function (s, k) { stateIdx[s] = k; });
+    var regionFirst = []; D.REGIONS.forEach(function (r) { regionFirst.push(r.states[0]); });
+    var BIT = [1, 2, 4], CHK = ['email', 'sms', 'push'], i, k;
+    for (i = 0; i < n; i++) {
+      var r = rows[i], o = pick(r, ['orders'], null);
+      if (!o || typeof o !== 'object') o = r;
+      P.id[i] = String(pick(r, ['id', 'profileId', 'profile_id'], 'P-' + i));
+      var masked = pick(r, ['emailMasked', 'email_masked', 'maskedEmail'], '') || pick(r, ['phoneMasked', 'phone_masked'], '');
+      P.name[i] = String(pick(r, ['name', 'displayName'], '') || masked || P.id[i]).slice(0, 60);
+      var st = String(pick(r, ['state', 'region'], '') || '').toUpperCase();
+      var attrs = pick(r, ['attrs'], {}) || {};
+      if (!st) st = String(pick(attrs, ['state', 'region'], '') || '').toUpperCase();
+      var rg = US_REGION[st] !== undefined ? US_REGION[st] : 0;
+      P.region[i] = rg;
+      P.state[i] = stateIdx[st] !== undefined ? stateIdx[st] : stateIdx[regionFirst[rg]];
+      P.age[i] = Math.max(0, Math.min(99, num(pick(attrs, ['age'], 0), 0)));
+      var created = dayOf(pick(r, ['createdAt', 'created_at'], null));
+      P.tenure[i] = created === null ? 0 : Math.max(0, Math.min(3000, D0 - created));
+      var cons = pick(r, ['consent'], {}) || {}, uns = pick(r, ['unsub', 'unsubscribed'], {}) || {}, c = 0, u = 0;
+      for (k = 0; k < 3; k++) { if (cons[CHK[k]] === true || cons[CHK[k]] === 1) c |= BIT[k]; if (uns[CHK[k]] === true || uns[CHK[k]] === 1) u |= BIT[k]; }
+      if (cons.ads === true || cons.ads === 1) c |= 8;
+      P.consent[i] = c; P.unsub[i] = u;
+      var cnt = Math.max(0, Math.min(65535, num(pick(o, ['count', 'orders', 'orderCount', 'order_count'], 0), 0)));
+      var spend = Math.max(0, num(pick(o, ['spend', 'total', 'totalSpend', 'total_spend'], 0), 0));
+      P.orders[i] = cnt; P.spend[i] = spend;
+      P.aov[i] = cnt > 0 ? num(pick(o, ['aov'], spend / cnt), spend / cnt) : 0;
+      var ld = cnt > 0 ? dayOf(pick(o, ['lastDay', 'last_day', 'lastOrderAt', 'last_order_at', 'lastOrder'], null)) : null;
+      P.lastOrder[i] = ld === null ? D.NEVER : Math.max(-3000, Math.min(32000, ld));
+      var tc = slug(pick(o, ['topCategory', 'top_category'], '')), ci = catIds.indexOf(tc);
+      P.cat[i] = ci >= 0 ? ci : 0;
+      if (ci >= 0) P.aff[i * 5 + ci] = 0.6;
+      P.tier[i] = spend >= TIER_SPEND[2] ? 3 : (spend >= TIER_SPEND[1] ? 2 : (spend >= TIER_SPEND[0] ? 1 : 0));
+      var ev = pick(r, ['events'], {}) || {}, visits = 0;
+      Object.keys(ev).forEach(function (t) {
+        var key = t.toLowerCase(), v = num(ev[t], 0);
+        if (/view|visit|session/.test(key)) visits += v;
+        for (var q = 0; q < 3; q++) {
+          if (key.indexOf(CHK[q]) < 0) continue;
+          if (/sent|deliver/.test(key)) P.eng[i * 9 + q * 3] = Math.min(65535, P.eng[i * 9 + q * 3] + v);
+          else if (/open/.test(key)) P.eng[i * 9 + q * 3 + 1] = Math.min(65535, P.eng[i * 9 + q * 3 + 1] + v);
+          else if (/click/.test(key)) P.eng[i * 9 + q * 3 + 2] = Math.min(65535, P.eng[i * 9 + q * 3 + 2] + v);
+        }
+      });
+      P.visits30[i] = Math.min(255, Math.round(visits / 2));
+    }
+    w.profiles = P;
+    var NA = (MC.affinity && MC.affinity.ANGLES && MC.affinity.ANGLES.length) || 5;
+    w.latent = { profiles: { p0: new Float32Array(n), eng: new Float32Array(n), cf: new Float32Array(n * 5).fill(1), ph: new Uint8Array(n).fill(19),
+      priceSens: new Float32Array(n).fill(0.5), taste: new Float32Array(n * NA).fill(1) }, variants: {}, curves: {}, blocks: {} };
+    // 60 days (and any days since) of daily results from the backend
+    var days = w.metrics.days, F = MC.F, last = D0;
+    for (var d = DAY0; d <= D0; d++) days.push({ day: d, tot: newFact(), org: newFact(), c: {} });
+    rowsOf(snap.revenueByDay || snap.revenue_by_day || snap.dailyRevenue).forEach(function (e) {
+      var dd = dayOf(pick(e, ['day', 'date'], null));
+      if (dd === null || dd < DAY0) return;
+      while (days.length <= dd - DAY0) { days.push({ day: DAY0 + days.length, tot: newFact(), org: newFact(), c: {} }); }
+      var en = days[dd - DAY0], rv = num(pick(e, ['revenue', 'rev'], 0), 0), oc = num(pick(e, ['orders', 'conversions'], 0), 0);
+      en.tot[F.REV] += rv; en.org[F.REV] += rv; en.tot[F.CONV] += oc; en.org[F.CONV] += oc;
+      if (dd > last) last = dd;
+    });
+    makeRealSegments(w);
+    w.modelState = { coef: new Float64Array(8), snap: null, snapDay: D0 - 8 };
+    if (n > 0) {
+      w._segCols = null; w._segCache = null;
+      w.modelState.snap = MC.models.featureMatrix(w, D0 - 8);
+      var coef = MC.models.fitPropensity(w);
+      if (coef && coef !== w.modelState.coef) w.modelState.coef = Float64Array.from(coef);
+      MC.models.scoreProfiles(w);
+      var sById = {};
+      w.segments.order.forEach(function (id) {
+        var sg = w.segments.byId[id], rr = MC.segments.evaluate(w, sg.rule);
+        sById[id] = Object.assign({}, sg, { count: rr.count, countDay: D0, countHist: [rr.count] });
+      });
+      w.segments = { byId: sById, order: w.segments.order.slice() };
+    }
+    w.real = { outbox: [], refs: {}, seen: {}, sentTotals: {}, nextOb: 0, asOf: asOf ? Date.parse(asOf) || 0 : 0 };
+    // A connected workspace starts with the recommended daily caps and quiet hours in each person's own time zone.
+    if (MC.guardrails && MC.guardrails.CAPS_RECOMMENDED) w.guardrails = Object.assign({}, w.guardrails, { caps: Object.assign({}, MC.guardrails.CAPS_RECOMMENDED) });
+    MC.util.bump(w, 'profiles', 'metrics', 'enroll', 'segCounts');
+    return w;
+  };
+  function makeRealSegments(world) {
+    var byId = {}, order = [];
+    REAL_SEGMENTS.forEach(function (s) {
+      byId[s.id] = { id: s.id, name: s.name, rule: clone(s.rule), author: 'user', createdTick: -24, ver: 1, count: 0, countDay: 0, countHist: [], updatedBy: 'user', updatedTick: -24 };
+      order.push(s.id);
+    });
+    world.segments = { byId: byId, order: order };
+  }
+
   // generate(seed) -> World at tick 0 (no tick processed, no agent run).
   D.generate = function (seed) {
     var it = D.generateSteps(seed), r = null, guard = 0;

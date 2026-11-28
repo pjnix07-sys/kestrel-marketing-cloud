@@ -105,6 +105,9 @@
     ['email', 'sms', 'push'].forEach(function (ch) { out.push({ attr: 'bestCh', cmp: 'in', value: [ch] }); });
     HOUR_BANDS.forEach(function (b) { out.push({ attr: 'bestHr', cmp: 'between', value: [b[0], b[1]] }); });
     out.push({ attr: 'canSms', cmp: 'is', value: true }, { attr: 'canPush', cmp: 'is', value: true });
+    // L3: recent-activity windows (not order recency, which is what the labels measure)
+    out.push({ attr: 'ev:opened', channel: 'any', cmp: 'within', value: 30 }, { attr: 'ev:clicked', channel: 'any', cmp: 'within', value: 30 },
+      { attr: 'ev:opened', channel: 'any', cmp: 'notWithin', value: 60 }, { attr: 'ev:clicked', channel: 'email', cmp: 'notWithin', value: 60 });
     DECILE_ATTRS.forEach(function (key) {
       deciles(world, key).forEach(function (v) {
         out.push({ attr: key, cmp: 'gte', value: v });
@@ -113,8 +116,14 @@
     });
     return out.slice(0, MAX_CANDIDATES);
   }
-  function condKey(c) { return c.attr + ':' + c.cmp + ':' + (Array.isArray(c.value) ? c.value.join(',') : String(c.value)); }
-  function ruleOf(conds) { return { op: 'all', items: conds.map(function (c) { return { attr: c.attr, cmp: c.cmp, value: Array.isArray(c.value) ? c.value.slice() : c.value }; }) }; }
+  function condKey(c) { return c.attr + ':' + (c.channel || '') + ':' + c.cmp + ':' + (Array.isArray(c.value) ? c.value.join(',') : String(c.value)); }
+  function ruleOf(conds) {
+    return { op: 'all', items: conds.map(function (c) {
+      var o = { attr: c.attr, cmp: c.cmp, value: Array.isArray(c.value) ? c.value.slice() : c.value };
+      if (c.channel) o.channel = c.channel;
+      return o;
+    }) };
+  }
 
   /* ---------------- scoring ---------------- */
   function andBits(a, b) {
@@ -170,7 +179,7 @@
     return best;
   }
 
-  function decide(obs, ctx) {
+  function decideCore(obs, ctx) {
     var world = ctx.world, p = ctx.params, t = ctx.tick, trace = [], proposals = [];
     var lab = obs.labels, base = obs.touched ? obs.bought / obs.touched : 0;
     trace.push({ step: 'observe', text: obs.touched < p.minSupport
@@ -331,6 +340,56 @@
     trace.push({ step: 'decide', text: 'Suggesting ' + proposals.length + (proposals.length === 1 ? ' segment.' : ' segments.'),
       rows: proposals.map(function (pr) { return { proposal: pr.title }; }) });
     return { proposals: proposals, insights: [], trace: trace };
+  }
+
+  /* ---------------- L3: journey follow-up segments ----------------
+     "Entered <campaign> but didn't order": the biggest such group in a live campaign, offered as a plain new segment. Not mined
+     (ordering is what the mining measures), so it is a separate, explainable suggestion. */
+  function journeyProposals(world, obs, ctx) {
+    var p = ctx.params, best = null, t = ctx.tick;
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid], E = world.enroll && world.enroll[cid];
+      if (!c || c.status !== 'live' || !E || !c.channels.length || MC.CH.OWNED.indexOf(c.channels[0]) < 0) return;
+      var P = world.profiles, ent = 0, no = 0, ok = 0;
+      for (var i = 0; i < P.n; i++) {
+        if (E.step[i] === -1 || E.ctl[i]) continue;
+        ent++;
+        if (E.flags[i] & 4) continue;
+        no++;
+        if (reachable(world, i, c.channels[0])) ok++;
+      }
+      if (no < Math.max(p.minSupport, 200) || ok / no < 0.5 || no / Math.max(1, ent) > 0.97) return;
+      if (!best || no > best.no || (no === best.no && cid < best.c.id)) best = { c: c, ent: ent, no: no, ok: ok };
+    });
+    if (!best) return [];
+    var rule = { op: 'all', items: [{ attr: 'journey', cmp: 'enteredNoOrder', value: best.c.id }] }, bits;
+    try { bits = S().evaluate(world, rule).bits; } catch (e) { return []; }
+    var size = count(bits), clash = false;
+    (world.segments.order || []).forEach(function (id) {
+      var sg = world.segments.byId[id];
+      if (sg && JSON.stringify(sg.rule) === JSON.stringify(rule)) clash = true;   // already saved
+    });
+    (obs.open || []).forEach(function (o) { if (o.rule && JSON.stringify(o.rule) === JSON.stringify(rule)) clash = true; });
+    if (clash) return [];
+    var name = ('Entered ' + best.c.name + ', no order yet').slice(0, 60), desc = S().describe(rule);
+    var base = obs.touched ? obs.bought / obs.touched : 0.05;
+    return [{
+      kind: 'new-segment', target: { kind: 'segment', id: 'rule-' + MC.util.digest(rule) },
+      title: 'New segment: ' + name + ' (' + desc.charAt(0).toLowerCase() + desc.slice(1) + ')',
+      rationale: num(best.no) + ' of the ' + num(best.ent) + ' people who entered ' + best.c.name + ' haven\u2019t ordered yet. Saving them as a segment lets you follow up with a different message or leave them out of the next send; nothing else changes.',
+      evidence: [{ label: 'Entered, not ordered', value: num(best.no) }, { label: 'Entered', value: num(best.ent) }, { label: 'Can get ' + chName(best.c.channels[0]), value: num(best.ok) }],
+      impact: { metric: 'extra orders', delta: best.ok * base, lo: best.ok * base * 0.5, hi: best.ok * base * 1.5, unit: '#', horizonDays: 0, confidence: 'medium' },
+      risk: 'low', horizon: 0,
+      actions: [{ type: 'segment/create', payload: { segment: { name: name, rule: rule } } }],
+      diff: [{ label: 'New segment', before: '\u2014', after: name }, { label: 'Rule', before: '\u2014', after: desc }, { label: 'People', before: '\u2014', after: num(size) }]
+    }];
+  }
+  function decide(obs, ctx) {
+    var res = decideCore(obs, ctx), extra = [];
+    try { extra = journeyProposals(ctx.world, obs, ctx); } catch (e) { extra = []; }
+    if (!extra.length) return res;
+    var tr = (res.trace || []).concat([{ step: 'decide', text: 'Found people who entered a live campaign and haven\u2019t ordered.', rows: extra.map(function (x) { return { proposal: x.title }; }) }]);
+    return { proposals: (res.proposals || []).concat(extra), insights: res.insights || [], trace: tr };
   }
 
   MC.runtime.register({

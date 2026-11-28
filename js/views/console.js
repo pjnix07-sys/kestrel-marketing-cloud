@@ -935,6 +935,46 @@
     if (Object.keys(b).length) patch.brand = b;
     return patch;
   }
+  /* ---- L3 (Phase 3): daily message caps, quiet-hour time zone, per-campaign override (own logged actions: caps/update, campaign/setCap) ---- */
+  function CapsSection() {
+    var React = R();
+    var g = useSel(selGuardrails), camps = useSel(function (w) { return w.campaigns; });
+    var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    var caps = (MC.guardrails && MC.guardrails.caps) ? MC.guardrails.caps({ guardrails: g }) : { marketing: 0, lifecycle: 0, tz: 'workspace' };
+    function save(patch) {
+      var r = dispatch('caps/update', { patch: patch });
+      setMsg(r && r.ok === false ? { tone: 'crit', text: r.error || 'Couldn’t save.' } : { tone: 'good', text: 'Saved. Sends follow it from the next hour.' });
+    }
+    function setCamp(id, v) {
+      var cap = v === 'default' ? null : (v === 'exempt' ? { exempt: true } : { perDay: Number(v) });
+      var r = dispatch('campaign/setCap', { id: id, cap: cap });
+      setMsg(r && r.ok === false ? { tone: 'crit', text: r.error || 'Couldn’t save.' } : { tone: 'good', text: 'Saved.' });
+    }
+    var opts = [0, 1, 2, 3, 4, 5].map(function (n) { return { value: String(n), label: n === 0 ? 'No daily cap' : (n === 1 ? '1 message a day' : n + ' messages a day') }; });
+    var list = camps ? camps.order.map(function (id) { return camps.byId[id]; }).filter(function (c) { return c && (c.status === 'live' || c.status === 'scheduled'); }) : [];
+    function sel(id, label, value, options, onChange) {
+      return html`<div className="cn-field-block"><label className="cn-label" htmlFor=${id}>${label}</label>
+        <select id=${id} className="cn-input" value=${value} onChange=${function (e) { onChange(e.target.value); }}>
+          ${options.map(function (o) { return html`<option key=${o.value} value=${o.value}>${o.label}</option>`; })}</select></div>`;
+    }
+    return html`<section className="cn-guard-sec" aria-labelledby="agents-guard-caps-h">
+      <h2 id="agents-guard-caps-h" className="cn-h2">Daily caps and quiet hours</h2>
+      <p className="cn-muted">The most messages one person gets in a day, across email, SMS and push. Order and shipping messages are never held back. Everything the agents send respects this.</p>
+      <div className="cn-grid3">
+        ${sel('agents-cap-marketing', 'Marketing', String(caps.marketing), opts, function (v) { save({ marketing: Number(v) }); })}
+        ${sel('agents-cap-lifecycle', 'Lifecycle (welcome, win-back)', String(caps.lifecycle), opts, function (v) { save({ lifecycle: Number(v) }); })}
+        ${sel('agents-cap-tz', 'Quiet hours follow', caps.tz, [{ value: 'recipient', label: 'Each person’s time zone' }, { value: 'workspace', label: 'Our time zone' }], function (v) { save({ tz: v }); })}
+      </div>
+      ${list.length ? html`<${MC.ui.Details} id="agents-cap-overrides" summary="Override for one campaign">
+        <ul className="cn-cap-list">${list.map(function (c) {
+          var cur = !c.cap ? 'default' : (c.cap.exempt ? 'exempt' : String(c.cap.perDay));
+          return html`<li key=${c.id}>${sel('agents-cap-c-' + c.id, c.name, cur, [{ value: 'default', label: 'Use the workspace cap' }, { value: 'exempt', label: 'No cap for this campaign' }].concat(opts.slice(1)), function (v) { setCamp(c.id, v); })}</li>`;
+        })}</ul>
+      <//>` : null}
+      ${msg ? html`<p className=${msg.tone === 'crit' ? 'cn-error' : 'cn-ok'} role="status">${msg.text}</p>` : null}
+    </section>`;
+  }
+
   function GuardrailsTab() {
     var React = R();
     var g = useSel(selGuardrails);
@@ -1012,6 +1052,7 @@
         <div className="cn-grid3">${caps}</div>
         <div className="cn-grid3">${qs.el}${qe.el}<p className="cn-muted cn-quiet-note">${'No SMS or push between ' + hourLabel(fin(v.quiet.start) ? v.quiet.start : 0) + ' and ' + hourLabel(fin(v.quiet.end) ? v.quiet.end : 0) + '.'}</p></div>
       </section>
+      <${CapsSection} />
       <section className="cn-guard-sec" aria-labelledby="agents-guard-limits">
         <h2 id="agents-guard-limits" className="cn-h2">Limits on change</h2>
         <div className="cn-grid2">${shift.el}${sample.el}${spend.el}${hold.el}</div>

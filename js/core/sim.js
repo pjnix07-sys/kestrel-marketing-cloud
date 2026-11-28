@@ -355,6 +355,14 @@
     return days[idx];
   }
   SIM._dayEntry = dayEntry;
+  // Used by js/core/real.js to book real orders and attribute them (same code as the simulator, real inputs).
+  SIM.realBook = function (world, i, rev, t) {
+    var d = T().dayOf(t), e = dayEntry(world, d), f = F(), react = bookOrder(world, i, rev, d), facts = [e.org, e.tot];
+    add(facts, f.CONV, 1); add(facts, f.REV, rev); add(facts, f.REACT, react);
+    attribute(world, i, rev, t, e);
+    return e;
+  };
+  SIM.realTouch = function (world, i, cid, ci, t) { pushTouch(world, i, allIndex(world, cid), ci, t); };
 
   function campDay(e, cid) {
     var cd = e.c[cid];
@@ -641,6 +649,7 @@
     var uh = universalHoldoutBits(world);
     var quiet = g.quiet || { start: 21, end: 8, channels: ['sms', 'push'] };
     var freqCap = g.freqCap || { email: 4, sms: 2, push: 5 };
+    var GR = MC.guardrails, capCtx = GR.capContext(world, c), tzOff = GR.tzOffsets(world);   // L3: daily caps + recipient-zone quiet hours
     var ctlPol = c.ctl || {};
     var pol = [
       { alloc: c.alloc || {}, sendHour: c.sendHour || {}, paused: c.channelPaused || {} },
@@ -673,11 +682,11 @@
     // The one hour a profile may receive an adaptive send (clamped out of quiet hours for sms/push).
     function adaptiveHour(i, ch) {
       var bh = P.bestHr ? P.bestHr[i] % 24 : CONST.ctlSendHour;
-      if (quietFor(ch) && T().inQuiet(bh, quiet)) bh = bh < 12 ? quiet.end : (quiet.start + 23) % 24;
+      if (quietFor(ch)) bh = GR.clampHour(bh, tzOff[i], quiet);   // L3: quiet hours in the recipient's zone
       return bh;
     }
     function hourOk(hr, i, ch, k) {
-      if (quietFor(ch) && T().inQuiet(hr, quiet)) return false;
+      if (quietFor(ch) && GR.inQuietFor(hr, tzOff[i], quiet)) return false;   // L3: recipient zone
       var sh = pol[k].sendHour[ch];
       if (sh === 'adaptive') return hr === adaptiveHour(i, ch);
       if (typeof sh !== 'number') sh = CONST.ctlSendHour;
@@ -700,11 +709,20 @@
       var base7 = i * 21 + ci * 7, s7 = 0;
       for (var q = 0; q < 7; q++) s7 += P.sent7[base7 + q];
       if (s7 >= (freqCap[ch] || 99)) { E.due[i] = nextDay; return WAIT; }
+      if (capCtx.limit > 0 && GR.capHit(capCtx, P, i, d)) { E.due[i] = nextDay; return WAIT; }   // L3: daily cap, any channel
       if (!hourOk(h, i, ch, k)) { E.due[i] = nextOk(i, ch, k); return WAIT; }
       if (quotaLeft(ch) <= 0) { E.due[i] = nextDay; return WAIT; }
 
       if (!rng) rng = MC.rng.fork(seedOf(world), 'sim', c.id, t);
       var vi = rng.weighted(el.ws), v = el.vs[vi < 0 ? 0 : vi];
+      if (world.meta && world.meta.real) {   // real mode: queue the message for the outbox; nothing is simulated (js/core/real.js)
+        if (MC.real && MC.real.queue) MC.real.queue(world, c, s, v, i, ch, t);
+        stepRow(cd, s.id)[0]++;
+        hoursOf(world, c.id, ch)[h] += 1;
+        if (P.sent7[base7 + slot7] < 255) P.sent7[base7 + slot7]++;
+        quota[ch]--; sentHere++; G.left--;
+        return SENT;
+      }
       var Lv = latentOf(world, v);
       var CPL = v.messageId ? contentPlan(world, v, d, true) : null, dq = null;
       if (CPL) { dq = planFx(world, CPL, i, CPQ); planLog(CPL, 0, 1); }
@@ -1002,11 +1020,14 @@
     sortedKeys(H).forEach(function (cid) {
       sortedKeys(H[cid]).forEach(function (ch) { var a = H[cid][ch]; for (var j = 0; j < a.length; j++) a[j] *= CONST.hoursDecay; });
     });
-    // 5. visits30
-    var rng = MC.rng.fork(seedOf(world), 'day', d), LP = (world.latent && world.latent.profiles) || {};
-    for (i = 0; i < n; i++) {
-      var lam = CONST.visits.base + CONST.visits.eng * sig(LP.eng ? LP.eng[i] : 0);
-      P.visits30[i] = Math.min(255, Math.round(P.visits30[i] * 29 / 30 + rng.poisson(lam)));
+    // 5. visits30 (a real workspace has no synthetic visits: they come from the backend)
+    var real = !!(world.meta && world.meta.real);
+    if (!real) {
+      var rng = MC.rng.fork(seedOf(world), 'day', d), LP = (world.latent && world.latent.profiles) || {};
+      for (i = 0; i < n; i++) {
+        var lam = CONST.visits.base + CONST.visits.eng * sig(LP.eng ? LP.eng[i] : 0);
+        P.visits30[i] = Math.min(255, Math.round(P.visits30[i] * 29 / 30 + rng.poisson(lam)));
+      }
     }
     // 6. rescoring (weekly warm refit on Mondays)
     var M = MC.models || {};
@@ -1038,15 +1059,16 @@
     }
     // 8–9. dynamic entry and daily re-ordering
     var t0 = T().tickOf(d, 0);
+
     world.campaigns.order.forEach(function (cid) {
       var c = camp(world, cid);
       if (!c) return;
       if (c.status === 'live') enrollNew(world, c, t0, cache);
       if (c.status === 'live' || c.status === 'paused') buildOrder(world, cid);
     });
-    // 10. organic hazard table (ads tables were reset by buildOrder and rebuild lazily)
+    // 10. organic hazard table (ads tables were reset by buildOrder and rebuild lazily); a real workspace has no synthetic orders
     world._organic = null;
-    organicTable(world, d);
+    if (!real) organicTable(world, d);
     U().bump(world, 'metrics', 'profiles', 'enroll');
   };
 
@@ -1068,8 +1090,10 @@
     // Stop everything: no message goes out and no ad money is spent this hour (organic traffic still happens).
     var stopped = MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world);
     for (var k = 0; !stopped && k < live.length; k++) ownedCampaign(world, live[k], t, h, d, G);
-    for (k = 0; !stopped && k < live.length; k++) paidCampaign(world, live[k], t, h, d);
-    organic(world, t, h, d);
+    if (!(world.meta && world.meta.real)) {   // a real workspace: no synthetic ad spend or organic orders (real messages go to the outbox)
+      for (k = 0; !stopped && k < live.length; k++) paidCampaign(world, live[k], t, h, d);
+      organic(world, t, h, d);
+    }
     U().bump(world, 'metrics', 'profiles', 'enroll');
     return { sends: CONST.capGlobal - G.left, events: e.tot[F().CONV] - conv0 };
   };

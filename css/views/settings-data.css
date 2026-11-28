@@ -59,6 +59,11 @@
 .sd-badge.is-ok { color: var(--good); border-color: var(--good); }
 .sd-badge.is-wait { color: var(--warn); border-color: var(--warn); }
 
+/* sending mode */
+.sd-mode, .sd-seed { display: grid; gap: 12px; max-width: 560px; min-width: 0; }
+.sd-mode-now { font-size: 14px; color: var(--ink-2); }
+.sd-mode-now strong { color: var(--ink); }
+
 @media (max-width: 639.98px) {
   .sd { gap: 22px; }
   .sd-row2 { grid-template-columns: 1fr; }

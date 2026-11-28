@@ -184,9 +184,11 @@
   }
 
   /* ---------------- attributes and rules ---------------- */
-  var OP_LABEL = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', between: 'between', in: 'is any of', notIn: 'is none of', is: 'is' };
+  var OP_LABEL = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', between: 'between', in: 'is any of', notIn: 'is none of', is: 'is',
+    within: 'in the last', notWithin: 'not in the last', never: 'never', entered: 'entered', enteredNoOrder: 'entered, did not order',
+    enteredAndOrdered: 'entered and ordered', notEntered: 'was not in' };
   var OPS_BY_TYPE = { num: ['gt', 'gte', 'lt', 'lte', 'between'], cat: ['in', 'notIn'], bool: ['is'] };
-  var GROUPS = ['Profile', 'Behavior', 'Content', 'Predictions'];
+  var GROUPS = ['Profile', 'Behavior', 'Activity', 'Journeys', 'Audiences', 'Content', 'Predictions'];
   var DEFAULTS = {
     lastOrderDays: ['gt', 120], orders: ['gte', 2], spend: ['gte', 300], aov: ['gte', 100], visits30: ['gte', 2],
     affHike: ['gte', 0.3], affCamp: ['gte', 0.3], affClimb: ['gte', 0.3], affRun: ['gte', 0.3], affApparel: ['gte', 0.3],
@@ -236,6 +238,10 @@
     if (!a) return { attr: key || 'lastOrderDays', cmp: 'gt', value: 120 };
     if (a.type === 'cat') return { attr: a.key, cmp: 'in', value: a.values.length ? [a.values[0].value] : [] };
     if (a.type === 'bool') return { attr: a.key, cmp: 'is', value: true };
+    if (a.type === 'event') return Object.assign({ attr: a.key, cmp: 'within', value: 30 }, a.raw && a.raw.channels ? { channel: 'any' } : {});
+    if (a.type === 'journey') { var jc = journeyChoices(); return { attr: a.key, cmp: 'enteredNoOrder', value: jc.length ? jc[0].id : '' }; }
+    if (a.type === 'seg') return { attr: a.key, cmp: 'notIn', value: [] };
+    if (a.type === 'list') return { attr: a.key, cmp: 'in', value: { label: 'list', ids: [] } };
     var d = DEFAULTS[a.key] || ['gte', 0];
     return { attr: a.key, cmp: d[0], value: Array.isArray(d[1]) ? d[1].slice() : d[1] };
   }
@@ -259,8 +265,27 @@
   function addTo(rule, path, item) {
     return updateAt(rule, path, function (g) { return Object.assign({}, g, { items: g.items.concat([item]) }); });
   }
+  function journeyChoices() {
+    var w = world(), cs = w && w.campaigns;
+    if (!cs) return [];
+    return cs.order.map(function (id) { return cs.byId[id]; }).filter(function (c) { return c && c.status !== 'draft' && w.enroll && w.enroll[c.id]; })
+      .map(function (c) { return { id: c.id, name: c.name, status: c.status }; });
+  }
+  function audienceChoices(exceptId) {
+    var w = world(), ss = w && w.segments;
+    if (!ss) return [];
+    return ss.order.map(function (id) { return ss.byId[id]; }).filter(function (x) { return x && x.id !== exceptId; }).map(function (x) { return { value: x.id, label: x.name }; });
+  }
   function condComplete(c) {
     if (!c || !attrOf(c.attr)) return false;
+    var at = attrOf(c.attr).type;
+    if (at === 'event') {
+      if (c.cmp === 'never') return true;
+      if (c.cmp === 'between') return Array.isArray(c.value) && fin(c.value[0]) && fin(c.value[1]) && c.value[0] >= 0 && c.value[0] <= c.value[1];
+      return fin(c.value) && c.value >= 1 && Math.floor(c.value) === c.value;
+    }
+    if (at === 'journey') return typeof c.value === 'string' && !!c.value;
+    if (at === 'list') return !!(c.value && Array.isArray(c.value.ids) && c.value.ids.length);
     if (c.cmp === 'in' || c.cmp === 'notIn') return Array.isArray(c.value) && c.value.length > 0;
     if (c.cmp === 'is') return typeof c.value === 'boolean';
     if (c.cmp === 'between') return Array.isArray(c.value) && fin(c.value[0]) && fin(c.value[1]) && c.value[0] <= c.value[1];
@@ -397,6 +422,10 @@
     function onAttr(e) { p.onChange(newCond(e.target.value)); }
     function onOp(e) {
       var cmp = e.target.value, v = c.value;
+      if (a && a.type === 'event') {
+        if (cmp === 'between') v = [fin(v) ? v : 30, fin(v) ? v * 2 : 90]; else if (Array.isArray(v)) v = v[1]; else if (!fin(v)) v = 30;
+        set({ cmp: cmp, value: v }); return;
+      }
       if (cmp === 'between' && !Array.isArray(v)) v = [fin(v) ? v : 0, fin(v) ? v : 0];
       else if (cmp !== 'between' && Array.isArray(v) && a && a.type === 'num') v = v[0];
       set({ cmp: cmp, value: v });
@@ -404,7 +433,28 @@
     var valueEl = null, label = a ? a.label : c.attr;
     if (!a) valueEl = h`<span className="aud-muted">Unknown attribute</span>`;
     else if (a.type === 'cat') valueEl = h`<${CatPicker} id=${base + '-val'} attr=${a} label=${label + ' values'} value=${c.value} onChange=${function (v) { set({ value: v }); }} />`;
-    else if (a.type === 'bool') {
+    else if (a.type === 'event') {
+      var evCh = a.raw && a.raw.channels;
+      var chSel = evCh ? h`<select id=${base + '-ch'} className="aud-input aud-ch" aria-label=${label + ' channel'} value=${c.channel || 'any'}
+        onChange=${function (e) { set({ channel: e.target.value }); }}>${seg().EVENT_CHANNELS.map(function (o) { return h`<option key=${o.value} value=${o.value}>${o.label}</option>`; })}</select>` : null;
+      var win = c.cmp === 'never' ? null : c.cmp === 'between' ? h`<span className="aud-between">
+          <${NumInput} id=${base + '-val'} label=${label + ' from, days ago'} value=${Array.isArray(c.value) ? c.value[0] : NaN} onChange=${function (n) { set({ value: [n, Array.isArray(c.value) ? c.value[1] : NaN] }); }} />
+          <span className="aud-muted">and</span>
+          <${NumInput} id=${base + '-val2'} label=${label + ' to, days ago'} value=${Array.isArray(c.value) ? c.value[1] : NaN} onChange=${function (n) { set({ value: [Array.isArray(c.value) ? c.value[0] : NaN, n] }); }} />
+          <span className="aud-unit">days ago</span></span>`
+        : h`<${NumInput} id=${base + '-val'} label=${label + ' days'} value=${c.value} onChange=${function (n) { set({ value: n }); }} /><span className="aud-unit">days</span>`;
+      valueEl = h`<span className="aud-between">${chSel}${win}</span>`;
+    } else if (a.type === 'journey') {
+      var jc = journeyChoices();
+      valueEl = h`<select id=${base + '-val'} className="aud-input" aria-label="Campaign" value=${c.value || ''} onChange=${function (e) { set({ value: e.target.value }); }}>
+        ${c.value && !jc.some(function (x) { return x.id === c.value; }) ? h`<option value=${c.value}>${c.value}</option>` : null}
+        ${jc.map(function (x) { return h`<option key=${x.id} value=${x.id}>${x.name} (${x.status})</option>`; })}</select>`;
+    } else if (a.type === 'seg') {
+      var sv = { values: audienceChoices(p.selfId) };
+      valueEl = h`<${CatPicker} id=${base + '-val'} attr=${sv} label="Audiences" value=${c.value} onChange=${function (v) { set({ value: v }); }} />`;
+    } else if (a.type === 'list') {
+      valueEl = h`<span className="aud-muted">${(c.value && c.value.label) || 'Saved list'} (${fmtNum(c.value && c.value.ids ? c.value.ids.length : 0)} people)</span>`;
+    } else if (a.type === 'bool') {
       valueEl = h`<select id=${base + '-val'} className="aud-input" aria-label=${label + ' value'} value=${c.value ? 'yes' : 'no'}
         onChange=${function (e) { set({ value: e.target.value === 'yes' }); }}>
         <option value="yes">Yes</option><option value="no">No</option></select>`;
@@ -422,7 +472,7 @@
     return h`<li className=${'aud-cond' + (incomplete ? ' is-incomplete' : '')}>
       <select id=${base + '-attr'} className="aud-input aud-attr" aria-label="Attribute" value=${c.attr} onChange=${onAttr}>
         ${GROUPS.map(function (g) {
-          var opts = list.filter(function (x) { return x.group === g; });
+          var opts = list.filter(function (x) { return x.group === g && (!x.raw.hidden || x.key === c.attr); });
           if (!opts.length) return null;
           return h`<optgroup key=${g} label=${g}>${opts.map(function (x) {
             return h`<option key=${x.key} value=${x.key}>${x.label}${isPredicted(x) ? ' (Predicted)' : ''}</option>`;
@@ -458,8 +508,8 @@
         ${g.items.map(function (x, i) {
           var path = p.path.concat([i]);
           // keys are positional paths; conditions have no ids and are only reordered by add/remove
-          if (isGroup(x)) return h`<li key=${'g' + i} className="aud-subgroup"><${GroupBox} group=${x} path=${path} onChange=${p.onChange} /></li>`;
-          return h`<${CondRow} key=${'c' + i + '-' + x.attr} cond=${x} path=${path}
+          if (isGroup(x)) return h`<li key=${'g' + i} className="aud-subgroup"><${GroupBox} group=${x} path=${path} selfId=${p.selfId} onChange=${p.onChange} /></li>`;
+          return h`<${CondRow} key=${'c' + i + '-' + x.attr} cond=${x} path=${path} selfId=${p.selfId}
             onChange=${function (nc) { change(function (r) { return updateAt(r, path, function () { return nc; }); }); }}
             onRemove=${function () { change(function (r) { return removeAt(r, path); }); }} />`;
         })}
@@ -642,7 +692,8 @@
     var editing = b.editingId && segments ? segments.byId[b.editingId] : null;
     var savedRule = editing ? JSON.stringify(editing.rule) : null;
     var dirty = !editing || savedRule !== JSON.stringify(b.rule) || editing.name !== b.name.trim();
-    var plain = describeRule(live.rule);
+    var isStatic = !!(editing && editing.static);
+    var plain = isStatic ? '' : describeRule(live.rule);
     var leafCount = countLeaves(b.rule);
 
     function setRule(fn) { update(function (s) { return { rule: fn(s.rule) }; }); setMsg(null); }
@@ -677,10 +728,18 @@
       if (!name) { setMsg({ tone: 'warn', text: 'Give the segment a name first.' }); var el = document.getElementById('seg-name'); if (el) el.focus(); return null; }
       if (live.dropped) { setMsg({ tone: 'warn', text: 'Finish or remove the unfinished conditions before saving.' }); return null; }
       var r;
+      if (!editing && b.mode === 'fixed') {
+        r = dispatch('segment/createStatic', { name: name, source: 'rule', rule: clone(b.rule) });
+        if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the list.' }); return null; }
+        var sid = r.created && r.created[0], s3 = sid && world() ? world().segments.byId[sid] : null;
+        update({ editingId: sid || null });
+        setMsg({ tone: 'good', text: 'Saved the list “' + name + '”' + (s3 ? ' ' + DOT + ' ' + plural(s3.count, 'person', 'people') : '') + ' as they are today. It won’t change.' });
+        return sid;
+      }
       if (editing && !asNew) {
         var payload = { id: editing.id };
         if (editing.name !== name) payload.name = name;
-        if (savedRule !== JSON.stringify(b.rule)) payload.rule = clone(b.rule);
+        if (!editing.static && savedRule !== JSON.stringify(b.rule)) payload.rule = clone(b.rule);
         if (payload.name === undefined && payload.rule === undefined) return editing.id;
         r = dispatch('segment/update', payload);
         if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the segment.' }); return null; }
@@ -727,7 +786,18 @@
           ${removed ? h`<p className="aud-msg aud-msg-warn">This segment was removed. Saving will create it again as a new segment.</p>` : null}
           ${!attrs().list.length ? h`<p className="aud-muted">The attribute list loads with the segment engine.</p>` : null}
           ${!leafCount && !b.rule.items.length ? h`<p className="aud-empty">Start by describing who you want to reach, or add a condition.</p>` : null}
-          <${GroupBox} group=${b.rule} path=${[]} onChange=${setRule} />
+          ${isStatic ? h`<p className="aud-msg aud-msg-neutral">${seg().describeSegment(editing)} A saved list is fixed: you can rename it, or make a new audience to change who is in it.</p>`
+            : h`<${GroupBox} group=${b.rule} path=${[]} selfId=${b.editingId} onChange=${setRule} />
+          <div className="aud-leaveout">
+            <label className="aud-label" htmlFor="aud-leaveout">Leave out people in</label>
+            <select id="aud-leaveout" className="aud-input" value="" onChange=${function (e) {
+              var id = e.target.value; if (!id) return;
+              setRule(function (r) { return addTo(r, [], { attr: 'inSegment', cmp: 'notIn', value: [id] }); });
+            }}>
+              <option value="">Choose an audience${ELL}</option>
+              ${audienceChoices(b.editingId).map(function (o) { return h`<option key=${o.value} value=${o.value}>${o.label}</option>`; })}
+            </select>
+          </div>`}
           ${plain ? h`<div className="aud-plain-words"><h3 className="aud-h3">In plain words</h3><p>${plain}</p></div>` : null}
           <div className="aud-save">
             <div className="aud-field">
@@ -735,9 +805,17 @@
               <input id="seg-name" className="aud-input" type="text" maxLength="60" value=${b.name}
                 placeholder="e.g. Lapsed PNW hikers, high LTV" onChange=${function (e) { update({ name: e.target.value }); }} />
             </div>
+            ${!editing ? h`<${MC.ui.Details} id="aud-how-details" summary="How this audience updates">
+              <div className="aud-mode" role="radiogroup" aria-label="How this audience updates">
+                <label className="aud-mode-opt"><input type="radio" name="aud-mode" checked=${b.mode !== 'fixed'} onChange=${function () { update({ mode: 'live' }); }} />
+                  <span><strong>Updates every day.</strong> People join and leave as they match.</span></label>
+                <label className="aud-mode-opt"><input type="radio" name="aud-mode" checked=${b.mode === 'fixed'} onChange=${function () { update({ mode: 'fixed' }); }} />
+                  <span><strong>Fixed list.</strong> Keeps exactly who matches today, even if they change later.</span></label>
+              </div>
+            <//>` : null}
             <div className="aud-save-actions">
-              <${Btn} kind="primary" id="aud-save" onClick=${function () { save(false); }} disabled=${editing && !dirty}>${editing ? 'Save changes' : 'Save segment'}<//>
-              ${editing ? h`<${Btn} kind="secondary" id="aud-save-new" onClick=${function () { save(true); }}>Save as new segment<//>` : null}
+              <${Btn} kind="primary" id="aud-save" onClick=${function () { save(false); }} disabled=${editing && !dirty}>${editing ? 'Save changes' : (b.mode === 'fixed' ? 'Save fixed list' : 'Save segment')}<//>
+              ${editing && !isStatic ? h`<${Btn} kind="secondary" id="aud-save-new" onClick=${function () { save(true); }}>Save as new segment<//>` : null}
             </div>
             <div className="aud-use">
               <label className="aud-label" htmlFor="aud-use-campaign">Use in campaign</label>
@@ -868,6 +946,66 @@
     </table>`;
   }
 
+  /* ---------------- upload a list (CSV) -> a saved audience ---------------- */
+  function UploadList(p) {
+    var React = R();
+    var tx = React.useState(''), text = tx[0], setText = tx[1];
+    var fn = React.useState(''), fname = fn[0], setFname = fn[1];
+    var nm = React.useState(''), name = nm[0], setName = nm[1];
+    var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    var m = React.useMemo(function () {
+      var w = world();
+      if (!w || !text.trim() || !has(seg(), 'matchList')) return null;
+      try { return seg().matchList(w, text); } catch (e) { return null; }
+    }, [text]);
+    function onFile(e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { setMsg({ tone: 'crit', text: 'That file is over 5 MB. Split it and upload the pieces.' }); return; }
+      var rd = new FileReader();
+      rd.onload = function () { setText(String(rd.result || '')); setFname(f.name); if (!name.trim()) setName(f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60)); setMsg(null); };
+      rd.readAsText(f);
+    }
+    function sample() {
+      var w = world(); if (!w) return;
+      var rows = ['email'];
+      for (var i = 0; i < 30; i++) rows.push(seg().sampleEmail(w, i * 11));
+      setText(rows.join('\n')); setFname('sample-addresses.csv'); if (!name.trim()) setName('Sample addresses'); setMsg(null);
+    }
+    function save() {
+      if (!m || !m.matched.length) { setMsg({ tone: 'warn', text: 'Nobody in this list matched yet.' }); return; }
+      if (!name.trim()) { setMsg({ tone: 'warn', text: 'Give the list a name first.' }); return; }
+      var r = dispatch('segment/createStatic', { name: name.trim(), source: 'csv', ids: m.matched, label: fname || name.trim(), rows: m.rows });
+      if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the list.' }); return; }
+      var id = r.created && r.created[0];
+      if (id) setFocus({ segmentId: id });
+      p.onDone();
+    }
+    return h`<section className="aud-card aud-upload" aria-labelledby="aud-up-title">
+      <div className="aud-card-head">
+        <h2 id="aud-up-title" className="aud-h2">Upload a list</h2>
+        <button type="button" className="aud-x" aria-label="Close upload" onClick=${p.onDone}>${TIMES}</button>
+      </div>
+      <p className="aud-muted aud-small">Choose a CSV with an email column, or paste one address per line. People are matched to your customers; the list is saved as it is and doesn’t change.</p>
+      <div className="aud-up-row">
+        <label className="aud-label" htmlFor="aud-up-file">CSV file</label>
+        <input id="aud-up-file" type="file" accept=".csv,.txt,text/csv,text/plain" className="aud-input" onChange=${onFile} />
+        <button type="button" className="aud-link" id="aud-up-sample" onClick=${sample}>Try with sample addresses</button>
+      </div>
+      <label className="aud-label" htmlFor="aud-up-text">Or paste addresses</label>
+      <textarea id="aud-up-text" className="aud-input aud-up-text" rows="4" value=${text} onChange=${function (e) { setText(e.target.value); setFname(''); }} placeholder="email${'\n'}dana.k00012@example.com"></textarea>
+      ${m ? h`<p className="aud-msg aud-msg-${m.matched.length ? 'good' : 'warn'}" role="status">${fmtNum(m.matched.length)} of ${plural(m.rows, 'row', 'rows')} matched a customer.
+        ${m.unmatched ? fmtNum(m.unmatched) + ' weren’t found' + (m.sample.length ? ' (for example ' + m.sample.join(', ') + ')' : '') + '. ' : ''}${m.duplicates ? fmtNum(m.duplicates) + ' repeated. ' : ''}${m.noKey ? fmtNum(m.noKey) + ' had no address. ' : ''}</p>` : null}
+      <div className="aud-field">
+        <label className="aud-label" htmlFor="aud-up-name">Name</label>
+        <input id="aud-up-name" className="aud-input" type="text" maxLength="60" value=${name} onChange=${function (e) { setName(e.target.value); }} placeholder="e.g. Trail event signups" />
+      </div>
+      <div className="aud-save-actions"><${Btn} kind="primary" id="aud-up-save" onClick=${save} disabled=${!m || !m.matched.length}>Save list<//>
+        <${Btn} kind="ghost" onClick=${p.onDone}>Cancel<//></div>
+      <${Msg} msg=${msg} />
+    </section>`;
+  }
+
   function SegmentsTab(p) {
     var React = R();
     var rows = useSel(function (w) { return sel('segmentRows', w) || EMPTY; }) || EMPTY;
@@ -876,13 +1014,14 @@
     var selectedId = MC.hooks.useUi(function (s) { return s.focus && s.focus.audiences ? s.focus.audiences.segmentId : null; });
     var confirmSt = React.useState(false), confirm = confirmSt[0], setConfirm = confirmSt[1];
     var msgSt = React.useState(null), msg = msgSt[0], setMsg = msgSt[1];
+    var upSt = React.useState(false), showUp = upSt[0], setShowUp = upSt[1];
     var Table = (MC.ui && MC.ui.DataTable) || SimpleTable;
     var Spark = chart('Sparkline');
     var IC = ui('InlineConfirm');
     function cname(id) { var c = campaigns && campaigns.byId[id]; return c ? c.name : id; }
     var detailed = MC.hooks.useUi(function (s) { return s.detail === 'detailed'; });
     var columns = [
-      { key: 'name', label: 'Name', render: function (r) { return r.name; } },
+      { key: 'name', label: 'Name', render: function (r) { var sg = segments && segments.byId[r.id]; return sg && sg.static ? h`<span>${r.name} <span className="aud-tag">Saved list</span></span>` : r.name; } },
       { key: 'count', label: 'Size', align: 'right', sort: true, format: function (v) { return fmtNum(v); } },
       { key: 'change7', label: '7d change', align: 'right', format: function (v) { return fin(v) ? (v > 0 ? '+' : v < 0 ? MINUS : '') + fmtNum(Math.abs(v)) : DASH; } },
       { key: 'meanProp', label: 'Avg propensity', align: 'right', format: function (v) { return fmtPct(v, 1); } },
@@ -906,11 +1045,13 @@
       <section className="aud-card" aria-labelledby="aud-seg-title">
         <div className="aud-card-head">
           <h2 id="aud-seg-title" className="aud-h2">Segments <span className="aud-muted num">${fmtNum(rows.length)}</span></h2>
+          <span className="aud-head-actions">
+          <${Btn} kind="secondary" size="sm" id="aud-seg-upload" onClick=${function () { setShowUp(!showUp); }}>Upload a list<//>
           <${Btn} kind="primary" size="sm" id="aud-seg-new" onClick=${function () {
             builderMemo = { rule: emptyRule(), name: '', editingId: null, text: '', parsed: null, prevRule: null };
             builderListeners.forEach(function (fn) { fn(); });
             p.onTab('builder');
-          }}>New segment<//>
+          }}>New segment<//></span>
         </div>
         <p className="aud-muted aud-small">A segment is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
         <div className="k-scroll-x aud-scroll">
@@ -919,13 +1060,14 @@
         </div>
         ${msg && !s ? h`<${Msg} msg=${msg} />` : null}
       </section>
+      ${showUp ? h`<${UploadList} onDone=${function () { setShowUp(false); }} />` : null}
       ${s ? h`<section className="aud-card aud-seg-detail" aria-labelledby="aud-seg-detail-title">
         <div className="aud-card-head">
           <h2 id="aud-seg-detail-title" className="aud-h2">${s.name}</h2>
           <button type="button" className="aud-x" aria-label="Close segment details" onClick=${function () { setFocus({ segmentId: null }); }}>${TIMES}</button>
         </div>
         ${MC.ui && MC.ui.Xref ? h`<${MC.ui.Xref} kind="segment" id=${s.id} />` : h`<${MadeBy} kind="segment" id=${s.id} />`}
-        <p>${describeRule(s.rule) || 'Matches everyone.'}</p>
+        <p>${s.static ? seg().describeSegment(s) : (describeRule(s.rule) || 'Matches everyone.')}</p>
         <div className="aud-detail-stats">
           <div><span className="aud-stat-k">Size</span><span className="aud-stat-v num">${fmtNum(s.count)}</span></div>
           <div><span className="aud-stat-k">Counted</span><span className="aud-stat-v">${fmtDayShort(s.countDay)}</span></div>
@@ -935,7 +1077,12 @@
         ${Spark && s.countHist && s.countHist.length > 1 ? h`<div className="aud-spark"><span className="aud-stat-k">Daily size, last ${s.countHist.length} days</span>
           <${Spark} values=${s.countHist} width=${160} height=${32} ariaLabel=${'Daily size of ' + s.name} /></div>` : null}
         <div className="aud-detail-actions">
-          <${Btn} kind="primary" size="sm" id="aud-seg-edit" onClick=${function () { MC.audiences.openInBuilder(s.id); p.onTab('builder'); }}>Edit in builder<//>
+          <${Btn} kind="primary" size="sm" id="aud-seg-edit" onClick=${function () { MC.audiences.openInBuilder(s.id); p.onTab('builder'); }}>${s.static ? 'Rename' : 'Edit in builder'}<//>
+          ${!s.static ? h`<${Btn} kind="secondary" size="sm" id="aud-seg-freeze" onClick=${function () {
+            var r = dispatch('segment/createStatic', { name: (s.name + ' (fixed)').slice(0, 60), source: 'rule', rule: clone(s.rule) });
+            if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the list.' }); return; }
+            setMsg({ tone: 'good', text: 'Saved today’s members as a fixed list.' }); if (r.created && r.created[0]) setFocus({ segmentId: r.created[0] });
+          }}>Save as fixed list<//>` : null}
           <${Btn} kind="secondary" size="sm" id="aud-seg-profiles" onClick=${function () { p.onProfilesFor(s.id); }}>View profiles<//>
           <${Btn} kind="secondary" size="sm" id="aud-seg-overlap" onClick=${function () { p.onOverlapWith(s.id); }}>Compare overlap<//>
           ${confirm ? h`<${IC} message=${'Delete “' + s.name + '”?'} confirmLabel="Delete" cancelLabel="Keep" tone="crit"
@@ -1357,7 +1504,7 @@
       return t;
     });
     var body = null;
-    if (!ready) body = h`<p className="aud-empty">Loading Fernway Outfitters customers${ELL}</p>`;
+    if (!ready) body = h`<p className="aud-empty">Loading customers${ELL}</p>`;
     else if (tab === 'builder') body = h`<${Builder} onOpenProfile=${openProfile} />`;
     else if (tab === 'profiles') body = h`<${ProfilesTab} segFilter=${segFilter} setSegFilter=${setSegFilter} openIdx=${openIdx} onOpen=${openProfile} />`;
     else if (tab === 'overlap') body = h`<${OverlapTab} chosen=${overlap} setChosen=${setOverlap} />`;

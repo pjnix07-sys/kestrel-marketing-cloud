@@ -1525,7 +1525,8 @@
     var tick = hooks().useSelect(selTick);
     var f = tm('dateLabel'), tl = tm('timeLabel');
     var when = fin(tick) && f && tl ? f(tick) + ', ' + tl(tick) : stamp(tick);
-    return html`<p className="an-asof">Fernway Outfitters${MID}<span className="num">through ${when}</span></p>`;
+    var w = MC.store && MC.store.getState ? MC.store.getState() : null, tenant = (w && w.meta && w.meta.tenant) || 'Your workspace';
+    return html`<p className="an-asof">${tenant}${MID}<span className="num">through ${when}</span></p>`;
   }
   function AnalyticsView() {
     var React = R(), H = hooks();
@@ -1551,7 +1552,7 @@
     }, [campaigns]);
     if (!ready) {
       return html`<section className="v-analytics"><h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
-        <p className="an-muted">Loading Fernway Outfitters${ELL}</p></section>`;
+        <p className="an-muted">Loading${ELL}</p></section>`;
     }
     return html`<section className="v-analytics">
       <header className="an-pagehead">

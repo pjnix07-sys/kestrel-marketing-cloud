@@ -693,6 +693,86 @@
     </form>`;
   }
 
+  /* ---------- sending mode: test (seed list) or live (owner only) ---------- */
+  var SEED_MAX = 25;
+  function parseSeed(text) {
+    var seen = {}, ok = [], bad = [];
+    String(text || '').split(/[\s,;]+/).forEach(function (raw) {
+      var t = raw.trim(); if (!t) return;
+      var em = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t), ph = /^\+?[\d()\-.]{7,20}$/.test(t) && t.replace(/\D/g, '').length >= 7;
+      if (!em && !ph) { bad.push(t); return; }
+      var k = em ? t.toLowerCase() : t.replace(/[^\d+]/g, '');
+      if (!seen[k]) { seen[k] = 1; ok.push(k); }
+    });
+    return { list: ok, bad: bad };
+  }
+  function realConsentCounts() {
+    var w = MC.store && MC.store.getState && MC.store.getState(), P = w && w.profiles, e = 0, m = 0;
+    if (!P) return { email: 0, sms: 0 };
+    for (var i = 0; i < P.n; i++) {
+      if ((P.consent[i] & 1) && !(P.unsub[i] & 1)) e++;
+      if ((P.consent[i] & 2) && !(P.unsub[i] & 2)) m++;
+    }
+    return { email: e, sms: m };
+  }
+  function SendingMode(p) {
+    var React = R(), Ui = U(), sample = p.sample;
+    var q = useLoad(function () { return sample ? null : p.api.get('/api/workspace'); }, [p.wsId, sample]);
+    var cn = useLoad(function () { return sample ? null : p.api.get('/api/connections'); }, [p.wsId, sample]);
+    var ts = React.useState(null), text = ts[0], setText = ts[1];
+    var cs = React.useState(false), confirm = cs[0], setConfirm = cs[1];
+    var bs = React.useState(''), busy = bs[0], setBusy = bs[1];
+    var ms = React.useState(''), msg = ms[0], setMsg = ms[1];
+    var er = React.useState(''), err = er[0], setErr = er[1];
+    var settings = (q.data && q.data.settings) || {};
+    var saved = settings.seedList || [];
+    var mode = sample ? 'sample' : (settings.sendMode === 'live' ? 'live' : 'test');
+    var shown = text === null ? saved.join('\n') : text;
+    var parsed = parseSeed(shown);
+    var senders = (cn.data || []).filter(function (c) { return c.status === 'connected' && ['resend', 'sendgrid', 'twilio'].indexOf(c.provider) >= 0; });
+    var isOwner = q.data && q.data.role === 'owner';
+    var reason = sample ? '' : !q.data ? '' : !isOwner ? 'Only a workspace owner can switch to live sending.'
+      : !cn.data ? '' : !senders.length ? 'Connect an email or SMS sender in Connections first.' : '';
+    var counts = React.useMemo(function () { return sample ? { email: 0, sms: 0 } : realConsentCounts(); }, [sample, confirm]);
+    function after() { try { if (MC.real && typeof MC.real.refreshSettings === 'function') MC.real.refreshSettings(); } catch (e) { /* bar refreshes on its next poll */ } }
+    function patch(body, done) {
+      setBusy(done); setErr(''); setMsg('');
+      p.api.patch('/api/workspace', { settings: body }).then(function () {
+        setBusy(''); setConfirm(false); q.reload(); after(); setMsg(done === 'seed' ? 'Saved. Test messages go to ' + n0(parsed.list.length) + ' address' + (parsed.list.length === 1 ? '' : 'es') + '.' : body.sendMode === 'live' ? 'Live sending is on.' : 'Back to test sending.');
+        if (done === 'seed') setText(null);
+      }, function (e) { setBusy(''); setConfirm(false); setErr(esc(e)); });
+    }
+    function saveSeed(ev) {
+      ev.preventDefault();
+      if (parsed.bad.length) { setErr('These are not an email or phone number: ' + parsed.bad.slice(0, 3).join(', ') + (parsed.bad.length > 3 ? ' and more' : '') + '.'); return; }
+      if (parsed.list.length > SEED_MAX) { setErr('The test list holds up to ' + SEED_MAX + ' addresses.'); return; }
+      patch({ seedList: parsed.list }, 'seed');
+    }
+    if (sample) return html`<div className="sd-mode" data-mode="sample"><p className="sd-mode-now"><strong>Sample: nothing is sent.</strong> Nothing here reaches a real person.</p>
+      <${Ui.Field} id="sd-seed" label="Test addresses"><textarea id="sd-seed" className="k-input k-textarea" rows="3" disabled value="" placeholder="you@example.com"></textarea><//>
+      <div className="sd-actions"><${Ui.Button} disabled=${true}>Switch to live sending<//></div></div>`;
+    if (q.loading && !q.data) return html`<${Wake} api=${p.api} />`;
+    var live = mode === 'live', over = parsed.list.length > SEED_MAX;
+    return html`<div className="sd-mode" data-mode=${mode}>
+      <p className="sd-mode-now">${live ? html`<strong>Live sending.</strong> Messages go to real customers who consented.`
+        : html`<strong>Test sending.</strong> Messages go only to these addresses while you test.`}</p>
+      <${Err} text=${q.error} />
+      ${live ? null : html`<form className="sd-seed" onSubmit=${saveSeed} noValidate>
+        <${Ui.Field} id="sd-seed" label="Test addresses" hint=${'One email or phone number per line, up to ' + SEED_MAX + '. ' + n0(parsed.list.length) + ' of ' + SEED_MAX + ' entered.'}>
+          <textarea id="sd-seed" className="k-input k-textarea" rows="4" value=${shown} placeholder="you@example.com" spellCheck="false"
+            onChange=${function (e) { setText(e.target.value); setErr(''); setMsg(''); }}></textarea><//>
+        <div className="sd-actions"><${Ui.Button} type="submit" kind="primary" busy=${busy === 'seed'} disabled=${over || text === null}>Save test addresses<//></div>
+      </form>`}
+      ${live ? html`<div className="sd-actions">${confirm ? null : html`<${Ui.Button} onClick=${function () { patch({ sendMode: 'test' }, 'mode'); }} busy=${busy === 'mode'}>Switch back to test sending<//>`}</div>`
+        : confirm ? html`<${Ui.InlineConfirm} id="sd-live-confirm" tone="crit" confirmLabel="Switch to live" busy=${busy === 'mode'}
+            message=${'Messages will go to real customers who consented: about ' + n0(counts.email) + ' people with email consent, ' + n0(counts.sms) + ' with SMS.'}
+            onConfirm=${function () { patch({ sendMode: 'live' }, 'mode'); }} onCancel=${function () { setConfirm(false); }} />`
+        : html`<div className="sd-actions"><${Ui.Button} disabled=${!!reason || !q.data} onClick=${function () { setConfirm(true); }} aria-describedby=${reason ? 'sd-live-why' : null}>Switch to live sending<//></div>`}
+      ${reason && !live ? html`<p className="sd-note" id="sd-live-why">${reason}</p>` : null}
+      ${msg ? html`<p className="sd-ok" role="status">${msg}</p>` : null}<${Err} text=${err} />
+    </div>`;
+  }
+
   function Compliance(p) {
     var React = R(), ws = p.workspace, api = p.api, sample = isSample(ws);
     var facts = useSampleFacts(ws);
@@ -723,6 +803,7 @@
       ${sample ? html`<${SampleNote} />` : null}
       ${!sample && (cons.loading || sup.loading) ? html`<${Wake} api=${api} />` : null}
       <${Err} text=${cons.error || sup.error} />
+      <${Block} id="sd-mode-h" title="Sending mode"><${SendingMode} api=${api} sample=${sample} wsId=${ws.id} /><//>
       <${Block} id="sd-cs-h" title="Consent by channel"><${ConsentSummary} rows=${rows} /><//>
       <${Block} id="sd-ch-h" title="Consent history" lead="Look up when and how one person gave or withdrew consent."><${ConsentLog} api=${api} disabled=${sample} /><//>
       <${Block} id="sd-sup-h" title="Suppressions" lead="Addresses agents will never message. STOP replies, bounces and complaints land here on their own."><${Suppressions} api=${api} sample=${sample} wsId=${ws.id} onChange=${refresh} /><//>
@@ -741,7 +822,7 @@
     { id: 'data', label: 'Data', order: 40, Component: Data },
     { id: 'compliance', label: 'Compliance and sending', order: 60, Component: Compliance }
   ];
-  MC.settingsData = { sections: DEFS, parseCsv: parseCsv };
+  MC.settingsData = { sections: DEFS, parseCsv: parseCsv, parseSeed: parseSeed };
   function register() {
     if (MC.settings && typeof MC.settings.register === 'function') { DEFS.forEach(function (d) { MC.settings.register(d); }); return true; }
     return false;

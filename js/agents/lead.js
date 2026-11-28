@@ -234,6 +234,35 @@
     { re: /cold.?weather|layering|winter shoppers/, id: 's-layer', label: 'cold-weather shoppers' }
   ];
 
+  // Audience words for a real workspace come from its own data: segment names and catalogue categories (never Fernway's).
+  // L.lexicon(world) -> [{ re, id, label }]; the sample world keeps the fixed AUDIENCES table above, unchanged.
+  function isReal(world) { return !!(world && world.meta && world.meta.real); }
+  function reEsc(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function phraseRe(phrase) {
+    var words = phrase.split(' ').filter(Boolean).map(function (w) { return w.length > 3 ? reEsc(w.replace(/s$/, '')) + 's?' : reEsc(w); });
+    return words.length ? new RegExp('(?:^|[^a-z])' + words.join('\\s+') + '(?![a-z])') : null;
+  }
+  L.lexicon = function (world) {
+    var out = [], seen = {};
+    function add(phrase, id, label) {
+      phrase = String(phrase || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9& ]+/g, ' ').replace(/\b\d+\+?d?\b/g, ' ').replace(/\s+/g, ' ').trim();
+      var re = phrase && phraseRe(phrase);
+      if (!re || seen[phrase]) return;
+      seen[phrase] = 1; out.push({ re: re, id: id, label: label, len: phrase.length });
+    }
+    if (world && world.segments) world.segments.order.forEach(function (id) {
+      var sg = world.segments.byId[id]; if (!sg) return;
+      add(sg.name, sg.id, String(sg.name).replace(/\s*\([^)]*\)/g, '').trim().toLowerCase());
+    });
+    ((MC.data && MC.data.CATEGORIES) || []).forEach(function (c) {
+      var l = String(c.label || c.id || '').toLowerCase();
+      if (!l || l === 'general') return;
+      ['buyers', 'shoppers', 'customers', 'fans'].forEach(function (k) { add(l + ' ' + k, null, l + ' buyers'); });
+    });
+    out.sort(function (a, b) { return b.len - a.len; });
+    return out;
+  };
+
   function findProduct(low) {
     var ps = (MC.data && MC.data.PRODUCTS) || [], best = null;
     ps.forEach(function (p) {
@@ -267,7 +296,7 @@
     if (prod) out.product = { id: prod.id, name: prod.name };
 
     // audience hints
-    AUDIENCES.forEach(function (a) {
+    (isReal(world) ? L.lexicon(world) : AUDIENCES).forEach(function (a) {
       if (!a.re.test(rest)) return;
       if (a.id === 's-loyal' && /\bmembers\b/.test(rest) && !/summit|peak|loyal|vip/.test(rest) && /grow|more members|new members|sign/.test(rest)) return;
       out.audience.hints.push(a.label);
@@ -583,7 +612,10 @@
     var seg = segId && world && world.segments && world.segments.byId[segId];
     var segs = world && world.segments ? world.segments.order.map(function (id) { return world.segments.byId[id]; }).filter(Boolean) : [];
     var aword = seg ? seg.name : (p.audience.label || audienceWord({ audience: { label: '' }, template: template }));
-    field({ key: 'audience', label: 'Audience', value: seg ? segId : '', text: seg ? seg.name + (seg.count ? ' (' + num(seg.count) + ' people)' : '') : cap1(aword) + ' (the Planner finds and sizes them)',
+    var realPick = isReal(world) && !seg && !p.audience.label && segs.length;
+    field({ key: 'audience', label: 'Audience', value: seg ? segId : '', text: seg ? seg.name + (seg.count ? ' (' + num(seg.count) + ' people)' : '')
+        : realPick ? 'Which audience? Your groups include ' + segs.slice(0, 3).map(function (s) { return s.name; }).join(', ') + ' (or the Planner chooses)'
+        : cap1(aword) + ' (the Planner finds and sizes them)',
       editor: 'segment', choices: [{ value: '', label: 'Let the Planner choose' }].concat(segs.map(function (s) { return { value: s.id, label: s.name }; })) });
 
     /* channels */

@@ -56,6 +56,16 @@ function makeCtx(db, workspaceId, opts = {}) {
     await q('INSERT INTO consent_log(workspace_id,profile_id,address,channel,status,source,proof) VALUES($1,$2,$3,$4,$5,$6,$7)', [workspaceId, profileId, address, channel, status, source, JSON.stringify(proof || {})]);
     if (profileId) await q('UPDATE profiles SET consent=consent||$3::jsonb, updated_at=now() WHERE workspace_id=$1 AND id=$2', [workspaceId, profileId, JSON.stringify({ [channel]: status })]);
   }
-  return { workspaceId, upsertProfile, insertOrder, insertEvent, suppress, logConsent, log: m => { logs.push(String(m)); if (opts.logger) opts.logger.info(String(m)); }, _logs: logs };
+  const RANK = { queued: 0, sent: 1, delivered: 2, opened: 3, clicked: 4 }; // bounced/complained/failed are terminal and win
+  async function recordSendStatus({ providerId, status, at }) {
+    if (!providerId || !status) return false;
+    const r = (await q('SELECT id,status FROM sends WHERE workspace_id=$1 AND (provider_id=$2 OR provider_id=split_part($2,\'.\',1)) ORDER BY at DESC LIMIT 1', [workspaceId, String(providerId)])).rows[0];
+    if (!r) return false;
+    await q('INSERT INTO send_events(workspace_id,send_id,status,at) VALUES($1,$2,$3,COALESCE($4,now()))', [workspaceId, r.id, status, at || null]);
+    const cur = r.status;
+    if (!(status in RANK) || cur == null || (cur in RANK && RANK[status] > RANK[cur])) await q('UPDATE sends SET status=$3 WHERE workspace_id=$1 AND id=$2', [workspaceId, r.id, status]);
+    return true;
+  }
+  return { workspaceId, recordSendStatus, upsertProfile, insertOrder, insertEvent, suppress, logConsent, log: m => { logs.push(String(m)); if (opts.logger) opts.logger.info(String(m)); }, _logs: logs };
 }
 module.exports = { makeCtx, normEmail, normPhone, uuid, CH_FIELD };

@@ -2,7 +2,11 @@
    ATTRS catalogue, validation, closure-compiled evaluation into Uint8Array bitsets, per-day
    member caches, plain-language descriptions and names, a phrase-lexicon parser for
    "Describe your audience", trait summaries, overlap and per-condition eliminations.
-   Rule = { op:'all'|'any', items:[Cond|Rule] } (nesting <= 3); Cond = { attr, cmp, value }. */
+   Rule = { op:'all'|'any', items:[Cond|Rule] } (nesting <= 3); Cond = { attr, cmp, value }.
+   Phase 3 (L3) adds, as ordinary conditions: time-windowed activity ('ev:ordered|received|opened|clicked', with cond.channel and
+   cmp within/notWithin/between/never over days ago), journey conditions ('journey': entered / entered but did not order / ...),
+   audience references ('inSegment': is in / is not in other audiences, which gives exclusion audiences) and saved lists ('list':
+   a static snapshot of profile ids, from a rule or an uploaded CSV). */
 (function () {
   'use strict';
   var MC = window.MC = window.MC || {};
@@ -16,9 +20,28 @@
   var WORD = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most' };
   var BEST_CH = [{ value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }, { value: 'push', label: 'Push' }, { value: 'none', label: 'None' }];
   var BEST_CODE = { email: 0, sms: 1, push: 2, none: 255 };
-  var AFF = [['affHike', 'Hiking affinity', 'hiking affinity'], ['affCamp', 'Camping affinity', 'camping affinity'],
-    ['affClimb', 'Climbing affinity', 'climbing affinity'], ['affRun', 'Trail running affinity', 'trail running affinity'],
-    ['affApparel', 'Apparel affinity', 'apparel affinity']];
+  // Affinity column k belongs to the workspace's k-th category (D.CATEGORIES); the keys are slot names kept for every consumer, the
+  // labels come from the world's own categories ("Hiking affinity" in the sample, whatever a real catalogue calls its categories).
+  var AFF_KEYS = ['affHike', 'affCamp', 'affClimb', 'affRun', 'affApparel'];
+  function affList() {
+    var cats = D().CATEGORIES || [], out = [];
+    for (var k = 0; k < AFF_KEYS.length && k < cats.length; k++) {
+      var lab = labelOf(cats[k]) || ('Category ' + (k + 1));
+      out.push([AFF_KEYS[k], lab + ' affinity', lab.toLowerCase() + ' affinity']);
+    }
+    return out;
+  }
+  function catSig() { return (D().CATEGORIES || []).map(function (c) { return idOf(c) + ':' + labelOf(c); }).join('|'); }
+
+  var EVENTS = [
+    { key: 'ordered', label: 'Ordered', channels: false, was: 'ordered' },
+    { key: 'received', label: 'Received a message', channels: true, was: 'received a message' },
+    { key: 'opened', label: 'Opened a message', channels: true, was: 'opened a message' },
+    { key: 'clicked', label: 'Clicked a message', channels: true, was: 'clicked a message' }
+  ];
+  var EV_OPS = ['within', 'notWithin', 'between', 'never'];
+  var JOURNEY_OPS = ['entered', 'enteredNoOrder', 'enteredAndOrdered', 'notEntered'];
+  var EV_CH = [{ value: 'any', label: 'any channel' }, { value: 'email', label: 'email' }, { value: 'sms', label: 'SMS' }, { value: 'push', label: 'push' }];
 
   function fin(x) { return typeof x === 'number' && isFinite(x); }
   function isGroup(x) { return !!x && typeof x === 'object' && Array.isArray(x.items); }
@@ -72,7 +95,14 @@
       numAttr('visits30', 'Site visits (30 days)', 'Behavior', 'site visits in 30 days', fmtInt, { min: 0, max: 60, step: 1 }),
       catAttr('topCategory', 'Top category', 'Behavior', 'top category', cats)
     ];
-    AFF.forEach(function (a) { list.push(numAttr(a[0], a[1], 'Behavior', a[2], fmtAff, { min: 0, max: 1, step: 0.05 })); });
+    affList().forEach(function (a) { list.push(numAttr(a[0], a[1], 'Behavior', a[2], fmtAff, { min: 0, max: 1, step: 0.05 })); });
+    // L3: time-windowed activity, journey membership, other audiences and saved lists
+    EVENTS.forEach(function (e) {
+      list.push({ key: 'ev:' + e.key, label: e.label, group: 'Activity', type: 'event', ops: EV_OPS.slice(), phrase: e.was, event: e.key, channels: e.channels });
+    });
+    list.push({ key: 'journey', label: 'Journey', group: 'Journeys', type: 'journey', ops: JOURNEY_OPS.slice(), phrase: 'journey' });
+    list.push({ key: 'inSegment', label: 'Audience', group: 'Audiences', type: 'seg', ops: CAT_OPS.slice(), phrase: 'audience' });
+    list.push({ key: 'list', label: 'Saved list', group: 'Audiences', type: 'list', ops: ['in'], phrase: 'saved list', hidden: true });
     list.push(
       numAttr('engRate', 'Engagement rate', 'Behavior', 'engagement rate', fmtPctV, { min: 0, max: 1, step: 0.01, pct: true }),
       numAttr('fatigue', 'Fatigue score', 'Behavior', 'fatigue score', function (v) { return trimNum(v, 1); }, { min: 0, max: 10, step: 0.5 }),
@@ -94,9 +124,11 @@
     return list;
   }
   function attrList() {
+    var sig = catSig();
+    if (attrsCache && attrsCache.sig !== sig) attrsCache = null;
     if (!attrsCache) {
       var b = buildAttrs();
-      if (b && MC.affinity && MC.affinity.ANGLES) attrsCache = b;   // not cached before MC.affinity has loaded
+      if (b && MC.affinity && MC.affinity.ANGLES) { attrsCache = b; b.sig = sig; }   // not cached before MC.affinity has loaded
       else return b || [];
     }
     return attrsCache;
@@ -136,6 +168,20 @@
             var ok = {}; a.values.forEach(function (v) { ok[v.value] = true; });
             for (var i = 0; i < x.value.length; i++) if (!ok[x.value[i]]) { errs.push(a.label + ': unknown value “' + x.value[i] + '”.'); break; }
           }
+        } else if (a.type === 'event') {
+          var evCh = x.channel === undefined ? 'any' : x.channel;
+          if (!a.channels && evCh !== 'any') errs.push(a.label + ' has no channel.');
+          else if (['any', 'email', 'sms', 'push'].indexOf(evCh) < 0) errs.push(a.label + ': pick email, SMS, push or any channel.');
+          if (x.cmp === 'between') {
+            if (!Array.isArray(x.value) || x.value.length !== 2 || !fin(x.value[0]) || !fin(x.value[1]) || x.value[0] < 0) errs.push(a.label + ': enter both ends of the range in days.');
+            else if (x.value[0] > x.value[1]) errs.push(a.label + ': the range starts after it ends.');
+          } else if (x.cmp !== 'never' && (!fin(x.value) || x.value < 1 || x.value > 730 || Math.floor(x.value) !== x.value)) errs.push(a.label + ': enter a whole number of days (1 to 730).');
+        } else if (a.type === 'journey') {
+          if (typeof x.value !== 'string' || !x.value) errs.push('Journey: pick a campaign.');
+        } else if (a.type === 'seg') {
+          if (!Array.isArray(x.value) || !x.value.length) errs.push('Audience: pick at least one audience.');
+        } else if (a.type === 'list') {
+          if (!x.value || !Array.isArray(x.value.ids) || x.value.ids.length > 60000) errs.push('Saved list: the list is missing or too large.');
         } else if (typeof x.value !== 'boolean') errs.push(a.label + ': choose yes or no.');
       });
     }
@@ -163,17 +209,46 @@
         for (k = 0; k < 3; k++) { s += P.eng[b + k * 3]; oc += P.eng[b + k * 3 + 1] + P.eng[b + k * 3 + 2]; }
         out[i] = oc / (s + 5);
       }
+    } else if (key.indexOf('ev:') === 0) {
+      out = eventAgo(world, key.split(':')[1], key.split(':')[2], d);
     } else if (key === 'sent7') {
       out = new Float64Array(n);
       for (i = 0; i < n; i++) { var t = 0; for (k = 0; k < 21; k++) t += P.sent7[i * 21 + k]; out[i] = t; }
     } else {
-      var ai = ['affHike', 'affCamp', 'affClimb', 'affRun', 'affApparel'].indexOf(key);
+      var ai = AFF_KEYS.indexOf(key);
       out = new Float32Array(n);
       for (i = 0; i < n; i++) out[i] = P.aff[i * 5 + ai];
     }
     cache.cols[key] = out;
     return out;
   }
+  // Days since the person last did <ev> on <ch> (NaN = never). Source order: a real workspace's dated events (P.evLast['opened:email'],
+  // absolute day numbers, NEVER = none), else the sample world's own columns: orders from lastOrder, messages from the touch ring
+  // (the last 8 delivered messages with their tick and channel). The sample world keeps no open/click dates, so 'opened' and 'clicked'
+  // use the last delivered message on a channel where the person has ever opened/clicked (S.APPROX_EVENTS).
+  function eventAgo(world, ev, ch, d) {
+    var P = world.profiles, n = P.n, NV = NEVER(), out = new Float64Array(n), i, j, k, v;
+    out.fill(NaN);
+    var hook = P.evLast && P.evLast[ev + ':' + ch];
+    if (hook) { for (i = 0; i < n; i++) { v = hook[i]; if (v !== NV && v !== undefined && v !== null) out[i] = d - v; } return out; }
+    if (ev === 'ordered') { for (i = 0; i < n; i++) if (P.lastOrder[i] !== NV) out[i] = d - P.lastOrder[i]; return out; }
+    var chs = ch === 'any' ? [0, 1, 2] : [{ email: 0, sms: 1, push: 2 }[ch]], off = ev === 'opened' ? 1 : (ev === 'clicked' ? 2 : -1);
+    for (i = 0; i < n; i++) {
+      var best = -1;
+      for (j = 0; j < 8; j++) {
+        k = i * 8 + j;
+        if (P.touchC[k] < 0) continue;
+        var c = P.touchCh[k];
+        if (chs.indexOf(c) < 0) continue;
+        if (off >= 0 && !(P.eng[i * 9 + c * 3 + off] > 0)) continue;
+        var td = Math.floor(P.touchT[k] / 24);
+        if (td > best) best = td;
+      }
+      if (best >= 0) out[i] = Math.max(0, d - best);
+    }
+    return out;
+  }
+  S.APPROX_EVENTS = ['opened', 'clicked'];
   var DIRECT = { age: 'age', tenureDays: 'tenure', orders: 'orders', spend: 'spend', aov: 'aov', visits30: 'visits30',
     fatigue: 'fatigue', prop: 'prop', churn: 'churn', ltv: 'ltv', bestHr: 'bestHr' };
   function numCol(world, key) { return DIRECT[key] ? world.profiles[DIRECT[key]] : derived(world, key); }
@@ -207,6 +282,38 @@
       var rb = MC.affinity ? MC.affinity.respondsBits(world, a.angle) : new Uint8Array(P.n), wantR = v !== false;
       return function (i) { return (rb[i] === 1) === wantR; };
     }
+    if (a.type === 'event') {
+      var ex = derived(world, 'ev:' + a.event + ':' + (a.channels && node.channel ? node.channel : 'any')), N0 = fin(v) ? v : 0;
+      switch (node.cmp) {
+        case 'within': return function (i) { return ex[i] <= N0; };
+        case 'notWithin': return function (i) { return !(ex[i] <= N0); };
+        case 'never': return function (i) { return ex[i] !== ex[i]; };
+        case 'between': var elo = v[0], ehi = v[1]; return function (i) { return ex[i] >= elo && ex[i] <= ehi; };
+        default: throw new Error('Unknown comparison ' + node.cmp);
+      }
+    }
+    if (a.type === 'journey') {
+      var E = world.enroll && world.enroll[v], cm = node.cmp;
+      if (!E) return cm === 'notEntered' ? TRUE : function () { return false; };
+      var st = E.step, fl = E.flags;
+      if (cm === 'entered') return function (i) { return st[i] !== -1; };
+      if (cm === 'notEntered') return function (i) { return st[i] === -1; };
+      if (cm === 'enteredAndOrdered') return function (i) { return st[i] !== -1 && (fl[i] & 4) !== 0; };
+      return function (i) { return st[i] !== -1 && (fl[i] & 4) === 0; };
+    }
+    if (a.type === 'seg') {
+      var ids = Array.isArray(v) ? v : [], neg = node.cmp === 'notIn', sets = null;
+      return function (i) {
+        if (!sets) sets = ids.map(function (id) { return memberBitsGuarded(world, id); });
+        var hit = false;
+        for (var q = 0; q < sets.length; q++) if (sets[q] && sets[q][i]) { hit = true; break; }
+        return hit !== neg;
+      };
+    }
+    if (a.type === 'list') {
+      var lb = listBits(world, v);
+      return function (i) { return lb[i] === 1; };
+    }
     if (a.type === 'bool') {
       var bit = MC.CH.BIT[a.channel], con = P.consent, un = P.unsub, want = v !== false;
       return function (i) { return ((con[i] & bit) !== 0 && (un[i] & bit) === 0) === want; };
@@ -233,6 +340,27 @@
     if (!w) throw new Error('No world to compile against.');
     return compileNode(w, rule || { op: 'all', items: [] });
   };
+
+  // Saved lists: profile ids -> bitset, indexed once per profile store.
+  function listBits(world, v) {
+    var P = world.profiles, ix = world._idIndex;
+    if (!ix || ix.P !== P || ix.n !== P.n) {
+      var m = Object.create(null);
+      for (var i = 0; i < P.n; i++) m[P.id[i]] = i;
+      ix = world._idIndex = { P: P, n: P.n, map: m };
+    }
+    var bits = new Uint8Array(P.n), ids = (v && v.ids) || [];
+    for (var j = 0; j < ids.length; j++) { var k = ix.map[ids[j]]; if (k !== undefined) bits[k] = 1; }
+    return bits;
+  }
+  S.listBits = listBits;
+  // Audience-in-audience references: a cycle (A uses B uses A) counts as empty rather than looping.
+  var BUSY = {};
+  function memberBitsGuarded(world, id) {
+    if (BUSY[id] || !(world.segments && world.segments.byId[id])) return null;
+    BUSY[id] = true;
+    try { return S.members(world, id); } finally { BUSY[id] = false; }
+  }
 
   function now() { return (MC.util && MC.util.now) ? MC.util.now() : 0; }
   S.evaluate = function (world, rule) {
@@ -301,11 +429,48 @@
   }
   function cap1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
+  function curWorld() { return (MC.store && MC.store.getState && MC.store.getState()) || null; }
+  function campName(id) { var w = curWorld(), c = w && w.campaigns && w.campaigns.byId[id]; return c ? c.name : id; }
+  function segName(id) { var w = curWorld(), g = w && w.segments && w.segments.byId[id]; return g ? g.name : id; }
+  var EV_VERB = { ordered: ['ordered', 'order'], received: ['received', 'receive'], opened: ['opened', 'open'], clicked: ['clicked', 'click'] };
+  var EV_OBJ = { ordered: { any: '' }, received: { any: 'a message', email: 'an email', sms: 'a text', push: 'a push notification' },
+    opened: { any: 'a message', email: 'an email', sms: 'a text', push: 'a push notification' },
+    clicked: { any: 'a message', email: 'an email', sms: 'a text', push: 'a push notification' } };
+  function evPhrase(c, neg) {
+    var ev = c.attr.slice(3), ch = c.channel || 'any', vb = EV_VERB[ev] || [ev, ev], ob = (EV_OBJ[ev] || {})[ch] || (EV_OBJ[ev] || {}).any || '';
+    return (neg ? 'didn’t ' + vb[1] : vb[0]) + (ob ? ' ' + ob : '');
+  }
+  function eventText(c, short) {
+    var v = c.value, t;
+    if (c.cmp === 'never') t = 'never ' + evPhrase(c, false);
+    else if (c.cmp === 'within') t = evPhrase(c, false) + ' in the last ' + v + (v === 1 ? ' day' : ' days');
+    else if (c.cmp === 'notWithin') t = evPhrase(c, true) + ' in the last ' + v + (v === 1 ? ' day' : ' days');
+    else t = evPhrase(c, false) + ' ' + v[0] + '–' + v[1] + ' days ago';
+    return short ? cap1(t) : t;
+  }
+  function journeyText(c, short) {
+    var nm = '“' + campName(c.value) + '”', t;
+    if (c.cmp === 'entered') t = 'entered ' + nm;
+    else if (c.cmp === 'enteredNoOrder') t = 'entered ' + nm + ' but didn’t order';
+    else if (c.cmp === 'enteredAndOrdered') t = 'entered ' + nm + ' and ordered';
+    else t = 'wasn’t in ' + nm;
+    return short ? cap1(t) : t;
+  }
   // short = chip/elimination form ("Last order > 120 days ago"); long = sentence form.
   function condText(c, short) {
     var a = attrMap()[c && c.attr];
     if (!a) return short ? 'Unknown condition' : 'an unknown condition';
     var v = c.value;
+    if (a.type === 'event') return eventText(c, short);
+    if (a.type === 'journey') return journeyText(c, short);
+    if (a.type === 'seg') {
+      var sl = (Array.isArray(v) ? v : []).map(segName), t2 = (c.cmp === 'notIn' ? 'isn’t in ' : 'is in ') + listJoin(sl.map(function (x) { return '“' + x + '”'; }), 'or');
+      return short ? cap1(t2) : t2;
+    }
+    if (a.type === 'list') {
+      var t3 = 'is on the saved list “' + ((v && v.label) || 'list') + '”' + (v && v.ids ? ' (' + fmtInt(v.ids.length) + ' people)' : '');
+      return short ? cap1(t3) : t3;
+    }
     if (a.type === 'bool' && a.angle) {
       var yesR = v !== false, ph = MC.affinity ? MC.affinity.phraseOf(a.angle) : a.angle;
       return short ? (yesR ? 'Responds to ' : 'Doesn’t respond to ') + ph + ' content' : (yesR ? 'responds to ' : 'doesn’t respond to ') + ph + ' content';
@@ -363,6 +528,14 @@
 
   var NOUN = { affHike: 'hikers', affCamp: 'campers', affClimb: 'climbers', affRun: 'trail runners', affApparel: 'apparel shoppers',
     hike: 'hikers', camp: 'campers', climb: 'climbers', run: 'trail runners', apparel: 'apparel shoppers' };
+  // "hikers" for the sample's hike category, "<category> shoppers" for any other workspace's categories.
+  function nounOfCat(id) {
+    if (NOUN[id]) return NOUN[id];
+    var cs = D().CATEGORIES || [];
+    for (var k = 0; k < cs.length; k++) if (idOf(cs[k]) === id) return String(labelOf(cs[k]) || id).toLowerCase() + ' shoppers';
+    return null;
+  }
+  function nounOfAff(key) { var k = AFF_KEYS.indexOf(key), c = (D().CATEGORIES || [])[k]; return c ? nounOfCat(idOf(c)) : null; }
   S.nameFor = function (rule) {
     var ls = leaves(rule, [], []).map(function (l) { return l.cond; });
     var adj = [], nouns = [], place = null, tierPart = null, extra = [];
@@ -381,8 +554,8 @@
         case 'region': case 'state':
           if (c.cmp === 'in' && Array.isArray(v) && a) place = c.attr === 'region' ? catLabels(a, v).join(' & ') : v.join('/');
           break;
-        case 'topCategory': if (c.cmp === 'in' && Array.isArray(v)) v.forEach(function (x) { addN(NOUN[x]); }); break;
-        case 'affHike': case 'affCamp': case 'affClimb': case 'affRun': case 'affApparel': if (up) addN(NOUN[c.attr]); break;
+        case 'topCategory': if (c.cmp === 'in' && Array.isArray(v)) v.forEach(function (x) { addN(nounOfCat(x)); }); break;
+        case 'affHike': case 'affCamp': case 'affClimb': case 'affRun': case 'affApparel': if (up) addN(nounOfAff(c.attr)); break;
         case 'lastOrderDays': if (up && v >= 60) adj.push('lapsed'); else if (down && v <= 45) adj.push('recent'); break;
         case 'tenureDays': if (down) adj.push('new'); else if (up && v >= 365) adj.push('long-time'); break;
         case 'prop': if (up) adj.push('likely-to-buy'); break;
@@ -400,6 +573,12 @@
         case 'respondsTo:trail-season': case 'respondsTo:warmth': case 'respondsTo:gifting': case 'respondsTo:utility': case 'respondsTo:urgency':
           if (v !== false) adj.push(MC.affinity.phraseOf(c.attr.split(':')[1]) + '-responsive'); break;
         case 'canPush': if (v !== false) extra.push('push'); break;
+        case 'ev:ordered': if (c.cmp === 'within') adj.push('recent'); else if (c.cmp === 'notWithin') adj.push('lapsed'); break;
+        case 'ev:opened': case 'ev:clicked': if (c.cmp === 'within') adj.push('engaged'); else if (c.cmp === 'notWithin' || c.cmp === 'never') adj.push('unengaged'); break;
+        case 'ev:received': if (c.cmp === 'notWithin' || c.cmp === 'never') adj.push('unreached'); break;
+        case 'journey': extra.push(c.cmp === 'enteredNoOrder' ? 'no order after ' + campName(v) : (c.cmp === 'enteredAndOrdered' ? 'converted in ' + campName(v) : campName(v))); break;
+        case 'inSegment': if (c.cmp === 'notIn') extra.push('excl. ' + (Array.isArray(v) ? v.map(segName).join(', ') : '')); else extra.push(Array.isArray(v) ? v.map(segName).join(' + ') : ''); break;
+        case 'list': extra.push((v && v.label) || 'list'); break;
         default: break;
       }
     });
@@ -502,6 +681,11 @@
     'new york': 'NY', massachusetts: 'MA', vermont: 'VT', pennsylvania: 'PA', maine: 'ME' };
   var STOP = ['in', 'the', 'a', 'an', 'and', 'or', 'of', 'who', 'are', 'is', 'from', 'to', 'that', 'all', 'our', 'me', 'show',
     'find', 'people', 'customers', 'buyers', 'shoppers', 'users', 'folks', 'everyone', 'living', 'live', 'based', 'audience'];
+  // The affinity words (hikers, campers...) only mean something when that slot holds the sample's own category.
+  function affWordOk(attr) {
+    var k = AFF_KEYS.indexOf(attr);
+    return k < 0 || idOf((D().CATEGORIES || [])[k]) === ['hike', 'camp', 'climb', 'run', 'apparel'][k];
+  }
   var LEX = null;
   function lexicon() {
     if (LEX) return LEX;
@@ -519,6 +703,10 @@
     LEX.sort(function (a, b) { return (b.words.length - a.words.length) || (b.phrase.length - a.phrase.length) || (a.phrase < b.phrase ? -1 : (a.phrase > b.phrase ? 1 : 0)); });
     return LEX;
   }
+  function evCond(ev, chWord, cmp, n) {
+    var ch = chWord === 'text' || chWord === 'sms' ? 'sms' : (chWord === 'email' || chWord === 'push' ? chWord : 'any');
+    return { attr: 'ev:' + ev, channel: ch, cmp: cmp, value: n };
+  }
   var NUM_PATTERNS = [
     [/^(?:bought |ordered |purchased )?(?:in|within) (?:the )?(?:last|past) (\d+) days?/, function (m) { return C('lastOrderDays', 'lte', +m[1]); }],
     [/^(?:more than|over|at least) (\d+) days?(?: ago| since (?:their |a )?last order)?/, function (m) { return C('lastOrderDays', 'gt', +m[1]); }],
@@ -529,6 +717,10 @@
     [/^(?:over|older than) (\d+)(?! days| orders| dollars)/, function (m) { return +m[1] >= 16 && +m[1] <= 99 ? C('age', 'gt', +m[1]) : null; }],
     [/^(?:who )?(?:spent|spend|spending) (?:over|more than|at least) \$?(\d+)/, function (m) { return C('spend', 'gte', +m[1]); }],
     [/^(?:at least |more than )?(\d+)(?: or more|\+)? orders/, function (m, s) { return C('orders', /^more than/.test(s) ? 'gt' : 'gte', +m[1]); }],
+    [/^(?:who )?(?:opened|open|read) (?:an? |any )?(email|text|sms|push|message)s? ?(?:in|within) (?:the )?(?:last|past) (\d+) days?/, function (m) { return evCond('opened', m[1], 'within', +m[2]); }],
+    [/^(?:who )?(?:clicked|click) (?:on )?(?:an? |any )?(email|text|sms|push|message)s? ?(?:in|within) (?:the )?(?:last|past) (\d+) days?/, function (m) { return evCond('clicked', m[1], 'within', +m[2]); }],
+    [/^(?:who )?(?:didn't|didn’t|did not|haven't|haven’t|have not|hasn't|hasn’t) (?:opened|open) (?:an? |any )?(email|text|sms|push|message)s? ?(?:in|within|for) (?:the )?(?:last|past)? ?(\d+) days?/, function (m) { return evCond('opened', m[1], 'notWithin', +m[2]); }],
+    [/^(?:who )?(?:didn't|didn’t|did not|haven't|haven’t|have not|hasn't|hasn’t) (?:clicked|click) (?:on )?(?:an? |any )?(email|text|sms|push|message)s? ?(?:in|within|for) (?:the )?(?:last|past)? ?(\d+) days?/, function (m) { return evCond('clicked', m[1], 'notWithin', +m[2]); }],
     [/^(?:propensity|likelihood) (?:above|over) (\d+)%/, function (m) { return C('prop', 'gte', +m[1] / 100); }]
   ];
 
@@ -554,7 +746,7 @@
         for (k = 0; k < L.length; k++) {
           var e = L[k], ok = p + e.words.length <= low.length;
           for (var j = 0; ok && j < e.words.length; j++) if (low[p + j] !== e.words[j]) ok = false;
-          if (ok) { var r = e.make(world); hit = { n: e.words.length, cond: r.cond, group: r.group, note: r.note, label: r.label }; break; }
+          if (ok) { var r = e.make(world); if (r.cond && (!attrMap()[r.cond.attr] || !affWordOk(r.cond.attr))) { ok = false; continue; } hit = { n: e.words.length, cond: r.cond, group: r.group, note: r.note, label: r.label }; break; }
         }
       }
       if (hit) {
@@ -577,7 +769,7 @@
         if (catAt[c.attr] !== undefined) { var t = items[catAt[c.attr]]; c.value.forEach(function (v) { if (t.value.indexOf(v) < 0) t.value.push(v); }); return; }
         catAt[c.attr] = items.length; items.push({ attr: c.attr, cmp: 'in', value: c.value.slice() }); return;
       }
-      var nk = c.attr + '|' + (c.cmp === 'gt' || c.cmp === 'gte' ? 'up' : (c.cmp === 'lt' || c.cmp === 'lte' ? 'down' : c.cmp));
+      var nk = c.attr + (c.channel ? ':' + c.channel : '') + '|' + (c.cmp === 'gt' || c.cmp === 'gte' ? 'up' : (c.cmp === 'lt' || c.cmp === 'lte' ? 'down' : c.cmp));
       if (numAt[nk] !== undefined) { items[numAt[nk]] = Object.assign({}, c); return; }
       numAt[nk] = items.length; items.push(Object.assign({}, c));
     });
@@ -696,7 +888,99 @@
     });
   };
 
+
+  /* ---------------- L3: references, static lists, CSV match ---------------- */
+  S.EVENTS = EVENTS.map(function (e) { return { key: e.key, label: e.label, channels: e.channels }; });
+  S.EVENT_CHANNELS = EV_CH.slice();
+  S.JOURNEY_OPS = JOURNEY_OPS.slice();
+
+  // World-aware checks the plain validate() can't make: referenced campaigns and audiences exist, and audiences never loop.
+  S.refErrors = function (world, rule, selfId) {
+    var errs = [];
+    function refsOf(r) { var out = []; leaves(r, [], []).forEach(function (l) { if (l.cond && l.cond.attr === 'inSegment' && Array.isArray(l.cond.value)) out = out.concat(l.cond.value); }); return out; }
+    leaves(rule, [], []).forEach(function (l) {
+      var c = l.cond || {};
+      if (c.attr === 'journey' && !(world.campaigns && world.campaigns.byId[c.value])) errs.push('Journey: that campaign no longer exists.');
+      if (c.attr === 'inSegment' && Array.isArray(c.value)) c.value.forEach(function (id) {
+        if (!(world.segments && world.segments.byId[id])) errs.push('Audience: “' + id + '” no longer exists.');
+      });
+    });
+    if (selfId) {
+      var seen = {};
+      (function walk(ids) {
+        ids.forEach(function (id) {
+          if (seen[id]) return; seen[id] = true;
+          if (id === selfId) { errs.push('An audience can’t include itself, even through another audience.'); return; }
+          var sg = world.segments && world.segments.byId[id];
+          if (sg) walk(refsOf(sg.rule));
+        });
+      })(refsOf(rule));
+    }
+    return errs;
+  };
+
+  S.isStatic = function (seg) { return !!(seg && seg.static); };
+  // One line for a segment: its rule in words, or what the saved list is.
+  S.describeSegment = function (seg) {
+    if (!seg) return '';
+    if (seg.static) {
+      var st = seg.static, n = fmtInt((seg.count !== undefined ? seg.count : 0));
+      if (st.source === 'csv') return 'Uploaded list “' + (st.label || 'list') + '”: ' + n + ' people matched' + (st.rows ? ' of ' + fmtInt(st.rows) + ' rows' : '') + '.';
+      return 'Saved list: ' + n + ' people' + (st.from ? ' who matched ' + st.from : '') + ' when it was saved.';
+    }
+    return S.describe(seg.rule);
+  };
+
+  // Sample workspace: people have no email addresses, so a stable address is derived for matching uploads (and shown in Details).
+  S.sampleEmail = function (world, i) {
+    var P = world.profiles;
+    if (P.email && P.email[i]) return P.email[i];
+    var nm = String(P.name[i] || 'guest').toLowerCase().replace(/[^a-z ]/g, '').trim().split(/\s+/);
+    return (nm[0] || 'guest') + (nm[1] ? '.' + nm[1].charAt(0) : '') + String(P.id[i]).replace(/\D/g, '') + '@example.com';
+  };
+  // Connected workspaces never hold raw addresses in the browser: override with the same hash the server uses (set by real mode).
+  S.emailKey = function (email) { return String(email || '').trim().toLowerCase(); };
+  function emailIndex(world) {
+    var P = world.profiles, ix = world._emailIndex;
+    if (ix && ix.P === P && ix.n === P.n) return ix.map;
+    var m = Object.create(null);
+    for (var i = 0; i < P.n; i++) {
+      var k = P.emailKey && P.emailKey[i] ? P.emailKey[i] : S.emailKey(S.sampleEmail(world, i));
+      m[k] = i;
+      m[String(P.id[i]).toLowerCase()] = i;
+    }
+    world._emailIndex = { P: P, n: P.n, map: m };
+    return m;
+  }
+  function maskEmail(e) { var at = e.indexOf('@'); return at > 1 ? e.charAt(0) + '***' + e.slice(at) : '***'; }
+  // matchList(world, text) -> { rows, matched (profile ids), unmatched, duplicates, noKey, sample (masked unmatched) }
+  // Reads CSV or one-per-line text. Uses the 'email' (or 'id') column when there is a header, else any cell that looks like an address or P-id.
+  S.matchList = function (world, text) {
+    var lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var ix = emailIndex(world), out = { rows: 0, matched: [], unmatched: 0, duplicates: 0, noKey: 0, sample: [] };
+    if (!lines.length) return out;
+    function cells(l) { return l.split(/[,;\t]/).map(function (c) { return c.replace(/^"|"$/g, '').trim(); }); }
+    var head = cells(lines[0]).map(function (c) { return c.toLowerCase(); }), col = -1;
+    var hasHead = head.some(function (c) { return /^(e-?mail|email address|id|profile.?id|customer.?id)$/.test(c); });
+    if (hasHead) { for (var h = 0; h < head.length; h++) if (/^(e-?mail|email address)$/.test(head[h])) { col = h; break; } if (col < 0) col = head.findIndex(function (c) { return /id$/.test(c); }); lines = lines.slice(1); }
+    var seen = Object.create(null), P = world.profiles;
+    lines.forEach(function (l) {
+      var cs = cells(l), key = null, j;
+      if (col >= 0) key = cs[col];
+      else for (j = 0; j < cs.length; j++) if (cs[j].indexOf('@') > 0 || /^p-\d+$/i.test(cs[j])) { key = cs[j]; break; }
+      out.rows++;
+      if (!key) { out.noKey++; return; }
+      var k = /^p-\d+$/i.test(key) ? key.toLowerCase() : S.emailKey(key), i = ix[k];
+      if (i === undefined) { out.unmatched++; if (out.sample.length < 3 && key.indexOf('@') > 0) out.sample.push(maskEmail(key)); return; }
+      if (seen[i]) { out.duplicates++; return; }
+      seen[i] = 1; out.matched.push(P.id[i]);
+    });
+    return out;
+  };
+
   S.MAX_DEPTH = MAX_DEPTH;
   S.OPS = { num: NUM_OPS.slice(), cat: CAT_OPS.slice(), bool: BOOL_OPS.slice() };
-  S.OP_LABEL = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', between: 'between', in: 'is any of', notIn: 'is none of', is: 'is' };
+  S.OP_LABEL = { gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', between: 'between', in: 'is any of', notIn: 'is none of', is: 'is',
+    within: 'in the last', notWithin: 'not in the last', never: 'never', entered: 'entered', enteredNoOrder: 'entered but didn’t order',
+    enteredAndOrdered: 'entered and ordered', notEntered: 'wasn’t in' };
 })();

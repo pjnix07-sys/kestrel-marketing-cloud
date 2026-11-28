@@ -2,7 +2,7 @@
 // Registry: each provider file in this folder exports { id, name, fields, verify, sync, webhook, verifyWebhook, sendTest?, domains? }.
 const fs = require('fs'), path = require('path');
 const demo = {
-  id: 'demo', name: 'Demo (tests)',
+  id: 'demo', name: 'Demo (tests)', channels: ['email', 'sms'], sent: [], _n: 0,
   fields: [{ key: 'api_key', label: 'API key', secret: true, help: 'Any value; "bad" fails verification.' }],
   async verify(creds, config) {
     if (!creds || !creds.api_key || creds.api_key === 'bad') return { ok: false, error: 'Invalid key' };
@@ -20,7 +20,8 @@ const demo = {
     if (b.unsubscribe) { await ctx.suppress({ channel: 'email', address: b.unsubscribe, reason: 'demo-unsubscribe' }); await ctx.logConsent({ address: b.unsubscribe, channel: 'email', status: 'unsubscribed', source: 'demo-webhook', proof: {} }); }
     return { status: 200, body: { ok: true } };
   },
-  async sendTest(ctx, creds, config, m) { return { ok: true, providerId: 'demo-' + Date.now() }; }
+  async sendTest(ctx, creds, config, m) { demo.sent.push(m); if (m && m.to && /fail/.test(m.to)) return { ok: false, error: 'Demo send failed' }; return { ok: true, providerId: 'demo-' + (++demo._n) }; },
+  async send(ctx, creds, config, m) { return demo.sendTest(ctx, creds, config, m); }
 };
 const providers = { demo };
 for (const f of fs.readdirSync(__dirname)) {
