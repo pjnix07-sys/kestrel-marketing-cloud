@@ -24,7 +24,7 @@
 
   var HOLDOUT_PCT = 5, Z95 = 1.96, QSTRATA = 5;
   M.HOLDOUT_PCT = HOLDOUT_PCT;
-  M.HOLDOUT_LABEL = '5% held out';
+  M.HOLDOUT_LABEL = '5% held out';   // the default; use M.holdoutLabel(w) where the workspace may have changed the holdout (measure/set)
   M.DEFINITIONS = {
     revenue: 'Orders by people enrolled in the campaign, from enrolment to the campaign end, credited last-touch to the campaign within 7 days of a message or ad.',
     lift: 'Revenue per person for people the campaign messaged, against the 5% of the same audience held out from every message (same period, same kind of people), with a 95% range.'
@@ -50,6 +50,7 @@
   function sortedKeys(o) { return Object.keys(o || {}).sort(); }
   function key(o) { return o === undefined || o === null ? '' : (typeof o === 'string' ? o : MC.util.canon(o)); }
   function isNum(x) { return typeof x === 'number' && isFinite(x); }
+  M.holdoutLabel = function (w) { var p = holdoutPct(w); return (Math.round(p * 10) / 10) + '% held out'; };
   function holdoutPct(w) { return (w.meta && typeof w.meta.universalHoldoutPct === 'number') ? w.meta.universalHoldoutPct : HOLDOUT_PCT; }
 
   /* ---------------- campaign ---------------- */
@@ -123,7 +124,7 @@
         id: cid, name: c.name, status: c.status, mission: missionOfCampaign(w, cid), window: { fromDay: at.fromDay, toDay: at.toDay },
         revenue: at.total, direct: tot[f.REV], conversions: tot[f.CONV], reactivations: tot[f.REACT], cost: cost, roas: cost > 0 ? at.total / cost : null,
         sent: tot[f.SENT], delivered: tot[f.DELIV], opens: tot[f.OPEN], clicks: tot[f.CLICK], unsubs: tot[f.UNSUB], impressions: tot[f.IMPR],
-        reached: reachedOf(w, cid), byChannel: byCh, holdoutPct: holdoutPct(w), holdoutLabel: M.HOLDOUT_LABEL, definition: M.DEFINITIONS.revenue
+        reached: reachedOf(w, cid), byChannel: byCh, holdoutPct: holdoutPct(w), holdoutLabel: M.holdoutLabel(w), definition: M.DEFINITIONS.revenue
       };
     });
   };
@@ -197,7 +198,7 @@
     return memo('lift', [w, rv(w, 'enroll'), rv(w, 'metrics'), w.missions, w.meta.tick], key(scope), function () {
       var ids = campaignIdsOf(w, scope);
       var out = { ready: false, scope: scope, metric: 'revenue per person', treated: null, control: null, liftPct: null, lo: null, hi: null, nTreated: 0, nControl: 0,
-        holdoutPct: holdoutPct(w), label: M.HOLDOUT_LABEL, definition: M.DEFINITIONS.lift, note: '' };
+        holdoutPct: holdoutPct(w), label: M.holdoutLabel(w), definition: M.DEFINITIONS.lift, note: '' };
       var live = ids.filter(function (id) { var E = w.enroll && w.enroll[id]; return E && E.step; });
       if (!live.length) {
         var c0 = ids[0] && camp(w, ids[0]);
@@ -227,8 +228,9 @@
   M.DEFINITIONS.reconcile = 'Credited is every order last-touch attributed to the campaign. Incremental is the part the 5% holdout says would not have happened anyway: credited revenue times lift / (1 + lift), using the lift range.';
   function incr(credited, l) { return l <= -1 ? -credited : credited * (l / (1 + l)); }
   function reconcileFrom(credited, lift, name) {
+    var HL = (lift && lift.label) || M.HOLDOUT_LABEL;   // the world's holdout label, set by M.lift
     var out = { credited: credited, ready: !!(lift && lift.ready), liftPct: null, lo: null, hi: null, incremental: null, incrementalLo: null, incrementalHi: null,
-      verdict: 'too close to call', band: 'unclear', text: '', definition: M.DEFINITIONS.reconcile, label: M.HOLDOUT_LABEL };
+      verdict: 'too close to call', band: 'unclear', text: '', definition: M.DEFINITIONS.reconcile, label: HL };
     var nm = name ? name + ' ' : '';
     if (!out.ready) { out.verdict = 'not enough data'; out.band = 'early'; out.text = nm + 'is credited ' + MC.fmt.money(credited, { compact: true }) + '; the holdout comparison needs more data before it can confirm that.'; return out; }
     out.liftPct = lift.liftPct; out.lo = lift.lo; out.hi = lift.hi;
@@ -236,13 +238,13 @@
     var cr = MC.fmt.money(credited, { compact: true }), sg = function (x) { return (x > 0 ? '+' : (x < 0 ? '\u2212' : '')) + Math.abs(Math.round(x)) + '%'; };
     if (lift.hi < 0) {
       out.verdict = 'credited looks too high'; out.band = 'over';
-      out.text = nm + 'is credited ' + cr + ', but people who were messaged bought ' + Math.abs(Math.round(lift.liftPct)) + '% less than the ' + M.HOLDOUT_LABEL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), so the credited figure likely overstates what the campaign added.';
+      out.text = nm + 'is credited ' + cr + ', but people who were messaged bought ' + Math.abs(Math.round(lift.liftPct)) + '% less than the ' + HL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), so the credited figure likely overstates what the campaign added.';
     } else if (lift.lo > 0) {
       out.verdict = 'agrees'; out.band = 'agrees';
-      out.text = nm + 'is credited ' + cr + ' and the holdout agrees: ' + sg(lift.liftPct) + ' against the ' + M.HOLDOUT_LABEL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), about ' + MC.fmt.money(out.incremental, { compact: true }) + ' of it added by the campaign.';
+      out.text = nm + 'is credited ' + cr + ' and the holdout agrees: ' + sg(lift.liftPct) + ' against the ' + HL + ' group (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), about ' + MC.fmt.money(out.incremental, { compact: true }) + ' of it added by the campaign.';
     } else {
       out.verdict = 'too close to call'; out.band = 'unclear';
-      out.text = nm + 'is credited ' + cr + ', but against the ' + M.HOLDOUT_LABEL + ' group it is ' + sg(lift.liftPct) + ' (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), too close to call whether it added revenue.';
+      out.text = nm + 'is credited ' + cr + ', but against the ' + HL + ' group it is ' + sg(lift.liftPct) + ' (range ' + sg(lift.lo) + ' to ' + sg(lift.hi) + '), too close to call whether it added revenue.';
     }
     return out;
   }

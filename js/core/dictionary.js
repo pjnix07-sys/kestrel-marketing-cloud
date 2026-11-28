@@ -63,7 +63,7 @@
     { id: 'active_rate', name: 'Customers still buying', definition: 'Share of customers who have ordered in the recent window.', formula: 'customers whose last order is within the window / customers with 1+ order', unit: 'pct', good: 'up', dims: ['audience'], scopes: ['none', 'audience'], sources: ['customers', 'orders'], special: true, min: { n: 50, of: 'customers with orders' },
       options: { windowDays: { label: 'Window (days)', values: [30, 60, 90, 180], value: 90 } } }
   ];
-  var ALIAS = { revenue_total: 'revenue', conv: 'conversions', click_rate: 'ctr', clickRate: 'ctr', openRate: 'open_rate', unsubRate: 'unsub_rate', convRate: 'cvr', retention: 'active_rate', cost: 'spend', 'revenue_attributed': 'revenue_credited' };
+  var ALIAS = { unsubscribe_rate: 'unsub_rate', open: 'open_rate', revenue_total: 'revenue', conv: 'conversions', click_rate: 'ctr', clickRate: 'ctr', openRate: 'open_rate', unsubRate: 'unsub_rate', convRate: 'cvr', retention: 'active_rate', cost: 'spend', 'revenue_attributed': 'revenue_credited' };
   var BY = {};
   DEFS.forEach(function (d) { d.dependsOn = d.dependsOn || []; d.min = d.min || null; d.options = d.options || {}; BY[d.id] = d; });
   function resolve(id) { return BY[id] ? id : (ALIAS[id] && BY[ALIAS[id]] ? ALIAS[id] : null); }

@@ -163,7 +163,7 @@
     return 'Next send ' + hourLabel(n.hour) + ' ' + (n.tomorrow ? 'tomorrow' : 'today') + ' on ' + chLabel(n.ch);
   }
   // The universal holdout is the one holdout there is (MC.metrics): 5% of every audience is held out from every message.
-  function holdoutText() { return (MC.metrics && MC.metrics.HOLDOUT_LABEL) || null; }
+  function holdoutText() { var w = (MC.store && MC.store.getState ? MC.store.getState() : null); return (MC.metrics && (MC.metrics.holdoutLabel && w ? MC.metrics.holdoutLabel(w) : MC.metrics.HOLDOUT_LABEL)) || null; }
   function FbButton(p) {
     return h`<button type="button" id=${p.id} className=${cx('cm-fbtn', 'is-' + (p.kind || 'secondary'))} onClick=${p.onClick}
       disabled=${!!p.disabled} aria-label=${p['aria-label']} title=${p.title}>${p.children}</button>`;

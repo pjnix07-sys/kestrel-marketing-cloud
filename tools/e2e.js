@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5 (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -1993,11 +1993,90 @@ async function secStudio() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== Phase 6 lane M2: Results tabs, reports, dashboards, digests ============================== */
+async function secReports() {
+  let ctx = await newCtx({ viewport: { width: 1440, height: 900 } });
+  try {
+    const { page, w } = await openApp(ctx, 'analytics');
+    await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
+    const tabs = await page.$$eval('#analytics-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
+    await check('reports: Results has the tabs Overview, Reports, Dashboards, Experiments, Explore in that order', JSON.stringify(tabs) === JSON.stringify(['Overview', 'Reports', 'Dashboards', 'Experiments', 'Explore']), tabs.join(' | '), page);
+    await page.click('#analytics-tabs-reports'); await page.waitForSelector('#rp-reports', { timeout: 15000 }); await page.waitForTimeout(500);
+    const first = await page.evaluate(() => ({ chart: !!document.querySelector('#rp-reports .ch'), title: document.getElementById('rp-preview-title').innerText, sum: (document.querySelector('.rp-summary') || {}).innerText || '', primary: document.querySelectorAll('.v-analytics .k-btn--primary').length, details: document.querySelectorAll('#rp-reports details[open]').length, hash: location.hash }));
+    await check('reports: a new report shows a chart and a one-sentence summary at once, titled in plain words (30 days vs previous)', first.chart && /30 days/.test(first.title) && /^Revenue was/.test(first.sum), first.title + ' | ' + first.sum, page);
+    await check('reports: one primary button and Details collapsed by default', first.primary === 1 && first.details === 0, 'primary ' + first.primary + ' open details ' + first.details, page);
+    // sentence -> reading -> one question -> identical to manual
+    await page.fill('#rp-ask-input', 'Build me a report on revenue by channel for the last 14 days'); await page.click('#rp-ask-go'); await page.waitForTimeout(400);
+    const q = await page.evaluate(() => ({ chips: [...document.querySelectorAll('#rp-reading .rp-chip')].map(c => c.innerText), q: (document.querySelector('#rp-reading .rp-question') || {}).innerText || '' }));
+    await check('reports: "Build me a report on…" shows its reading as chips and asks which revenue (never guesses)', q.chips.length === 5 && /Which revenue/.test(q.q), q.chips.join(' | ') + ' || ' + q.q.slice(0, 60), page);
+    await page.click('#rp-reading button:has-text("Credited to campaigns")'); await page.waitForTimeout(700);
+    const built = await page.evaluate(() => ({ metric: document.getElementById('rp-metric').value, dim: document.getElementById('rp-dim').value, range: document.getElementById('rp-range').value, spec: JSON.stringify(MC.reports.norm({ metrics: ['credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })) }));
+    await check('reports: answering the question builds the same report as choosing the same options by hand', built.metric === 'credited' && built.dim === 'channel' && built.range === '14', JSON.stringify(built), page);
+    // keyboard-only change
+    await page.focus('#rp-dim'); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(300);
+    await check('reports: the breakdown can be changed from the keyboard and the report updates', (await page.inputValue('#rp-dim')) !== 'channel' && / by goal/.test(await page.innerText('#rp-preview-title')) && (await page.locator('.rp-card .rp-summary').count()) === 1, await page.innerText('#rp-preview-title'), page);
+    await page.selectOption('#rp-dim', 'channel'); await page.waitForTimeout(300);
+    // table equals CSV
+    const dl = page.waitForEvent('download', { timeout: 8000 }).catch(() => null);
+    await page.click('#rp-csv'); const d = await dl;
+    let csv = ''; if (d) { csv = fs.readFileSync(await d.path(), 'utf8'); }
+    const tbl = await page.evaluate(() => { const r = MC.reports.run(MC.store.getState(), MC.reports.norm({ metrics: ['credited'], dim: 'channel', range: { days: 14 }, compare: 'prev' })); return { rows: MC.reports.table(r).rows.length, csv: MC.reports.csv(MC.store.getState(), r) }; });
+    await check('reports: the CSV download is exactly the on-screen table', !!d && csv.trim().split(/\r?\n/).length === tbl.rows + 1 && csv === tbl.csv, (d ? 'rows ' + csv.trim().split(/\r?\n/).length : 'no download'), page);
+    // save, reload restores, link
+    await page.fill('#rp-name', 'Channel revenue'); await page.click('#rp-save'); await page.waitForTimeout(500);
+    const saved = await page.evaluate(() => ({ n: MC.reports.reports(MC.store.getState()).length, list: (document.getElementById('rp-saved-list') || {}).innerText || '', log: MC.store.getState().log.filter(a => a.type === 'report/save').length }));
+    await check('reports: Save puts the report in "Your reports" as a logged action with Undo offered', saved.n === 1 && /Channel revenue/.test(saved.list) && saved.log === 1 && (await page.locator('.rp-note:has-text("Undo")').count()) === 1, JSON.stringify(saved), page);
+    const hash = await page.evaluate(() => location.hash);
+    const pg2 = await ctx.newPage(); await pg2.goto(BASE + hash, { waitUntil: 'load' }); await pg2.waitForFunction(READY, null, { timeout: 120000 }); await pg2.waitForSelector('#rp-reports', { timeout: 20000 }); await pg2.waitForTimeout(500);
+    const re = await pg2.evaluate(() => ({ dim: document.getElementById('rp-dim').value, metric: document.getElementById('rp-metric').value, range: document.getElementById('rp-range').value }));
+    await check('reports: reloading the copied address restores the metric, breakdown and period', re.dim === 'channel' && re.metric === 'credited' && re.range === '14', JSON.stringify(re), pg2);
+    await pg2.close();
+    // digest preview
+    await page.click('#rp-digest-details summary'); await page.fill('#rp-dg-' + (await page.evaluate(() => MC.reports.reports(MC.store.getState())[0].id)) + '-to', 'cmo@fernway.example'); 
+    const rid = await page.evaluate(() => MC.reports.reports(MC.store.getState())[0].id);
+    await page.click('#rp-dg-' + rid + '-save'); await page.waitForTimeout(500);
+    const dg = await page.evaluate(id => ({ t: (document.getElementById('rp-dg-' + id + '-preview') || {}).innerText || '', n: MC.reports.digests(MC.store.getState()).length }), rid);
+    await check('reports: a scheduled digest shows a preview of its next send (time, whether it sends or skips, and the message)', dg.n === 1 && /Next send/.test(dg.t) && /Weekly digest/.test(dg.t) && /(would be sent|would be skipped)/.test(dg.t), dg.t.slice(0, 120).replace(/\s+/g, ' '), page);
+    // dashboards
+    await page.click('#analytics-tabs-dashboards'); await page.waitForSelector('#rp-dashboards', { timeout: 10000 }); await page.waitForTimeout(400);
+    await page.click('#rp-tpl-cmo'); await page.waitForSelector('#rp-dash-grid .rp-tile', { timeout: 10000 }); await page.waitForTimeout(800);
+    const ds = await page.evaluate(() => ({ tiles: [...document.querySelectorAll('.rp-tile')].map(t => ({ title: (t.querySelector('.rp-tile-title') || {}).innerText, sum: (t.querySelector('.rp-summary') || {}).innerText || '', ign: (t.querySelector('.rp-ignores') || {}).innerText || '' })), ov: document.documentElement.scrollWidth <= innerWidth }));
+    await check('reports: the CMO weekly template makes four tiles, each with a one-sentence summary and a chart (not a number wall)', ds.tiles.length === 4 && ds.tiles.every(t => t.sum.length > 20) && (await page.locator('.rp-tile .ch').count()) >= 4, ds.tiles.map(t => t.title).join(' | '), page);
+    await check('reports: a tile that keeps its own date range says so', ds.tiles.some(t => /Ignores the dashboard date range/.test(t.ign)), ds.tiles.map(t => t.ign).join('|'), page);
+    const before = ds.tiles[0].sum; await page.selectOption('#rp-dash-range', '30'); await page.waitForTimeout(700);
+    const after = await page.evaluate(() => document.querySelector('.rp-tile .rp-summary').innerText);
+    await check('reports: the dashboard date filter changes the tiles', before !== after && /30 days/.test(after), before + ' -> ' + after, page);
+    await page.click('#rp-dash-edit'); await page.waitForTimeout(200);
+    const t0 = await page.evaluate(() => document.querySelector('.rp-tile .rp-tile-title').innerText);
+    await page.click('.rp-tile:first-child button:has-text("Move later")'); await page.waitForTimeout(400);
+    const t1 = await page.evaluate(() => document.querySelector('.rp-tile .rp-tile-title').innerText);
+    await page.click('.rp-note button:has-text("Undo"), .rp-note .an-link:has-text("Undo")'); await page.waitForTimeout(400);
+    const t2 = await page.evaluate(() => document.querySelector('.rp-tile .rp-tile-title').innerText);
+    await check('reports: arranging tiles works with buttons and can be undone', t0 !== t1 && t2 === t0, [t0, t1, t2].join(' | '), page);
+    // experiments / explore mounts
+    await page.click('#analytics-tabs-experiments'); await page.waitForTimeout(500);
+    await check('reports: the Experiments and Explore tabs open without errors', (await page.locator('#analytics-tab-panel').count()) === 1, 'panel', page);
+    const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|Content Security Policy|violates|serviceWorker/.test(e));
+    await check('reports: no console errors', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  /* phone */
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page } = await openApp(ctx, 'analytics/reports');
+    await page.waitForSelector('#rp-reports', { timeout: 20000 }); await page.waitForTimeout(600);
+    const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, small: [...document.querySelectorAll('#rp-reports button, #rp-reports select, #rp-reports input')].filter(e => e.offsetParent && (e.getBoundingClientRect().height < 24)).length }));
+    await check('reports phone 390: nothing overflows sideways and controls are at least 24 px tall', m.doc <= m.vw && m.small === 0, JSON.stringify(m), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

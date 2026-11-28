@@ -635,7 +635,8 @@
   }
 
   /* ---------------- Lift vs holdout ---------------- */
-  var HOLD = (MC.metrics && MC.metrics.HOLDOUT_LABEL) || '5% held out';
+  // The world's holdout label (it can change in Settings → Measurement); the default is the 5% universal holdout.
+  function holdLabel() { var w = MC.store && MC.store.getState ? MC.store.getState() : null; return (MC.metrics && (w && MC.metrics.holdoutLabel ? MC.metrics.holdoutLabel(w) : MC.metrics.HOLDOUT_LABEL)) || '5% held out'; }
   function LiftSection(p) {
     var React = R(), H = hooks(), ids = p.f.campaignIds || EMPTY;
     var campaigns = H.useSelect(selCampaigns);
@@ -664,7 +665,7 @@
       { key: 'note', label: 'Read', render: function (r) { return html`<span className="an-muted">${r.lift ? r.lift.note : ''}</span>`; } }
     ];
     return html`<${Card} id="analytics-lift" title="Lift vs holdout"
-        sub=${'Revenue per person for people a campaign messaged, against the same audience\u2019s ' + HOLD + ' (' + 'never messaged), over the campaign window. Ranges are 95%.'}>
+        sub=${'Revenue per person for people a campaign messaged, against the same audience\u2019s ' + holdLabel() + ' (' + 'never messaged), over the campaign window. Ranges are 95%.'}>
       ${rows.length ? html`<${Table} id="analytics-lift-table" caption="Lift vs control by campaign" columns=${cols} rows=${rows}
           rowKey=${function (r) { return r.id; }} sortKey="name" sortDir="asc" />`
         : html`<${Empty} title="No live or finished campaigns in this filter." />`}
@@ -736,7 +737,7 @@
       { key: 'lift', label: 'Lift', align: 'right', sortValue: function (r) { return r.lift && r.lift.ready ? r.lift.liftPct : null; }, render: function (r) {
         var l = r.lift;
         if (!l || !l.ready) return html`<span className="an-muted">Not enough yet</span>`;
-        return html`<span><strong className="num">${signedPct(l.liftPct / 100)}</strong><span className="an-sub-num">${signedPct(l.lo / 100) + ' to ' + (l.hi > 1000 ? 'more than +1,000%' : signedPct(l.hi / 100)) + ', ' + HOLD}</span></span>`; } }
+        return html`<span><strong className="num">${signedPct(l.liftPct / 100)}</strong><span className="an-sub-num">${signedPct(l.lo / 100) + ' to ' + (l.hi > 1000 ? 'more than +1,000%' : signedPct(l.hi / 100)) + ', ' + holdLabel()}</span></span>`; } }
     ];
     var Details = kit('Details');
     var table = rows.length ? html`<${Table} id="analytics-mission-table" caption="Results by goal" columns=${cols} rows=${rows}

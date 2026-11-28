@@ -857,7 +857,7 @@
     return html`<${Section} id="measurement" title="Measurement" sample=${ws.kind === 'sample'}
         lede=${ws.kind === 'sample' ? 'How the sample workspace counts results. These are fixed here so every figure matches across the app.' : 'How results are counted: who gets credit for an order, and what it’s compared with.'}>
       ${ws.kind === 'sample' ? html`<div className="st-block"><div className="st-form st-grid"><${SampleMeasure} /></div><dl className="st-facts">
-          <${Row} label="Holdout">${M.HOLDOUT_LABEL || '5% held out'} of every audience<//>
+          <${Row} label="Holdout">${(M.holdoutLabel && (MC.store && MC.store.getState ? MC.store.getState() : null) ? M.holdoutLabel((MC.store && MC.store.getState ? MC.store.getState() : null)) : M.HOLDOUT_LABEL) || '5% held out'} of every audience<//>
           <${Row} label="Confidence">95% ranges on every comparison<//>
         </dl>
         <${Details} summary="How these are defined"><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.revenue) || ''}</p><p className="st-quiet">${(M.DEFINITIONS && M.DEFINITIONS.lift) || ''}</p><//>
