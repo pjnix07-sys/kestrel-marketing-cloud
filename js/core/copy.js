@@ -288,7 +288,7 @@
     }
     return out;
   }
-  function imageById(id) { for (var i = 0; i < CP.IMAGES.length; i++) if (CP.IMAGES[i].id === id) return CP.IMAGES[i]; return null; }
+  function imageById(id) { for (var i = 0; i < CP.IMAGES.length; i++) if (CP.IMAGES[i].id === id) return CP.IMAGES[i]; return MC.assets && MC.assets.imageLike ? MC.assets.imageLike(id) : null; }  // uploads (Phase 5 lane I)
   CP.imageById = imageById;
 
   // generate({channel, tone, productId, offer, count, locks, seedKey, category}, seed) -> VariantDraft[]

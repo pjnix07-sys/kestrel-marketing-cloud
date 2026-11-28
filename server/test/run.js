@@ -458,6 +458,7 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
       });
     }
     await require('./offers')({ t, c2, pool, connectors: require('../src/connectors'), makeCtx: require('../src/ctx').makeCtx, assert }); // Phase 4 lane B: offer codes
+    await require('./assets')({ t, c2, pool, app, assert }); // Phase 5 lane I: image uploads
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }

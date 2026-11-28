@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://kestrel-marketing-cloud.onrender.com; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Marketing Cloud</title>
@@ -40,7 +40,11 @@
 <script src="js/core/programs.js?v=2026.11.28-10"></script>
 <script src="js/core/offers.js?v=2026.11.28-10"></script>
 <script src="js/core/landing.js?v=2026.11.28-10"></script>
+<!-- Phase 5 lane I: image library (MC.assets; asset/add, asset/update, asset/remove) -->
+<script src="js/core/assets.js?v=2026.11.28-10"></script>
 <script src="js/core/links.js?v=2026.11.28-10"></script>
+<!-- Phase 5 lane J: brand book and brand scoring (MC.brand) -->
+<script src="js/core/brand.js?v=2026.11.28-10"></script>
 <script src="js/core/select.js?v=2026.11.28-10"></script>
 <script src="js/core/metrics.js?v=2026.11.28-10"></script>
 <script src="js/core/affinity.js?v=2026.11.28-10"></script>

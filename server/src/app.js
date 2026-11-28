@@ -163,6 +163,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
   // ---- public landing pages (Phase 4 lane C): no token; GET /p/:ws/:slug renders a published page with a strict CSP
   require('./pages').mount(app, { pool });
+  // ---- image assets (Phase 5 lane I): public GET /a/:ws/:id (see server/src/assets.js); uploads are in the token scope below
+  require('./assets').mountPublic(app, { pool });
 
   // ---- authenticated scope
   await app.register(async (api) => {
@@ -480,6 +482,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     });
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr });
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
+    require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)
     api.get('/api/audit', async (req) => {
       const limit = Math.min(parseInt(req.query.limit) || 50, 200); const p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
       if (req.query.cursor) { p.push(req.query.cursor); w += ` AND id < $${p.length}`; }

@@ -214,6 +214,7 @@
     var id = p.imageId || 'scene-summit';
     var meta = sceneMeta(id) || { label: 'Illustration', alt: 'Illustration' };
     var label = p.title || meta.alt || meta.label;
+    if (MC.assets && MC.assets.isUploadId && MC.assets.isUploadId(id)) return MC.assets.img(html, p, p.title || 'Image');   // an uploaded picture (Phase 5 lane I)
     return html`<svg className=${'k-scene' + (p.className ? ' ' + p.className : '')} viewBox="0 0 320 200" role="img" aria-label=${label}
         preserveAspectRatio="xMidYMid slice" focusable="false"
         style=${Object.assign({ display: 'block', width: '100%', height: 'auto', borderRadius: 'var(--radius-md)' }, p.style || null)}>

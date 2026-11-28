@@ -24,10 +24,12 @@
 
   /* ---------------- team personas and roles (a synthetic team; proves the governance model) ---------------- */
   var PERSONAS = [
-    { id: 'admin', name: 'Dana Whitfield', role: 'Admin', perms: ['approve', 'copy', 'legal', 'schedule', 'check', 'submit', 'settings'] },
+    { id: 'admin', name: 'Dana Whitfield', role: 'Admin', perms: ['approve', 'copy', 'review', 'legal', 'schedule', 'check', 'submit', 'settings'] },
     { id: 'manager', name: 'Marcus Oyelaran', role: 'Campaign manager', perms: ['approve', 'schedule', 'check', 'submit'] },
     { id: 'content', name: 'Priya Raman', role: 'Content lead', perms: ['copy', 'check', 'submit'] },
-    { id: 'legal', name: 'Elena Castellanos', role: 'Legal and brand approver', perms: ['approve', 'copy', 'legal', 'check', 'submit'] },
+    { id: 'legal', name: 'Elena Castellanos', role: 'Legal and brand approver', perms: ['approve', 'copy', 'review', 'legal', 'check', 'submit'] },
+    // Phase 5 lane K: a reviewer approves or returns content ('review') but does not write it ('copy').
+    { id: 'reviewer', name: 'Jun Okafor', role: 'Reviewer', perms: ['review', 'check', 'submit'] },
     { id: 'analyst', name: 'Theo Lindqvist', role: 'Analyst', perms: [] }
   ];
   C.PERSONAS = PERSONAS;
@@ -128,8 +130,10 @@
     var err = def.validate ? def.validate(world, p, ctx) : null;
     if (err) return { ok: false, error: err };
     var inv = def.inverse ? (def.inverse(world, p, ctx) || []) : [];
+    var htok = MC.history ? MC.history.begin(world, action, ctx) : null;   // version history (js/core/history.js)
     var res = def.reduce(world, p, ctx);
     if (typeof res === 'string') return { ok: false, error: res };
+    if (htok) MC.history.end(world, htok, ctx, substitute(inv, ctx.created));
     return { ok: true, created: ctx.created.slice(), inverse: substitute(inv, ctx.created), info: ctx.info };
   };
 
@@ -1694,8 +1698,13 @@
         if (x.retired || x.archived) return 'Retired ' + label + 's can’t be reviewed.';
         if (x.review === p.review) return 'This ' + label + ' is already ' + p.review.replace('_', ' ') + '.';
         var e;
-        if (p.review === 'approved' || p.review === 'changes') { e = roleErr(ctx, 'copy', 'approve or return content'); if (e) return e; }
-        else { e = roleErr(ctx, 'submit', 'change review state'); if (e) return e; }
+        if (p.review === 'approved' || p.review === 'changes') {
+          // Reviewers and anyone who can write copy may approve or return content (Phase 5 lane K); claims go through Legal.
+          if (ctx.user && ctx.by && !C.can(ctx.by, 'copy') && !C.can(ctx.by, 'review')) { e = roleErr(ctx, 'review', 'approve or return content'); if (e) return e; }
+          if (p.review === 'approved' && ctx.user && ctx.by && !C.can(ctx.by, 'legal') && MC.history && MC.history.legalFlags(world, ent, x).length) {
+            return 'This has a claim nobody has approved. It needs the Legal and brand approver.';
+          }
+        } else { e = roleErr(ctx, 'submit', 'change review state'); if (e) return e; }
         if (p.note !== undefined && p.note !== null && typeof p.note !== 'string') return 'The note must be text.';
         if (type === 'message/setReview' && p.review === 'approved') {
           var ids = KC().blockIdsOf(x);
@@ -3361,4 +3370,47 @@
     C.UNDO_TABLE['offer/decline'] = ['setting', 'reopens the suggestion'];
     C.UNDO_TABLE['campaign/setOffer'] = ['setting', 'restores the previous offer'];
   }
+
+  /* ================= brand book (Phase 5, lane J): voice, preferred words, approved claims, required wording =================
+     One slice, world.brandBook (read with MC.brand.get, which supplies the defaults); the approved claims that have not expired
+     are mirrored into guardrails.brand.claims because MC.copy.check reads them there. Banned words stay a guardrail. */
+  function roleErr(ctx, perm, what) { return C.can && ctx.user && !C.can(ctx.by, perm) ? 'Your role can’t ' + what + '.' : null; }
+  C.define('brand/update', {
+    by: ['user'],
+    label: 'Update brand book',
+    entity: function () { return { kind: 'brand', id: 'brand' }; },
+    validate: function (world, p, ctx) {
+      var e = MC.brand.patchError(p && p.patch); if (e) return e;
+      var k = Object.keys(p.patch);
+      if (k.indexOf('claims') >= 0 || k.indexOf('disclaimers') >= 0) { e = roleErr(ctx, 'legal', 'change approved claims or required wording'); if (e) return e; }
+      return roleErr(ctx, 'copy', 'change the brand book');
+    },
+    reduce: function (world, p, ctx) {
+      var cur = world.brandBook || {}, nb = assign({}, cur), d = U().clone(p.patch);
+      Object.keys(d).forEach(function (k) { nb[k] = d[k]; });
+      nb.ver = (cur.ver || 0) + 1; nb.updatedBy = ctx.origin; nb.updatedTick = ctx.tick;
+      if (d.confirmed === true) { nb.confirmedBy = ctx.origin; nb.confirmedTick = ctx.tick; }
+      world.brandBook = nb;
+      // The copy checks read approved claims from the guardrails, so the live (not expired) ones go there.
+      if (d.claims) {
+        var live = d.claims.filter(function (c) { return MC.brand.claimState(c, world).state !== 'expired'; }).map(function (c) {
+          var o = { id: c.id, text: c.text, source: c.source || '' }; if (c.match) o.match = c.match.slice(); return o;
+        });
+        var g = world.guardrails || {};
+        world.guardrails = assign({}, g, { brand: assign({}, g.brand, { claims: live }) });
+      }
+    },
+    inverse: function (world, p) {
+      var cur = MC.brand.get(world), prior = {};
+      Object.keys(p.patch).forEach(function (k) { prior[k] = k === 'confirmed' ? !!cur.confirmed : U().clone(cur[k]); });
+      return [{ type: 'brand/update', payload: { patch: prior } }];
+    },
+    describe: function (world, p) {
+      var k = Object.keys(p.patch);
+      if (p.patch.confirmed === true) return 'You confirmed how your brand sounds';
+      if (k.length === 1) return 'You updated the brand book (' + ({ voiceNote: 'voice', pillars: 'voice pillars', pairs: 'do and don’t examples', preferred: 'preferred words', claims: 'approved claims', disclaimers: 'required wording', confirmed: 'review' }[k[0]] || k[0]) + ')';
+      return 'You updated the brand book';
+    }
+  });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['brand/update'] = ['setting', 'restores the previous brand book'];
 })();
