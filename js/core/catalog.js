@@ -3414,4 +3414,173 @@
     }
   });
   if (C.UNDO_TABLE) C.UNDO_TABLE['brand/update'] = ['setting', 'restores the previous brand book'];
+
+  /* ================= content studio (Phase 5b): designs and saved sections =================
+     world.content.designs and world.content.modules ({byId, order}); documents are described in js/studio/model.js (MC.studio.model).
+     studio/save {design, restoreId?} | studio/attach {id, to:{kind:'message'|'page', id, channel?}} | studio/remove {id, removed?}
+     studio/moduleSave {module:{name, node, brandLocked?}} | studio/moduleUpdate {id, node} (swaps every copy in every design) | studio/moduleRemove {id}
+     studio/review {id, prompt, accepted[], rejected[]} (the agent edits a person accepted or rejected, kept on the design). */
+  function SM() { return MC.studio && MC.studio.model; }
+  function dslice(world, k) { var c = cslice(world); return c[k] || { byId: {}, order: [] }; }
+  function dput(world, k, ent) {
+    var c = cslice(world), s = dslice(world, k), byId = assign({}, s.byId), o = {};
+    byId[ent.id] = ent; o[k] = { byId: byId, order: s.order.indexOf(ent.id) < 0 ? s.order.concat([ent.id]) : s.order };
+    world.content = assign({}, c, o);
+  }
+  function dname(world, id) { var d = dslice(world, 'designs').byId[id]; return d ? (d.name || SM().KIND_LABEL[d.kind]) : id; }
+  function dErr(world, id) { var d = dslice(world, 'designs').byId[id]; return d ? null : 'That design no longer exists.'; }
+  function cleanDesign(doc) { return SM() ? SM().fromJSON(doc) : null; }
+  C.define('studio/save', {
+    by: ['user'], label: 'Save design',
+    entity: function (p, created) { return { kind: 'design', id: (p && p.design && p.design.id) || (created && created[0]) || 'design' }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs'); if (e) return e;
+      if (!SM()) return 'The studio is not loaded.';
+      if (!isObj(p) || !isObj(p.design)) return 'Missing design.';
+      var d = cleanDesign(p.design); if (!d) return 'This is not a design.';
+      var bad = SM().validate(d).filter(function (i) { return i.level === 'error'; })[0];
+      if (bad) return bad.text;
+      if (p.restoreId !== undefined) return typeof p.restoreId === 'string' && !dslice(world, 'designs').byId[p.restoreId] ? null : 'That design already exists.';
+      if (d.id && !dslice(world, 'designs').byId[d.id]) return 'That design no longer exists.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var d = cleanDesign(p.design), restore = typeof p.restoreId === 'string', cur = d.id && dslice(world, 'designs').byId[d.id];
+      if (restore) { ctx.created.push(p.restoreId); dput(world, 'designs', assign({}, d, { id: p.restoreId })); return; }
+      var id = cur ? cur.id : 'ds-' + nextSeq(world);
+      if (!cur) ctx.created.push(id);
+      dput(world, 'designs', assign({}, d, { id: id, version: (cur ? cur.version : 0) + 1, attached: cur ? cur.attached : undefined, agentLog: cur ? cur.agentLog : undefined, savedTick: ctx.tick, savedBy: actorOf(ctx) }));
+    },
+    inverse: function (world, p) {
+      var cur = p.design && p.design.id && dslice(world, 'designs').byId[p.design.id];
+      return cur ? [{ type: 'studio/save', payload: { design: U().clone(cur) } }] : [{ type: 'studio/remove', payload: { id: '$created:0' } }];
+    },
+    describe: function (world, p) { return 'You saved the design “' + ((p.design && p.design.name) || 'Untitled') + '”'; }
+  });
+  C.define('studio/attach', {
+    by: ['user'], label: 'Attach design',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); if (e) return e;
+      var t = p.to;
+      if (t === null) return null;
+      if (!isObj(t) || ['message', 'page'].indexOf(t.kind) < 0 || typeof t.id !== 'string') return 'Pick a message or a landing page.';
+      if (t.kind === 'message' && !cmsg(world, t.id)) return 'That message no longer exists.';
+      if (t.kind === 'page' && !pg(world, t.id)) return 'That page no longer exists.';
+      return null;
+    },
+    reduce: function (world, p) {
+      var d = dslice(world, 'designs').byId[p.id], n = assign({}, d);
+      if (p.to === null) delete n.attached; else n.attached = { kind: p.to.kind, id: p.to.id, channel: p.to.channel || null };
+      dput(world, 'designs', n);
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return [{ type: 'studio/attach', payload: { id: p.id, to: (d && d.attached) || null } }]; },
+    describe: function (world, p) { return p.to ? 'You attached the design “' + dname(world, p.id) + '”' : 'You detached the design “' + dname(world, p.id) + '”'; }
+  });
+  C.define('studio/remove', {
+    by: ['user'], label: 'Remove design',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) { return roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); },
+    reduce: function (world, p) {
+      var s = dslice(world, 'designs'), byId = assign({}, s.byId); delete byId[p.id];
+      world.content = assign({}, cslice(world), { designs: { byId: byId, order: s.order.filter(function (x) { return x !== p.id; }) } });
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return d ? [{ type: 'studio/save', payload: { design: U().clone(d), restoreId: p.id } }] : []; },
+    describe: function (world, p) { return 'You removed the design “' + dname(world, p.id) + '”'; }
+  });
+  function modErr(node) { if (!isObj(node) || !SM() || !SM().TYPES[node.type]) return 'Pick a section to save.'; return null; }
+  C.define('studio/moduleSave', {
+    by: ['user'], label: 'Save section',
+    entity: function (p, created) { return { kind: 'module', id: (created && created[0]) || 'module' }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'save sections'); if (e) return e;
+      if (!isObj(p) || !isObj(p.module)) return 'Missing section.';
+      if (!p.module.name || typeof p.module.name !== 'string' || !p.module.name.trim()) return 'Give the section a name.';
+      if (p.module.brandLocked) { e = roleErr(ctx, 'legal', 'lock a section to the brand'); if (e) return e; }
+      return modErr(p.module.node);
+    },
+    reduce: function (world, p, ctx) {
+      var id = 'md-' + nextSeq(world); ctx.created.push(id);
+      dput(world, 'modules', { id: id, name: p.module.name.trim().slice(0, 60), node: U().clone(p.module.node), brandLocked: !!p.module.brandLocked, ver: 1, createdTick: ctx.tick, author: actorOf(ctx) });
+    },
+    inverse: function () { return [{ type: 'studio/moduleRemove', payload: { id: '$created:0' } }]; },
+    describe: function (world, p) { return 'You saved the section “' + ((p.module && p.module.name) || '') + '”'; }
+  });
+  function swapModule(node, mod) {
+    if (!isObj(node)) return node;
+    if (node.module === mod.id) {
+      var fresh = U().clone(mod.node); fresh.id = node.id; fresh.module = mod.id; fresh.moduleVer = mod.ver; if (mod.brandLocked) fresh.lock = 'brand';
+      var n = { seq: 0 };   // keep inner ids stable: they are renumbered by position under this node's id
+      (function rename(x, pre) { (x.children || []).forEach(function (c, i) { c.id = pre + '.' + i; rename(c, c.id); }); })(fresh, node.id);
+      return fresh;
+    }
+    if (!node.children) return node;
+    return assign({}, node, { children: node.children.map(function (c) { return swapModule(c, mod); }) });
+  }
+  C.define('studio/moduleUpdate', {
+    by: ['user'], label: 'Update saved section',
+    entity: function (p) { return { kind: 'module', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var m = dslice(world, 'modules').byId[p && p.id];
+      if (!m) return 'That saved section no longer exists.';
+      if (m.brandLocked) { var e = roleErr(ctx, 'legal', 'edit a section locked to the brand'); if (e) return e; }
+      return roleErr(ctx, 'copy', 'save sections') || modErr(p.node);
+    },
+    reduce: function (world, p, ctx) {
+      var m = dslice(world, 'modules').byId[p.id], nm = assign({}, m, { node: U().clone(p.node), ver: m.ver + 1, updatedTick: ctx.tick });
+      if (p.name) nm.name = String(p.name).trim().slice(0, 60) || m.name;
+      dput(world, 'modules', nm);
+      var ds = dslice(world, 'designs');
+      ds.order.forEach(function (id) {
+        var d = ds.byId[id], root = swapModule(d.root, nm);
+        if (root !== d.root) dput(world, 'designs', assign({}, d, { root: root, version: d.version + 1 }));
+      });
+    },
+    inverse: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return m ? [{ type: 'studio/moduleUpdate', payload: { id: p.id, node: U().clone(m.node), name: m.name } }] : []; },
+    describe: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return 'You updated the saved section “' + (m ? m.name : p.id) + '” everywhere it is used'; }
+  });
+  C.define('studio/moduleRemove', {
+    by: ['user'], label: 'Remove saved section',
+    entity: function (p) { return { kind: 'module', id: p && p.id }; },
+    validate: function (world, p, ctx) { return dslice(world, 'modules').byId[p && p.id] ? roleErr(ctx, 'copy', 'save sections') : 'That saved section no longer exists.'; },
+    reduce: function (world, p) {
+      var s = dslice(world, 'modules'), byId = assign({}, s.byId); delete byId[p.id];
+      world.content = assign({}, cslice(world), { modules: { byId: byId, order: s.order.filter(function (x) { return x !== p.id; }) } });
+    },
+    inverse: function (world, p) { var m = dslice(world, 'modules').byId[p.id]; return m ? [{ type: 'studio/moduleSave', payload: { module: { name: m.name, node: U().clone(m.node), brandLocked: m.brandLocked } } }] : []; },
+    describe: function () { return 'You removed a saved section'; }
+  });
+  C.define('studio/review', {
+    by: ['user'], label: 'Review agent edit',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p, ctx) {
+      var e = roleErr(ctx, 'copy', 'edit designs') || dErr(world, p && p.id); if (e) return e;
+      if (typeof p.prompt !== 'string' || !Array.isArray(p.accepted) || !Array.isArray(p.rejected)) return 'Missing review.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var d = dslice(world, 'designs').byId[p.id], log = (d.agentLog || []).concat([{ tick: ctx.tick, prompt: p.prompt.slice(0, 200), accepted: p.accepted.slice(0, 30).map(String), rejected: p.rejected.slice(0, 30).map(String), source: p.source === 'claude' ? 'claude' : 'rules' }]);
+      dput(world, 'designs', assign({}, d, { agentLog: log.slice(-20) }));
+    },
+    inverse: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; return [{ type: 'studio/setLog', payload: { id: p.id, log: U().clone((d && d.agentLog) || []) } }]; },
+    describe: function (world, p) { return 'You reviewed an agent edit on “' + dname(world, p.id) + '” (' + p.accepted.length + ' accepted, ' + p.rejected.length + ' rejected)'; }
+  });
+  C.define('studio/setLog', {
+    by: ['user'], label: 'Restore agent edit log',
+    entity: function (p) { return { kind: 'design', id: p && p.id }; },
+    validate: function (world, p) { return dErr(world, p && p.id) || (Array.isArray(p.log) ? null : 'Missing log.'); },
+    reduce: function (world, p) { var d = dslice(world, 'designs').byId[p.id]; dput(world, 'designs', assign({}, d, { agentLog: p.log })); },
+    inverse: function () { return []; },
+    describe: function () { return 'You undid an agent edit review'; }
+  });
+  if (C.UNDO_TABLE) {
+    C.UNDO_TABLE['studio/save'] = ['content', 'restores the previous design'];
+    C.UNDO_TABLE['studio/attach'] = ['setting', 'restores the previous attachment'];
+    C.UNDO_TABLE['studio/remove'] = ['content', 'brings the design back'];
+    C.UNDO_TABLE['studio/moduleSave'] = ['create', 'removes the saved section'];
+    C.UNDO_TABLE['studio/moduleUpdate'] = ['content', 'restores the section in every design'];
+    C.UNDO_TABLE['studio/moduleRemove'] = ['content', 'brings the saved section back'];
+    C.UNDO_TABLE['studio/review'] = ['setting', 'removes the review note'];
+    C.UNDO_TABLE['studio/setLog'] = ['setting', 'restores the note'];
+  }
 })();

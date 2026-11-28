@@ -36,14 +36,20 @@
       <p className="bk-score-line"><span className="bk-num" aria-label=${'Brand score ' + res.score + ' out of 100'}>${res.score}</span>
         <b>${B().bandLabel(res.score)}</b>
         <span className="bk-dim">${res.failing.length ? ' ' + DOT + ' ' + plural(res.failing.length, 'thing') + ' to fix' : ' ' + DOT + ' Passes your brand rules.'}</span></p>
-      ${res.failing.length ? h`<ul className="bk-fails">${res.failing.map(function (r) {
-        var ed = res.suggested.filter(function (x) { return x.rule === r.label && r.fix && x.field === r.fix.field; })[0];
-        return h`<li key=${r.id} className=${'is-' + r.status}><p><b>${r.label}.</b> ${r.detail}</p>
-          ${ed ? h`<${Diff} label=${ed.label} before=${ed.before} after=${ed.value} onApply=${p.onApply ? function () { p.onApply(ed); } : null} />` : h`<p className="bk-dim">No automatic rewrite. Reword it by hand.</p>`}</li>`;
-      })}</ul>` : null}
+      <${Fails} res=${res} onApply=${p.onApply} />
       <${Details} summary=${'All ' + res.rules.length + ' brand checks'}>
         <ul className="bk-rules">${res.rules.map(function (r) { return h`<li key=${r.id} className=${'is-' + r.status}><b>${r.label}</b> ${DOT} ${r.status === 'pass' ? 'passed' : r.status === 'warn' ? 'warning' : 'failed'}. ${r.detail}</li>`; })}</ul><//>
     </div>`;
+  }
+  // Every failing rule with its reason and the agent's rewrite as a reviewable change.
+  function Fails(p) {
+    var res = p.res;
+    if (!res.failing.length) return null;
+    return h`<ul className="bk-fails">${res.failing.map(function (r) {
+      var ed = res.suggested.filter(function (x) { return x.rule === r.label && r.fix && x.field === r.fix.field; })[0];
+      return h`<li key=${r.id} className=${'is-' + r.status}><p><b>${r.label}.</b> ${r.detail}</p>
+        ${ed ? h`<${Diff} label=${ed.label} before=${ed.before} after=${ed.value} onApply=${p.onApply ? function () { p.onApply(ed); } : null} />` : h`<p className="bk-dim">No automatic rewrite. Reword it by hand.</p>`}</li>`;
+    })}</ul>`;
   }
   // The agent's fix as a reviewable change: what it says now, what it would say, one button to take it.
   function Diff(p) {
@@ -85,7 +91,8 @@
           <header><h4>${v.name || 'Version ' + (i + 1)}</h4><p className=${'bk-big is-' + B().band(r.score)}><span className="bk-num">${r.score}</span> <span>${i === cmp.best && cmp.items.every(function (o, j) { return j === i || o.result.score < r.score; }) ? 'Best fit for your brand' : B().bandLabel(r.score)}</span></p></header>
           ${frame(v)}
           <${Scores} r=${r} />
-          ${r.failing.length ? h`<p className=${'bk-issue is-' + r.failing[0].status}><b>${r.failing[0].label}.</b> ${r.failing[0].detail}</p>` : h`<p className="bk-dim">Passes every brand rule.</p>`}
+          <${Fails} res=${r} onApply=${v.id && w.variants.byId[v.id] && !p.readOnly ? function (ed) { var f = {}; f[ed.field] = ed.value; dispatch('variant/update', { id: v.id, fields: f, note: 'Brand edit: ' + ed.rule }); } : null} />
+          ${r.failing.length ? null : h`<p className="bk-dim">Passes every brand rule.</p>`}
           <ul className="bk-lines">${r.lines.map(function (l) {
             return h`<li key=${l.field}><p className="bk-k">${l.label}</p><p className="bk-text">${l.text}</p>
               <p className="bk-mini"><span className=${'is-' + B().band(l.brand)}>Brand ${l.brand}</span><span className=${'is-' + B().band(l.claims)}>Claims ${l.claims}</span>

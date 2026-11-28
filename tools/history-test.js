@@ -52,6 +52,24 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
   check('analyst cannot comment', !d('message/comment', { id: 'msg-hgg-b', text: 'hi' }, 'analyst').ok);
   { const a = d('message/setReview', { id: 'msg-hgg-b', review: 'in_review' }, 'content'), b = d('message/setReview', { id: 'msg-hgg-b', review: 'approved', note: 'Looks right.' }, 'reviewer'); check('send to review, reviewer approves', a.ok && b.ok, a.error + ' / ' + b.error); }
   check('content lead may not approve what analyst cannot', !d('message/setReview', { id: 'msg-hgg-b', review: 'draft' }, 'analyst').ok);
+  // approval is anchored to a version; comments anchor to a block; changed-since view
+  { const m0 = W().content.messages.byId['msg-hgg-b'];
+    check('approval names its version', m0.review === 'approved' && m0.approvedVer === m0.ver && /at version/.test(H.line(H.timeline(W(), 'message', 'msg-hgg-b').filter(e => e.type === 'message/setReview')[0])));
+    const an = d('message/comment', { id: 'msg-hgg-b', text: 'Headline reads well.', anchor: 'b-h-gift-pick' }, 'reviewer');
+    check('comment anchored to a block', an.ok && W().content.messages.byId['msg-hgg-b'].comments.slice(-1)[0].anchor === 'b-h-gift-pick', an.error);
+    check('anchor must be in the message', !d('message/comment', { id: 'msg-hgg-b', text: 'x', anchor: 'b-h-urg-friday' }, 'reviewer').ok);
+    const seen = H.lastSeen(W().content.messages.byId['msg-hgg-b'], 'reviewer');
+    d('block/setReview', { id: 'b-h-gift-pick', review: 'approved' }, 'reviewer');
+    d('block/update', { id: 'b-h-gift-pick', value: 'Picked for everyone on your list' }, 'content');
+    const m1 = W().content.messages.byId['msg-hgg-b'];
+    check('edit after approval: approval is for the old version, queue lists it', H.staleApproval(m1) && H.reviewQueue(W()).some(x => x.id === 'msg-hgg-b' && x.stale === m0.ver), JSON.stringify(H.reviewQueue(W()).map(x => [x.id, x.stale])));
+    const cs = H.changedSince(W(), m1, seen);
+    check('reviewer sees what changed since they looked', cs.length >= 1 && cs[0].diff && cs[0].diff.b === 'Picked for everyone on your list', JSON.stringify(cs));
+    const bt2 = H.timeline(W(), 'block', 'b-h-gift-pick')[0];
+    check('block edit after approval says review is reopened', bt2.reopened === 1 && /needs review again/.test(H.line(bt2)), JSON.stringify(bt2));
+    d('block/setReview', { id: 'b-h-gift-pick', review: 'approved' }, 'reviewer');
+    check('a stale approval can be given again, for the new version', d('message/setReview', { id: 'msg-hgg-b', review: 'approved' }, 'reviewer').ok && W().content.messages.byId['msg-hgg-b'].approvedVer === W().content.messages.byId['msg-hgg-b'].ver && !H.staleApproval(W().content.messages.byId['msg-hgg-b']));
+  }
   // legal path: a superlative nobody approved
   const bl = d('block/create', { block: { kind: 'headline', value: 'The warmest jacket ever made', tags: { angle: 'warmth' } } }, 'content');
   const nb = bl.created[0];

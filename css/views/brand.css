@@ -93,3 +93,6 @@
 .bk-ins ins { text-decoration: none; background: var(--accent-soft); color: var(--ink); padding: 0 3px; }
 .bk-diff p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .bk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.bk-pick { align-self: flex-start; }
+.bk-cmp { display: flex; flex-direction: column; gap: 10px; }
