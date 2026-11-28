@@ -429,7 +429,11 @@
   }
   function cap1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
-  function curWorld() { return (MC.store && MC.store.getState && MC.store.getState()) || null; }
+  // Names in descriptions come from the world being described, never from whatever world the app happens to show:
+  // agents run on worlds being built or replayed, and their text must be a pure function of that world (exact replay).
+  var DESC_W = null;
+  function curWorld() { return DESC_W || (MC.store && MC.store.getState && MC.store.getState()) || null; }
+  function withWorld(w, fn) { var prev = DESC_W; DESC_W = w || DESC_W; try { return fn(); } finally { DESC_W = prev; } }
   function campName(id) { var w = curWorld(), c = w && w.campaigns && w.campaigns.byId[id]; return c ? c.name : id; }
   function segName(id) { var w = curWorld(), g = w && w.segments && w.segments.byId[id]; return g ? g.name : id; }
   var EV_VERB = { ordered: ['ordered', 'order'], received: ['received', 'receive'], opened: ['opened', 'open'], clicked: ['clicked', 'click'] };
@@ -511,9 +515,9 @@
     var s = parts.join(g.op === 'any' ? ' or ' : ' and ');
     return top || parts.length === 1 ? s : '(' + s + ')';
   }
-  S.describe = function (rule) {
+  S.describe = function (rule, w) {
     if (!isGroup(rule) || !rule.items.length) return 'Everyone';
-    var s = describeNode(rule, true);
+    var s = withWorld(w, function () { return describeNode(rule, true); });
     return s ? cap1(s) : 'Everyone';
   };
 
@@ -536,7 +540,8 @@
     return null;
   }
   function nounOfAff(key) { var k = AFF_KEYS.indexOf(key), c = (D().CATEGORIES || [])[k]; return c ? nounOfCat(idOf(c)) : null; }
-  S.nameFor = function (rule) {
+  S.nameFor = function (rule, w) { return withWorld(w, function () { return nameFor(rule); }); };
+  function nameFor(rule) {
     var ls = leaves(rule, [], []).map(function (l) { return l.cond; });
     var adj = [], nouns = [], place = null, tierPart = null, extra = [];
     function addN(x) { if (x && nouns.indexOf(x) < 0) nouns.push(x); }
@@ -599,7 +604,7 @@
       name = (sp > 20 ? cut.slice(0, sp) : cut).replace(/[,&(/\-\s]+$/, '');
     }
     return name;
-  };
+  }
 
   /* ---------------- "Describe your audience" parser ---------------- */
   function pctl(world, key, q) {
@@ -921,14 +926,14 @@
 
   S.isStatic = function (seg) { return !!(seg && seg.static); };
   // One line for a segment: its rule in words, or what the saved list is.
-  S.describeSegment = function (seg) {
+  S.describeSegment = function (seg, w) {
     if (!seg) return '';
     if (seg.static) {
       var st = seg.static, n = fmtInt((seg.count !== undefined ? seg.count : 0));
       if (st.source === 'csv') return 'Uploaded list “' + (st.label || 'list') + '”: ' + n + ' people matched' + (st.rows ? ' of ' + fmtInt(st.rows) + ' rows' : '') + '.';
       return 'Saved list: ' + n + ' people' + (st.from ? ' who matched ' + st.from : '') + ' when it was saved.';
     }
-    return S.describe(seg.rule);
+    return S.describe(seg.rule, w);
   };
 
   // Sample workspace: people have no email addresses, so a stable address is derived for matching uploads (and shown in Details).

@@ -124,7 +124,7 @@
     }
     if (isObj(v)) {
       if (key === 'journey') return v.steps ? show(w, kind, 'steps', v.steps) + (v.exitOnOrder ? ' (leaves on order)' : '') : 'journey';
-      if (key === 'rule' && MC.segments && MC.segments.describe) { try { return clip(MC.segments.describe(v), VAL_MAX); } catch (e) { /* fall through */ } }
+      if (key === 'rule' && MC.segments && MC.segments.describe) { try { return clip(MC.segments.describe(v, w), VAL_MAX); } catch (e) { /* fall through */ } }
       if (kind === 'block' && key === 'value') return clip(K() ? K().textOf({ kind: 'text', value: v }) || JSON.stringify(v) : JSON.stringify(v), VAL_MAX);
       return clip(JSON.stringify(v), VAL_MAX);
     }

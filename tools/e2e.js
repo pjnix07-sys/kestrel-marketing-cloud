@@ -904,6 +904,9 @@ async function secDeterminism() {
     const after = [];
     for (const p of pages) after.push(await snap(p));
     await check('determinism: same answer, the work pulses and 15 hours later -> same goal state', after[0] === after[1] && after[0] !== snaps[0], after[0] === after[1] ? 'identical at tick ' + JSON.parse(after[0]).tick : 'diverged: ' + after[0].slice(0, 160) + ' vs ' + after[1].slice(0, 160), pages[0]);
+    /* exact replay: rebuilding the world from its action log reproduces the live world, agents' audit included */
+    const rv = await pages[0].evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
+    await check('determinism: replaying the action log reproduces the live world exactly (state and agent audit)', rv.match === true, rv.match ? 'identical at tick ' + rv.tick : 'diverged: ' + JSON.stringify(rv.first), pages[0]);
   } finally { for (const p of pages) await p.close().catch(() => {}); for (const c of ctxs) await closeCtx(c); }
 }
 

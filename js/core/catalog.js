@@ -3023,7 +3023,7 @@
       } else {
         var bits = S.evaluate(world, p.rule).bits, P = world.profiles; ids = [];
         for (var i = 0; i < P.n; i++) if (bits[i]) ids.push(P.id[i]);
-        from = S.describe(p.rule).toLowerCase();
+        from = S.describe(p.rule, world).toLowerCase();
       }
       var label = (typeof p.label === 'string' && p.label.trim()) ? p.label.trim().slice(0, 60) : p.name.trim();
       var rule = { op: 'all', items: [{ attr: 'list', cmp: 'in', value: { label: label, ids: ids } }] };
