@@ -83,17 +83,7 @@
         <button type="button" className="k-btn k-btn--secondary k-btn--sm" onClick=${go}><span className="k-btn-label">${done ? 'Copied' : 'Copy'}</span></button></div>
       ${p.hint ? html`<p className="k-hint">${p.hint}</p>` : null}</div>`;
   }
-  function openGoal(text) {
-    try { MC.uiStore.set({ drawer: 'goal' }); } catch (e) { return; }
-    var tries = 0;
-    (function fill() {
-      var el = document.getElementById('gi-text');
-      if (el) {
-        var set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-        set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus();
-      } else if (tries++ < 30) setTimeout(fill, 100);
-    })();
-  }
+  function openGoal(text) { try { MC.uiStore.set({ goalPrefill: String(text || ''), drawer: 'goal' }); } catch (e) { /* shell not ready */ } }
 
   /* ---------- sample world (read-only, deterministic) ---------- */
   function sampleFacts() {
@@ -214,8 +204,8 @@
       ${failed && c.last_error ? html`<p className="sd-err">${c.last_error}</p>` : null}
       ${msg ? html`<p className="sd-note" role="status">${msg}</p>` : null}
       ${!coming ? html`<div className="sd-actions">
-        ${sample ? html`<${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Test<//><${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Sync now<//>
-          <${Ui.Button} size="sm" kind="ghost" disabled=${true} title="Sample workspace">${connected ? 'Disconnect' : 'Connect'}<//><span className="sd-tag">Sample</span>`
+        ${sample ? html`${connected ? html`<${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Test<//><${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Sync now<//>
+            <${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Disconnect<//>` : html`<${Ui.Button} size="sm" disabled=${true} title="Sample workspace">Connect<//>`}<span className="sd-tag">Sample</span>`
         : c ? html`${confirm ? html`<${Ui.InlineConfirm} id=${'sd-del-' + prov.id} tone="crit" message=${'Disconnect ' + prov.name + '? Credentials are deleted; imported data stays.'} confirmLabel="Disconnect" busy=${busy === 'del'}
               onConfirm=${remove} onCancel=${function () { setConfirm(false); }} />`
           : html`<${Ui.Button} size="sm" busy=${busy === 'test'} onClick=${function () { act('test'); }}>Test<//>
@@ -226,7 +216,7 @@
       </div>` : null}
       ${!sample && !coming && open ? html`<${ConnectForm} provider=${prov} api=${p.api} onCancel=${function () { setOpen(false); }}
         onSaved=${function () { setOpen(false); setMsg('Connected. Sync now to bring data in.'); p.reload(); }} />` : null}
-      ${hookBase && (sample || c) ? html`<${Copy} id=${'sd-hook-' + prov.id} label="Webhook URL" value=${sample ? apiBase() + info.hook + 'your-workspace' : hookBase}
+      ${hookBase && !sample && c ? html`<${Copy} id=${'sd-hook-' + prov.id} label="Webhook URL" value=${hookBase}
         hint=${prov.id === 'twilio' ? 'Paste this as the messaging webhook so STOP and HELP replies reach consent.' : 'Paste this where ' + prov.name + ' asks for a webhook, so bounces and complaints become suppressions.'} />` : null}
     </li>`;
   }
@@ -474,7 +464,6 @@
       <//>
       <${Block} id="sd-import-h" title="Import customers" lead="Upload a CSV. It stays in your browser until you press Import.">
         <${Importer} api=${api} disabled=${sample} onDone=${function () { sum.reload(); sch.reload(); }} />
-        ${sample ? html`<${SampleNote}>Importing is off in the sample workspace.<//>` : null}
       <//>
     </div>`;
   }
