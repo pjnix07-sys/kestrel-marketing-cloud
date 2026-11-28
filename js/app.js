@@ -729,6 +729,8 @@
           ${g.props.length ? html`<ul className="app-prop-list">${g.props.map(function (x) { return html`<li key=${x.id}>${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}</li>`; })}</ul>` : null}
         </section>`;
       }) : html`<section aria-labelledby="asks-h" className="app-asks-sec"><h3 id="asks-h" className="app-asks-sub">From your goals</h3><p className="app-asks-none">No goal needs a decision from you.</p></section>`}
+      ${/* Phase 5 lane K: content waiting for review sits in the same queue */ null}
+      ${MC.views && MC.views.ReviewQueue ? html`<section className="app-asks-sec"><${MC.views.ReviewQueue} /></section>` : null}
       <section aria-labelledby="props-h" className="app-asks-sec">
         <h3 id="props-h" className="app-asks-sub">${groups.list.some(function (g) { return g.props.length; }) ? 'Other agent proposals' : 'Agent proposals'}</h3>
         <${ApprovalsPanel} hideIds=${groups.taken} />

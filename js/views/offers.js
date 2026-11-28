@@ -235,6 +235,8 @@
           <div className="of-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { p.onMake(o); }}>Make an offer like this<//></div>`
           : h`<${Codes} offer=${o} onSaved=${p.onSaved} /><${Attach} offer=${o} onSaved=${p.onSaved} />
             <${MC.ui.Details} id=${'of-edit-' + o.id} summary="Edit the offer" open=${false}><${Editor} offer=${o} key=${o.id + ':' + o.ver} onSaved=${p.onSaved} /><//>
+            ${/* Phase 5 lane K (D8): who changed this offer, with restore */ ''}
+            ${MC.views.History ? h`<${MC.views.History} kind="offer" id=${o.id} label="Version history" />` : null}
             <div className="of-actions">${cs.length ? null : h`<${Btn} kind="secondary" size="sm" onClick=${function () { var r = run([{ type: 'offer/remove', payload: { id: o.id } }]); if (r.ok) p.onSaved(r, 'Offer deleted.'); else p.onSaved(null, r.error); }}>Delete<//>`}</div>`}
       </div>` : null}
     </li>`;

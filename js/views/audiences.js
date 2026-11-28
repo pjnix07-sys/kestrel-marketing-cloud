@@ -1095,6 +1095,8 @@
           p.onTab('builder');
         }} />
         <${Msg} msg=${msg} />
+        ${/* Phase 5 lane K (D8): who changed this audience, with restore */ ''}
+        ${MC.views.History ? h`<${MC.views.History} kind="audience" id=${s.id} label="Version history" />` : null}
       </section>` : null}
       <${ScoutPanel} onTab=${p.onTab} />
     </div>`;

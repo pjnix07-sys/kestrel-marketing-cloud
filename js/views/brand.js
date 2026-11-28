@@ -72,9 +72,10 @@
       <div className="bk-cols" style=${{ gridTemplateColumns: 'repeat(' + vs.length + ', minmax(250px, 1fr))' }}>${cmp.items.map(function (it, i) {
         var v = it.variant, r = it.result;
         return h`<section key=${v.id || i} className=${cx('bk-col', i === cmp.best && 'is-best')} aria-label=${v.name || 'Version ' + (i + 1)}>
-          <header><h4>${v.name || 'Version ' + (i + 1)}</h4><p className=${'bk-big is-' + B().band(r.score)}><span className="bk-num">${r.score}</span> <span>${i === cmp.best ? 'Best fit for your brand' : B().bandLabel(r.score)}</span></p></header>
+          <header><h4>${v.name || 'Version ' + (i + 1)}</h4><p className=${'bk-big is-' + B().band(r.score)}><span className="bk-num">${r.score}</span> <span>${i === cmp.best && cmp.items.every(function (o, j) { return j === i || o.result.score < r.score; }) ? 'Best fit for your brand' : B().bandLabel(r.score)}</span></p></header>
           ${frame(v)}
           <${Scores} r=${r} />
+          ${r.failing.length ? h`<p className=${'bk-issue is-' + r.failing[0].status}><b>${r.failing[0].label}.</b> ${r.failing[0].detail}</p>` : h`<p className="bk-dim">Passes every brand rule.</p>`}
           <ul className="bk-lines">${r.lines.map(function (l) {
             return h`<li key=${l.field}><p className="bk-k">${l.label}</p><p className="bk-text">${l.text}</p>
               <p className="bk-mini"><span className=${'is-' + B().band(l.brand)}>Brand ${l.brand}</span><span className=${'is-' + B().band(l.claims)}>Claims ${l.claims}</span>

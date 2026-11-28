@@ -539,7 +539,6 @@
       });
     });
 
-    var hist = (m.history || EMPTY).slice(-8).reverse().map(function (e) { return historyLine(w, m, e); });
     var next = { draft: [['in_review', 'Send to review']], in_review: [['approved', 'Approve'], ['changes', 'Ask for changes']], changes: [['in_review', 'Send to review']], approved: [['draft', 'Move back to draft']] }[m.review] || EMPTY;
 
     return h`<div className="ct-compose">
@@ -608,13 +607,10 @@
           <span className="ct-meta">${anyDirty ? 'Save or discard your edits first.' : (m.review !== 'approved' ? 'Approve the message first.' : (camp ? '' : 'Pick a campaign to see what changes.'))}</span></p>
       </section>
 
-      <section className="ct-history" aria-label="Version history">
-        <${MC.ui.Details} id="ct-history-details" summary="Version history">
-        <ol>${hist.map(function (e) {
-          return h`<li key=${e.key}><span className="ct-ver num">v${e.ver}</span><span>${e.text}${e.when ? h` <span className="ct-muted">${DOT} ${e.when}</span>` : null}${e.diff ? h`<br /><${Diff} a=${e.diff.a} b=${e.diff.b} />` : null}</span></li>`;
-        })}</ol>
-        <//>
-      </section>
+      ${/* Phase 5 lane K: comments on the message, and the timeline of changes with restore (js/views/review.js, history.js) */ null}
+      ${MC.views.ReviewThread ? h`<section className="ct-review" aria-label="Review comments"><h3 className="ct-h">Review</h3>
+        <${MC.views.ReviewThread} messageId=${m.id} /></section>` : null}
+      ${MC.views.History ? h`<section className="ct-history" aria-label="Changes and restore"><${MC.views.History} kind="message" id=${m.id} label="Changes and restore" /></section>` : null}
     </div>`;
   }
 
@@ -724,7 +720,7 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['brand', 'Brand'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
 
   // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
   var landingLoad = null;

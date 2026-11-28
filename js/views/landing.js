@@ -234,6 +234,8 @@
           <span className="lp-row-t">${x.title}</span><span className="lp-row-s">${x.published ? 'Published' : 'Draft'}</span></button>`;
       })}</div>` : (!top ? h`<p className="lp-meta">Nothing to draft right now. Every unfinished campaign already has a page.</p>` : null)}
       ${sel ? h`<${PageEditor} key=${sel.id} world=${w} page=${sel} />` : null}
+      ${/* Phase 5 lane K (D8): who changed this page, with restore */ ''}
+      ${sel && MC.views.History ? h`<${MC.views.History} kind="page" id=${sel.id} label="Version history" />` : null}
       ${Det ? h`<${Det} id="lp-links" summary="Links and tracking"><${LinksPanel} world=${w} /><//>` : null}
       ${Det ? h`<${Det} id="lp-channels" summary="Channels and what is not connected yet"><${ChannelsPanel} /><//>` : null}
     </div>`;

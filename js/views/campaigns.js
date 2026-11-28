@@ -1509,6 +1509,8 @@
         ${/* Phase 4b lane G (D4): walk a person through the journey as it is on screen, and see expected counts per step */ MC.ui && MC.ui.JourneyTest ? h`<${MC.ui.Details} id="cmp-journey-test" summary="Test this journey: walk a person through it, see who reaches each step">
           <${MC.ui.JourneyTest} campaign=${c} steps=${draft.value} exitOnOrder=${!!exitDraft.value} id="cmp-journey-test-body" />
         <//>` : null}
+        ${/* Phase 5 lane K (D8): who changed the journey, with restore */ ''}
+        ${MC.views.History ? h`<${MC.views.History} kind="campaign" id=${c.id} facet="journey" label="Journey history" />` : null}
       <//>
     </div>`;
   }
@@ -1920,6 +1922,8 @@
       <${Tabs} id="cmp-tabs" label="Campaign sections" tabs=${tabs} value=${tab} panelId="cmp-tabpanel"
         onChange=${function (t) { setFocus({ tab: t }); }} />
       <div id="cmp-tabpanel" role="tabpanel" aria-labelledby=${'cmp-tabs-' + tab} className="cm-tabpanel">${body}</div>
+      ${/* Phase 5 lane K (D8): every change to this campaign, by people and agents, with restore */ ''}
+      ${MC.views.History ? h`<${MC.views.History} kind="campaign" id=${c.id} label="Version history" />` : null}
     </div>`;
   }
 

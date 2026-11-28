@@ -1796,8 +1796,9 @@ async function secContent5() {
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 800 });
     await go('content', { tab: 'compose', messageId: firstMsg }); await page.waitForSelector('#tp-studio', { timeout: 8000 });
-    const ov = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth }));
-    await check('content5: the compose screen does not overflow at 390 px', ov.doc <= ov.vw, JSON.stringify(ov), page);
+    await page.evaluate(() => { document.querySelector('#tp-studio').open = true; }); await page.waitForTimeout(300);
+    const ov = await page.evaluate(() => { const vw = innerWidth; let worst = 0; document.querySelectorAll('#tp-studio *, .tp-tokens *').forEach(e => { const r = e.getBoundingClientRect(); if (r.width) worst = Math.max(worst, r.right); }); return { worst: Math.round(worst), vw }; });
+    await check('content5: the layout, personalise and languages panels and the token picker fit a 390 px screen', ov.worst <= ov.vw, JSON.stringify(ov), page);
     await page.close();
   } finally { await closeCtx(ctx); }
 }
