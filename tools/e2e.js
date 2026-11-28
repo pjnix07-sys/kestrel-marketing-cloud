@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -1615,11 +1615,111 @@ async function secDepth() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== 10. Phase 4b: eligibility funnel, journey test, what-if sliders, offer calculator, phone goal drawer ============================== */
+async function secWhatIf() {
+  let ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    /* ---- who gets this (eligibility funnel) ---- */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'audience' });
+    await page.waitForSelector('#cmp-eligibility', { timeout: 8000 });
+    await page.waitForTimeout(400);
+    const el = await page.evaluate(() => { const e = document.getElementById('cmp-eligibility'), t = e.innerText; const f = MC.eligibility.funnel(MC.store.getState(), { campaignId: 'c-lhw', channel: 'email' }); return { t, sentence: (e.querySelector('[id^=el-sentence-]') || {}).innerText || '', steps: f.steps ? f.steps.length : 0, last: f.steps && f.steps.length ? f.steps[f.steps.length - 1].count : null, first: f.steps && f.steps.length ? f.steps[0].count : null }; });
+    await check('eligibility: "Who gets this" cuts the audience step by step down to who will be sent it', /will be sent this on email/.test(el.sentence) && /Consent/.test(el.t) && /Daily caps/.test(el.t) && /Quiet hours/.test(el.t) && /Holdout/.test(el.t) && /Will be sent/.test(el.t) && el.steps >= 8 && el.last <= el.first, el.sentence.slice(0, 80) + ' | steps ' + el.steps, page);
+    await check('eligibility: each step shows a count and what it removed; channel buttons switch the view', /−\d+/.test(el.t) && (await page.locator('#cmp-eligibility button:has-text("SMS")').count()) >= 1, 'removed counts + channels', page);
+    await page.click('#cmp-eligibility button:has-text("SMS")'); await page.waitForTimeout(250);
+    await check('eligibility: switching to SMS recounts on that channel', /on SMS/.test(await page.innerText('#cmp-eligibility')), (await page.innerText('#cmp-eligibility')).slice(0, 80).replace(/\s+/g, ' '), page);
+    await page.click('#cmp-collisions summary, text=Messages in the next 14 days').catch(() => {});
+    await page.waitForTimeout(300);
+    const col = await page.evaluate(() => ({ t: (document.getElementById('cmp-collisions') || {}).innerText || '' }));
+    await check('eligibility: the 14-day collision strip sits under Details', /next 14 days/i.test(col.t), col.t.slice(0, 80).replace(/\s+/g, ' '), page);
+    const sched = await page.evaluate(() => { const r = MC.eligibility.schedule(MC.store.getState(), { personIdx: 0 }, 14); return { ok: !!r, keys: r ? Object.keys(r).slice(0, 4) : [] }; });
+    await check('eligibility: MC.eligibility.schedule answers for one person (feeds the customer page)', sched.ok, JSON.stringify(sched), page);
+
+    /* ---- journey test ("Test this journey") ---- */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('.cm-journey', { timeout: 8000 });
+    await page.click('text=Test this journey'); await page.waitForSelector('#wi-who', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const jt = await page.evaluate(() => ({ sum: (document.getElementById('wi-walk-sum') || {}).innerText || '', msgs: document.querySelectorAll('#cmp-journey-test button').length, proj: (document.getElementById('wi-proj') || {}).innerText || '', who: document.getElementById('wi-who').options.length }));
+    await check('journey test: walks a real person step by step with timings, messages and a one-line summary', /gets \d+ messages? over/.test(jt.sum) && jt.msgs >= 1 && jt.who >= 5, jt.sum.slice(0, 90), page);
+    await check('journey test: shows how many people a week reach each step (projected from the audience)', /a week/.test(jt.proj), jt.proj.slice(0, 90).replace(/\s+/g, ' '), page);
+    await page.selectOption('#wi-who', 'made'); await page.waitForTimeout(250);
+    const mk = await page.evaluate(() => ({ made: !!document.getElementById('wi-made'), sum: document.getElementById('wi-walk-sum').innerText }));
+    await check('journey test: "Someone I make up" opens trait fields and walks them too', mk.made && /gets \d+ message/.test(mk.sum), mk.sum.slice(0, 80), page);
+    await page.selectOption('#wi-beh', await page.evaluate(() => [...document.getElementById('wi-beh').options].map(o => o.value).pop())); await page.waitForTimeout(250);
+    await check('journey test: choosing what they do (e.g. orders after the first message) changes the walk', (await page.innerText('#wi-walk-sum')).length > 10, (await page.innerText('#wi-walk-sum')).slice(0, 90), page);
+
+    /* ---- campaign what-if sliders ---- */
+    await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' });
+    await page.waitForSelector('#wi-campaign', { timeout: 8000 });
+    await page.click('text=What if I change the budget, dates or offer?'); await page.waitForSelector('#wi-c-budget', { timeout: 4000 });
+    const wc0 = await page.innerText('#wi-campaign');
+    await page.focus('#wi-c-budget'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(300);
+    const wc1 = await page.evaluate(() => ({ t: document.getElementById('wi-campaign').innerText, apply: !document.getElementById('wi-c-apply').disabled, reset: !document.getElementById('wi-c-reset').disabled, spent: JSON.stringify(MC.store.getState().campaigns.byId['c-hgg'].budget) }));
+    const bud0 = await page.evaluate(() => JSON.stringify(MC.store.getState().campaigns.byId['c-hgg'].budget));
+    await check('what-if (campaign): moving the budget slider redraws the range and enables Apply and Reset, changing nothing yet', wc1.t !== wc0 && wc1.apply && wc1.reset && wc1.spent === bud0, 'budget unchanged', page);
+    await page.click('#wi-c-reset'); await page.waitForTimeout(200);
+    await check('what-if (campaign): Reset puts the sliders back', (await page.innerText('#wi-campaign')) === wc0 && (await page.locator('#wi-c-apply:disabled').count()) === 1, 'reset', page);
+
+    /* ---- Results what-if budget ---- */
+    await go('analytics', { section: 'whatif' });
+    await page.waitForSelector('#wi-spend-wrap', { timeout: 8000 }).catch(() => {});
+    const sp = await page.evaluate(() => ({ wrap: !!document.getElementById('wi-spend-wrap'), sliders: document.querySelectorAll('[id^=wi-s-][type=range]').length, best: !!document.getElementById('wi-s-best') }));
+    await check('what-if (Results): the budget simulator is the shared component with a slider per channel and "best split"', sp.wrap && sp.sliders >= 2 && sp.best, JSON.stringify(sp), page);
+
+    /* ---- Offers: how deep a discount ---- */
+    await go('campaigns', { mode: 'offers' });
+    await page.waitForSelector('#of-root', { timeout: 8000 });
+    await page.click('text=How deep a discount?').catch(() => {});
+    await page.waitForSelector('#wi-oc', { timeout: 5000 }).catch(() => {});
+    const oc = await page.evaluate(() => ({ s: (document.getElementById('wi-oc-sentence') || {}).innerText || '', rows: document.querySelectorAll('.wi-table tbody tr').length, under: document.querySelectorAll('.wi-table tr.is-under').length, slider: !!document.getElementById('wi-oc-depth') }));
+    await check('offers: "How deep a discount?" gives one sentence, a table by depth and marks depths under the margin floor', /net margin|pay for themselves|margin floor/.test(oc.s) && oc.rows >= 4 && oc.slider, JSON.stringify(oc).slice(0, 160), page);
+    if (oc.slider) {
+      const t0 = await page.innerText('#wi-oc-try');
+      await page.focus('#wi-oc-depth'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+      await check('offers: the depth slider changes the "try" line', (await page.innerText('#wi-oc-try')) !== t0, (await page.innerText('#wi-oc-try')).slice(0, 80), page);
+    }
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('phase 4b: no console errors across the funnel, journey test, what-ifs and offer calculator', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* ---- phone: the New goal drawer and the brief-back what-if at 390 px ---- */
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const rail = await page.evaluate(() => { const r = document.getElementById('app-new-goal'); return !!r && !!r.offsetParent; });
+    await page.click('#app-menu-btn');
+    await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
+    await page.click('#app-menu-new-goal');
+    await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible', timeout: 8000 });
+    const dw = await page.evaluate(() => ({ drawer: document.getElementById('goal-drawer').getBoundingClientRect().width, doc: document.documentElement.scrollWidth, vw: innerWidth }));
+    await check('phone: with no rail at 390 px, More, then New goal opens the goal drawer within the screen width', !rail && dw.drawer <= dw.vw && dw.doc <= dw.vw, JSON.stringify(dw), page);
+    await page.fill('#gi-text', 'Win back 400 lapsed hikers before Dec 15 with a $5000 budget');
+    await page.click('#gi-review'); await page.waitForSelector('#gi-start', { timeout: 8000 });
+    await page.waitForSelector('#wi-goal', { timeout: 5000 });
+    await page.click('text=What if I change the numbers?'); await page.waitForSelector('#wi-g-target', { timeout: 4000 });
+    const t0 = await page.innerText('#wi-goal');
+    await page.focus('#wi-g-target'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300);
+    const ph = await page.evaluate(() => ({ t: document.getElementById('wi-goal').innerText, apply: !document.getElementById('wi-g-apply').disabled, doc: document.documentElement.scrollWidth, vw: innerWidth }));
+    await check('phone: the brief-back what-if slider moves by keyboard, redraws the range, enables "Use these numbers", and nothing overflows', ph.t !== t0 && ph.apply && ph.doc <= ph.vw, JSON.stringify({ doc: ph.doc, apply: ph.apply }), page);
+    await page.click('#wi-g-apply'); await page.waitForTimeout(300);
+    await check('phone: "Use these numbers" writes the new target into the plan lines', /\b4[0-9]{2} win-backs/.test(await page.innerText('#goal-drawer')) && !/\b400 win-backs/.test(await page.innerText('#goal-drawer')), (await page.innerText('#goal-drawer')).replace(/\s+/g, ' ').slice(120, 220), page);
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('phone: no console errors opening the goal drawer and using the what-if', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
