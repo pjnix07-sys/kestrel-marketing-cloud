@@ -359,7 +359,8 @@
     var json = JSON.stringify({ channel: ch, message: r.messageId, version: r.ver, fields: r.fields, offer: r.offer || null, product: r.productId || null }, null, 2);
     return h`<section className="ct-ch" aria-label=${chLabel(ch) + ' version'}>
       <header><h3>${chLabel(ch)}</h3>
-        <button type="button" className="ct-link" aria-pressed=${data ? 'true' : 'false'} onClick=${function () { setData(!data); }}>Data</button></header>
+        <span className="ct-slot-tools">${MC.ui.PreviewButton && !r.error ? h`<${MC.ui.PreviewButton} messageId=${r.messageId} channel=${ch} world=${p.w} label="Preview on devices" />` : null}
+        <button type="button" className="ct-link" aria-pressed=${data ? 'true' : 'false'} onClick=${function () { setData(!data); }}>Data</button></span></header>
       ${r.error ? h`<p className="ct-warn">${r.error}</p>` : (data ? h`<pre className="ct-json" tabIndex="0" aria-label=${'Data the ' + chLabel(ch) + ' version receives'}>${json}</pre>` : h`<${Preview} ch=${ch} f=${f} />`)}
       ${!r.error && !data ? h`<p className="ct-meta ct-sample">${K().SAMPLE_LABEL}</p>` : null}
       <p className="ct-ch-meta">${counts.length ? counts.map(function (c) { return h`<span key=${c.k} className=${c.over ? 'is-over' : ''}>${(CP().FIELD_LABEL || {})[c.k] || c.k} ${c.len}/${c.max}</span>`; }) : null}

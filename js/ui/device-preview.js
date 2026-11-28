@@ -190,7 +190,7 @@
     if (!light) {
       var page = P.darkPair(text, bg);
       o.bg = page.bg; o.text = page.fg;
-      o.heading = neutralEnd(bg) ? invert(heading) : heading;
+      o.heading = neutralEnd(bg) ? P.darkColor(heading) : heading;
       o.link = t.link ? (neutralEnd(bg) ? P.darkColor(t.link) : t.link) : null;
       var cp = P.darkPair(cta.text, cta.bg); o.ctaBg = cp.bg; o.ctaText = cp.fg;
       o.footerBg = neutralEnd(o.footerBg) ? invert(o.footerBg) : o.footerBg;
@@ -368,7 +368,7 @@
     else if (m.missing.length && m.person && m.person.id !== 'sam' && (m.person.name === '' || m.missing.some(function (x) { return !/first_name/.test(x); }))) out.push(issue(m, null, 'merge-fallback', 'fix', 'A merge token has no fallback', 'For ' + m.person.label.toLowerCase() + ' ' + m.missing.join(', ') + ' is empty, so the send picks a fallback for you.',
       { text: 'Write the fallback in the token, for example {first_name|there}.' }));
     var link = m.link && m.link.raw;
-    if (link && m.utm && m.utm.ok === false) out.push(issue(m, null, 'utm', 'fix', 'The link has no tracking tags', 'Without utm_source, utm_medium and utm_campaign, results for this link cannot be told apart in analytics.',
+    if (link && m.utm && m.utm.ok === false && (m.variant || m.requireUtm)) out.push(issue(m, null, 'utm', 'fix', 'The link has no tracking tags', 'Without utm_source, utm_medium and utm_campaign, results for this link cannot be told apart in analytics.',
       { text: 'Add tags in Links so every send is tagged: ' + MC.preview.utmHint(m) }));
     if (ch === 'email') {
       var th = P.colours(m.theme, 'dark'), tl = P.colours(m.theme, 'light'), pairs = [['Headline', 'heading', 3], ['Text', 'text', 4.5], ['Links', 'link', 4.5], ['Button', 'cta', 4.5]];
@@ -757,8 +757,8 @@
     var person = P.person(w, pid);
     var spec = { channel: ch, person: person, campaignId: p.campaignId, theme: p.theme, requireUtm: p.requireUtm };
     if (isPage) spec.pageId = p.pageId;
-    else if (p.variant && ch === (p.variant.channel || ch) && !p.messageId) spec.variant = p.variant;
-    else spec.messageId = p.messageId;
+    else if (p.variant && ch === p.variant.channel && !p.messageId) spec.variant = p.variant;
+    else spec.messageId = p.messageId || (p.variant && p.variant.messageId);
     var m = React.useMemo(function () { return P.model(w, spec); }, [w, ch, pid, p.messageId, p.pageId, p.variant, p.campaignId]);
     var res = React.useMemo(function () { return P.check(m); }, [m]);
     function chan(c) { setCh(c); memo.chan = c; if (p.onChannel) p.onChannel(c); }
@@ -771,8 +771,8 @@
     var narrow = width < 720, gap = 24, sum = list.reduce(function (a, d) { return a + d.w; }, 0);
     var scale = fit === 'actual' ? 1 : (narrow ? null : Math.min(1, (width - gap * (list.length - 1)) / sum));
     var o = { mode: mode, images: images, view: view, surface: surface };
-    var chans = isPage ? ['landing'] : (p.channels || ['email', 'sms', 'push', 'social', 'web']);
-    var more = isPage ? [] : ['inapp', 'directmail'];
+    var chans = isPage ? ['landing'] : (p.channels || (p.variant && !p.messageId && !p.variant.messageId ? [p.variant.channel] : ['email', 'sms', 'push', 'social', 'web']));
+    var more = isPage || chans.length === 1 ? [] : ['inapp', 'directmail'];
     var hasPeople = P.people(w, 8);
     var showView = ch === 'email' && list.some(function (d) { return d.kind === 'phone'; }), showSurface = ch === 'push';
     return h`<div className=${cx('dp', p.compact && 'is-compact')} data-channel=${ch}>

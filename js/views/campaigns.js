@@ -1211,6 +1211,7 @@
       return h`<div key=${x.id} className="cm-send">
         <p className="cm-send-n"><${MC.ui.Xlink} kind="message" id=${x.id}>${x.name}<//> <span className="cm-muted">${MID}${chLabel(step.channel)} version</span></p>
         ${x.version ? h`<p className="cm-send-v">“${sampleOf(x.version, null)}”</p>` : null}
+        ${MC.ui.PreviewButton ? h`<${MC.ui.PreviewButton} messageId=${x.id} channel=${step.channel} campaignId=${c.id} />` : null}
         ${p.blocks && x.blocks.length ? h`<ul className="cm-send-b">${x.blocks.map(function (b) { return h`<li key=${b.id}><span className="cm-label">${b.kind}</span> ${sampleOf(b.text, null)}</li>`; })}</ul>` : null}
       </div>`;
     })}</div>`;
@@ -1543,6 +1544,7 @@
                 <p className="cm-vhook">${sampleOf(hookText(v), v) || h`<span className="cm-muted">No copy yet</span>`}</p>
                 ${aId ? h`<${AgentNote} text=${'Drafted by ' + agentName(aId)} />` : null}
               </div>
+              ${MC.ui.PreviewButton ? h`<${MC.ui.PreviewButton} variant=${v} channel=${v.channel} campaignId=${c.id} />` : null}
               <${Link} id=${'cmp-open-' + v.id} onClick=${function () { go('content', { variantId: v.id, channel: v.channel }); }}>Open in Content Studio<//>
             </li>`;
           })}</ul>` : h`<p className="cm-muted">${isOwned(ch) ? 'No variants yet. Scheduling needs at least one.' : 'No creative yet. Ads run with generic creative until you add one.'}</p>`}
