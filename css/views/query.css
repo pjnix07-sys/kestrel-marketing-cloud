@@ -1,0 +1,25 @@
+/* Audience query editor (js/views/query.js). Flat surfaces, tokens only. */
+.qe { display: flex; flex-direction: column; gap: var(--space-3); }
+.qe-label { font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
+.qe-muted { margin: 0; color: var(--ink-3); font-size: var(--text-sm); }
+.qe-text { width: 100%; box-sizing: border-box; font-family: var(--font-mono, ui-monospace, monospace); font-size: 14px; line-height: 1.5; padding: var(--space-3); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-md); resize: vertical; min-height: 120px; }
+.qe-text.is-bad { border-color: var(--crit); }
+.qe-input { font: inherit; padding: 6px 10px; min-height: 36px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.qe-error { padding: var(--space-3); background: var(--crit-soft, var(--surface-2)); border: 1px solid var(--crit); border-radius: var(--radius-md); color: var(--ink); }
+.qe-error p { margin: 0 0 var(--space-1); }
+.qe-read { padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.qe-read.is-stale .qe-count, .qe-read.is-stale .qe-sentence { opacity: .6; }
+.qe-sentence { margin: 0 0 var(--space-1); color: var(--ink); }
+.qe-count { margin: 0 0 var(--space-2); color: var(--ink-2); }
+.qe-people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.qe-link { font: inherit; background: none; border: 0; padding: 4px 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
+.qe-link:hover { color: var(--accent); }
+.qe-code, .qe code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; background: var(--surface-2); padding: 1px 4px; }
+.qe-snip-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.qe-snip-list li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.qe-row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.qe-ok { margin: var(--space-1) 0 0; color: var(--good); font-size: var(--text-sm); }
+.qe-err { margin: var(--space-1) 0 0; color: var(--crit); font-size: var(--text-sm); }
+.qe-vocab { border-collapse: collapse; font-size: var(--text-sm); width: 100%; }
+.qe-vocab th, .qe-vocab td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.qe-vocab caption { text-align: left; padding-bottom: var(--space-1); }

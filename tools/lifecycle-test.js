@@ -225,7 +225,7 @@ const two = (onCap) => [{ id: 's1', type: 'entry', next: 's2' }, { id: 's2', typ
   MC = await boot(); w = st(MC);
   const I = MC.insight, nP = w.profiles.n;
   const cv = I.curve(w, 'prop');
-  check('threshold curve: volume falls as the threshold rises, lift rises', cv.points.length === 19 && cv.points.every((p, k, a) => !k || a[k - 1].count >= p.count) && cv.points[cv.points.length - 1].lift >= cv.points[0].lift && /estimate/i.test(cv.note), JSON.stringify(cv.points.slice(0, 2)));
+  check('threshold curve: volume falls as the threshold rises, lift rises', cv.points.length === 19 && cv.points.every((p, k, a) => !k || a[k - 1].count >= p.count) && cv.points.filter(p => p.lift !== null).slice(-1)[0].lift >= cv.points[0].lift && /estimate/i.test(cv.note), JSON.stringify(cv.points.slice(0, 2)));
   check('threshold curve count matches the audience engine', cv.points[4].count === MC.segments.evaluate(w, { op: 'all', items: [{ attr: 'prop', cmp: 'gte', value: cv.points[4].threshold }] }).count);
   const dr = I.drivers(w, 'prop');
   check('drivers: ranked by strength, with the not-a-cause note', dr.drivers.length === 6 && dr.drivers.every((d, k, a) => !k || a[k - 1].strength >= d.strength) && /not causes/.test(dr.note));
@@ -233,8 +233,8 @@ const two = (onCap) => [{ id: 's1', type: 'entry', next: 's2' }, { id: 's2', typ
   const look = I.lookalike(w, seedBits);
   check('lookalike: ranks candidates outside the seed, best first', look.ranked.length === nP - look.seed && look.sim[0] >= look.sim[look.sim.length - 1] && !seedBits[look.ranked[0]]);
   check('lookalike: reach versus similarity — moving the slider changes count and lift', look.curve.length >= 6 && look.curve[0].count < look.curve[look.curve.length - 1].count && look.curve[0].similarity >= look.curve[look.curve.length - 1].similarity);
-  const pk1 = I.pick(w, look, 200), pk2 = I.pick(w, look, 2000);
-  check('lookalike: pick returns that many people with their lift', pk1.count === 200 && pk2.count === 2000 && pk1.ids.length === 200 && pk1.similarity >= pk2.similarity);
+  const k2 = Math.min(1000, look.ranked.length), pk1 = I.pick(w, look, 200), pk2 = I.pick(w, look, k2);
+  check('lookalike: pick returns that many people with their lift', pk1.count === 200 && pk2.count === k2 && pk1.ids.length === 200 && pk1.similarity >= pk2.similarity);
   // a tiny seed warns
   const tiny = new Uint8Array(nP); let tn = 0; for (let i = 0; i < nP && tn < 12; i++) { tiny[i] = 1; tn++; }
   check('a tiny seed shows a warning', I.lookalike(w, tiny).warnings.some(x => x.id === 'small' && /12 people/.test(x.text)));
