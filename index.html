@@ -24,10 +24,15 @@
 <link rel="stylesheet" href="css/views/experiments.css?v=2026.11.28-12"><!-- Phase 6 M3: experiments and attribution -->
 <!-- Phase 5 lane K: version history and review -->
 <link rel="stylesheet" href="css/views/history.css?v=2026.11.28-12">
+<!-- Phase 7 lane N2: collaboration and approvals -->
+<link rel="stylesheet" href="css/views/collab.css?v=2026.11.28-12">
+<link rel="stylesheet" href="css/views/inbox.css?v=2026.11.28-12">
 <!-- Phase 5 lane J: brand book -->
 <link rel="stylesheet" href="css/views/brand.css?v=2026.11.28-12">
 <!-- Phase 5b lane S1: content studio -->
 <link rel="stylesheet" href="css/studio/studio.css?v=2026.11.28-12">
+<!-- Phase 7 lane N4: accessibility layer (focus, targets, high contrast, larger text, bulk bar); keep last so it can raise what views set -->
+<link rel="stylesheet" href="css/a11y.css?v=2026.11.28-12">
 </head>
 <body>
 <div id="app"><div class="app-boot" role="status">Loading Marketing Cloud…</div></div>
@@ -35,14 +40,20 @@
 <script src="vendor/react-dom.production.min.js?v=2026.11.28-12"></script>
 <script src="vendor/htm.umd.js?v=2026.11.28-12"></script>
 <script src="js/core/namespace.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N4: accessibility preferences (MC.a11y); early so the attributes are set before first paint -->
+<script src="js/ui/a11y.js?v=2026.11.28-12"></script>
 <script src="js/core/util.js?v=2026.11.28-12"></script>
 <script src="js/core/time.js?v=2026.11.28-12"></script>
 <script src="js/core/rng.js?v=2026.11.28-12"></script>
 <script src="js/core/journey.js?v=2026.11.28-12"></script>
 <script src="js/core/catalog.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N4: bulk actions (bulk/apply, bulk/undo; MC.bulk) -->
+<script src="js/core/bulk.js?v=2026.11.28-12"></script>
 <script src="js/core/store.js?v=2026.11.28-12"></script>
 <script src="js/core/models.js?v=2026.11.28-12"></script>
 <script src="js/core/segments.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N5: audience query language (MC.query; snippet/* actions) -->
+<script src="js/core/query.js?v=2026.11.28-12"></script>
 <script src="js/core/copy.js?v=2026.11.28-12"></script>
 <script src="js/core/content.js?v=2026.11.28-12"></script>
 <script src="js/core/data.js?v=2026.11.28-12"></script>
@@ -70,16 +81,23 @@
 <script src="js/core/missions.js?v=2026.11.28-12"></script>
 <script src="js/core/plan.js?v=2026.11.28-12"></script>
 <script src="js/core/views-state.js?v=2026.11.28-12"></script><!-- Phase 6 M5: saved list views -->
+<!-- Phase 7 N1: glossary (MC.glossary) and the command palette's logic, deep links, favourites, checklist and help data (MC.commands) -->
+<script src="js/core/glossary.js?v=2026.11.28-12"></script>
+<script src="js/core/commands.js?v=2026.11.28-12"></script>
 <!-- Phase 4b lane G: dry-run, what-if and offer calculator logic (MC.whatif) -->
 <script src="js/core/whatif.js?v=2026.11.28-12"></script>
 <script src="js/core/experiments.js?v=2026.11.28-12"></script><!-- Phase 6 M3: experiments, power calculator, attribution models -->
 <script src="js/core/eligibility.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N3: autonomy dial, Done by agents, audit rows, policy simulator, connection health (MC.autonomy) -->
+<script src="js/core/autonomy.js?v=2026.11.28-12"></script>
 <script src="js/core/runtime.js?v=2026.11.28-12"></script>
 <script src="js/core/engine.js?v=2026.11.28-12"></script>
 <!-- Phase 6 lane M2: report builder, dashboards and digests (MC.reports; report/*, dashboard/*, digest/* actions) -->
 <script src="js/core/reports.js?v=2026.11.28-12"></script>
 <!-- Phase 6 lane M4: funnels, cohorts, anomalies, why did this move, drill-down (MC.explore; explore/* actions) -->
 <script src="js/core/explore.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N2: comments, mentions, inbox, approval rules and cover (MC.collab; collab/* actions) -->
+<script src="js/core/collab.js?v=2026.11.28-12"></script>
 <script src="js/core/replay.js?v=2026.11.28-12"></script>
 <script src="js/config.js?v=2026.11.28-12"></script>
 <script src="js/core/api.js?v=2026.11.28-12"></script>
@@ -106,6 +124,9 @@
 <script src="js/views/experiments.js?v=2026.11.28-12"></script><!-- Phase 6 M3: Results, Experiments -->
 <script src="js/views/history.js?v=2026.11.28-12"></script>
 <script src="js/views/review.js?v=2026.11.28-12"></script>
+<!-- Phase 7 lane N2: comment threads on any object, the notification inbox and the approvals desk -->
+<script src="js/views/collab.js?v=2026.11.28-12"></script>
+<script src="js/views/inbox.js?v=2026.11.28-12"></script>
 <!-- Phase 5 lane J: brand book, brand score and variant compare (MC.views.brandBook, MC.ui.BrandScore, MC.ui.VariantCompare) -->
 <script src="js/views/brand.js?v=2026.11.28-12"></script>
 <script src="js/agents/optimizer.js?v=2026.11.28-12"></script>

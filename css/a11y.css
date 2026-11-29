@@ -1,0 +1,91 @@
+/* Marketing Cloud - accessibility layer (Phase 7 lane N4; WCAG 2.2 AA, docs/UX-STANDARD.md rules 8 and 9).
+   Loads last so it can raise, never lower, what the views set: focus that is never hidden behind the rail or bars,
+   24 px (44 px on phones) targets, high contrast, reduced motion and larger text as Settings -> Appearance choices. */
+
+/* ---- focus is never hidden (2.4.11): scrolling to a focused control keeps it clear of the fixed rail and bottom bar ---- */
+html { scroll-padding: 16px 16px calc(var(--bbar-h, 60px) + 24px) calc(var(--rail-w, 64px) + 16px); }
+@media (min-width: 760px) { html { scroll-padding-bottom: 24px; } }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* a light inner ring so the outline reads on both dark and light fills */
+button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [role="tab"]:focus-visible, [role="radio"]:focus-visible, summary:focus-visible {
+  box-shadow: 0 0 0 4px var(--paper);
+}
+.k-sr:focus, .k-sr:focus-within { clip: auto; }
+
+/* ---- targets (2.5.8): nothing a person has to press is smaller than 24 x 24 ---- */
+button, [role="button"], [role="tab"], [role="radio"], select, summary,
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]) { min-height: 24px; }
+button, [role="button"], [role="tab"], [role="radio"] { min-width: 24px; }
+@media (max-width: 639.98px) {
+  button:not(.k-th-sort):not(.k-chip), [role="tab"], [role="radio"], select { min-height: 44px; }
+  .k-iconbtn, .k-iconbtn--sm { min-width: 44px; min-height: 44px; }
+}
+/* hover-only content also appears on keyboard focus and on touch */
+@media (hover: none) { .rail-tip { display: none; } }
+
+/* ---- bulk selection (js/ui/bulk.js) ---- */
+.bk-bar {
+  position: sticky; bottom: calc(var(--space-3)); z-index: 25; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  margin: var(--space-3) 0; padding: var(--space-2) var(--space-3);
+  background: var(--panel); border: var(--rule) solid var(--ink); border-radius: var(--radius-lg);
+}
+.bk-bar-count { font-weight: 600; margin-right: auto; }
+.bk-bar-tag { display: inline-flex; gap: var(--space-2); align-items: center; }
+.bk-bar-tag .k-input { width: 12ch; }
+.bk-pick { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; cursor: pointer; }
+.bk-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--moss); }
+@media (max-width: 639.98px) { .bk-pick { min-width: 44px; min-height: 44px; } .bk-bar { bottom: calc(var(--bbar-h, 60px) + var(--space-2)); } }
+.bk-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.bk-tag { display: inline-block; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); font-size: 12px; color: var(--ink-2); }
+.bk-arch { color: var(--ink-3); font-size: 12px; }
+.bk-showarch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+
+/* ---- Settings: appearance choices ---- */
+.a11y-prefs { display: grid; gap: var(--space-4); }
+.a11y-row-label { margin: 0 0 var(--space-1); font-weight: 600; }
+.a11y-row-note { margin: var(--space-1) 0 0; color: var(--ink-3); font-size: 13px; }
+
+/* ---- reduced motion chosen in Settings (the system setting is handled in app.css) ---- */
+html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+html[data-motion="reduce"] .k-dot.is-pulse { animation: none; }
+html[data-motion="reduce"] .k-skel::after { display: none; }
+
+/* ---- larger text: content grows, the rail and bars keep their size ---- */
+html[data-text="large"] { --text-xs: 14px; --text-sm: 15px; --text-md: 16px; --text-lg: 18px; --text-xl: 23px; --text-2xl: 32px; }
+html[data-text="large"] .app-main { zoom: 1.2; }
+html[data-text="large"] .app-main .app-page-title { overflow-wrap: anywhere; }
+
+/* ---- high contrast: light ---- */
+html[data-contrast="more"] {
+  --paper: #FFFFFF; --panel: #FFFFFF; --surface-2: #F2F2F2;
+  --ink: #000000; --ink-2: #000000; --ink-3: #202020; --line: #000000; --line-strong: #000000; --control-border: #000000; --ghost: #404040;
+  --moss: #0B3D2B; --accent-soft: #E3F0E8; --lake: #0A4559; --lake-pale: #E1EEF2; --signal-ink: #7A2400; --signal-soft: #FFE9DF;
+  --good: #0B3D2B; --warn: #5C3B00; --crit: #8A0F08; --focus: #000000;
+}
+/* ---- high contrast: dark (explicit, or system dark unless Light was chosen) ---- */
+html[data-contrast="more"][data-theme="dark"] {
+  --paper: #000000; --panel: #000000; --surface-2: #101010;
+  --ink: #FFFFFF; --ink-2: #FFFFFF; --ink-3: #E6E6E6; --line: #FFFFFF; --line-strong: #FFFFFF; --control-border: #FFFFFF; --ghost: #BDBDBD;
+  --moss: #7BE0B0; --accent-soft: #0B2A1E; --on-accent: #000000; --lake: #7CD3EC; --lake-pale: #08242C; --on-agent: #000000;
+  --signal-ink: #FFB08F; --good: #7BE0B0; --warn: #FFD27A; --crit: #FFA39A; --focus: #FFFFFF;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-contrast="more"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --paper: #000000; --panel: #000000; --surface-2: #101010;
+    --ink: #FFFFFF; --ink-2: #FFFFFF; --ink-3: #E6E6E6; --line: #FFFFFF; --line-strong: #FFFFFF; --control-border: #FFFFFF; --ghost: #BDBDBD;
+    --moss: #7BE0B0; --accent-soft: #0B2A1E; --on-accent: #000000; --lake: #7CD3EC; --lake-pale: #08242C; --on-agent: #000000;
+    --signal-ink: #FFB08F; --good: #7BE0B0; --warn: #FFD27A; --crit: #FFA39A; --focus: #FFFFFF;
+  }
+}
+html[data-contrast="more"] :focus-visible { outline-width: 3px; }
+html[data-contrast="more"] .k-btn, html[data-contrast="more"] .k-input, html[data-contrast="more"] .k-select { border-width: 2px; }
+/* the system asks for more contrast and nothing was chosen in Settings */
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  html:not([data-contrast]):not([data-theme="dark"]) { --ink-3: #26352C; --line: #6F8176; --line-strong: #3E4F44; }
+}
+
+/* ---- control edges: 3:1 against the surface (1.4.11) ---- */
+.vw-input, .vw-saved li { border-color: var(--control-border); }

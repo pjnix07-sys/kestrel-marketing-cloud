@@ -638,7 +638,7 @@
 
   /* ======================= Appearance and detail ======================= */
   function AppearanceSection(p) {
-    var Theme = U('ThemeControl'), Detail = U('DetailControl');
+    var Theme = U('ThemeControl'), Detail = U('DetailControl'), A11y = U('A11yControl');   // A11yControl: Phase 7 lane N4 (js/ui/a11y.js)
     return html`<${Section} id="appearance" title="Appearance and detail" lede="How Marketing Cloud looks and how much it shows. This is saved in this browser.">
       <div className="st-block">
         <h3 className="st-h3">Theme</h3>
@@ -649,6 +649,10 @@
         ${Detail ? html`<${Detail} id="st-detail" block=${true} />` : null}
         <p className="st-quiet">Simple keeps advanced figures and controls one click away. Detailed opens them everywhere.</p>
       </div>
+      ${A11y ? html`<div className="st-block">
+        <h3 className="st-h3">Accessibility</h3>
+        <${A11y} id="st-a11y" />
+      </div>` : null}
     <//>`;
   }
 

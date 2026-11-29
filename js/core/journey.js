@@ -270,6 +270,8 @@
           cids[c.id] = true;
           var ce = ruleErr(c.rule, 'Rule ' + (j + 1) + ' of ' + nm); if (ce) return ce;
         }
+      } else if (s.type === 'send') {
+        if (s.onCap !== undefined && ['wait', 'skip', 'drop'].indexOf(s.onCap) < 0) return 'Send step ' + nm + ' needs to wait, skip or leave when a person is at a cap.';   // Phase 7 N5
       } else if (s.type === 'update') {
         if (s.op !== 'tag' && s.op !== 'untag') return 'Update step ' + s.id + ' needs to add or remove a tag.';
         if (!J.TAG_RE.test(String(s.tag || ''))) return 'Update step ' + s.id + ' needs a tag name (letters, numbers, dashes).';
@@ -343,6 +345,7 @@
       var nm = o.label ? '“' + o.label + '”' : J.describe(o), bits = [];
       if (o.channel !== n.channel) bits.push('channel ' + (CHANNEL[o.channel] || o.channel) + ' to ' + (CHANNEL[n.channel] || n.channel));
       if (o.waitH !== n.waitH) bits.push('wait ' + dur(o.waitH) + ' to ' + dur(n.waitH));
+      if (n.type === 'send' && (o.onCap || 'wait') !== (n.onCap || 'wait')) bits.push('if a person is capped: ' + J.ON_CAP_WORD[n.onCap || 'wait']);   // Phase 7 N5
       if (!sameJson(o.until, n.until)) bits.push('wait for ' + J.describe(n).replace(/^a wait until /, ''));
       if (o.maxH !== n.maxH && n.type === 'waitUntil') bits.push('longest wait ' + dur(o.maxH) + ' to ' + dur(n.maxH));
       if (!sameJson(o.rule, n.rule)) bits.push('rule now ' + ruleText(n.rule));
@@ -369,5 +372,93 @@
     var ids = {}, n = 0;
     (lines || []).forEach(function (l) { if (l.id && stats && stats[l.id] && !ids[l.id]) { ids[l.id] = true; n += stats[l.id].inStep || 0; } });
     return { steps: Object.keys(ids), people: n };
+  };
+  /* ================= Phase 7 (lane N5): what to do when capped, the publish guard, and people mid-flow ================= */
+  J.ON_CAP_WORD = { wait: 'wait until the cap clears', skip: 'skip the message and carry on', drop: 'skip the message and leave' };
+
+  // The publish guard: what would go wrong if this journey went live as it is. Each finding is { id, rule, severity: 'block'|'warn', stepId, text, fix }.
+  // ctx (all optional, supplied by the caller from the world): hasUnsubscribe(channel) -> true|false|null (null = unknown),
+  //   audienceCount (number), overlaps [{ id, name, people }] (live programs that share people with this one), hasContent(channel), channels.
+  // Rules, each with a failing and a passing fixture in tools/lifecycle-test.js:
+  //   unsubscribe   an email step whose message has no unsubscribe link (block)
+  //   emptyBranch   a decision, branch or split path that leads nowhere (block)
+  //   noTimeout     a wait-until with no timeout path: people who time out would be treated as if the event happened (warn)
+  //   noExit        no exit can be reached (block) or a step nobody can reach (warn)
+  //   zeroAudience  nobody is in the audience (block)
+  //   overlap       the same people are in another live program (warn)
+  J.guard = function (steps, ctx) {
+    ctx = ctx || {};
+    var out = [], m = byId(steps || []);
+    function add(rule, severity, stepId, text, fix) { out.push({ id: rule + (stepId ? ':' + stepId : ''), rule: rule, severity: severity, stepId: stepId || null, text: text, fix: fix || null }); }
+    var entry = (steps || []).filter(function (s) { return s.type === 'entry'; })[0], seen = {};
+    if (entry) {
+      var q = [entry.id]; seen[entry.id] = true;
+      while (q.length) { var cur = m[q.shift()]; J.refs(cur).forEach(function (t) { if (m[t] && !seen[t]) { seen[t] = true; q.push(t); } }); }
+    }
+    (steps || []).forEach(function (s) {
+      var nm = J.title(s);
+      if (entry && !seen[s.id]) return;   // unreachable steps are reported once, below
+      if (s.type === 'send' && s.channel === 'email' && ctx.hasUnsubscribe && ctx.hasUnsubscribe('email') === false) {
+        add('unsubscribe', 'block', s.id, '“' + nm + '” sends an email with no unsubscribe link. Marketing email without one is blocked by mailbox providers and breaks consent law.', 'Add the unsubscribe and preferences links to the footer.');
+      }
+      if (s.type === 'decide' && !(s.rule && s.rule.kind === 'bestChannel')) {
+        if (!s.yes || !s.no) add('emptyBranch', 'block', s.id, '“' + nm + '” has a ' + (!s.yes ? 'Yes' : 'No') + ' path that leads nowhere.', 'Link the empty path to a step or to the exit.');
+      } else if (s.type === 'branch') {
+        var open = (s.cases || []).filter(function (c) { return !c.next; }).length;
+        if (open) add('emptyBranch', 'block', s.id, '“' + nm + '” has ' + open + ' rule' + (open === 1 ? '' : 's') + ' that lead nowhere.', 'Link each rule to a step or to the exit.');
+      } else if (s.type === 'split') {
+        var openS = (s.split || []).filter(function (b) { return !b.next; }).length;
+        if (openS) add('emptyBranch', 'block', s.id, '“' + nm + '” has ' + openS + ' path' + (openS === 1 ? '' : 's') + ' that lead nowhere.', 'Link each path to a step or to the exit.');
+      }
+      if (s.type === 'waitUntil' && (s.timeout === undefined || s.timeout === null || s.timeout === '')) {
+        add('noTimeout', 'warn', s.id, '“' + nm + '” has no path for people who time out, so they are treated as if it happened.', 'Choose where people go after the longest wait (' + dur(s.maxH || 0) + ').');
+      }
+    });
+    if (entry) {
+      var noExit = !(steps || []).some(function (s) { return s.type === 'exit' && seen[s.id]; });
+      if (noExit) add('noExit', 'block', null, 'No exit can be reached, so people stay in the journey until it is stopped.', 'Link the last step to an exit.');
+      (steps || []).forEach(function (s) { if (!seen[s.id]) add('noExit', 'warn', s.id, '“' + J.title(s) + '” can’t be reached from the start, so nobody gets there.', 'Link a step to it, or remove it.'); });
+    }
+    if (typeof ctx.audienceCount === 'number' && ctx.audienceCount === 0) add('zeroAudience', 'block', null, 'Nobody is in the audience, so nobody would enter.', 'Widen the audience or pick another one.');
+    (ctx.overlaps || []).forEach(function (o) {
+      if (o && o.people > 0) add('overlap', 'warn', null, o.people + (o.people === 1 ? ' person is' : ' people are') + ' also in the live program “' + o.name + '”. The stronger program goes first and the other waits or skips.', 'Set priorities so the right program wins.');
+    });
+    var rank = { block: 0, warn: 1 };
+    return out.sort(function (a, b) { return (rank[a.severity] - rank[b.severity]) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+  };
+  J.guardBlocks = function (findings) { return (findings || []).filter(function (f) { return f.severity === 'block'; }); };
+
+  // What a live edit does to the people inside right now. stats = journeyStats rows by step id ({ inStep }). Returns
+  // { total, leave: [{ id, name, people }], carry: [{ id, name, people, change }], move: [{ id, name, people, to }], sentence }.
+  // People on a removed step leave (or move to where the step pointed, when the editor chooses to move them); people on a changed step carry on with
+  // the new settings; people on an untouched step are not affected.
+  J.midFlow = function (oldSteps, newSteps, stats, opts) {
+    opts = opts || {};
+    var A = byId(oldSteps || []), B = byId(newSteps || []), out = { total: 0, leave: [], carry: [], move: [], sentence: '' };
+    (oldSteps || []).forEach(function (o) {
+      var st = stats && stats[o.id], n = st && st.inStep ? st.inStep : 0;
+      if (!n || o.type === 'exit') return;
+      var nx = B[o.id], name = o.label || J.describe(o);
+      if (!nx) {
+        var onward = J.refs(o).filter(function (t) { return B[t]; })[0];
+        if (opts.moveRemoved && onward) { out.move.push({ id: o.id, name: name, people: n, to: B[onward].label || J.describe(B[onward]) }); }
+        else out.leave.push({ id: o.id, name: name, people: n });
+        out.total += n; return;
+      }
+      var changes = [];
+      if (o.waitH !== nx.waitH) changes.push('a new wait of ' + dur(nx.waitH));
+      if (o.channel !== nx.channel) changes.push('a different channel');
+      if (JSON.stringify(o.rule) !== JSON.stringify(nx.rule) || JSON.stringify(o.until) !== JSON.stringify(nx.until) || o.maxH !== nx.maxH) changes.push('new rules');
+      if ((o.onCap || 'wait') !== (nx.onCap || 'wait')) changes.push('a new cap behaviour');
+      if (JSON.stringify(J.edges(o).map(function (e) { return e.to; })) !== JSON.stringify(J.edges(nx).map(function (e) { return e.to; }))) changes.push('a new route onward');
+      if (changes.length) { out.carry.push({ id: o.id, name: name, people: n, change: changes.join(', ') }); out.total += n; }
+    });
+    function sum(list) { return list.reduce(function (a, x) { return a + x.people; }, 0); }
+    var bits = [];
+    if (out.leave.length) bits.push(sum(out.leave) + (sum(out.leave) === 1 ? ' person leaves' : ' people leave') + ' the journey because their step is removed');
+    if (out.move.length) bits.push(sum(out.move) + (sum(out.move) === 1 ? ' person moves' : ' people move') + ' to the next step');
+    if (out.carry.length) bits.push(sum(out.carry) + (sum(out.carry) === 1 ? ' person carries' : ' people carry') + ' on with the new settings');
+    out.sentence = bits.length ? bits.join('; ') + '.' : 'Nobody inside the journey right now is affected.';
+    return out;
   };
 })();

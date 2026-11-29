@@ -476,12 +476,28 @@
                  allowed here (send, new copy, audiences, budgets, spend per day); otherwise it queues with the reason.
      While frozen nothing sends and nothing an agent decided applies; proposals still queue and are marked held. Pure functions of the world. */
   G.POLICY_KEYS = [
-    { key: 'send', label: 'Send approved messages', kind: 'bool', plain: 'Send messages you have already approved' },
-    { key: 'copy', label: 'Publish new copy', kind: 'bool', plain: 'Publish new copy' },
-    { key: 'audiences', label: 'Create or change audiences', kind: 'bool', plain: 'Create or change audiences' },
-    { key: 'budgets', label: 'Change budgets', kind: 'bool', plain: 'Change budgets' },
-    { key: 'spend', label: 'Spend per day', kind: 'money', plain: 'Spend new money, up to a daily amount' }
+    { key: 'send', label: 'Send approved messages', kind: 'bool', plain: 'Send messages you have already approved', cls: 'Send' },
+    { key: 'copy', label: 'Publish new copy', kind: 'bool', plain: 'Publish new copy', cls: 'New copy' },
+    { key: 'audiences', label: 'Create or change audiences', kind: 'bool', plain: 'Create or change audiences', cls: 'New audience' },
+    { key: 'budgets', label: 'Change budgets', kind: 'bool', plain: 'Change budgets', cls: 'Budget change' },
+    { key: 'spend', label: 'Spend per day', kind: 'money', plain: 'Spend new money, up to a daily amount', cls: 'Spend' }
   ];
+  /* Phase 7 lane N3: the autonomy dial. Each key above is an action class with four levels. The Phase 1 toggles are the SAME state:
+     a stored true / a spend above $0 reads as "tell" and a stored false / $0 as "suggest", so nothing saved before is lost. A level that
+     is chosen explicitly lives beside the old value as <key>Level ('off' and 'quiet' have no old equivalent) and is kept consistent with
+     it by policy/set and autonomy/set. LEVEL_RANK orders them: a proposal that touches several classes runs at the lowest.
+       off      the agent never does this, and no suggestion is made
+       suggest  the agent suggests and waits for you (the Phase 1 "ask first")
+       tell     it runs, then shows up in "Done by agents" with Undo and the time Undo ends
+       quiet    it runs and is only in the audit log (no toast) */
+  G.LEVELS = [
+    { id: 'off', label: 'Off', plain: 'Agents don’t do this' },
+    { id: 'suggest', label: 'Suggest', plain: 'Agents suggest it and wait for you' },
+    { id: 'tell', label: 'Do and tell me', plain: 'Agents do it, then show it to you with Undo' },
+    { id: 'quiet', label: 'Do quietly', plain: 'Agents do it; you see it in the audit log' }
+  ];
+  G.LEVEL_RANK = { off: 0, suggest: 1, tell: 2, quiet: 3 };
+  G.levelDoes = function (level) { return G.LEVEL_RANK[level] >= 2; };
   // Recommended: approved sends go out; anything new (copy, audiences, budgets, money) asks first.
   G.POLICY_DEFAULTS = { send: true, copy: false, audiences: false, budgets: false, spend: 0 };
   G.policyKey = function (key) { for (var i = 0; i < G.POLICY_KEYS.length; i++) if (G.POLICY_KEYS[i].key === key) return G.POLICY_KEYS[i]; return null; };
@@ -489,19 +505,26 @@
   // Effective policy for a goal (mission id) or the workspace (goalId falsy): values plus where each came from.
   G.policy = function (world, goalId) {
     var P = (world && world.policy) || {}, ws = P.workspace || {}, go = (goalId && P.goals && P.goals[goalId]) || {};
-    var out = { source: {} };
+    var out = { source: {}, level: {} };
+    function lvlIn(layer, k) {
+      var lv = layer[k.key + 'Level'];
+      if (G.LEVEL_RANK[lv] !== undefined) return lv;
+      if (layer[k.key] === undefined) return undefined;
+      return (k.kind === 'money' ? layer[k.key] > 0 : !!layer[k.key]) ? 'tell' : 'suggest';
+    }
     G.POLICY_KEYS.forEach(function (k) {
-      var key = k.key;
-      if (go[key] !== undefined) { out[key] = go[key]; out.source[key] = 'goal'; }
-      else if (ws[key] !== undefined) { out[key] = ws[key]; out.source[key] = 'workspace'; }
-      else { out[key] = G.POLICY_DEFAULTS[key]; out.source[key] = 'default'; }
+      var key = k.key, lv;
+      if (go[key] !== undefined || lvlIn(go, k)) { out.source[key] = 'goal'; lv = lvlIn(go, k); out[key] = go[key] !== undefined ? go[key] : (k.kind === 'money' ? ws[key] !== undefined ? ws[key] : G.POLICY_DEFAULTS[key] : G.levelDoes(lv)); }
+      else if (ws[key] !== undefined || lvlIn(ws, k)) { out.source[key] = 'workspace'; lv = lvlIn(ws, k); out[key] = ws[key] !== undefined ? ws[key] : (k.kind === 'money' ? G.POLICY_DEFAULTS[key] : G.levelDoes(lv)); }
+      else { out[key] = G.POLICY_DEFAULTS[key]; out.source[key] = 'default'; lv = lvlIn(G.POLICY_DEFAULTS, k); }
+      out.level[key] = lv;
     });
     return out;
   };
   // One plain line per setting: "Send approved messages: yes".
   G.policyLines = function (eff) {
     return G.POLICY_KEYS.map(function (k) {
-      var v = eff[k.key], on = k.kind === 'money' ? v > 0 : !!v;
+      var v = eff[k.key], on = eff.level ? G.levelDoes(eff.level[k.key]) && (k.kind !== 'money' || v > 0) : (k.kind === 'money' ? v > 0 : !!v);
       return { key: k.key, label: k.label, on: on, value: v,
         text: k.kind === 'money' ? (v > 0 ? 'Spend up to ' + fmtMoney(v) + ' a day' : 'Ask before spending') : (on ? k.label : 'Ask before: ' + k.label.charAt(0).toLowerCase() + k.label.slice(1)) };
     });
@@ -557,17 +580,30 @@
     if (spend > 0) keys.push('spend');
     return { keys: keys, spend: Math.round(spend) };
   };
-  // null when the policy lets this proposal apply on its own, else { key, text } naming the first thing that must ask.
+  // null when the policy lets this proposal apply on its own, else { key, level, goal, text } naming the first thing that must ask
+  // (level 'suggest') or that agents may not do at all (level 'off': the run drops it instead of queueing it).
   G.policyGate = function (world, p) {
     var ids = campaignIds(world, p), goal = null;
     for (var i = 0; i < ids.length && !goal; i++) goal = G.goalOfCampaign(world, ids[i]);
-    var eff = G.policy(world, goal), need = G.policyNeeds(world, p);
+    var eff = G.policy(world, goal), need = G.policyNeeds(world, p), ask = null;
     for (var k = 0; k < need.keys.length; k++) {
-      var key = need.keys[k], def = G.policyKey(key);
-      if (key === 'spend') { if (need.spend > eff.spend) return { key: key, goal: goal, text: 'this adds about ' + fmtMoney(need.spend) + ' a day and your limit is ' + fmtMoney(eff.spend) }; }
-      else if (!eff[key]) return { key: key, goal: goal, text: 'you asked to approve: ' + def.label.charAt(0).toLowerCase() + def.label.slice(1) };
+      var key = need.keys[k], def = G.policyKey(key), lv = eff.level[key];
+      var low = def.label.charAt(0).toLowerCase() + def.label.slice(1);
+      if (lv === 'off') return { key: key, level: 'off', goal: goal, text: 'agents may not ' + low + ' (it is set to Off)' };
+      if (ask) continue;
+      if (key === 'spend') { if (!G.levelDoes(lv) || need.spend > eff.spend) ask = { key: key, level: 'suggest', goal: goal, text: !G.levelDoes(lv) ? 'you asked to approve: ' + low : 'this adds about ' + fmtMoney(need.spend) + ' a day and your limit is ' + fmtMoney(eff.spend) }; }
+      else if (!G.levelDoes(lv)) ask = { key: key, level: 'suggest', goal: goal, text: 'you asked to approve: ' + low };
     }
-    return null;
+    return ask;
+  };
+  // The level a proposal that passed the gate runs at: the lowest level among the classes it touches ('tell' when it touches none).
+  G.policyRunLevel = function (world, p) {
+    var ids = campaignIds(world, p), goal = null;
+    for (var i = 0; i < ids.length && !goal; i++) goal = G.goalOfCampaign(world, ids[i]);
+    var eff = G.policy(world, goal), need = G.policyNeeds(world, p), lv = 'quiet';
+    need.keys.forEach(function (key) { if (G.LEVEL_RANK[eff.level[key]] < G.LEVEL_RANK[lv]) lv = eff.level[key]; });
+    if (!need.keys.length) lv = 'tell';
+    return { level: lv, classes: need.keys.slice(), goal: goal };
   };
 
   // Stop everything. frozen(world) gates sim sends, the mission pulse and agent auto-apply.
@@ -606,12 +642,12 @@
      a connected workspace starts with G.CAPS_RECOMMENDED). A message is exempt when its campaign
      is transactional; a campaign may override with c.cap = { perDay: n } or { exempt: true }. Counts are delivered touches today
      (owned-channel entries in the per-profile touch ring), so the send path and the guard agent read one source. Pure functions of the world. */
-  G.CAPS_DEFAULTS = { marketing: 0, lifecycle: 0, tz: 'workspace' };
+  G.CAPS_DEFAULTS = { marketing: 0, lifecycle: 0, tz: 'workspace', rules: [] };   // rules: Phase 7 N5 (see the block at the end of this file)
   G.CAPS_RECOMMENDED = { marketing: 1, lifecycle: 2, tz: 'recipient' };
   G.caps = function (world) {
     var c = (world && world.guardrails && world.guardrails.caps) || {}, d = G.CAPS_DEFAULTS;
     return { marketing: isNum(c.marketing) ? c.marketing : d.marketing, lifecycle: isNum(c.lifecycle) ? c.lifecycle : d.lifecycle,
-      tz: c.tz === 'recipient' ? 'recipient' : 'workspace' };
+      tz: c.tz === 'recipient' ? 'recipient' : 'workspace', rules: G.capRules(world) };
   };
   // 'transactional' | 'lifecycle' | 'marketing'
   G.messageClass = function (c) {
@@ -630,7 +666,10 @@
   G.capContext = function (world, c) {
     var all = world.campaigns.all || world.campaigns.order, clsOf = new Array(all.length);
     for (var k = 0; k < all.length; k++) clsOf[k] = G.messageClass(camp(world, all[k]));
-    return { limit: G.capLimit(world, c), cls: G.messageClass(c), clsOf: clsOf };
+    var cls = G.messageClass(c), rl = G.capRules(world);
+    // N5: rolling-window rules by channel and message type. Transactional messages bypass them, explicitly: `bypass` lists the rules that
+    // would have held this message back, so the send path can count (log) every time the bypass was used.
+    return { limit: G.capLimit(world, c), cls: cls, clsOf: clsOf, rules: cls === 'transactional' ? [] : G.rulesFor(rl, cls), bypass: cls === 'transactional' ? rl.filter(function (r) { return r.type === 'any'; }) : [] };
   };
   // Messages of the same class delivered to profile i on day d (touch ring, newest 8).
   G.sentToday = function (ctx, P, i, d) {
@@ -681,5 +720,100 @@
     if (!MC.time.inQuiet(lh, quiet)) return hour;
     lh = lh < 12 ? quiet.end : (quiet.start + 23) % 24;
     return G.localHour(lh, -off);
+  };
+  /* ================= Phase 7 (lane N5): one cap-and-priority model =================
+     world.guardrails.caps.rules = [{ id, channel: 'any'|'email'|'sms'|'push', type: 'any'|'marketing'|'lifecycle', max, days }]: no more than `max`
+     messages of that type on that channel in any rolling `days` days (24 h each, counted back from the moment of the send). They sit beside the daily
+     class caps and the 7-day per-channel limit, and G.capSummary lists all three as one set of rules. The count reads the touch ring (the newest 8
+     deliveries per person), so `max` is limited to 8 and the count is exact. Transactional messages (order, shipping) are never held back by any
+     rule; the send path counts each time that bypass mattered. A step says what to do when its person is capped (step.onCap):
+       wait  hold them at the step until the cap clears (the default; what every journey did before)
+       skip  skip this message, record "skipped (cap)" for the person and in the step's stats, and carry on to the next step
+       drop  skip it and leave the journey
+     Pure functions of the world. */
+  G.CAP_CHANNELS = ['any', 'email', 'sms', 'push'];
+  G.CAP_TYPES = ['any', 'marketing', 'lifecycle'];
+  G.CAP_DAYS = [1, 2, 3, 7, 14, 30];
+  G.CAP_MAX_RULES = 8;
+  G.ON_CAP = [
+    { id: 'wait', label: 'Wait until the cap clears', plain: 'They stay at this step and get the message when the cap allows it.' },
+    { id: 'skip', label: 'Skip this message', plain: 'They miss this message, a “skipped (cap)” note is kept, and they move on.' },
+    { id: 'drop', label: 'Leave the journey', plain: 'They miss this message and leave the journey.' }
+  ];
+  G.onCapOf = function (step) { return step && (step.onCap === 'skip' || step.onCap === 'drop') ? step.onCap : 'wait'; };
+  function ruleErr(r, k) {
+    var at = 'Rule ' + (k + 1) + ': ';
+    if (!r || typeof r !== 'object') return at + 'it is empty.';
+    if (G.CAP_CHANNELS.indexOf(r.channel) < 0) return at + 'pick email, SMS, push or any channel.';
+    if (G.CAP_TYPES.indexOf(r.type) < 0) return at + 'pick marketing, lifecycle or any message type.';
+    if (!(isNum(r.max) && Math.floor(r.max) === r.max && r.max >= 1 && r.max <= 8)) return at + 'the most messages is a whole number from 1 to 8.';
+    if (G.CAP_DAYS.indexOf(r.days) < 0) return at + 'the window is ' + G.CAP_DAYS.join(', ') + ' days.';
+    return null;
+  }
+  // Error text for a whole list (null when it is fine).
+  G.capRulesErr = function (rules) {
+    if (!Array.isArray(rules)) return 'Rules are a list.';
+    if (rules.length > G.CAP_MAX_RULES) return 'At most ' + G.CAP_MAX_RULES + ' cap rules.';
+    for (var i = 0; i < rules.length; i++) { var e = ruleErr(rules[i], i); if (e) return e; }
+    return null;
+  };
+  // The stored rules, cleaned: [{ id, channel, type, max, days, hours, chIdx }]. Bad rows are dropped.
+  G.capRules = function (world) {
+    var raw = (world && world.guardrails && world.guardrails.caps && world.guardrails.caps.rules) || [], out = [];
+    for (var i = 0; i < raw.length; i++) {
+      if (ruleErr(raw[i], i)) continue;
+      var r = raw[i];
+      out.push({ id: typeof r.id === 'string' && r.id ? r.id : 'r' + (i + 1), channel: r.channel, type: r.type, max: r.max, days: r.days, hours: r.days * 24,
+        chIdx: r.channel === 'any' ? -1 : MC.CH.IDX[r.channel] });
+    }
+    return out;
+  };
+  // The rules that apply to a message of class `cls` (marketing or lifecycle).
+  G.rulesFor = function (rules, cls) { return rules.filter(function (r) { return r.type === 'any' || r.type === cls; }); };
+  // The first rule this person has already reached for a send on channel index `ci` at tick `t` (null when none). `list` is ctx.rules or ctx.bypass.
+  G.ruleHit = function (ctx, list, P, i, t, ci) {
+    if (!list || !list.length || !P.touchC) return null;
+    for (var q = 0; q < list.length; q++) {
+      var r = list[q];
+      if (r.chIdx >= 0 && r.chIdx !== ci) continue;
+      var lo = t - r.hours, n = 0;
+      for (var j = 0; j < 8; j++) {
+        var k = i * 8 + j, c = P.touchC[k];
+        if (c < 0 || P.touchCh[k] > 2 || P.touchT[k] <= lo || P.touchT[k] > t) continue;
+        if (r.chIdx >= 0 && P.touchCh[k] !== r.chIdx) continue;
+        var cl = ctx.clsOf ? ctx.clsOf[c] : 'marketing';
+        if (cl === 'transactional') continue;
+        if (r.type !== 'any' && cl !== r.type) continue;
+        n++;
+      }
+      if (n >= r.max) return r;
+    }
+    return null;
+  };
+  var CH_NAME = { any: 'any channel', email: 'email', sms: 'SMS', push: 'push' };
+  var TYPE_NAME = { any: 'marketing and lifecycle', marketing: 'marketing', lifecycle: 'lifecycle' };
+  G.ruleText = function (r) {
+    return 'No more than ' + r.max + ' ' + (TYPE_NAME[r.type] || r.type) + ' message' + (r.max === 1 ? '' : 's') + ' to a person on ' + (CH_NAME[r.channel] || r.channel) + ' in ' + (r.days === 1 ? 'a day' : r.days + ' days') + '.';
+  };
+  // Every limit in force as one list, so people see one model: the 7-day per-channel limit, the daily class caps and the custom rules.
+  // Each row: { id, source: 'weekly'|'daily'|'rule', channel, type, max, days, text }. max 0 means "not set".
+  G.capSummary = function (world) {
+    var g = (world && world.guardrails) || {}, fc = g.freqCap || { email: 4, sms: 2, push: 5 }, c = G.caps(world), out = [];
+    ['email', 'sms', 'push'].forEach(function (ch) { out.push({ id: 'weekly-' + ch, source: 'weekly', channel: ch, type: 'any', max: fc[ch] || 0, days: 7, text: 'No more than ' + (fc[ch] || '–') + ' ' + CH_NAME[ch] + ' messages a person in 7 days, across every campaign.' }); });
+    ['marketing', 'lifecycle'].forEach(function (t) { out.push({ id: 'daily-' + t, source: 'daily', channel: 'any', type: t, max: c[t], days: 1, text: c[t] ? 'No more than ' + c[t] + ' ' + t + ' message' + (c[t] === 1 ? '' : 's') + ' a person a day.' : 'No daily cap on ' + t + ' messages.' }); });
+    c.rules.forEach(function (r) { out.push({ id: r.id, source: 'rule', channel: r.channel, type: r.type, max: r.max, days: r.days, text: G.ruleText(r) }); });
+    return out;
+  };
+  // How many of the first `n` people (or everyone) are at a cap right now, per source: a plain "who is held" number for the settings page.
+  G.capPressure = function (world) {
+    var P = world.profiles, n = P.n, t = world.meta.tick, ctx = { clsOf: [] }, all = world.campaigns.all || world.campaigns.order, i, j;
+    for (j = 0; j < all.length; j++) ctx.clsOf[j] = G.messageClass(world.campaigns.byId[all[j]]);
+    var rules = G.capRules(world), held = 0, byRule = {};
+    for (i = 0; i < n; i++) {
+      var hit = null;
+      for (var ci = 0; ci < 3 && !hit; ci++) hit = G.ruleHit(ctx, rules, P, i, t, ci);
+      if (hit) { held++; byRule[hit.id] = (byRule[hit.id] || 0) + 1; }
+    }
+    return { held: held, byRule: byRule, people: n };
   };
 })();
