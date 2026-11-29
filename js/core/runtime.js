@@ -269,7 +269,7 @@
         var by = e.updatedBy || 'user', who;
         if (by === 'user') who = 'You';
         else if (by.indexOf('agent:') === 0) { var d = registry[by.slice(6)]; who = d ? d.name : 'An agent'; }
-        else who = 'The simulation';
+        else who = 'The system';   // Phase 7 N4: product voice never says "simulation" (shown in the audit log undo column)
         var at = isNum(e.updatedTick) ? MC.fmt.time(e.updatedTick) : 'a later time';
         return { ok: false, by: by, tick: e.updatedTick,
           reason: 'Can’t undo: ' + who + ' changed this ' + kindOf(world, ks[i]) + ' again at ' + at + '. Open the campaign to adjust.' };

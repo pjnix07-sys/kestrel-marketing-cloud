@@ -255,7 +255,7 @@ async function secShell() {
     await page.waitForTimeout(250);
     await page.click('#app-help');
     await page.waitForSelector('#app-help-menu', { state: 'visible' });
-    await check('rail: Help opens a popover with Getting started and the keyboard keys', (await page.locator('#app-help-menu #app-take-tour').count()) === 1 && /Getting started/.test(await page.innerText('#app-help-menu #app-take-tour')) && /Search everything/.test(await page.innerText('#app-help-menu')), (await page.innerText('#app-help-menu')).replace(/\s+/g, ' ').slice(0, 120), page);
+    await check('rail: Help opens a popover with Getting started and the keyboard keys', (await page.locator('#app-help-menu #app-take-tour').count()) === 1 && /Product tour/.test(await page.innerText('#app-help-menu #app-take-tour')) && /Getting started/.test(await page.innerText('#app-help-menu')) && /Keyboard shortcuts/.test(await page.innerText('#app-help-menu'))   /* Phase 7 N1: Help lists screen help, shortcuts, glossary, walkthroughs, tour, checklist */, (await page.innerText('#app-help-menu')).replace(/\s+/g, ' ').slice(0, 120), page);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
     const errs = w.take();
@@ -427,7 +427,7 @@ async function secMissions() {
     await check('goal page: each block names its agent, step and state', labels.every(l => /^[^:]+: .+, (done|working|queued|needs your decision|skipped)(\. Weighed \d+ options.*)?$/.test(l)), labels.slice(0, 2).join(' | '), page);
     const wires = await page.locator('.mr-wires path.is-passed').count();
     await check('goal page: finished steps show their hand-offs as passed connections', wires >= 1 && (await page.locator('.mr-blk.s-done').count()) >= 1, wires + ' passed connections', page);
-    const panels = await page.$$eval('.mr-art h3', els => els.map(e => e.textContent.trim()));
+    const panels = await page.$$eval('.mr-art h3', els => els.map(e => e.textContent.trim().replace(/\?$/, '')));   // a glossary mark ends some headings (Phase 7 N1)
     await check('goal page: artifact panels Audience, Message, Journey, Budget', JSON.stringify(panels) === JSON.stringify(['Audience', 'Message', 'Journey', 'Budget']), panels.join(','), page);
     const filled = await page.locator('.mr-art:not(.is-wait)').count();
     await check('goal page: artifact panels hold real objects', filled >= 3, filled + ' of 4 filled', page);
@@ -987,7 +987,7 @@ async function secConsistency() {
   ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'team');
-    const opts = async () => page.$$eval('#app-search-list [role=option]', els => els.map(e => ({ kind: e.dataset.kind, id: e.dataset.id, t: e.innerText.replace(/\s+/g, ' ').trim(), sel: e.getAttribute('aria-selected') })));
+    const opts = async () => page.$$eval('#app-search-list [role=option]', els => els.map(e => ({ kind: e.dataset.kind === 'object' ? e.dataset.id.split(':')[1] : e.dataset.kind, id: e.dataset.kind === 'object' ? e.dataset.id.split(':').slice(2).join(':') : e.dataset.id, t: e.innerText.replace(/\s+/g, ' ').trim(), sel: e.getAttribute('aria-selected') })));
     await page.keyboard.press('/');
     await page.waitForSelector('#app-search', { state: 'visible' });
     const a11y = await page.evaluate(() => { const i = document.getElementById('app-search-input'); return { role: i.getAttribute('role'), focused: document.activeElement === i, dlg: document.getElementById('app-search').getAttribute('role'), modal: document.getElementById('app-search').getAttribute('aria-modal'), lb: document.getElementById('app-search-list').getAttribute('role'), label: !!i.getAttribute('aria-label') }; });
@@ -1036,7 +1036,8 @@ async function secConsistency() {
     await page.waitForSelector('#app-search-input');
     await page.fill('#app-search-input', 'zzzzqx');
     await page.waitForTimeout(200);
-    await check('search: no match says so', /No matches/.test(await page.innerText('#app-search .app-search-status')), await page.innerText('#app-search .app-search-status'), page);
+    // Phase 7 N1: text that matches nothing is offered to the Planner as a goal or question (the one result), never a dead end
+    await check('search: no match offers the text to the Planner', /1 result|No matches/.test(await page.innerText('#app-search .app-search-status')) && (await page.locator('#app-search-list [role=option][data-kind=planner]').count()) === 1, await page.innerText('#app-search .app-search-status'), page);
     await page.keyboard.press('Escape');
     const errs = w.take();
     await check('search: no console errors', !errs.length, errs.join(' / ') || 'none', page);
@@ -1130,7 +1131,7 @@ async function secConsistency() {
 
 /* ============================== 9. Settings page, workspaces and the (stubbed) backend ============================== */
 const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['compliance', 'Compliance and sending'],
-  ['measurement', 'Measurement'], ['usage', 'Usage'], ['notifications', 'Notifications'], ['agents', 'Agents and safety'], ['reset', 'Reset sample workspace']];
+  ['deliverability', 'Deliverability'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 added Deliverability (N5), Developers, Autonomy and approvals and Audit log (N3)
 const WS_ID = '3f2b8c1e-5d4a-4b7e-9c61-0a1b2c3d4e5f';
 const WS_TOKEN = 'mcw_S3cretOwnerToken_9f8e7d6c5b4a39281706';
 const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0123456789abcdef';
@@ -1200,7 +1201,7 @@ async function secSettings() {
   try {
     const { page, w } = await openApp(ctx, 'settings');
     const reg = await page.evaluate(() => MC.settings.list().map(x => x.id + ':' + x.label));
-    await check('settings: the registry holds the eleven sections in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
+    await check('settings: the registry holds the fifteen sections in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
     const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
     await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(SECTIONS.map(x => x[1] + '=#settings/' + x[0])), nav.join(' | '), page);
     w.take();
@@ -1220,7 +1221,8 @@ async function secSettings() {
       if (info.body.length < 40) bad.push('section empty');
       if (!/sample/i.test(info.page)) bad.push('not labelled Sample');
       if (id !== 'appearance' && !/sample/i.test(info.body)) bad.push('section body does not say Sample');
-      const hit = FORBIDDEN.find(re => re.test(info.page)); if (hit) bad.push('forbidden word ' + hit + ': ' + (info.page.match(hit) || [''])[0]);
+      const pageText = info.page.replace(/https?:\/\/\S+/g, '');   // the Developers page documents the real API address, which is allowed to carry the host name
+      const hit = FORBIDDEN.find(re => re.test(pageText)); if (hit) bad.push('forbidden word ' + hit + ': ' + (pageText.match(hit) || [''])[0]);
       if (errs.length) bad.push(errs.join(' / '));
       await check('settings: ' + id + ' renders in the sample workspace (one h1, heading "' + (info.h2[0] || '').slice(0, 30) + '", Sample labelled, deep link current, no errors)', !bad.length, bad.join(' | ') || 'ok', page);
     }
@@ -1251,7 +1253,7 @@ async function secSettings() {
   try {
     const { page, w } = await openApp(ctx, 'settings/connections');
     await page.waitForSelector('li.sd-conn[data-provider=shopify]');
-    const cards = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' '), btns: [...e.querySelectorAll('button')].map(b => ({ t: b.textContent.trim(), d: b.disabled })) })));
+    const cards = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' '), btns: [...e.querySelectorAll('button:not(.gl-mark)')].map(b => ({ t: b.textContent.trim(), d: b.disabled })) })));
     const conn = ['shopify', 'resend', 'twilio'].map(id => cards.find(c => c.id === id));
     await check('settings: Connections in the sample shows Shopify, Resend and Twilio as connected sample sources', conn.every(c => c && /Connected \(sample\)/.test(c.text) && /Sample/.test(c.text) && /\d/.test(c.text)), conn.map(c => c && c.id + ': ' + c.text.slice(0, 70)).join(' | '), page);
     await check('settings: in the sample every connection action is disabled (writes are off)', conn.every(c => c.btns.length >= 3 && c.btns.every(b => b.d)) && cards.every(c => c.btns.every(b => b.d)), conn.map(c => c.id + ':' + c.btns.map(b => b.t + (b.d ? '(off)' : '')).join('/')).join(' | '), page);
@@ -1589,7 +1591,7 @@ async function secDepth() {
     await page.click('.aud-link >> nth=0'); await page.waitForSelector('.v-profile', { timeout: 8000 });
     await page.waitForTimeout(300);
     const cp = await page.evaluate(() => ({ hash: location.hash, drawer: !!document.querySelector('.k-drawer, #profile-drawer, [role=dialog]'), h1: document.getElementById('page-title').textContent.trim(), sub: (document.querySelector('.pf-head .pf-muted') || {}).innerText || '', text: document.querySelector('.v-profile').innerText, timeline: document.querySelectorAll('#pf-timeline > li').length }));
-    await check('customer: a profile row opens a full page at #audiences/profile/<idx>, not a drawer', /^#audiences\/profile\/\d+$/.test(cp.hash) && !cp.drawer && cp.h1.length > 0, JSON.stringify({ hash: cp.hash, h1: cp.h1 }), page);
+    await check('customer: a profile row opens a full page at #audiences/profile/<idx>, not a drawer', /^#audiences\/profile\/\d+(\?.*)?$/.test(cp.hash) && !cp.drawer && cp.h1.length > 0, JSON.stringify({ hash: cp.hash, h1: cp.h1 }), page);
     await check('customer: the header shows masked contact, region and the consent per channel', /masked/i.test(cp.sub) && !/@[a-z0-9-]+\.[a-z]/i.test(cp.text) && /Consent/.test(cp.text) && /Email/.test(cp.text) && /SMS/.test(cp.text), cp.sub.slice(0, 80), page);
     const f0 = cp.timeline;
     await page.click('#pf-filter >> text=Messages'); await page.waitForTimeout(250);
@@ -1605,11 +1607,11 @@ async function secDepth() {
     await page.keyboard.press('Control+k'); await page.waitForSelector('#app-search-input', { state: 'visible' });
     await page.fill('#app-search-input', String(await page.evaluate(i => MC.store.getState().profiles.id[i], nm.i)).toLowerCase());
     await page.waitForTimeout(300);
-    const person = await page.$('#app-search-list [role=option][data-kind=person]');
+    const person = await page.$('#app-search-list [role=option][data-id^="obj:person:"]');
     await check('customer: global search finds a customer by id (kind "person")', !!person, nm.q, page);
     if (person) {
       await person.click(); await page.waitForSelector('.v-profile', { timeout: 8000 });
-      await check('customer: choosing the search result opens that customer page', (await page.evaluate(() => location.hash)) === '#audiences/profile/' + nm.i, await page.evaluate(() => location.hash), page);
+      await check('customer: choosing the search result opens that customer page', (await page.evaluate(() => location.hash)).split('?')[0] === '#audiences/profile/' + nm.i, await page.evaluate(() => location.hash), page);
     }
     await page.click('#pf-back'); await page.waitForTimeout(300);
     await check('customer: "Back to profiles" returns to the Profiles tab', /^#audiences/.test(await page.evaluate(() => location.hash)) && !(await page.locator('.v-profile').count()), await page.evaluate(() => location.hash), page);
