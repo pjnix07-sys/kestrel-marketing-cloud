@@ -101,7 +101,7 @@
     close: 'x', cross: 'x', fail: 'x-circle', pass: 'check-circle', warning: 'warn', alert: 'warn', approvals: 'inbox',
     planner: 'flag', optimizer: 'split', sendtime: 'clock', pacer: 'gauge', guard: 'shield', scout: 'target',
     analyst: 'trend', 'copy-agent': 'edit', settings: 'gauge', delete: 'trash', back: 'arrow-left', forward: 'arrow-right',
-    system: 'monitor', light: 'sun', dark: 'moon', journey: 'flow', budget: 'dollar', segment: 'users'
+    system: 'monitor', light: 'sun', dark: 'moon', journey: 'flow', budget: 'dollar', segment: 'users', steward: 'shield' /* AV2-A2 */
   };
   Object.keys(ALIAS).forEach(function (k) { if (!MC.icons[k]) MC.icons[k] = P[ALIAS[k]]; });
 

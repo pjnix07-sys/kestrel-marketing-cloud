@@ -171,26 +171,6 @@
     if (rows.length) trace.push({ step: 'decide', text: 'Checked journeys for texts and pushes that follow another message within a day.', rows: rows });
   }
 
-  /* Phase 7 N5: deliverability. When the spam-complaint rate someone entered passes the 0.1% target, propose a daily email cap (always reviewed:
-     it changes what goes out). The numbers come from MC.deliverability, which only knows what was entered from a mailbox provider. */
-  function deliverabilityDrafts(world, out, trace) {
-    var D = MC.deliverability;
-    if (!D) return;
-    var t = D.proposeThrottle(world);
-    if (!t) return;
-    out.push({
-      kind: 'throttle-email', risk: 'high', mustQueue: true, horizon: 72,
-      target: { kind: 'workspace', id: 'deliverability' },
-      title: 'Cap email at ' + num(t.dailyCap) + ' a day while complaints come down',
-      rationale: t.reason,
-      evidence: [{ label: 'Spam complaints', value: D.pct(D.state(world).signals.spamRate) }, { label: 'Email a day lately', value: num(t.avg) }, { label: 'Target', value: 'under ' + D.pct(D.TARGET) }],
-      impact: { metric: 'complaints avoided', unit: '#', delta: t.avoided, lo: Math.round(t.avoided * 5) / 10, hi: Math.round(t.avoided * 15) / 10, horizonDays: 3 },
-      actions: [{ type: 'deliverability/throttle', payload: { dailyCap: t.dailyCap, reason: t.reason } }],
-      diff: [{ label: 'Daily email limit', before: 'None', after: num(t.dailyCap) }]
-    });
-    trace.push({ step: 'decide', text: 'Spam complaints are above the target, so I drafted an email cap for you to review.' });
-  }
-
   function decide(obs, ctx) {
     var prm = ctx.params, t = ctx.tick, proposals = [], trace = [], rows = [];
     var horizon = 72, until = t + Math.round(prm.cooldownDays * 24), restDays = prm.cooldownDays;
@@ -272,7 +252,7 @@
     });
 
     pacingDrafts(ctx.world, proposals, trace);
-    deliverabilityDrafts(ctx.world, proposals, trace);   // Phase 7 N5
+    /* AV2-A2: the email throttle proposal now belongs to the Data & Deliverability Steward (js/agents/steward.js); behaviour unchanged. */
 
     // Worn-out content: a block the same people keep seeing is retired everywhere it runs, in one proposal.
     var tiredRows = tiredBlocks(ctx.world, proposals, trace);

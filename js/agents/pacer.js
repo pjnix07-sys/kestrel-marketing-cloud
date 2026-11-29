@@ -44,7 +44,7 @@
     return { tick: t, today: today, maxDailySpend: (world.guardrails && world.guardrails.maxDailySpend) || 2500, campaigns: out };
   }
 
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var prm = ctx.params, M = MC.models, proposals = [], insights = [], trace = [], rows = [];
     var horizon = 120, horizonDays = horizon / 24, today = obs.today;
     trace.push({ step: 'observe', text: obs.campaigns.length
@@ -152,7 +152,106 @@
     trace.push({ step: 'decide', text: (proposals.length ? 'Drafted ' + proposals.length + (proposals.length === 1 ? ' budget move.' : ' budget moves.') : 'No budget move would clearly pay off.') +
       (insights.length ? ' Flagged ' + insights.length + (insights.length === 1 ? ' channel' : ' channels') + ' that are off pace.' : '') });
     return { proposals: proposals, insights: insights, trace: trace };
+  };
+
+  /* AV2-A5: Budget Pacer across the Plan. Channel-by-month pacing from the Plan grid (MC.plan.pacingRead: the same numbers the Plan
+     page shows), a reallocation between two campaigns when one channel is about to run dry and another will leave money unspent,
+     and a guard on the margin floor for offers that are live or about to be. Moves are logged budget changes you can undo. */
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
   }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  function planRead(world) {
+    if (!(MC.plan && MC.plan.grid && MC.plan.pacingRead)) return null;
+    try { return MC.plan.pacingRead(world); } catch (e) { return null; }
+  }
+  function offerOf(world, c) {
+    var O = MC.offers;
+    if (!O) return null;
+    if (c.offerId) return O.get(world, c.offerId);
+    var t = O.TIERS && O.TIERS[c.offer];
+    return t ? { type: t.type, value: t.value } : null;
+  }
+  function marginIssues(world) {
+    var O = MC.offers, out = [];
+    if (!O || !O.guardrail) return out;
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid];
+      if (!c || (c.status !== 'live' && c.status !== 'scheduled')) return;
+      var o = offerOf(world, c);
+      if (!o) return;
+      var g = O.guardrail(world, o, c.productFocus);
+      if (!g.ok) out.push({ c: c, g: g });
+    });
+    return out;
+  }
+  // The money moved comes from budget the other channel will leave unspent, so the gain is what it returns at today's rate per dollar;
+  // returns fall as spend rises, so that rate is the top of the range and half of it the bottom. No rate yet, no number (and no move).
+  // The Plan names only the channel that moves; a budget change here carries every channel so nothing else reads as moved.
+  function fullBudgets(world, actions) {
+    return actions.map(function (a) {
+      var c = a.type === 'campaign/setBudget' && world.campaigns.byId[a.payload.id];
+      if (!c) return a;
+      return { type: a.type, payload: { id: a.payload.id, byChannel: Object.assign({}, c.budget.byChannel, a.payload.byChannel) } };
+    });
+  }
+  function planImpact(read, pr) {
+    var r = read.roas && read.roas[pr.toChannel];
+    if (!(r > 0) || !(pr.amount > 0)) return null;
+    var hi = Math.round(pr.amount * r);
+    return { metric: 'revenue', unit: '$', delta: Math.round(hi * 0.75), lo: Math.round(hi * 0.5), hi: hi, horizonDays: 30, confidence: 'low' };
+  }
+  function extraV2(world, obs, ctx) {
+    var out = { proposals: [], insights: [] }, read = planRead(world), day = T().dayOf(ctx.tick);
+    if (read && read.proposal) {
+      var pr = read.proposal;
+      out.proposals.push({
+        kind: 'plan-shift', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: pr.actions[1].payload.id },
+        title: pr.headline, rationale: pr.why + ' The total across both campaigns stays the same.',
+        evidence: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase(), value: money(d.before) + ' to ' + money(d.after) }; }),
+        impact: planImpact(read, pr), actions: fullBudgets(world, pr.actions),
+        diff: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase() + ' budget', before: money(d.before), after: money(d.after) }; })
+      });
+    }
+    marginIssues(world).slice(0, 2).forEach(function (x) {
+      out.insights.push({ kind: 'insight', severity: x.c.status === 'live' ? 'crit' : 'warn', key: 'margin|' + x.c.id + '|' + Math.floor(day / 7), entity: { kind: 'campaign', id: x.c.id },
+        title: x.c.name + ' gives away too much margin',
+        body: 'Its offer would leave about ' + x.g.afterPct + '% margin per order, below your ' + x.g.floorPct + '% floor' + (x.g.assumed ? ' (the margin is an assumption: set the typical margin in Offers)' : '') + '. I won\u2019t make an offer like this myself; change the offer or the floor.' });
+    });
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), ex = { proposals: [], insights: [] };
+    try { ex = extraV2(ctx.world, obs, ctx); } catch (e) { ex = { proposals: [], insights: [] }; }
+    if (!ex.proposals.length && !ex.insights.length) return res;
+    return { proposals: (res.proposals || []).concat(ex.proposals), insights: (res.insights || []).concat(ex.insights),
+      trace: (res.trace || []).concat([{ step: 'decide', text: 'Read pacing across the Plan' + (ex.proposals.length ? ' and drafted a move between two campaigns.' : '.') + (ex.insights.length ? ' Flagged an offer below the margin floor.' : '') }]) };
+  };
+  duty('pacer', { id: 'plan-pacing', label: 'Pace spend across the Plan', check: function (world) {
+    var read = planRead(world);
+    if (!read) return { state: 'not set up', sentence: 'The Plan has no spend to pace yet.', route: 'plan' };
+    var al = read.alerts || [];
+    if (!al.length) return { state: 'ok', sentence: 'Every paid channel is within its pacing range this month.', route: 'plan' };
+    return { state: read.proposal ? 'needs you' : 'watch', sentence: al[0].text + (al.length > 1 ? ' (' + (al.length - 1) + ' more channels are off pace.)' : '') + (read.proposal ? ' I have a move ready.' : ''), route: 'plan' };
+  } });
+  duty('pacer', { id: 'margin-floor', label: 'Guard the margin floor', check: function (world) {
+    var live = (world.campaigns.order || []).filter(function (id) { var c = world.campaigns.byId[id]; return c && (c.status === 'live' || c.status === 'scheduled') && offerOf(world, c); });
+    if (!live.length) return { state: 'ok', sentence: 'No live or scheduled campaign carries an offer.', route: 'plan' };
+    var bad = marginIssues(world);
+    return bad.length ? { state: 'needs you', sentence: bad[0].c.name + ' would leave ' + bad[0].g.afterPct + '% margin, below your ' + bad[0].g.floorPct + '% floor' + (bad.length > 1 ? ' (and ' + (bad.length - 1) + ' more)' : '') + '.', route: 'campaigns' }
+      : { state: 'ok', sentence: live.length + (live.length === 1 ? ' offer is' : ' offers are') + ' above the margin floor.', route: 'plan' };
+  } });
+  skill('pacer', { id: 'move-budget', label: 'Move budget to what is working', match: function (t) { return /\b(budget|spend|pacing|move money|reallocat)\w*/i.test(String(t || '')) ? 0.7 : 0; }, run: function (world) {
+    var read = planRead(world);
+    if (!read) return { kind: 'answer', text: 'The Plan has no spend to read yet.', evidence: [{ label: 'Plan', route: 'plan' }] };
+    var text = read.lines.length ? read.lines.join(' ') : 'Every paid channel is within its pacing range, so I would not move anything.';
+    return { kind: 'answer', text: text + (read.proposal ? ' I can draft the move: ' + read.proposal.headline + '. It appears under Approvals on my next run.' : ''), evidence: [{ label: 'Plan', route: 'plan' }] };
+  } });
 
   MC.runtime.register({
     id: ID, name: 'Budget Pacer', short: 'Keeps spend on plan and moves budget to the channel returning the most.', icon: 'gauge', order: 3,

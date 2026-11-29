@@ -242,6 +242,7 @@
   };
   function agentName(id) {
     if (!id) return '';
+    if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1 */
     try {
       var d = MC.runtime && typeof MC.runtime.def === 'function' ? MC.runtime.def(id) : null;
       if (d && d.name) return d.name;

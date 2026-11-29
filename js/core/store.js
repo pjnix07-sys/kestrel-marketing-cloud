@@ -94,7 +94,7 @@
         content: { variantId: null, channel: 'email' },
         audiences: { tab: 'segments', segmentId: null, profileIdx: null },
         analytics: { range: 30, campaignIds: [], channel: 'all', metric: 'revenue', showAgents: true },
-        agents: { tab: 'roster', agentId: null, auditId: null }
+        agents: { tab: 'board' /* AV2-A1: the Team board opens first */, agentId: null, auditId: null }
       },
       plannerBrief: null, toasts: [], notify: defaultNotify()
     };

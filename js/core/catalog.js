@@ -254,7 +254,7 @@
   function agentDef(id) {
     try { return (MC.runtime && typeof MC.runtime.def === 'function') ? MC.runtime.def(id) : null; } catch (e) { return null; }
   }
-  function agentName(id) { var d = agentDef(id); return (d && d.name) || id; }
+  function agentName(id) { if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id); /* AV2-A1 */ var d = agentDef(id); return (d && d.name) || id; }
   C.agentName = agentName;
 
   function camp(world, id) { return world.campaigns && world.campaigns.byId[id]; }
@@ -537,7 +537,7 @@
   }
 
   C.define('campaign/create', {
-    by: ['user', 'agent:planner'],
+    by: ['user', 'agent:planner', 'agent:lifecycle' /* AV2-A2: Lifecycle Manager drafts missing programs */],
     label: 'Create campaign',
     entity: function (p, created) { return feedEntity('campaign', created && created[p.segment ? 1 : 0]); },
     validate: function (world, p, ctx) {
@@ -2973,7 +2973,7 @@
      campaign/setProgram {id, patch: {trigger?, reentry?, priority?, onConflict?, exit?, segmentId?, holdoutPct?, capPerDay?, startNow?}}
      On a live program a change applies to people who qualify after it is saved; people already in the journey carry on. */
   C.define('campaign/setProgram', {
-    by: ['user'],
+    by: ['user', 'agent:lifecycle' /* AV2-A2: priority fix for colliding programs */],
     label: 'Edit program',
     entity: function (p) { return feedEntity('campaign', p.id); },
     validate: function (world, p, ctx) {

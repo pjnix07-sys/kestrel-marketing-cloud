@@ -60,6 +60,7 @@
     if (k.indexOf('agent:') === 0) k = k.slice(6);
     if (!k || k === 'user') return 'You';
     if (k === 'sim') return 'the simulator';
+    if (MC.team && MC.team.name && MC.team.name(k)) return MC.team.name(k);   /* AV2-A1 */
     try {
       var d = MC.runtime && typeof MC.runtime.def === 'function' ? MC.runtime.def(k) : null;
       if (d && d.name) return d.name;

@@ -45,6 +45,7 @@
   function todayOf(world) { return world && world.meta ? T().dayOf(world.meta.tick) : 0; }
   function agentName(id) {
     if (id === 'lead') return L.NAME;
+    if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1: role names */
     try { var d = MC.runtime && MC.runtime.def(id); if (d && d.name) return d.name; } catch (e) { /* fall through */ }
     return { scout: 'Segment Scout', copy: 'Copy Drafter', guard: 'Fatigue Guard', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer',
       planner: 'Campaign Planner', optimizer: 'Variant Optimizer', analyst: 'Insight Analyst' }[id] || id;

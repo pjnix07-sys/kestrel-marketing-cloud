@@ -12,7 +12,7 @@
 
   var DASH = '–', DOT = '·', MID = ' · ', ELL = '…', TIMES = '×';
   var EMPTY = [];
-  var TABS = ['roster', 'activity', 'approvals', 'guardrails', 'history'];
+  var TABS = ['board', 'roster', 'activity', 'approvals', 'guardrails', 'history'];
 
   function html() { return MC.html.apply(null, arguments); }
   function R() { return window.React; }
@@ -91,13 +91,14 @@
     if (!id) return '';
     if (id === 'user') return 'You';
     if (id === 'lead') return (MC.lead && MC.lead.NAME) || 'Lead';
+    if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1 */
     var d = agentDef(id);
     return (d && d.name) || AGENT_NAMES[id] || String(id);
   }
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
     'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign', 'release-rollout': 'Release rollout',
-    'new-variant': 'New variant', 'new-segment': 'New segment', retarget: 'Add audience', 'campaign-draft': 'Campaign draft', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
+    'new-variant': 'New variant', 'new-segment': 'New segment', retarget: 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
   };
   var STATE_LABEL = { running: 'Running', paused: 'Paused', off: 'Off', queued: 'Queued run' };
   var AUTONOMY_LABEL = { off: 'Off', suggest: 'Suggest', autopilot: 'Autopilot' };
@@ -257,7 +258,11 @@
   }
 
   /* ---------- agent facts ---------- */
-  function displayName(r) { return r && r.name && r.name !== r.id ? r.name : agentName(r && r.id); }
+  function displayName(r) {
+    var tn = r && MC.team && MC.team.name ? MC.team.name(r.id) : null;   /* AV2-A1: role names; Lifecycle Manager's skills say which one this is */
+    if (tn) return tn + (MC.team.skillName(r.id) ? ' (' + MC.team.skillName(r.id).toLowerCase() + ')' : '');
+    return r && r.name && r.name !== r.id ? r.name : agentName(r && r.id);
+  }
   function loaded(id) {
     try { return !(MC.runtime && typeof MC.runtime.def === 'function') || !!MC.runtime.def(id); } catch (e) { return true; }
   }
@@ -1369,7 +1374,8 @@
 
   /* ================= View ================= */
   var SUBNAV = [
-    { id: 'team', label: 'Agents' },
+    { id: 'board', label: 'Team' },   /* AV2-A1 */
+    { id: 'team', label: 'Each agent' },
     { id: 'activity', label: 'Activity' },
     { id: 'approvals', label: 'Approvals' },
     { id: 'guardrails', label: 'Guardrails' },
@@ -1394,7 +1400,8 @@
     var fOld = useUiSel(function (s) { return s.focus && s.focus.agents; }) || {};
     var focus = Object.assign({}, fOld, fTeam);
     var tab = focus.tab === 'audit' ? 'history' : focus.tab;
-    if (tab === 'roster' || TABS.indexOf(tab) < 0) tab = 'team';
+    if (tab === 'roster' || tab === 'agents') tab = 'team';
+    else if (!tab || TABS.indexOf(tab) < 0) tab = 'board';   /* AV2-A1: the Team board is the first tab */
     var missions = missionsOf(ms);
     var working = 0, watching = 0, asking = 0;
     ORDER.forEach(function (id) { var s = deriveWork(missions, id, tick).state; if (s === 'work') working++; else if (s === 'watch') watching++; else if (s === 'wait') asking++; });
@@ -1402,6 +1409,7 @@
     var StopBtn = kit('StopControl');
     var body;
     if (ready === undefined) body = html`<p className="cn-muted">Loading agents${ELL}</p>`;
+    else if (tab === 'board' && MC.views.teamBoard) body = html`<${MC.views.teamBoard} />`;   /* AV2-A1 */
     else if (tab === 'team') body = html`<${TeamBoard} roster=${roster} tick=${tick} focusId=${focus.agentId || null} auditId=${focus.auditId || null} />`;
     else if (tab === 'activity') body = html`<${ActivityTab} roster=${roster} tick=${tick} />`;
     else if (tab === 'approvals') body = html`<${ApprovalsTab} roster=${roster} tick=${tick} />`;

@@ -1,0 +1,25 @@
+/* AV2-A3: review gates. Verdict lines on decision cards, the one-card disagreement, and the Reviewer's finding in the review queue.
+   Flat surfaces, a left rule only as a straight 3px edge on the disagreement (no curve), no gradients, no glass. */
+.gate-panel { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.gate-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.gate-line { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.gate-line::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--ink-3); vertical-align: baseline; }
+.gate-line.is-ok::before { background: var(--good); }
+.gate-line.is-concern::before { background: var(--warn); }
+.gate-line.is-block::before { background: var(--crit); }
+.gate-line.is-concern, .gate-line.is-block { color: var(--ink); }
+.gate-conflict { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface-2, var(--surface)); display: flex; flex-direction: column; gap: var(--space-2); }
+.gate-h { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.gate-pos { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font-size: 13px; }
+.gate-pos li { padding-left: var(--space-2); border-left: 3px solid var(--line); overflow-wrap: anywhere; }
+.gate-stance { color: var(--ink-3); font-size: 12px; }
+.gate-lead { margin: 0; font-size: 13px; color: var(--ink); }
+.gate-item { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.gate-item.is-sent-back { border-color: var(--crit); }
+.gate-item.is-finding { border-color: var(--warn); }
+.gate-item-h { margin: 0; color: var(--ink); }
+.gate-reasons { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.gate-reasons li { overflow-wrap: anywhere; }
+.gate-line.is-pending { color: var(--ink-3); }
+.gate-override { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 480px) { .gate-conflict { padding: var(--space-2); } }

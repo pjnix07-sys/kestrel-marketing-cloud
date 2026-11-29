@@ -14,10 +14,12 @@
 <link rel="stylesheet" href="css/views/home.css?v=2026.11.28-13">
 <link rel="stylesheet" href="css/views/connect.css?v=2026.11.28-13">
 <link rel="stylesheet" href="css/ui/palette.css?v=2026.11.28-13"><!-- Phase 7 N1 -->
+<link rel="stylesheet" href="css/ui/ask.css?v=2026.11.28-13"><!-- AV2-A4 -->
 <link rel="stylesheet" href="css/views/help.css?v=2026.11.28-13">
 <link rel="stylesheet" href="css/views/tour.css?v=2026.11.28-13">
 <link rel="stylesheet" href="css/views/views-state.css?v=2026.11.28-13"><!-- Phase 6 M5: saved list views -->
 <link rel="stylesheet" href="css/ui/device-preview.css?v=2026.11.28-13">
+<link rel="stylesheet" href="css/views/gates.css?v=2026.11.28-13"><!-- AV2-A3 -->
 <link rel="stylesheet" href="css/studio/code.css?v=2026.11.28-13">
 <!-- Phase 5 lane L: layout, personalise, languages and test-send panels -->
 <link rel="stylesheet" href="css/views/templates.css?v=2026.11.28-13">
@@ -28,6 +30,7 @@
 <link rel="stylesheet" href="css/views/history.css?v=2026.11.28-13">
 <!-- Phase 7 lane N2: collaboration and approvals -->
 <link rel="stylesheet" href="css/views/collab.css?v=2026.11.28-13">
+<link rel="stylesheet" href="css/views/team.css?v=2026.11.28-13"><!-- AV2-A1 -->
 <link rel="stylesheet" href="css/views/agents-admin.css?v=2026.11.28-13"><!-- Phase 7 N3: autonomy, audit, developers -->
 <link rel="stylesheet" href="css/views/inbox.css?v=2026.11.28-13">
 <!-- Phase 5 lane J: brand book -->
@@ -101,6 +104,8 @@
 <script src="js/core/eligibility.js?v=2026.11.28-13"></script>
 <!-- Phase 7 lane N3: autonomy dial, Done by agents, audit rows, policy simulator, connection health (MC.autonomy) -->
 <script src="js/core/autonomy.js?v=2026.11.28-13"></script>
+<script src="js/core/gates.js?v=2026.11.28-13"></script><!-- AV2-A3 -->
+<script src="js/core/team.js?v=2026.11.28-13"></script><!-- AV2-A1: MC.team, the team of 11 roles -->
 <script src="js/core/runtime.js?v=2026.11.28-13"></script>
 <script src="js/core/engine.js?v=2026.11.28-13"></script>
 <!-- Phase 6 lane M2: report builder, dashboards and digests (MC.reports; report/*, dashboard/*, digest/* actions) -->
@@ -109,6 +114,8 @@
 <script src="js/core/explore.js?v=2026.11.28-13"></script>
 <!-- Phase 7 lane N2: comments, mentions, inbox, approval rules and cover (MC.collab; collab/* actions) -->
 <script src="js/core/collab.js?v=2026.11.28-13"></script>
+<script src="js/core/prefs.js?v=2026.11.28-13"></script><!-- AV2-A4: preference memory -->
+<script src="js/core/ask.js?v=2026.11.28-13"></script><!-- AV2-A4: ask a role anywhere -->
 <script src="js/core/replay.js?v=2026.11.28-13"></script>
 <script src="js/config.js?v=2026.11.28-13"></script>
 <script src="js/core/api.js?v=2026.11.28-13"></script>
@@ -141,6 +148,7 @@
 <script src="js/views/lifecycle.js?v=2026.11.28-13"></script>
 <script src="js/views/consent.js?v=2026.11.28-13"></script>
 <script src="js/views/deliverability.js?v=2026.11.28-13"></script>
+<script src="js/views/team.js?v=2026.11.28-13"></script><!-- AV2-A1: Team board -->
 <script src="js/views/agents-admin.js?v=2026.11.28-13"></script><!-- Phase 7 N3: MC.ui.AutonomyDial, DoneByAgents, AuditLog, ConnectionHealth -->
 <script src="js/views/settings-dev.js?v=2026.11.28-13"></script><!-- Phase 7 N3: Settings → Developers -->
 <script src="js/views/review.js?v=2026.11.28-13"></script>
@@ -155,8 +163,12 @@
 <script src="js/agents/guard.js?v=2026.11.28-13"></script>
 <script src="js/agents/scout.js?v=2026.11.28-13"></script>
 <script src="js/agents/copy.js?v=2026.11.28-13"></script>
+<script src="js/agents/reviewer.js?v=2026.11.28-13"></script><!-- AV2-A3 -->
+<script src="js/agents/designer.js?v=2026.11.28-13"></script><!-- AV2-A3 -->
 <script src="js/agents/analyst.js?v=2026.11.28-13"></script>
 <script src="js/agents/planner.js?v=2026.11.28-13"></script>
+<script src="js/agents/lifecycle.js?v=2026.11.28-13"></script><!-- AV2-A2 -->
+<script src="js/agents/steward.js?v=2026.11.28-13"></script><!-- AV2-A2 -->
 <script src="js/agents/lead.js?v=2026.11.28-13"></script>
 <script src="js/views/home.js?v=2026.11.28-13"></script>
 <!-- Phase 5b lane S1: content studio (S2 adds render, code, lint, sandbox) -->
@@ -168,6 +180,7 @@
 <script src="js/studio/editor.js?v=2026.11.28-13"></script>
 <!-- Phase 7 N1: command palette (replaces the search dialog) and Help -->
 <script src="js/ui/palette.js?v=2026.11.28-13"></script>
+<script src="js/ui/ask.js?v=2026.11.28-13"></script><!-- AV2-A4: Ask panel, PrefsEditor -->
 <script src="js/views/help.js?v=2026.11.28-13"></script>
 <script src="js/app.js?v=2026.11.28-13"></script>
 </body>

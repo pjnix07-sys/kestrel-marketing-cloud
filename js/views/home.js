@@ -234,6 +234,22 @@
     </section>`;
   }
 
+  /* AV2-A1: "What the team did and needs from you" - the daily brief, plain sentences with links (MC.team.daily). */
+  function TeamBrief(p) {
+    var d = MC.team && MC.team.daily ? MC.team.daily(p.world) : null;
+    if (!d) return null;
+    function link(r, text) {
+      if (!r) return text;
+      var route = typeof r === 'string' ? r : r.route, m = /^missions\/(.+)$/.exec(route);
+      return html`<a href=${'#' + (route === 'agents' ? 'team' : route)} onClick=${function (e) { e.preventDefault(); if (m) go('missions', decodeURIComponent(m[1])); else go(route, typeof r === 'object' ? r.focus : undefined); }}>${text}</a>`;
+    }
+    return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief">
+      <h2 id="hm-team-h" className="hm-h">What the team did and needs from you <a className="hm-all" href="#team" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
+      ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`}
+      ${d.need.length ? html`<ul className="act-list" aria-label="Needs you">${d.need.map(function (x, i) { return html`<li key=${'n' + i}><strong>Needs you:</strong> ${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">Nothing needs you from the team.</p>`}
+    </section>`;
+  }
+
   /* ======================= revenue chart ======================= */
   function RevenueChart(p) {
     var C = MC.charts, fc = null;
@@ -274,6 +290,7 @@
           return E ? html`<${E} title="Give the agents a goal" body="Say the outcome, the deadline and any limits. Agents plan it, do the work and ask you only for decisions." action=${newBtn} />` : null;
         })()}
       </section>
+      <${TeamBrief} world=${w} />
       <section className="hm-sec" aria-labelledby="hm-rev-h">
         <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
         <${RevenueChart} world=${w} />

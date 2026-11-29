@@ -384,13 +384,165 @@
       diff: [{ label: 'New segment', before: '\u2014', after: name }, { label: 'Rule', before: '\u2014', after: desc }, { label: 'People', before: '\u2014', after: num(size) }]
     }];
   }
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var res = decideCore(obs, ctx), extra = [];
     try { extra = journeyProposals(ctx.world, obs, ctx); } catch (e) { extra = []; }
     if (!extra.length) return res;
     var tr = (res.trace || []).concat([{ step: 'decide', text: 'Found people who entered a live campaign and haven\u2019t ordered.', rows: extra.map(function (x) { return { proposal: x.title }; }) }]);
     return { proposals: (res.proposals || []).concat(extra), insights: res.insights || [], trace: tr };
+  };
+
+  /* AV2-A5: Audience Strategist. Standing duties (health, suppression hygiene, predictive and lookalike audiences) and an
+     on-request skill. Extra proposals ride on the same decide() as the segment finder, are pure functions of the world, and are
+     saved as plain new segments (never edit one a person wrote). */
+  var FIVE_PCT = 0.05;
+  function usedSegments(world) {
+    var used = {};
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid];
+      if (!c || c.status === 'completed') return;
+      [c.segmentId].concat(c.include || [], c.suppress || []).forEach(function (id) { if (id) used[id] = true; });
+    });
+    return used;
   }
+  // Health of saved audiences from their daily counts: tiny, stale (unused and untouched), and shrinking fast. No overlap maths here (it is a tab of its own).
+  function audienceHealth(world) {
+    var used = usedSegments(world), now = world.meta.tick, tiny = [], stale = [], shrinking = [], n = 0;
+    (world.segments.order || []).forEach(function (id) {
+      var s = world.segments.byId[id];
+      if (!s) return;
+      n++;
+      var cnt = isNum(s.count) ? s.count : null;
+      if (cnt !== null && cnt < 50) tiny.push(s);
+      else if (!used[id] && now - (isNum(s.updatedTick) ? s.updatedTick : (s.createdTick || 0)) > 24 * 60) stale.push(s);
+      var h = s.countHist || [];
+      if (h.length >= 4 && h[0] > 100 && h[h.length - 1] < h[0] * 0.7) shrinking.push(s);
+    });
+    return { total: n, tiny: tiny, stale: stale, shrinking: shrinking };
+  }
+  function names(list) { return list.slice(0, 2).map(function (s) { return '\u201c' + s.name + '\u201d'; }).join(' and ') + (list.length > 2 ? ' and ' + (list.length - 2) + ' more' : ''); }
+  function reachNone(world) {
+    var P = world.profiles, n = P.n, none = 0, B = MC.CH.BIT;
+    for (var i = 0; i < n; i++) {
+      var any = false;
+      ['email', 'sms', 'push'].forEach(function (ch) { if ((P.consent[i] & B[ch]) && !(P.unsub[i] & B[ch])) any = true; });
+      if (!any) none++;
+    }
+    return { none: none, n: n };
+  }
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
+  }
+  duty('audience', { id: 'audience-health', label: 'Audience health', check: function (world) {
+    var h = audienceHealth(world);
+    if (!h.total) return { state: 'not set up', sentence: 'No saved audiences yet. Save one from Audiences and I will keep it healthy.', route: 'audiences' };
+    var bad = h.tiny.length + h.stale.length + h.shrinking.length;
+    if (!bad) return { state: 'ok', sentence: 'All ' + h.total + ' saved audiences are a usable size and in use or recently changed.', route: 'audiences' };
+    var bits = [];
+    if (h.tiny.length) bits.push(names(h.tiny) + (h.tiny.length === 1 ? ' has' : ' have') + ' fewer than 50 people');
+    if (h.shrinking.length) bits.push(names(h.shrinking) + (h.shrinking.length === 1 ? ' is' : ' are') + ' shrinking fast');
+    if (h.stale.length) bits.push(names(h.stale) + (h.stale.length === 1 ? ' is' : ' are') + ' unused and untouched for 60 days');
+    return { state: 'watch', sentence: bits.join('; ') + '.', route: 'audiences' };
+  } });
+  duty('audience', { id: 'suppression-hygiene', label: 'Suppression hygiene', check: function (world) {
+    var r = reachNone(world);
+    if (!r.n) return { state: 'not set up', sentence: 'No people are loaded yet.', route: 'audiences' };
+    var share = r.none / r.n;
+    return { state: share > 0.4 ? 'watch' : 'ok', route: 'audiences',
+      sentence: num(r.none) + ' of ' + num(r.n) + ' people (' + pct(share, 0) + ') can\u2019t be reached on any channel. They are left out of every send automatically' + (share > 0.4 ? ', which is a lot: check consent collection.' : '.') };
+  } });
+  duty('audience', { id: 'predictive-audiences', label: 'Predictive and lookalike audiences', check: function (world) {
+    var look = predictiveDraft(world, true);
+    return look ? { state: 'watch', sentence: 'A predictive audience is worth saving: ' + look.name + ' (' + num(look.count) + ' people, about ' + look.lift.toFixed(1) + ' times as likely to buy). It is ready to save from the Insight tab.', route: 'audiences' }
+      : { state: 'ok', sentence: 'No predictive audience beats the ones already saved.', route: 'audiences' };
+  } });
+
+  // The score threshold where "likely to buy" keeps a usable group at the best lift, as a plain rule (a person can read and edit it).
+  function predictiveDraft(world, ignorePending) {
+    if (!(MC.insight && MC.insight.curve) || !(world.profiles && world.profiles.n >= 500)) return null;
+    var cv = MC.insight.curve(world, 'prop'), n = world.profiles.n, best = null;
+    (cv.points || []).forEach(function (pt) {
+      if (pt.count < Math.max(150, n * FIVE_PCT) || pt.share > 0.4 || !(pt.lift >= 1.5)) return;
+      if (!best || pt.lift > best.lift + 1e-9) best = pt;
+    });
+    if (!best) return null;
+    var th = Math.round(best.threshold * 100) / 100, rule = { op: 'all', items: [{ attr: 'prop', cmp: 'gte', value: th }] };
+    var dig = MC.util.digest(rule), clash = false;
+    (world.segments.order || []).forEach(function (id) { var sg = world.segments.byId[id]; if (sg && MC.util.digest(sg.rule) === dig) clash = true; });
+    if (!ignorePending) ((world.proposals && world.proposals.open) || []).forEach(function (pid) {
+      var pr = world.proposals.byId[pid];
+      if (pr && pr.agentId === ID && pr.status === 'pending' && /Likely to buy soon/.test(pr.title)) clash = true;
+    });
+    if (clash) return null;
+    return { rule: rule, name: 'Likely to buy soon (score ' + Math.round(th * 100) + '+)', count: best.count, lift: best.lift, everyone: cv.everyoneAvg };
+  }
+  // Top-value customers as the seed; the people most like them who are not already in it, saved as a plain list.
+  function lookalikeDraft(world) {
+    if (!(MC.insight && MC.insight.lookalike) || !(world.profiles && world.profiles.n >= 500)) return null;
+    var n = world.profiles.n, vals = Array.prototype.slice.call(world.profiles.ltv, 0, n).sort(function (a, b) { return a - b; });
+    var cut = vals[Math.floor(n * 0.9)], seed = new Uint8Array(n), seedN = 0, i;
+    for (i = 0; i < n; i++) if (world.profiles.ltv[i] >= cut && cut > 0) { seed[i] = 1; seedN++; }
+    if (seedN < 100) return null;
+    var look = MC.insight.lookalike(world, seed);
+    if (look.seedLift === null || look.seedLift < 1.1 || look.warnings.some(function (x) { return x.severity === 'block'; })) return null;
+    var k = Math.min(1500, Math.max(150, Math.round(n * 0.05))), pk = MC.insight.pick(world, look, k);
+    if (!pk.count || !(pk.lift >= 1.15)) return null;
+    var name = 'Like our top customers (' + num(pk.count) + ')', dup = false;
+    (world.segments.order || []).forEach(function (id) { var sg = world.segments.byId[id]; if (sg && sg.name === name) dup = true; });
+    ((world.proposals && world.proposals.open) || []).forEach(function (pid) { var pr = world.proposals.byId[pid]; if (pr && pr.agentId === ID && pr.status === 'pending' && pr.title.indexOf('Like our top customers') >= 0) dup = true; });
+    return dup ? null : { name: name, ids: pk.ids, count: pk.count, similarity: pk.similarity, lift: pk.lift, seed: seedN, warnings: look.warnings };
+  }
+  function extraV2(world, obs, ctx) {
+    var out = [], pd = predictiveDraft(world), ld = lookalikeDraft(world);
+    if (pd) {
+      var gain = pd.count * pd.everyone * (pd.lift - 1);
+      out.push({
+        kind: 'new-segment', target: { kind: 'segment', id: 'predictive-prop' },
+        title: 'New segment: ' + pd.name + ' (people the model says are likely to buy)',
+        rationale: num(pd.count) + ' people score at least ' + Math.round(pd.rule.items[0].value * 100) + ' for \u201clikely to buy in 30 days\u201d. On average they are about ' + pd.lift.toFixed(1) + ' times as likely to buy as everyone. That is an estimate from model scores, not a promise. Saving it as a segment lets you target or exclude them; nothing else changes.',
+        evidence: [{ label: 'People', value: num(pd.count) }, { label: 'Expected lift (estimate)', value: pd.lift.toFixed(1) + 'x' }, { label: 'Source', value: 'Audiences, Insight tab' }],
+        impact: { metric: 'extra orders', delta: Math.round(gain * 10) / 10, lo: Math.round(gain * 5) / 10, hi: Math.round(gain * 15) / 10, unit: '#', horizonDays: 30, confidence: 'low' },
+        risk: 'low', horizon: 0,
+        actions: [{ type: 'segment/create', payload: { segment: { name: pd.name, rule: pd.rule } } }],
+        diff: [{ label: 'New segment', before: '\u2014', after: pd.name }, { label: 'People', before: '\u2014', after: num(pd.count) }]
+      });
+    }
+    if (ld) {
+      var base = ctx.world.profiles.n ? MC.insight.curve(world, 'prop', 3).everyoneAvg : 0, g2 = ld.count * base * (ld.lift - 1);
+      out.push({
+        kind: 'new-segment', target: { kind: 'segment', id: 'lookalike-top' },
+        title: 'New list: ' + ld.name + ' (people most like your top-spending 10%)',
+        rationale: 'The ' + num(ld.count) + ' people most like your ' + num(ld.seed) + ' top-spending customers (similar age, tenure, orders, spend and interests; similarity ' + Math.round(ld.similarity * 100) + '%). They are about ' + ld.lift.toFixed(1) + ' times as likely to buy as everyone, an estimate.' +
+          (ld.warnings.length ? ' Note: ' + ld.warnings[0].text : '') + ' Saved as a fixed list; nothing else changes.',
+        evidence: [{ label: 'People', value: num(ld.count) }, { label: 'Seed', value: num(ld.seed) + ' top spenders' }, { label: 'Expected lift (estimate)', value: ld.lift.toFixed(1) + 'x' }],
+        impact: { metric: 'extra orders', delta: Math.round(g2 * 10) / 10, lo: Math.round(g2 * 5) / 10, hi: Math.round(g2 * 15) / 10, unit: '#', horizonDays: 30, confidence: 'low' },
+        risk: 'low', horizon: 0,
+        actions: [{ type: 'segment/createStatic', payload: { name: ld.name.slice(0, 60), source: 'csv', ids: ld.ids } }],
+        diff: [{ label: 'New list', before: '\u2014', after: ld.name }, { label: 'People', before: '\u2014', after: num(ld.count) }]
+      });
+    }
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), extra = [];
+    try { extra = extraV2(ctx.world, obs, ctx); } catch (e) { extra = []; }
+    if (!extra.length) return res;
+    return { proposals: (res.proposals || []).concat(extra), insights: res.insights || [],
+      trace: (res.trace || []).concat([{ step: 'decide', text: 'Checked the Insight tab\u2019s predictive and lookalike audiences.', rows: extra.map(function (x) { return { proposal: x.title }; }) }]) };
+  };
+  function askAudience(text) { return /\b(likely to|look-?alike|people like|find (me )?people|who (will|is likely))\b/i.test(text) ? 0.8 : (/\b(audience|segment)\b/i.test(text) ? 0.3 : 0); }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  skill('audience', { id: 'likely-to-buy', label: 'Find people likely to buy', match: function (t) { return askAudience(String(t || '')); }, run: function (world) {
+    var d = predictiveDraft(world);
+    if (!d) return { kind: 'answer', text: 'No predictive audience beats what you have saved: nobody scores high enough to be worth a separate list right now (or the same list already exists).', evidence: [{ label: 'Audiences, Insight tab', route: 'audiences' }] };
+    return { kind: 'draft', text: d.name + ': ' + num(d.count) + ' people, about ' + d.lift.toFixed(1) + ' times as likely to buy as everyone (an estimate from model scores).',
+      evidence: [{ label: 'Audiences, Insight tab', route: 'audiences' }], apply: { type: 'segment/create', payload: { segment: { name: d.name, rule: d.rule } } } };
+  } });
 
   MC.runtime.register({
     id: ID, name: 'Segment Scout', short: 'Finds pockets of customers who respond far better than average.', icon: 'target', order: 7,
@@ -404,7 +556,7 @@
       maxDepth: { label: 'Conditions per rule', type: 'int', 'default': 2, min: 1, max: 3, step: 1, help: 'The most conditions a suggested rule may combine. Fewer is easier to read.' },
       topK: { label: 'Suggestions per run', type: 'int', 'default': 2, min: 1, max: 5, step: 1, help: 'The most new segments suggested at once.' }
     },
-    emits: ['segment/create', 'campaign/include'],
+    emits: ['segment/create', 'segment/createStatic', 'campaign/include'],
     guardrails: ['minSample', 'consent', 'protectDrafts'],
     notifyDefault: 'changes',
     materiality: { metric: 'order rate', min: 0 },
