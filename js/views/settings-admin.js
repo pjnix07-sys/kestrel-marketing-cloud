@@ -183,7 +183,7 @@
     function run() { api('POST', '/api/admin/retention/run', {}, ws.id).then(function (r) { set(Object.assign({}, s, { msg: r.ok ? { ok: true, text: 'Removed ' + num(Object.values(r.data.removed).reduce(function (a, b) { return a + b; }, 0)) + ' old records.' } : { ok: false, text: r.error } })); }); }
     return html`<${Sec} id="retention" title="Data retention" sample=${sample} lede="Keep records only as long as you need them. Leave a box empty to keep that kind forever.">
       <${Err} error=${q.error} />
-      <form className="ad-form" onSubmit=${save} id="ad-ret-form">${KINDS.map(function (k) {
+      <form className="ad-form" onSubmit=${save} id="ad-ret-form" noValidate>${KINDS.map(function (k) {
         return html`<div key=${k[0]} className="ad-ret-row"><label htmlFor=${'ad-ret-' + k[0]}>${k[1]}</label>
           <span><input id=${'ad-ret-' + k[0]} className="k-input ad-num" type="number" min="7" max="3650" value=${d[k[0]] === undefined ? '' : d[k[0]]} placeholder="Keep" onChange=${function (e) { setK(k[0], e.target.value); }} /> days</span></div>`; })}
         <p className="st-quiet">Consent records and suppressions are never deleted by retention: they are your proof.</p>

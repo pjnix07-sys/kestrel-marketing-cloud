@@ -269,6 +269,7 @@
   function Assets(p) {
     var React = R(), A = AS();
     var ass = useSel(function (w) { return w.assets; }), cont = useSel(function (w) { return w.content; }), tickRef = useSel(function (w) { return w.meta && w.meta.tick; });
+    useSel(function (w) { return w.cdx; });   /* P7B-W4: folders and collections re-render the library */
     var st = React.useState({ sel: p.openId || null, q: '', show: 'all', busy: false, msg: null, drag: false }), s = st[0], setS = st[1];
     var inp = React.useRef(null);
     function set(patch) { setS(function (c) { return Object.assign({}, c, patch); }); }

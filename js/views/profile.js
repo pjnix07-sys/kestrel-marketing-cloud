@@ -345,7 +345,7 @@
       <span className="pf-when num">${stamp(x.t)}</span>
       <div className="pf-what">
         <p className="pf-title">${x.title}${x.campaignId ? h`: <button type="button" className="pf-link" onClick=${function () { goPage('campaigns', { mode: 'detail', id: x.campaignId, tab: 'overview' }); }}>${x.detail}</button>` : null}</p>
-        ${x.version ? h`<p className="pf-muted">Version ${x.version} of this message${x.versionNote ? '. ' + x.versionNote : ''}</p>` : null}
+        ${x.version ? h`<p className="pf-muted">Version ${x.version} of this message${x.versionNote && !(x.received && x.received.known) ? '. ' + x.versionNote : ''}</p>` : null}
         ${x.received && x.received.known && x.received.changed.length ? h`<div className="pf-recv" id=${'pf-recv-' + x.id}><p className="pf-muted">${x.received.text}</p>
           <ul className="pf-list">${x.received.changed.map(function (c, k) { return h`<li key=${k} className="pf-recv-row"><span className="pf-recv-l">${c.label}</span><span className="pf-recv-then">They got: ${c.received}</span><span className="pf-recv-now">Now: ${c.now}</span></li>`; })}</ul></div>` : null}
         ${x.received && x.received.known && !x.received.changed.length && x.version ? h`<p className="pf-muted">${x.received.text}</p>` : null}

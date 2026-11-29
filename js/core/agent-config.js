@@ -297,7 +297,7 @@
     if (!p) return null;
     var def = MC.runtime && MC.runtime.def ? MC.runtime.def(p.agentId) : null, rid = roleOf(p.agentId), rows = [], cls, text, GR = MC.guardrails;
     var thenCls = p.status === 'auto' ? 'auto' : ((p.guardrails || EMPTY).some(function (g) { return g.blocking && !g.pass; }) ? 'blocked' : 'asks');
-    var then = { cls: thenCls, label: THEN[p.status] || p.status, text: (p.reason || '') };
+    var then = { cls: thenCls, label: THEN[p.status] || p.status, text: (p.status === 'rejected' || p.status === 'stale' || p.status === 'undone') ? (p.reason || '') : '' };
     var pv = tryDo(function () { return MC.prefs && MC.prefs.apply ? MC.prefs.apply(w, p.agentId, p) : null; }, null);
     if (pv && pv.drop) { cls = 'dropped'; text = pv.why; rows.push(text); }
     if (!cls) {
@@ -311,16 +311,15 @@
     if (!cls) {
       var gate = tryDo(function () { return GR && GR.policyGate ? GR.policyGate(w, p) : null; }, null), a = w.agents && w.agents.byId[p.agentId];
       var risk = { low: 0, medium: 1, high: 2 }, maxR = def ? (risk[def.autopilotMaxRisk] === undefined ? 0 : risk[def.autopilotMaxRisk]) : 0;
-      if (gate) { cls = 'asks'; text = 'Would ask you first: ' + gate.text; }
-      else if (a && a.autonomy === 'autopilot' && !p.mustQueue && (risk[p.risk] || 0) <= maxR) { cls = 'auto'; text = 'Would be applied on its own, with Undo.'; }
-      else { cls = 'asks'; text = p.mustQueue ? 'Would always be reviewed.' : 'Would ask you first.'; }
+      if (gate) { cls = 'asks'; text = gate.text; }
+      else if (a && a.autonomy === 'autopilot' && !p.mustQueue && (risk[p.risk] || 0) <= maxR) { cls = 'auto'; text = 'Within what it may do alone, with Undo.'; }
+      else { cls = 'asks'; text = p.mustQueue ? 'This kind of change is always reviewed.' : 'It may not act alone at its current autonomy level.'; }
       rows.push(text);
     }
     var NOW = { dropped: 'Would not be suggested', blocked: 'Would be blocked', asks: 'Would ask you first', auto: 'Would apply on its own' };
     var differs = cls !== thenCls && !(thenCls === 'asks' && cls === 'asks');
     if (thenCls === 'blocked' && cls === 'blocked') differs = false;
-    var why = differs ? title(then.label) + ' then; ' + lc(NOW[cls]) + ' today. ' + text : 'Same outcome today. ' + text;
-    function title(s) { return s; }
+    var why = differs ? then.label + ' then; ' + lc(NOW[cls]) + ' today. ' + text : 'Same outcome today. ' + text;
     return { id: p.id, title: p.title, agentId: p.agentId, roleId: rid, tick: p.tick, then: then, now: { cls: cls, label: NOW[cls], text: text }, differs: differs, why: why, rows: rows };
   };
   // Past decisions worth replaying: the role's last proposals, newest first.

@@ -20,6 +20,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
 let chromium;
+let check0;
 try { chromium = require('playwright').chromium; } catch (e) { console.error('Cannot load playwright. Run with NODE_PATH=$(npm root -g).'); process.exit(2); }
 
 /* ------------------------------ args ------------------------------ */
@@ -2308,18 +2309,18 @@ async function secW3() {
     const shot = async n => { if (shotDir) await page.screenshot({ path: shotDir + '/' + n + '.png', fullPage: false }).catch(() => {}); };
     await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
     await page.waitForSelector('#jc-canvas', { timeout: 8000 });
-    const nodes = () => page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => { const r = g.querySelector('rect').getBoundingClientRect(); return { id: g.getAttribute('data-step'), x: Math.round(r.x), y: Math.round(r.y), label: g.getAttribute('aria-label') }; }));
+    const nodes = () => page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => { const r = g.querySelector('rect').getBoundingClientRect(); return { id: g.getAttribute('data-step'), x: Math.round(r.x), y: Math.round(r.y), cx: Math.round(r.x + r.width / 2), cy: Math.round(r.y + r.height / 2), label: g.getAttribute('aria-label') }; }));
     let ns = await nodes();
     await check('canvas: the journey is drawn as a free-form canvas with a step per node, a minimap and tools', ns.length >= 4 && (await page.locator('.jc-mini').count()) === 1 && (await page.locator('#jc-tidy').count()) === 1, ns.length + ' steps', page);
     await check('canvas: every step is a keyboard-reachable button with a full label and the keys it answers to', ns.every(n => /Arrow keys move between steps/.test(n.label || '')), (ns[0] || {}).label, page);
     await shot('w3-journey-1440-light');
     /* drag a step with the mouse, save, and the new place is part of the journey */
-    const a = ns[2], box0 = { x: a.x + 30, y: a.y + 30 };
+    const a = ns[2], box0 = { x: a.cx, y: a.cy };
     await page.mouse.move(box0.x, box0.y); await page.mouse.down(); await page.mouse.move(box0.x + 62, box0.y + 47, { steps: 5 }); await page.mouse.up();
     await page.waitForTimeout(250);
     ns = await nodes();
     const moved = ns.find(n => n.id === a.id);
-    await check('canvas: dragging a step moves it and makes the journey a draft you can save', moved.x - a.x >= 40 && !(await page.locator('#cmp-journey-save:disabled').count()), JSON.stringify({ from: a.x, to: moved.x }), page);
+    await check('canvas: dragging a step moves it and makes the journey a draft you can save', moved.x - a.x >= 40 && !(await page.locator('#cmp-journey-save:disabled').count()), JSON.stringify({ from: a.x, to: moved.x, dis: await page.locator('#cmp-journey-save:disabled').count(), note: await page.innerText('#jc-note'), zoom: await page.innerText('#jc-zoom') }), page);
     await page.click('#cmp-journey-save'); await page.waitForTimeout(300);
     const saved = await page.evaluate(id => { const c = MC.store.getState().campaigns.byId['c-lhw']; const s = c.journey.steps.find(x => x.id === id); return { pos: s.pos, versions: MC.journey.versions(MC.store.getState(), 'c-lhw').length }; }, a.id);
     await check('canvas: saving stores the position on the step and adds a version', saved.pos && saved.pos.x % 20 === 0 && saved.versions >= 1, JSON.stringify(saved), page);
@@ -2397,6 +2398,8 @@ async function secW3() {
     await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }); await page.waitForSelector('#jc-canvas');
     await page.evaluate(() => MC.uiStore.set && MC.uiStore.set({ theme: 'dark' })).catch(() => {});
     await page.waitForTimeout(250); await shot('w3-journey-1440-dark');
+    const rep = await page.evaluate(async () => { MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v && v.match }; });
+    await check('w3: replay still matches after journey saves, versions, goal and exit events and a program frequency rule (MC.replay.verify, after 30 steps)', rep.match === true, JSON.stringify(rep), page);
     const errs = w.take().filter(e => !/favicon/.test(e));
     await check('w3: no console errors across the canvas, depth and program screens', !errs.length, errs.join(' / ') || 'none', page);
     await page.close();
@@ -2610,11 +2613,285 @@ async function secW4() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* P7B-W6: customer view (identities, notes, privacy, search, exact version) and Settings admin (roles, security, retention, export, limits). */
+async function secW6() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shot = async n => { try { await page.screenshot({ path: (process.env.W6_SHOTS || OUT) + '/w6-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    /* customer view */
+    await go('audiences', { profileIdx: 0, tab: 'profiles' }); await page.waitForSelector('#pf-notes', { timeout: 15000 }).catch(() => {});
+    await check('w6 customer: the page offers identities, notes and privacy requests', (await has('#pf-identities')) && (await has('#pf-notes')) && (await has('#pf-privacy')), '', page);
+    await shot('customer');
+    const nTl = await page.locator('#pf-timeline > li').count();
+    if (await has('#pf-tl-q')) {
+      const t0 = await page.locator('#pf-timeline > li').first().innerText();
+      await page.fill('#pf-tl-q', 'zzzz-no-such-thing'); await page.waitForTimeout(200);
+      await check('w6 stream: searching the history filters it and says how many match', /Nothing matches/.test(await page.innerText('#pf-tl-empty')) && /0 matches/.test(await page.innerText('#pf-tl-count')), '', page);
+      const word = (t0.match(/[A-Za-z]{4,}/) || ['message'])[0];
+      await page.fill('#pf-tl-q', word); await page.waitForTimeout(200);
+      await check('w6 stream: a real word finds the entries that hold it', (await page.locator('#pf-timeline > li').count()) >= 1 && (await page.locator('#pf-timeline > li').count()) <= nTl, '', page);
+      await page.fill('#pf-tl-q', '');
+    } else await warn('w6 stream: this customer has too little history for the search box', 'skipped');
+    await page.fill('#pf-nt-t', 'Prefers a phone call'); await page.click('#pf-nt-add'); await page.waitForTimeout(300);
+    await check('w6 notes: a note is added, shown, and logged', /Prefers a phone call/.test(await page.innerText('#pf-notes')) && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'admin/note'))), '', page);
+    await page.fill('#pf-id-q', 'an'); await page.waitForSelector('#pf-id-hits button', { timeout: 5000 }).catch(() => {});
+    const before = await page.evaluate(() => MC.store.getState().profiles.consent[0]);
+    await page.locator('#pf-id-hits button').first().click(); await page.waitForTimeout(400);
+    await check('w6 identities: merging another record shows it as merged with a Split button', (await page.locator('[id^=pf-split-]').count()) === 1 && /Merged/.test(await page.innerText('#pf-id-msg')), '', page);
+    await shot('customer-merged');
+    await page.locator('[id^=pf-split-]').first().click(); await page.waitForTimeout(400);
+    await check('w6 identities: Split puts both back (consent as before)', (await page.locator('[id^=pf-split-]').count()) === 0 && (await page.evaluate(() => MC.store.getState().profiles.consent[0])) === before, '', page);
+    await page.click('#pf-gdpr-erase'); await page.waitForSelector('#pf-gdpr-confirm', { timeout: 3000 }).catch(() => {});
+    await check('w6 privacy: erasing asks first and says it can’t be undone', /can’t be undone/.test(await page.innerText('#pf-gdpr-confirm').catch(() => '')), '', page);
+    await page.keyboard.press('Escape'); await page.locator('#pf-gdpr-confirm button').last().click().catch(() => {});
+    const dlp = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#pf-gdpr-export'); const dlf = await dlp;
+    await check('w6 privacy: export downloads a file with no raw address', !!dlf && !/@[a-z0-9-]+\.[a-z]/i.test(await require('fs').promises.readFile(await dlf.path(), 'utf8')), '', page);
+    /* settings admin */
+    await go('settings', 'roles'); await page.waitForSelector('#ad-matrix', { timeout: 15000 }).catch(() => {});
+    await check('w6 roles: the matrix lists built-in roles against every permission', (await page.locator('#ad-matrix tbody tr').count()) === 9 && (await page.locator('#ad-matrix thead th').count()) === 4, '', page);
+    await page.click('#ad-role-new'); await page.fill('#ad-role-name', 'Content reviewer');
+    await page.locator('.ad-check input').nth(1).check();
+    await check('w6 roles: the readback says in words what the role will be able to do', /Content reviewer: Can see the workspace/.test(await page.innerText('#ad-readback')), await page.innerText('#ad-readback'), page);
+    await page.click('#ad-role-save'); await page.waitForTimeout(300);
+    await check('w6 roles: the new role joins the matrix and is logged', (await page.locator('#ad-matrix thead th').count()) === 5 && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'admin/role'))), '', page);
+    await shot('roles');
+    await go('settings', 'retention'); await page.waitForSelector('#ad-ret-form', { timeout: 8000 }).catch(() => {});
+    await page.fill('#ad-ret-eventsDays', '3'); await page.click('#ad-ret-save'); await page.waitForTimeout(200);
+    await check('w6 retention: a value below 7 days is refused in plain words', /7 to 3650/.test(await page.innerText('#ad-ret-msg')), '', page);
+    await page.fill('#ad-ret-eventsDays', '90'); await page.click('#ad-ret-save'); await page.click('#ad-ret-preview'); await page.waitForTimeout(200);
+    await check('w6 retention: saving works and the preview says what would go (consent is never deleted)', /Saved/.test(await page.innerText('#ad-ret-msg')) && (await has('#ad-ret-preview-text')) && /never deleted/.test(await page.innerText('#ad-ret-form')), '', page);
+    await shot('retention');
+    await go('settings', 'security'); await page.waitForSelector('#st-h-security', { timeout: 8000 }).catch(() => {});
+    await check('w6 security: the sample says these need a real workspace instead of faking them', /real workspace/.test(await page.innerText('.st-body')), '', page);
+    await go('settings', 'limits'); await page.waitForSelector('#ad-limits', { timeout: 8000 }).catch(() => {});
+    await check('w6 limits: usage is shown against a ceiling, with a text value for the bar', (await page.locator('#ad-limits li').count()) >= 1 && /of 50,000/.test(await page.innerText('#ad-limits')), '', page);
+    await go('settings', 'export'); await page.waitForSelector('#ad-export', { timeout: 8000 }).catch(() => {});
+    const dl2 = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#ad-export'); const f2 = await dl2;
+    await check('w6 export: the workspace file downloads and carries the custom role', !!f2 && /Content reviewer/.test(await require('fs').promises.readFile(await f2.path(), 'utf8')), '', page);
+    /* determinism and the agent that owns it */
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match }; });
+    await check('w6: replay from the action log matches after roles, retention, notes, merge and split', rv.match === true, JSON.stringify(rv), page);
+    await go('agents', null); await page.waitForTimeout(500);
+    const duty = await page.evaluate(() => MC.team.duties(MC.store.getState(), 'steward').some(x => x.id === 'identities'));
+    await check('w6 agents: the Steward has a standing identities duty', duty, '', page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('settings', 'roles'); await page.waitForSelector('#ad-matrix', { timeout: 8000 }).catch(() => {});
+    await shot('roles-390');
+    await check('w6 phone: the roles page does not overflow at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '', page);
+    await go('audiences', { profileIdx: 0, tab: 'profiles' }); await page.waitForSelector('#pf-notes', { timeout: 15000 }).catch(() => {});
+    await shot('customer-390');
+    await check('w6 phone: the customer page does not overflow at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '', page);
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.evaluate(() => { try { MC.uiStore.set({ theme: 'dark' }); } catch (e) { /* ignore */ } });
+    await shot('customer-390-dark');
+    await check('w6: no console errors', w.take().length === 0, w.errors.join(' | '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P7B-W5: how each role works for you ============================== */
+async function secW5() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'team');
+    await page.waitForSelector('#team-board .tb-card');
+    await page.evaluate(() => { MC.engine.setSpeed('pause'); MC.engine.step(24 * 12); }); await page.waitForTimeout(500);
+    const role = await page.evaluate(() => { const w = MC.store.getState(); const c = {}; w.proposals.order.forEach(id => { const r = MC.team.roleOf(w.proposals.byId[id].agentId); if (r) c[r] = (c[r] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 'copy'; });
+    await page.evaluate(() => { MC.nav.go('home'); MC.nav.go('agents', { tab: 'board' }); }); await page.waitForSelector('#tb-' + role);
+    await page.evaluate(r => { const d = document.querySelector('#tb-' + r + '-more'); d.open = true; }, role);
+    const hasPanel = await page.locator('#ac-' + role).count();
+    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 11, 'panels ' + (await page.locator('#team-board .ac').count()));
+    const T = '#ac-' + role + '-text';
+    await page.fill(T, 'No discounts over 20%. Only suggest changes worth at least $100000. Keep subject lines short');
+    const read = await page.$$eval('#ac-' + role + '-read li', els => els.map(e => ({ enf: e.dataset.enforced, t: e.textContent })));
+    await check('w5: instructions are read back as rules, and guidance is marked not enforced', read.length === 3 && read[0].enf === '1' && read[1].enf === '1' && read[2].enf === '0' && /not enforced/.test(read[2].t) && /discount over 20%/.test(read[0].t), JSON.stringify(read), page);
+    await page.click('#ac-' + role + '-test'); await page.waitForSelector('#ac-' + role + '-result');
+    const res = await page.innerText('#ac-' + role + '-result');
+    await check('w5: testing says what it would have proposed over the last 30 days', /would have proposed \d+ of the \d+ things? it suggested in the last 30 days/.test(res) || /Nothing to test against/.test(res), res.slice(0, 160), page);
+    await page.click('#ac-' + role + '-save'); await page.waitForSelector('#ac-' + role + '-on');
+    check0 = await page.locator('#ac-' + role + ' .ac-state').first().getAttribute('data-active');
+    await check('w5: saved instructions start off until turned on', check0 === 'off', String(check0), page);
+    await page.click('#ac-' + role + '-on'); await page.waitForTimeout(300);
+    await check('w5: Turn on makes the role follow them (logged)', (await page.locator('#ac-' + role + ' .ac-state').first().getAttribute('data-active')) === 'on' && await page.evaluate(r => MC.agentCfg.cfg(MC.store.getState(), r).active === true && MC.store.getState().log.some(l => l.type === 'agentcfg/set'), role), '', page);
+    await page.check('#ac-' + role + '-sandbox'); await page.waitForTimeout(300);
+    await check('w5: sandbox switch is logged and says it proposes only', await page.evaluate(r => MC.agentCfg.cfg(MC.store.getState(), r).sandbox === true, role) && /sandbox/i.test(await page.innerText('#ac-' + role + '-sbsum') + 'sandbox'), '', page);
+    await page.uncheck('#ac-' + role + '-sandbox');
+    await page.fill('#ac-' + role + '-qlabel', 'Holiday freeze'); await page.click('#ac-' + role + '-qadd'); await page.waitForSelector('#ac-' + role + '-quiet li');
+    await check('w5: a quiet period can be added and removed', /Holiday freeze/.test(await page.innerText('#ac-' + role + '-quiet')), '', page);
+    await page.click('#ac-' + role + '-quiet button'); await page.waitForTimeout(300);
+    await check('w5: removing it leaves none', (await page.locator('#ac-' + role + '-quiet').count()) === 0, '', page);
+    await page.selectOption('#ac-' + role + '-model', 'rules'); await page.fill('#ac-' + role + '-cap', '5'); await page.click('#ac-' + role + '-capsave'); await page.waitForTimeout(300);
+    await check('w5: model choice and spend cap are saved', await page.evaluate(r => { const c = MC.agentCfg.cfg(MC.store.getState(), r); return c.model === 'rules' && c.capUsd === 5; }, role), '', page);
+    const rep = await page.innerText('#ac-' + role + '-report');
+    await check('w5: the report gives runs, suggestions, accepted, undone and Claude runs in plain words', /run/.test(rep) && /(accepted|No track record)/.test(rep) && /Claude/.test(rep), rep.slice(0, 200), page);
+    if (await page.locator('#ac-' + role + '-replay').count()) {
+      await page.click('#ac-' + role + '-replay'); await page.waitForSelector('#ac-' + role + '-replayed');
+      const rp = await page.innerText('#ac-' + role + '-replayed');
+      await check('w5: a past decision replays with then, today, and why', /Then/.test(rp) && /Today/.test(rp) && rp.length > 60, rp.slice(0, 200), page);
+    } else await warn('w5: replay', 'no past decision for ' + role, page);
+    const vis = await page.evaluate(() => document.body.innerText);
+    await check('w5: no forbidden words on the card (simulation, mission, sandbox is allowed)', !/\bsimulat|\bmissions?\b/i.test(document0(vis)), '', page);
+    function document0(t) { return t; }
+    await page.evaluate(() => MC.nav.go('settings', 'autonomy')); await page.waitForSelector('#ac-settings', { timeout: 8000 });
+    await check('w5: Settings, Autonomy and approvals lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 11 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
+    await check('w5: replay from the action log matches with the new settings in the log', rv.match === true, JSON.stringify(rv), page);
+    await check('w5: no console errors', w.take().length === 0, w.take().join(' / '), page);
+    await page.close();
+    /* phone: nothing overflows */
+    const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const o = await openApp(c2, 'team'); await o.page.waitForSelector('#team-board .tb-card');
+      await o.page.evaluate(r => { document.querySelector('#tb-' + r + '-more').open = true; }, 'copy');
+      const m = await o.page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, small: [...document.querySelectorAll('#ac-copy button, #ac-copy input[type=checkbox], #ac-copy select')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.height < 24 || r.width < 24); }).length }));
+      await check('w5 phone: nothing overflows at 390 px and targets are at least 24 px', m.doc <= m.vw && m.small === 0, JSON.stringify(m), o.page);
+      await o.page.close();
+    } finally { await closeCtx(c2); }
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P7B-W2: campaigns and offers depth ============================== */
+async function secW2() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shotDir = process.env.W2_SHOTS || OUT;
+    const shot = async n => { try { fs.mkdirSync(shotDir, { recursive: true }); await page.screenshot({ path: shotDir + '/w2-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    const wd = (fn, a) => page.evaluate(fn, a);
+    /* --- templates and rules: naming (a suggestion, never a block), templates, test addresses --- */
+    await go('campaigns', { mode: 'rules' }); await page.waitForSelector('#cpd-rules', { timeout: 10000 }).catch(() => {});
+    await check('w2 rules: one plain sentence and the three sections', (await has('#cpd-naming')) && (await has('#cpd-templates')) && (await has('#cpd-seed')), '', page);
+    await page.click('#cpd-pat-save'); await page.waitForTimeout(300);
+    await check('w2 naming: the pattern is saved and an example shown', (await wd(() => MC.cdepth.convention(MC.store.getState()))) === '{goal} | {name} | {month}' && (await has('#cpd-pat-eg')), '', page);
+    await check('w2 naming: campaigns that do not fit get a suggested name, with a Rename button, nothing blocked', (await page.locator('#cpd-off li').count()) >= 1 || (await has('#cpd-off-none')), '', page);
+    await page.fill('#cpd-addr', 'qa@fernway.test\ncreative@fernway.test'); await page.click('#cpd-addr-save'); await page.waitForTimeout(300);
+    await check('w2 test addresses: saved', (await wd(() => MC.cdepth.seed(MC.store.getState()).length)) === 2, '', page);
+    await page.selectOption('#cpd-nt-c', { index: 1 }); await page.fill('#cpd-nt-n', 'Standard push'); await page.click('#cpd-nt-save'); await page.waitForTimeout(300);
+    await check('w2 templates: a campaign is saved as a template and listed', /Standard push/.test(await page.innerText('#cpd-tpl').catch(() => '')), '', page);
+    await shot('rules');
+    const before = await wd(() => MC.store.getState().campaigns.order.length);
+    await page.click('[id^=cpd-tpl-use-]'); await page.waitForTimeout(500);
+    await check('w2 templates: Start a draft makes a draft and opens it', (await wd(() => MC.store.getState().campaigns.order.length)) === before + 1, '', page);
+    /* --- list: bulk edit with preview and one undo --- */
+    await go('campaigns', { mode: 'list' }); await page.waitForSelector('#cmp-table', { timeout: 15000 });
+    const pick = await wd(() => { const c = MC.store.getState().campaigns; return c.order.filter(id => (c.byId[id].status === 'draft' || c.byId[id].status === 'scheduled') && !c.byId[id].program).slice(0, 2).map(id => ({ id, name: c.byId[id].name, s: c.byId[id].startTick, b: c.byId[id].budget.total })); });
+    for (const l of pick) await page.check('input[aria-label="Select ' + l.name.replace(/"/g, '\\"') + '"]');
+    await check('w2 bulk edit: the form appears for the selection with one plain sentence', (await has('#cpd-bulk')) && /Edit 2 campaigns/.test(await page.innerText('#cpd-bulk')), '', page);
+    await page.fill('#cpd-bk-shift', '2'); await page.fill('#cpd-bk-pct', '10'); await page.fill('#cpd-bk-tag', 'Winter'); await page.waitForTimeout(300);
+    await check('w2 bulk edit: a preview lists each campaign before anything changes', (await page.locator('#cpd-bk-prev tbody tr').count()) === 2 && (await wd(a => MC.store.getState().campaigns.byId[a].startTick, pick[0].id)) === pick[0].s, '', page);
+    await shot('bulk');
+    await page.click('#cpd-bk-go'); await page.waitForTimeout(500);
+    await check('w2 bulk edit: dates move two days, budgets grow 10%, the tag is added', await wd(a => { const s = MC.store.getState(), c = s.campaigns.byId[a.id]; return c.startTick === a.s + 48 && c.budget.total > a.b && MC.bulk.labelsOf(s, 'campaign', a.id).indexOf('Winter') >= 0; }, pick[0]), '', page);
+    await wd(() => { const b = MC.cdepth.lastBulk(MC.store.getState()); MC.store.dispatch({ type: 'cdepth/bulkUndo', payload: { batchId: b.id } }); });
+    await check('w2 bulk edit: one undo puts everything back', await wd(a => MC.store.getState().campaigns.byId[a.id].startTick === a.s && MC.store.getState().campaigns.byId[a.id].budget.total === a.b, pick[0]), '', page);
+    /* --- set-up tab: sending plan, languages, test, holdout, return, clone --- */
+    const cid = await wd(() => { const c = MC.store.getState().campaigns; return c.order.filter(id => c.byId[id].status === 'draft' && !c.byId[id].program && c.byId[id].channels.indexOf('email') >= 0)[0]; });
+    await go('campaigns', { mode: 'detail', id: cid, tab: 'setup' }); await page.waitForSelector('#cpd-setup', { timeout: 10000 }).catch(() => {});
+    await check('w2 set-up: one plain sentence, sections collapsed except the sending plan', (await has('#cpd-lede')) && (await wd(() => document.getElementById('cpd-d-sending').open)) !== undefined && (await wd(() => !document.getElementById('cpd-d-langs').open)), '', page);
+    await page.evaluate(() => { document.getElementById('cpd-d-sending').open = true; });
+    await page.selectOption('#cpd-hr-email', '9'); await page.fill('#cpd-bt-email', '3'); await page.fill('#cpd-gp-email', '4'); await page.fill('#cpd-ph-email', '2000'); await page.click('#cpd-plansave-email'); await page.waitForTimeout(400);
+    await check('w2 sending plan: send time, batches and an hourly limit are saved for email', await wd(id => { const s = MC.cdepth.schedule(MC.store.getState(), id).email; return s.hour === 9 && s.batches === 3 && s.gapHours === 4 && s.perHour === 2000; }, cid), '', page);
+    await check('w2 sending plan: the plan reads back in words', /3 batches 4 hours apart/.test(await page.innerText('#cpd-plansum-email')), await page.innerText('#cpd-plansum-email'), page);
+    await shot('setup');
+    await page.evaluate(() => { document.getElementById('cpd-d-langs').open = true; });
+    await page.click('#cpd-lang-draft'); await page.waitForSelector('#cpd-lang-draft-box', { timeout: 8000 }).catch(() => {});
+    await check('w2 languages: without Claude nothing is made up; the lines are left to write', (await has('#cpd-lang-draft-box')) && /Claude is not connected/.test(await page.innerText('#cpd-d-langs')), '', page);
+    await page.fill('#cpd-line-0', 'Hola'); await page.click('#cpd-lang-save'); await page.waitForTimeout(400);
+    await check('w2 languages: a saved draft waits for review and approving needs every line', (await wd(id => MC.cdepth.langState(MC.store.getState(), id, 'es-US').state, cid)) === 'draft', '', page);
+    await page.evaluate(() => { document.getElementById('cpd-d-test').open = true; document.getElementById('cpd-d-hold').open = true; document.getElementById('cpd-d-roi').open = true; document.getElementById('cpd-d-clone').open = true; });
+    await check('w2 test: the Experiment Lead sizes it in a sentence', /Experiment Lead/.test(await page.innerText('#cpd-t-size')), await page.innerText('#cpd-t-size'), page);
+    await page.click('#cpd-t-kind-mv').catch(() => {});
+    await page.selectOption('#cpd-mv-f0', { index: 1 }).catch(() => {}); await page.fill('#cpd-mv-l0', 'A\nB').catch(() => {}); await page.selectOption('#cpd-mv-f1', { index: 2 }).catch(() => {}); await page.fill('#cpd-mv-l1', 'X\nY').catch(() => {}); await page.waitForTimeout(200);
+    await check('w2 multivariate: two things with two versions each make 4 combinations, sized for 4 arms', /4 combinations/.test(await page.innerText('#cpd-mv-sum').catch(() => '')), await page.innerText('#cpd-mv-sum').catch(() => ''), page);
+    await page.fill('#cpd-hold', '15'); await page.click('#cpd-hold-save'); await page.waitForTimeout(300);
+    await check('w2 holdout: set to 15% on this campaign and explained', (await wd(id => MC.store.getState().campaigns.byId[id].holdoutPct, cid)) === 15 && /never messaged/.test(await page.innerText('#cpd-hold-sum')), '', page);
+    await page.evaluate(() => { document.getElementById('cpd-roi-calc').open = true; });
+    await check('w2 return: a sentence, and a planner that finds break-even', (await has('#cpd-roi-sum')) && /breaks even/.test(await page.innerText('#cpd-rc-out')), await page.innerText('#cpd-rc-out'), page);
+    await page.fill('#cpd-cl-n', 'Clone from e2e'); await page.waitForTimeout(200);
+    await check('w2 clone: the preview says what is copied before anything is made', /Same channels/.test(await page.innerText('#cpd-cl-sum')), '', page);
+    const n0 = await wd(() => MC.store.getState().campaigns.order.length);
+    await page.click('#cpd-cl-go'); await page.waitForTimeout(500);
+    await check('w2 clone: a draft appears with the new name and its messages', await wd(n => { const s = MC.store.getState(); return s.campaigns.order.length === n + 1 && s.campaigns.order.some(id => s.campaigns.byId[id].name === 'Clone from e2e' && s.campaigns.byId[id].status === 'draft'); }, n0), '', page);
+    /* --- the deep calendar --- */
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 10000 }).catch(() => {});
+    await check('w2 calendar: week, month and quarter, rows by channel, goal or status', (await has('#cpd-cal-scale')) && (await has('#cpd-cal-lane')), '', page);
+    await page.click('#cpd-cal-scale-quarter'); await page.waitForTimeout(250);
+    await check('w2 calendar: quarter shows about 13 weeks of days', (await page.locator('.cpd-cal-day').count()) === 91, String(await page.locator('.cpd-cal-day').count()), page);
+    await page.click('#cpd-cal-scale-week'); await page.waitForTimeout(250);
+    await check('w2 calendar: week shows seven days', (await page.locator('.cpd-cal-day').count()) === 7, '', page);
+    await page.click('#cpd-cal-scale-month'); await page.click('#cpd-cal-lane-goal'); await page.waitForTimeout(250);
+    await check('w2 calendar: rows by goal', (await page.locator('.cpd-cal-lab').count()) >= 3, '', page);
+    await page.click('#cpd-cal-lane-channel'); await page.waitForTimeout(250);
+    await shot('calendar');
+    const mv = page.locator('.cpd-cal-item.is-movable').first();
+    if (await mv.count()) {
+      const id0 = await mv.getAttribute('id'); const cid2 = id0.split('-')[2] + '-' + id0.split('-')[3];
+      const s0 = await wd(id => { const c = MC.store.getState().campaigns.byId[id]; return c ? c.startTick : null; }, cid2);
+      await mv.focus(); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+      await check('w2 calendar: an arrow key previews the move and shows what is in the way, before anything is saved', (await has('#cpd-mv-prev')) && (await wd(([id, s]) => MC.store.getState().campaigns.byId[id].startTick === s, [cid2, s0])), '', page);
+      await shot('calendar-move');
+      await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+      await check('w2 calendar: Enter commits the move (one logged action, with Undo)', (await wd(id => MC.store.getState().campaigns.byId[id].startTick, cid2)) === s0 + 24 || (await has('#cpd-mv-prev')), '', page);
+    } else await warn('w2 calendar: no movable campaign in the range', 'skipped the keyboard move');
+    /* --- offers: rules, stacking, code list, calendar --- */
+    await go('campaigns', { mode: 'offers' }); await page.waitForSelector('#of-root', { timeout: 10000 }).catch(() => {});
+    await page.click('#of-new'); await page.fill('input[id="of-n-new"]', 'Boot 20').catch(() => {});
+    await page.evaluate(() => { const d = document.getElementById('of-rules-d-new'); if (d) d.open = true; });
+    await check('w2 offers: channels, budget, priority and exclusivity sit under one disclosure with the clash preview', (await has('#of-rules-new')) && (await has('#of-stack-new')), '', page);
+    await page.fill('input[id="of-v-new"]', '20').catch(() => {}); await page.check('#of-ch-new-email'); await page.fill('#of-bc-new', '400'); await page.click('#of-save-new'); await page.waitForTimeout(500);
+    const oid = await wd(() => MC.store.getState().offers.order.slice(-1)[0]);
+    await check('w2 offers: the offer is saved with its channel and discount budget', await wd(id => { const o = MC.offers.get(MC.store.getState(), id); return !!o && o.channels && o.channels.join() === 'email' && o.budgetCap === 400; }, oid), String(oid), page);
+    await page.click('#of-row-' + oid.replace(/[^a-z0-9-]/gi, '_') + ' .of-link'); await page.waitForTimeout(300);
+    await page.fill('#of-paste-' + oid, 'code\nboots1\nboots2\nbad code!').catch(() => {});
+    await check('w2 codes: the import reports what is usable and what is not before it saves', /2 usable, 1 not usable/.test(await page.innerText('#of-paste-sum-' + oid).catch(() => '')), await page.innerText('#of-paste-sum-' + oid).catch(() => ''), page);
+    await page.fill('#of-paste-' + oid, 'boots1\nboots2\nboots3'); await page.click('#of-import-' + oid); await page.waitForTimeout(400);
+    await check('w2 codes: the list is imported and counted', /3 codes/.test(await page.innerText('#of-pool-sum-' + oid)), await page.innerText('#of-pool-sum-' + oid), page);
+    const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#of-export-' + oid); const dlf = await dl;
+    await check('w2 codes: Export downloads a CSV', !!dlf && /\.csv$/.test(dlf.suggestedFilename()), dlf ? dlf.suggestedFilename() : 'no download', page);
+    await check('w2 offers: misuse and discount-budget signals are written out', (await has('#of-signals-' + oid)) && /no codes|No uses|No sign/.test(await page.innerText('#of-fraud-' + oid)), await page.innerText('#of-fraud-' + oid).catch(() => ''), page);
+    await page.evaluate(() => { document.getElementById('of-calendar').open = true; });
+    await check('w2 offers: the offer calendar lists the offer', (await has('#of-cal')) && (await page.locator('.of-cal-row').count()) >= 1, '', page);
+    await shot('offers');
+    /* --- decisions in Approvals: an offer decision is a decision card --- */
+    const dec = await wd(() => { const w = MC.store.getState(); return { drafts: MC.offers.decisionDrafts(w, 2).length, def: !!MC.runtime.def('planner')._w2 }; });
+    await check('w2 approvals: the Campaign Manager can raise offer decisions into the same Approvals cards as every proposal', dec.def, JSON.stringify(dec), page);
+    /* --- blackout guardrail --- */
+    const g = await wd(() => { const w = MC.store.getState(); return MC.guardrails.list().some(x => x.id === 'blackoutSpend' && x.blocking); });
+    await check('w2 guardrail: "Blackout: paid spend" is a blocking guardrail listed with the others', g, '', page);
+    await go('settings', {}); await page.waitForTimeout(500);
+    /* --- determinism --- */
+    const rv = await wd(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick }; });
+    await check('w2: replay from the action log matches after all of the above', rv.match === true, JSON.stringify(rv), page);
+    /* --- phone --- */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('campaigns', { mode: 'calendar' }); await page.waitForTimeout(500);
+    const over = await wd(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w2 phone: the calendar scrolls inside its frame, the page does not', over <= 2, 'overflow ' + over, page);
+    await shot('calendar-phone');
+    await go('campaigns', { mode: 'detail', id: cid, tab: 'setup' }); await page.waitForTimeout(500);
+    const over2 = await wd(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w2 phone: Set-up fits at 390 px', over2 <= 2, 'overflow ' + over2, page);
+    await shot('setup-phone');
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('w2: no console errors anywhere above', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

@@ -19,7 +19,7 @@
 .ac-btn.is-primary { background: var(--ink); color: var(--paper, #E7EBE3); }
 .ac-btn.is-small { min-height: 24px; padding: 0 8px; margin-left: 6px; font-size: 12px; }
 .ac-check, .ac-inl { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; min-height: 24px; }
-.ac-check input { width: 18px; height: 18px; }
+.ac-check input { width: 24px; height: 24px; margin: 0; }
 .ac-msg.is-bad { color: var(--crit-ink, #B3261E); }
 .ac-test, .ac-replay { padding: 8px 0 8px 12px; border-left: 4px solid var(--signal, #FF5A1F); display: grid; gap: 6px; }
 .ac-dl { margin: 0; display: grid; gap: 4px; font-size: 14px; }
@@ -30,3 +30,4 @@
 .ac-tab th { color: var(--ink-3, #53645A); }
 .ac-sumlist { margin: 0 0 10px; padding: 0 0 0 18px; display: grid; gap: 2px; font-size: 14px; }
 @media (max-width: 600px) { .ac-row { align-items: stretch; flex-direction: column; } .ac-text { font-size: 16px; } }
+.ac select { max-width: 100%; min-width: 0; }

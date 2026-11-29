@@ -59,7 +59,7 @@
     React.useEffect(function () {   // a journey wider than the stage opens zoomed to fit, once
       if (fitted.current || !steps.length) return;
       fitted.current = true;
-      if (bounds.w > W - 24) setView({ k: clamp((W - 24) / bounds.w, MINZ, 1), x: 12, y: 12 });
+      if (bounds.w > W - 24) setView({ k: clamp((W - 24) / bounds.w, 0.6, 1), x: 12, y: 12 });
     }, [W, steps.length]);
     function toWorld(ev) {
       var r = ref.current.getBoundingClientRect();
@@ -347,7 +347,7 @@
     var delta = res && res.live && res.draft.ok && res.live.ok ? (function () {
       var sum = function (s) { return Object.keys(s.sends).reduce(function (n, k) { return n + s.sends[k]; }, 0); };
       var d = sum(res.draft) - sum(res.live);
-      return d === 0 ? 'The change would not have changed how many messages went out.' : 'The change would have sent about ' + num(Math.abs(d)) + (d > 0 ? ' more' : ' fewer') + ' messages than the live version.';
+      return d === 0 ? 'The change would not have changed how many messages went out.' : 'The change would have sent about ' + num(Math.abs(d)) + (d > 0 ? ' more' : ' fewer') + (Math.abs(d) === 1 ? ' message' : ' messages') + ' than the live version.';
     })() : null;
     return h`<div className="jd-sim" id="jd-sim">
       <p className="jd-muted">Walks the people who triggered this over the last 30 days through ${p.steps ? 'the journey as it is on screen' : 'the journey'}, using your own past opens, clicks and orders. It is computed once when you ask, not played back.</p>

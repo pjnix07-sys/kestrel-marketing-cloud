@@ -201,6 +201,21 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
     check('an agent may create the offer for a decision card, within the margin floor', ok.ok, ok.error);
     if (ok.ok) check('and put it on a scheduled campaign', MC.catalog.apply(W(), { type: 'campaign/setOffer', payload: { id: sched.id, offerId: ok.created[0] } }, { origin: 'agent:planner', tick: W().meta.tick }).ok);
   }
+  // the offer decision arrives as a real proposal (fresh workspace), shows as a decision card in Approvals, approving applies it, undo reverses it
+  {
+    const M2 = await boot(), W2 = () => M2.store.getState(), d2 = (type, payload) => M2.store.dispatch({ type, payload });
+    let pend = null; const t0 = W2().meta.tick;
+    for (let i = 0; i < 1200 && !pend; i++) { let w = M2.engine.advance(W2()); for (let k = 0; k < 20 && M2.missions.hasWork(w); k++) M2.engine.pulse(); const P = W2().proposals; pend = P.open.map(id => P.byId[id]).filter(x => x && x.kind === 'offer-decision' && x.status === 'pending' && x.tick >= t0)[0] || null; }
+    check('the Campaign Manager raised an offer decision as a proposal', !!pend);
+    if (pend) {
+      const card = M2.collab.decisions(W2()).filter(x => x.id === pend.id)[0];
+      check('it is a decision card in Approvals with a title, a reason and what it costs', !!card && /offer|discount|Start|Switch|Raise/i.test(card.title) && card.because.length > 20 && card.cost && card.reversible, JSON.stringify(card && [card.title, card.cost]));
+      const cid2 = pend.target.id, was = W2().campaigns.byId[cid2].offer;
+      const ap = d2('proposal/approve', { id: pend.id });
+      check('approving it puts the offer on the campaign', ap.ok && W2().proposals.byId[pend.id].status === 'applied' && W2().campaigns.byId[cid2].offerId, ap.error || (W2().proposals.byId[pend.id].status + ': ' + W2().proposals.byId[pend.id].reason));
+      const un = d2('proposal/undo', { id: pend.id }); check('and it can be undone', un.ok && W2().campaigns.byId[cid2].offer === was, un.error + ' ' + W2().campaigns.byId[cid2].offer + ' vs ' + was);
+    }
+  }
   // duties and skills
   for (const [role, id] of [['planner', 'naming'], ['planner', 'testlist'], ['planner', 'holdouts'], ['planner', 'blackouts'], ['planner', 'offer-decisions'], ['pacer', 'offer-caps'], ['steward', 'code-misuse'], ['copy', 'translations']])
     check('duty ' + role + '/' + id + ' answers in a sentence', (() => { const x = MC.team.duties(W(), role).find(y => y.id === id); return !!x && x.sentence.length > 10 && MC.team.STATES.indexOf(x.state) >= 0; })());

@@ -3471,7 +3471,7 @@
   });
 
   C.define('offer/remove', {
-    by: ['user'],
+    by: ['user', 'agent:planner' /* P7B-W2: undoing an offer decision the Campaign Manager made */],
     label: 'Delete offer',
     validate: function (world, p, ctx) {
       var e = roleErr(ctx, 'approve', 'change offers'); if (e) return e;

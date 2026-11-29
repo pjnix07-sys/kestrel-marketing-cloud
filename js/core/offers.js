@@ -560,7 +560,8 @@
       acts.push({ type: 'campaign/setOffer', payload: { id: s.campaignId, offerId: plan.offerId || '$offer1' } });
       var ex = best.extra;
       out.push({ kind: 'offer-decision', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: s.campaignId },
-        title: (raise ? 'Raise the offer on ' : 'Start ') + (raise ? c.name + ' to ' + best.label.toLowerCase() : best.label.toLowerCase() + ' on ' + c.name),
+        title: !raise ? 'Start ' + best.label.toLowerCase() + ' on ' + c.name
+          : (t.type === 'percent' && O.TIERS[cur.key] && O.TIERS[cur.key].type === 'percent' && t.value > O.TIERS[cur.key].value ? 'Raise the discount on ' + c.name + ' to ' + best.label.toLowerCase() : 'Switch the offer on ' + c.name + ' to ' + best.label.toLowerCase()),
         rationale: best.label + ' is expected to add about ' + num(ex.mid) + ' ' + f.noun + ' (' + num(ex.lo) + ' to ' + num(ex.hi) + ') and about ' + money(best.net.mid, { compact: true }) + ' after the margin it gives away' + (cur && cur.net ? ', against ' + money(cur.net.mid, { compact: true }) + ' for ' + cur.label.toLowerCase() : '') + '. Margin after the offer: about ' + best.margin + '%.',
         evidence: [{ label: 'People it reaches', value: num(f.audience) }, { label: 'Margin after', value: best.margin + '%' }, { label: 'Based on', value: f.basis === 'model' ? 'how this store responds to offers' : 'your own past campaigns' }],
         impact: { metric: 'revenue', unit: '$', delta: Math.round(best.net.mid), lo: Math.round(best.net.lo), hi: Math.round(best.net.hi), horizonDays: Math.max(1, Math.round((c.endTick - c.startTick) / 24)), confidence: 0.6 },

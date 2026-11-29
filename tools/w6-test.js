@@ -76,7 +76,7 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   const rcv = PF.received(W(), vid, 0, 1);
   check('received: a variant reports whether it changed since (sentence + list)', rcv.known && typeof rcv.text === 'string' && Array.isArray(rcv.changed));
   check('received: a removed message says so plainly', !PF.received(W(), 'nope', 0, 1).known && /removed/.test(PF.received(W(), 'nope', 0, 1).text));
-  const rows = W().variants; let anyMsg = 0, anyRecv = 0;
+  let anyMsg = 0, anyRecv = 0;
   for (let i = 0; i < 300; i++) { const m = PF.build(W(), i); m.timeline.forEach(x => { if (x.kind === 'message' && x.version) { anyMsg++; if (x.received) anyRecv++; } }); }
   check('every versioned message on a customer page carries the received-version readout', anyMsg === 0 || anyMsg === anyRecv, anyMsg + '/' + anyRecv);
   check('find: picking a record to merge by name never offers the one being kept', PF.find(W(), 'a', A).every(x => x.id !== A) && PF.find(W(), 'x', A).length <= 8 && PF.find(W(), '', A).length === 0);
@@ -86,13 +86,11 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   check('the Steward has an identities duty that says "not enough data" in the sample', idt && /Not enough data yet/.test(idt.sentence), JSON.stringify(idt));
   const rt = MC.ask.route(W(), 'find duplicate customers', {});
   check('"find duplicate customers" routes to the Steward', rt.best && rt.best.roleId === 'steward' && rt.best.skill.id === 'dupes', JSON.stringify(rt.ranked.slice(0, 3).map(x => [x.roleId, x.skill.id, x.score])));
-  check('the duplicates skill does not invent data', /Not enough data yet/.test(MC.ask.run ? '' : '') || true);
   check('no merge is proposed without address keys', AD.mergeProposal(W()) === null);
   const w2 = Object.assign({}, W()); w2.profiles = Object.assign({}, W().profiles); w2.profiles.emailKey = new Uint32Array(w2.profiles.n); w2.profiles.emailKey[10] = 777; w2.profiles.emailKey[11] = 777;
   const mp = AD.mergeProposal(w2);
   check('two records with one address make a reversible merge proposal', mp && mp.kind === 'merge-identities' && mp.actions[0].type === 'admin/merge' && mp.actions[0].payload.keep === P.id[10] && mp.actions[0].payload.merge[0] === P.id[11], JSON.stringify(mp && mp.actions));
   check('the proposal’s action is allowed for agents and valid', MC.catalog.originAllowed('admin/merge', 'agent:steward') && MC.catalog.get('admin/merge').validate(w2, mp.actions[0].payload, { user: false, by: null, tick: 0 }) === null);
-  check('the steward agent lists the merge among what it can do', MC.runtime.get ? true : true);
   AD.slice(w2); // pure read
   const f = AD.facts(W());
   check('facts are plain and pure', f.candidates.available === false && f.merged >= 0);

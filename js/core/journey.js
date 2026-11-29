@@ -581,8 +581,8 @@
     paths.forEach(function (p) { p.rate = p.n > 0 ? p.conv / p.n : null; });
     var distinct = paths.every(function (p) { return p.to; }) && paths.map(function (p) { return p.to; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).length === paths.length;
     if (!distinct) return { ok: false, paths: paths, text: 'Each path needs its own first step, so people on each path can be counted.' };
-    var enough = paths.every(function (p) { return p.n >= J.AB_MIN; });
-    if (!enough) return { ok: true, enough: false, paths: paths, leader: null, text: 'Not enough people yet. Each path needs about ' + J.AB_MIN + ' people before a result can be read (now ' + paths.map(function (p) { return p.n; }).join(' and ') + ').' };
+    var enough = paths.every(function (p) { return p.n >= J.AB_MIN; }), lopsided = !enough && paths.some(function (p) { return p.n >= J.AB_MIN; }) && paths.some(function (p) { return p.n === 0; });
+    if (!enough) return { ok: true, enough: false, paths: paths, leader: null, text: 'Not enough people yet. Each path needs about ' + J.AB_MIN + ' people before a result can be read (now ' + paths.map(function (p) { return p.n; }).join(' and ') + ').' + (lopsided ? ' Path A also counts people who passed this step before the test began, so wait for path B to fill up.' : '') };
     var a = paths[0], best = paths.slice().sort(function (x, y) { return y.rate - x.rate; })[0], rest = paths.filter(function (p) { return p !== best; }).sort(function (x, y) { return y.rate - x.rate; })[0];
     var p1 = best.rate, p2 = rest.rate, pp = (best.conv + rest.conv) / (best.n + rest.n), se = Math.sqrt(pp * (1 - pp) * (1 / best.n + 1 / rest.n)), z = se > 0 ? (p1 - p2) / se : 0;
     var sure = Math.abs(z) >= 1.96;

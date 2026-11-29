@@ -184,7 +184,7 @@
         <button type="button" className="ac-btn" id=${'ac-' + id + '-replay'} onClick=${run}>Replay it</button></div>`
         : html`<p className="ac-dim">${p.title} has not suggested anything yet, so there is nothing to replay.</p>`}
       ${res ? html`<div className="ac-replay" id=${'ac-' + id + '-replayed'} role="status" data-differs=${res.differs ? '1' : '0'}>
-        <dl className="ac-dl"><div><dt>Then</dt><dd>${res.then.label}${res.then.text ? '. ' + res.then.text : ''}</dd></div><div><dt>Today</dt><dd>${res.now.label}. ${res.now.text}</dd></div></dl>
+        <dl className="ac-dl"><div><dt>Then</dt><dd>${res.then.label}${res.then.text ? ': ' + res.then.text : ''}</dd></div><div><dt>Today</dt><dd>${res.now.label}${res.now.text ? ': ' + res.now.text : ''}</dd></div></dl>
         <p className="ac-sum">${res.differs ? 'Different: ' : ''}${res.why}</p></div>` : null}
     </section>`;
   }

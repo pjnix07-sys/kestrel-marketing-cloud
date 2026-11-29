@@ -30,12 +30,12 @@
     if (text) toast(text, 'good', back ? [{ label: 'Undo', kind: 'dispatch', action: back }] : []);
     return r;
   }
-  function Msg(p) { return p.msg ? h`<p className=${cx('cd-msg', 'is-' + (p.msg.tone || 'good'))} role=${p.msg.tone === 'crit' ? 'alert' : 'status'} id=${p.id}>${p.msg.text}</p>` : null; }
+  function Msg(p) { return p.msg ? h`<p className=${cx('cpd-msg', 'is-' + (p.msg.tone || 'good'))} role=${p.msg.tone === 'crit' ? 'alert' : 'status'} id=${p.id}>${p.msg.text}</p>` : null; }
   function dayShort(d) { return MC.time.dayLabel(d, { style: 'short' }); }
   function dateTick(s) { var d = MC.time.dayOfYmd(s); return d === null || d === undefined ? null : d * 24; }
   function chLabel(c) { return MC.CH.LABEL[c] || c; }
   function openCampaign(id, tab) { try { MC.uiStore.setFocus('campaigns', { mode: 'detail', id: id, tab: tab || 'overview' }); } catch (e) { /* noop */ } }
-  function Sec(p) { return h`<section className="cd-sec" aria-labelledby=${p.id + '-t'} id=${p.id}><h3 className="cd-h3" id=${p.id + '-t'}>${p.title}</h3>${p.lede ? h`<p className="cd-note">${p.lede}</p>` : null}${p.children}</section>`; }
+  function Sec(p) { return h`<section className="cpd-sec" aria-labelledby=${p.id + '-t'} id=${p.id}><h3 className="cpd-h3" id=${p.id + '-t'}>${p.title}</h3>${p.lede ? h`<p className="cpd-note">${p.lede}</p>` : null}${p.children}</section>`; }
 
   /* ================================================================ sending plan: hour, throttle, batches per channel */
   function ChannelPlan(p) {
@@ -59,16 +59,16 @@
       if (!did.length) { setMsg({ tone: 'good', text: 'Nothing changed.' }); return; }
       setMsg({ tone: 'good', text: 'Saved the ' + chLabel(ch).toLowerCase() + ' sending plan.' });
     }
-    return h`<div className="cd-chan" id=${'cd-plan-' + ch}>
-      <h4 className="cd-h4">${chLabel(ch)}</h4>
-      <div className="cd-grid">
-        <${Field} id=${'cd-hr-' + ch} label="Send at"><${Select} id=${'cd-hr-' + ch} value=${d.hour} options=${hours} disabled=${live} onChange=${function (v) { set('hour', v); }} /><//>
-        <${Field} id=${'cd-ph-' + ch} label="At most per hour" hint="Empty for no limit."><${NumberInput} id=${'cd-ph-' + ch} value=${d.perHour} min=${100} disabled=${live} onChange=${function (v) { set('perHour', v == null ? '' : v); }} /><//>
-        <${Field} id=${'cd-bt-' + ch} label="Batches"><${NumberInput} id=${'cd-bt-' + ch} value=${d.batches} min=${1} max=${12} disabled=${live} onChange=${function (v) { set('batches', v == null ? 1 : v); }} /><//>
-        <${Field} id=${'cd-gp-' + ch} label="Hours between batches"><${NumberInput} id=${'cd-gp-' + ch} value=${d.gap} min=${0} max=${72} disabled=${live} onChange=${function (v) { set('gap', v == null ? 0 : v); }} /><//>
+    return h`<div className="cpd-chan" id=${'cpd-plan-' + ch}>
+      <h4 className="cpd-h4">${chLabel(ch)}</h4>
+      <div className="cpd-grid">
+        <${Field} id=${'cpd-hr-' + ch} label="Send at"><${Select} id=${'cpd-hr-' + ch} value=${d.hour} options=${hours} disabled=${live} onChange=${function (v) { set('hour', v); }} /><//>
+        <${Field} id=${'cpd-ph-' + ch} label="At most per hour" hint="Empty for no limit."><${NumberInput} id=${'cpd-ph-' + ch} value=${d.perHour} min=${100} disabled=${live} onChange=${function (v) { set('perHour', v == null ? '' : v); }} /><//>
+        <${Field} id=${'cpd-bt-' + ch} label="Batches"><${NumberInput} id=${'cpd-bt-' + ch} value=${d.batches} min=${1} max=${12} disabled=${live} onChange=${function (v) { set('batches', v == null ? 1 : v); }} /><//>
+        <${Field} id=${'cpd-gp-' + ch} label="Hours between batches"><${NumberInput} id=${'cpd-gp-' + ch} value=${d.gap} min=${0} max=${72} disabled=${live} onChange=${function (v) { set('gap', v == null ? 0 : v); }} /><//>
       </div>
-      ${plan ? h`<p className="cd-note" id=${'cd-plansum-' + ch}>${plan.text} ${num(plan.people)} people${plan.rows.length > 1 ? ': ' + plan.rows.map(function (r) { return num(r.people); }).join(' + ') : ''}.</p>` : null}
-      <div className="cd-actions"><${Btn} kind="secondary" size="sm" id=${'cd-plansave-' + ch} disabled=${live} onClick=${save}>Save ${chLabel(ch).toLowerCase()} plan<//></div>
+      ${plan ? h`<p className="cpd-note" id=${'cpd-plansum-' + ch}>${plan.text} ${num(plan.people)} people${plan.rows.length > 1 ? ': ' + plan.rows.map(function (r) { return num(r.people); }).join(' + ') : ''}.</p>` : null}
+      <div className="cpd-actions"><${Btn} kind="secondary" size="sm" id=${'cpd-plansave-' + ch} disabled=${live} onClick=${save}>Save ${chLabel(ch).toLowerCase()} plan<//></div>
       <${Msg} msg=${msg} />
     </div>`;
   }
@@ -95,23 +95,23 @@
     function review(locale, op) { var r = act('cdepth/lang', { id: c.id, locale: locale, op: op }, op === 'approve' ? 'Approved the ' + MC.templates.localeLabel(locale) + ' version.' : 'Removed ' + MC.templates.localeLabel(locale) + '.'); if (!r.ok) setMsg({ tone: 'crit', text: r.error }); }
     function reopen(locale) { var cur = L[locale]; setDraft({ locale: locale, source: cur.source, items: cur.items.map(function (x) { return Object.assign({}, x); }) }); }
     var have = Object.keys(L).sort();
-    return h`<${Sec} id="cd-langs" title="Languages" lede=${units.length ? 'The Copy Drafter drafts each language for you to review. Nothing is used until you approve it, and approved versions are kept with the campaign. Sending each person the version in their language is not switched on yet.' : 'Write the campaign’s copy first; then the Copy Drafter can draft it in other languages.'}>
-      ${have.length ? h`<ul className="cd-list" id="cd-lang-list">${have.map(function (k) {
+    return h`<${Sec} id="cpd-langs" title="Languages" lede=${units.length ? 'The Copy Drafter drafts each language for you to review. Nothing is used until you approve it, and approved versions are kept with the campaign. Sending each person the version in their language is not switched on yet.' : 'Write the campaign’s copy first; then the Copy Drafter can draft it in other languages.'}>
+      ${have.length ? h`<ul className="cpd-list" id="cpd-lang-list">${have.map(function (k) {
         var s = cd.langState(w, c.id, k);
-        return h`<li key=${k} className="cd-row"><span><strong>${MC.templates.localeLabel(k)}</strong> <span className=${cx('cd-pill', 'is-' + s.state)}>${s.state === 'approved' ? 'Approved' : 'Waiting for review'}</span> <span className="cd-note">${s.done} of ${s.total} lines${s.source === 'claude' ? ', written with Claude' : ''}</span></span>
-          <span className="cd-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { reopen(k); }}>${s.state === 'approved' ? 'Read' : 'Review'}<//>
-          ${s.state === 'draft' ? h`<${Btn} kind="secondary" size="sm" id=${'cd-lang-ok-' + k} onClick=${function () { review(k, 'approve'); }}>Approve<//>` : null}
+        return h`<li key=${k} className="cpd-row"><span><strong>${MC.templates.localeLabel(k)}</strong> <span className=${cx('cpd-pill', 'is-' + s.state)}>${s.state === 'approved' ? 'Approved' : 'Waiting for review'}</span> <span className="cpd-note">${s.done} of ${s.total} lines${s.source === 'claude' ? ', written with Claude' : ''}</span></span>
+          <span className="cpd-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { reopen(k); }}>${s.state === 'approved' ? 'Read' : 'Review'}<//>
+          ${s.state === 'draft' ? h`<${Btn} kind="secondary" size="sm" id=${'cpd-lang-ok-' + k} onClick=${function () { review(k, 'approve'); }}>Approve<//>` : null}
           <${Btn} kind="secondary" size="sm" onClick=${function () { review(k, 'remove'); }}>Remove<//></span></li>`;
       })}</ul>` : null}
-      ${units.length ? h`<div className="cd-grid"><${Field} id="cd-lang-pick" label="Language"><${Select} id="cd-lang-pick" value=${loc} options=${locs.map(function (l) { return { value: l.id, label: l.label }; })} onChange=${setLoc} /><//>
-        <div className="cd-actions cd-end"><${Btn} kind="secondary" id="cd-lang-draft" busy=${busy} onClick=${make}>${have.indexOf(loc) >= 0 ? 'Draft the missing lines' : 'Ask the Copy Drafter'}<//></div></div>` : null}
-      ${draft ? h`<div className="cd-draft" id="cd-lang-draft-box"><h4 className="cd-h4">${MC.templates.localeLabel(draft.locale)}, for review</h4>
-        <ul className="cd-list">${draft.items.map(function (x, i) {
+      ${units.length ? h`<div className="cpd-grid"><${Field} id="cpd-lang-pick" label="Language"><${Select} id="cpd-lang-pick" value=${loc} options=${locs.map(function (l) { return { value: l.id, label: l.label }; })} onChange=${setLoc} /><//>
+        <div className="cpd-actions cpd-end"><${Btn} kind="secondary" id="cpd-lang-draft" busy=${busy} onClick=${make}>${have.indexOf(loc) >= 0 ? 'Draft the missing lines' : 'Ask the Copy Drafter'}<//></div></div>` : null}
+      ${draft ? h`<div className="cpd-draft" id="cpd-lang-draft-box"><h4 className="cpd-h4">${MC.templates.localeLabel(draft.locale)}, for review</h4>
+        <ul className="cpd-list">${draft.items.map(function (x, i) {
           var u = units.filter(function (y) { return y.variantId === x.variantId && y.field === x.field; })[0];
-          return h`<li key=${i} className="cd-line"><span className="cd-from"><span className="cd-tag">${u ? chLabel(u.channel) + ' ' + u.name + ', ' + x.field : x.field}</span> ${x.from}</span>
-            <${TI} id=${'cd-line-' + i} value=${x.to} placeholder="Write it here" onChange=${function (v) { edit(i, v); }} /></li>`;
+          return h`<li key=${i} className="cpd-line"><span className="cpd-from"><span className="cpd-tag">${u ? chLabel(u.channel) + ' ' + u.name + ', ' + x.field : x.field}</span> ${x.from}</span>
+            <${TI} id=${'cpd-line-' + i} value=${x.to} placeholder="Write it here" onChange=${function (v) { edit(i, v); }} /></li>`;
         })}</ul>
-        <div className="cd-actions"><${Btn} kind="secondary" id="cd-lang-save" onClick=${save}>Save for review<//><${Btn} kind="secondary" size="sm" onClick=${function () { setDraft(null); }}>Close<//></div></div>` : null}
+        <div className="cpd-actions"><${Btn} kind="secondary" id="cpd-lang-save" onClick=${save}>Save for review<//><${Btn} kind="secondary" size="sm" onClick=${function () { setDraft(null); }}>Close<//></div></div>` : null}
       <${Msg} msg=${msg} />
     <//>`;
   }
@@ -129,7 +129,7 @@
     var s5 = R().useState([{ field: (MV_FIELDS[owned[0]] || ['subject'])[0], levels: '' }, { field: '', levels: '' }]), factors = s5[0], setFactors = s5[1];
     var s6 = R().useState({}), pick = s6[0], setPick = s6[1];
     var ms = R().useState(null), msg = ms[0], setMsg = ms[1], Select = ui('Select'), Seg = ui('Segmented');
-    if (!X || !owned.length) return h`<${Sec} id="cd-test" title="A/B/n and multivariate test" lede="This campaign has no email, SMS or push channel to test."><//>`;
+    if (!X || !owned.length) return h`<${Sec} id="cpd-test" title="A/B/n and multivariate test" lede="This campaign has no email, SMS or push channel to test."><//>`;
     var vars = X.liveVariants(w, c.id, ch) || [];
     var chosen = vars.filter(function (v) { return pick[v.id] !== false; }).slice(0, 6);
     var design = kind === 'mv' ? cd.mvDesign(factors.filter(function (f) { return f.field; }).map(function (f) { return { name: f.field, field: f.field, levels: f.levels.split('\n') }; })) : null;
@@ -161,24 +161,24 @@
         plan: size.ok ? { perArm: size.perArm, total: size.total, days: size.days, sizedBy: 'experiments' } : null }, 'Test added: ' + q + ' It starts from the Results page.');
       setMsg(r2.ok ? { tone: 'good', text: 'Test added with ' + ids.length + ' versions. Start it from Results, Experiments.' } : { tone: 'crit', text: r2.error });
     }
-    return h`<${Sec} id="cd-test" title="A/B/n and multivariate test" lede="Compare two to six versions on one channel. The Experiment Lead sizes it so you know how many sends it needs before anyone calls a winner.">
-      <div className="cd-grid">
-        <${Field} id="cd-t-ch" label="Channel"><${Select} id="cd-t-ch" value=${ch} options=${owned.map(function (x) { return { value: x, label: chLabel(x) }; })} onChange=${function (v) { setCh(v); setPick({}); }} /><//>
-        <${Field} id="cd-t-kind" label="Kind"><${Seg} id="cd-t-kind" label="Kind of test" value=${kind} options=${[{ value: 'abn', label: 'A/B/n' }, { value: 'mv', label: 'Multivariate' }]} onChange=${setKind} /><//>
-        <${Field} id="cd-t-m" label="Decided by"><${Select} id="cd-t-m" value=${metric} options=${cd.TEST_METRICS.map(function (m) { return { value: m[0], label: m[1] }; })} onChange=${setMetric} /><//>
-        <${Field} id="cd-t-mde" label="Smallest change worth finding"><${Select} id="cd-t-mde" value=${String(mde)} options=${MDES.map(function (m) { return { value: String(m), label: Math.round(m * 100) + '%' }; })} onChange=${function (v) { setMde(+v); }} /><//>
+    return h`<${Sec} id="cpd-test" title="A/B/n and multivariate test" lede="Compare two to six versions on one channel. The Experiment Lead sizes it so you know how many sends it needs before anyone calls a winner.">
+      <div className="cpd-grid">
+        <${Field} id="cpd-t-ch" label="Channel"><${Select} id="cpd-t-ch" value=${ch} options=${owned.map(function (x) { return { value: x, label: chLabel(x) }; })} onChange=${function (v) { setCh(v); setPick({}); }} /><//>
+        <${Field} id="cpd-t-kind" label="Kind"><${Seg} id="cpd-t-kind" label="Kind of test" value=${kind} options=${[{ value: 'abn', label: 'A/B/n' }, { value: 'mv', label: 'Multivariate' }]} onChange=${setKind} /><//>
+        <${Field} id="cpd-t-m" label="Decided by"><${Select} id="cpd-t-m" value=${metric} options=${cd.TEST_METRICS.map(function (m) { return { value: m[0], label: m[1] }; })} onChange=${setMetric} /><//>
+        <${Field} id="cpd-t-mde" label="Smallest change worth finding"><${Select} id="cpd-t-mde" value=${String(mde)} options=${MDES.map(function (m) { return { value: String(m), label: Math.round(m * 100) + '%' }; })} onChange=${function (v) { setMde(+v); }} /><//>
       </div>
-      ${kind === 'abn' ? h`<fieldset className="cd-fieldset"><legend className="cd-legend">Versions to compare</legend>
-        ${vars.length < 2 ? h`<p className="cd-note">This channel has ${vars.length} live version${vars.length === 1 ? '' : 's'}. Add another in Content, or choose multivariate to build them from what you want to vary.</p>`
-          : vars.map(function (v) { return h`<label key=${v.id} className="cd-check"><input type="checkbox" id=${'cd-t-v-' + v.id} checked=${pick[v.id] !== false} onChange=${function (e) { var n = Object.assign({}, pick); n[v.id] = e.target.checked; setPick(n); }} /> Version ${v.name}: ${String((v.fields && (v.fields.subject || v.fields.headline || v.fields.sms || v.fields.pushTitle)) || '').slice(0, 70)}</label>`; })}</fieldset>`
-        : h`<div className="cd-mv" id="cd-mv">${factors.map(function (f, i) { return h`<div key=${i} className="cd-grid">
-            <${Field} id=${'cd-mv-f' + i} label=${'What to vary ' + (i + 1)}><${Select} id=${'cd-mv-f' + i} value=${f.field} placeholder="None" allowEmpty=${true} options=${(MV_FIELDS[ch] || []).map(function (x) { return { value: x, label: x }; })} onChange=${function (v) { setF(i, 'field', v); }} /><//>
-            <${Field} id=${'cd-mv-l' + i} label="Versions, one a line"><textarea id=${'cd-mv-l' + i} className="cd-area" rows="3" value=${f.levels} onChange=${function (e) { setF(i, 'levels', e.target.value); }}></textarea><//></div>`; })}
-          <p className=${cx('cd-note', design && !design.ok && 'is-bad')} id="cd-mv-sum">${design ? (design.ok ? design.combos.length + ' combinations: ' + design.combos.map(function (x) { return x.label; }).join('; ') + '.' : design.reason) : ''}</p></div>`}
-      <p className=${cx('cd-note', !size.ok && 'is-bad')} id="cd-t-size">${size.ok ? 'The Experiment Lead: ' + size.text : 'The Experiment Lead: ' + size.text}</p>
-      ${active ? h`<p className="cd-note is-bad">${chLabel(ch)} already has a test running on this campaign. Finish it first.</p>` : null}
-      <div className="cd-actions"><${Btn} kind="secondary" id="cd-t-create" disabled=${!!active} onClick=${create}>${kind === 'mv' ? 'Make the versions and the test' : 'Add the test'}<//></div>
-      <${Msg} msg=${msg} id="cd-t-msg" />
+      ${kind === 'abn' ? h`<fieldset className="cpd-fieldset"><legend className="cpd-legend">Versions to compare</legend>
+        ${vars.length < 2 ? h`<p className="cpd-note">This channel has ${vars.length} live version${vars.length === 1 ? '' : 's'}. Add another in Content, or choose multivariate to build them from what you want to vary.</p>`
+          : vars.map(function (v) { return h`<label key=${v.id} className="cpd-check"><input type="checkbox" id=${'cpd-t-v-' + v.id} checked=${pick[v.id] !== false} onChange=${function (e) { var n = Object.assign({}, pick); n[v.id] = e.target.checked; setPick(n); }} /> Version ${v.name}: ${String((v.fields && (v.fields.subject || v.fields.headline || v.fields.sms || v.fields.pushTitle)) || '').slice(0, 70)}</label>`; })}</fieldset>`
+        : h`<div className="cpd-mv" id="cpd-mv">${factors.map(function (f, i) { return h`<div key=${i} className="cpd-grid">
+            <${Field} id=${'cpd-mv-f' + i} label=${'What to vary ' + (i + 1)}><${Select} id=${'cpd-mv-f' + i} value=${f.field} placeholder="None" allowEmpty=${true} options=${(MV_FIELDS[ch] || []).map(function (x) { return { value: x, label: x }; })} onChange=${function (v) { setF(i, 'field', v); }} /><//>
+            <${Field} id=${'cpd-mv-l' + i} label="Versions, one a line"><textarea id=${'cpd-mv-l' + i} className="cpd-area" rows="3" value=${f.levels} onChange=${function (e) { setF(i, 'levels', e.target.value); }}></textarea><//></div>`; })}
+          <p className=${cx('cpd-note', design && !design.ok && 'is-bad')} id="cpd-mv-sum">${design ? (design.ok ? design.combos.length + ' combinations: ' + design.combos.map(function (x) { return x.label; }).join('; ') + '.' : design.reason) : ''}</p></div>`}
+      <p className=${cx('cpd-note', !size.ok && 'is-bad')} id="cpd-t-size">${size.ok ? 'The Experiment Lead: ' + size.text : 'The Experiment Lead: ' + size.text}</p>
+      ${active ? h`<p className="cpd-note is-bad">${chLabel(ch)} already has a test running on this campaign. Finish it first.</p>` : null}
+      <div className="cpd-actions"><${Btn} kind="secondary" id="cpd-t-create" disabled=${!!active} onClick=${create}>${kind === 'mv' ? 'Make the versions and the test' : 'Add the test'}<//></div>
+      <${Msg} msg=${msg} id="cpd-t-msg" />
     <//>`;
   }
 
@@ -187,11 +187,11 @@
     var c = p.campaign, w = world(), info = MC.cdepth.holdoutInfo(w, c.id), editable = c.status === 'draft' || c.status === 'scheduled';
     var st = R().useState(info.pct), v = st[0], setV = st[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], NumberInput = ui('NumberInput');
     function save() { var r = act('cdepth/setHoldout', { id: c.id, pct: Math.round(+v) }, 'Holdout set to ' + Math.round(+v) + '%.'); setMsg(r.ok ? { tone: 'good', text: 'Saved.' } : { tone: 'crit', text: r.error }); }
-    return h`<${Sec} id="cd-holdout" title="Holdout" lede="A share of the audience is never messaged by this campaign, so what it added can be measured against them.">
-      <p className="cd-note" id="cd-hold-sum">${info.text}</p>
-      ${info.lift ? h`<p className="cd-note num">Measured so far: ${info.lift.liftPct > 0 ? '+' : ''}${(Math.round(info.lift.liftPct * 10) / 10)}% revenue per person, range ${Math.round(info.lift.lo * 10) / 10}% to ${Math.round(info.lift.hi * 10) / 10}%.</p>` : null}
-      <div className="cd-grid"><${Field} id="cd-hold" label="Held out of this campaign (%)" hint=${editable ? '0 to 30. A larger holdout reads results sooner and sends to fewer people.' : 'It can only change before the campaign starts.'}><${NumberInput} id="cd-hold" value=${v} min=${0} max=${30} disabled=${!editable} onChange=${function (x) { setV(x == null ? 0 : x); setMsg(null); }} /><//>
-        <div className="cd-actions cd-end"><${Btn} kind="secondary" size="sm" id="cd-hold-save" disabled=${!editable || Math.round(+v) === info.pct} onClick=${save}>Save holdout<//></div></div>
+    return h`<${Sec} id="cpd-holdout" title="Holdout" lede="A share of the audience is never messaged by this campaign, so what it added can be measured against them.">
+      <p className="cpd-note" id="cpd-hold-sum">${info.text}</p>
+      ${info.lift ? h`<p className="cpd-note num">Measured so far: ${info.lift.liftPct > 0 ? '+' : ''}${(Math.round(info.lift.liftPct * 10) / 10)}% revenue per person, range ${Math.round(info.lift.lo * 10) / 10}% to ${Math.round(info.lift.hi * 10) / 10}%.</p>` : null}
+      <div className="cpd-grid"><${Field} id="cpd-hold" label="Held out of this campaign (%)" hint=${editable ? '0 to 30. A larger holdout reads results sooner and sends to fewer people.' : 'It can only change before the campaign starts.'}><${NumberInput} id="cpd-hold" value=${v} min=${0} max=${30} disabled=${!editable} onChange=${function (x) { setV(x == null ? 0 : x); setMsg(null); }} /><//>
+        <div className="cpd-actions cpd-end"><${Btn} kind="secondary" size="sm" id="cpd-hold-save" disabled=${!editable || Math.round(+v) === info.pct} onClick=${save}>Save holdout<//></div></div>
       <${Msg} msg=${msg} />
     <//>`;
   }
@@ -200,20 +200,20 @@
     var st = R().useState({ budget: c.budget.total || '', orders: '', aov: r ? Math.round(r.aov) : 80, margin: r ? Math.round(r.margin * 100) : 40 }), d = st[0], setD = st[1], NumberInput = ui('NumberInput');
     var plan = MC.cdepth.roiPlan({ budget: d.budget, orders: d.orders, aov: d.aov, marginPct: d.margin });
     function set(k, v) { var x = Object.assign({}, d); x[k] = v; setD(x); }
-    return h`<${Sec} id="cd-roi" title="Return on spend" lede="What the campaign cost and what it gave back, read against the held-out group, never a made-up number.">
-      <p className="cd-note" id="cd-roi-sum">${r ? r.text : 'Nothing to read yet.'}</p>
-      ${r && r.spend > 0 ? h`<table className="cd-table" aria-label="Return on spend"><tbody>
+    return h`<${Sec} id="cpd-roi" title="Return on spend" lede="What the campaign cost and what it gave back, read against the held-out group, never a made-up number.">
+      <p className="cpd-note" id="cpd-roi-sum">${r ? r.text : 'Nothing to read yet.'}</p>
+      ${r && r.spend > 0 ? h`<table className="cpd-table" aria-label="Return on spend"><tbody>
         <tr><th scope="row">Spent</th><td className="num">${money(r.spend)}</td></tr><tr><th scope="row">Credited revenue</th><td className="num">${money(r.credited)}</td></tr>
         <tr><th scope="row">Orders</th><td className="num">${num(r.orders)}</td></tr><tr><th scope="row">Orders to break even</th><td className="num">${num(r.breakEvenOrders)}</td></tr>
         ${r.ready ? h`<tr><th scope="row">Added by the campaign</th><td className="num">${money(r.incremental.mid)} (${money(r.incremental.lo)} to ${money(r.incremental.hi)})</td></tr>
         <tr><th scope="row">Profit after margin</th><td className="num">${money(r.profit.mid)} (${money(r.profit.lo)} to ${money(r.profit.hi)})</td></tr>` : null}</tbody></table>` : null}
-      ${r && r.marginAssumed ? h`<p className="cd-note">Margin is assumed (${Math.round(r.margin * 100)}%). Set your real margin under Offers, Margin guardrail.</p>` : null}
-      <${MC.ui.Details} id="cd-roi-calc" summary="Work out a return before you spend"><div className="cd-grid">
-        <${Field} id="cd-rc-b" label="Budget ($)"><${NumberInput} id="cd-rc-b" value=${d.budget} min=${1} onChange=${function (v) { set('budget', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-rc-o" label="Expected orders"><${NumberInput} id="cd-rc-o" value=${d.orders} min=${0} onChange=${function (v) { set('orders', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-rc-a" label="Average order ($)"><${NumberInput} id="cd-rc-a" value=${d.aov} min=${1} onChange=${function (v) { set('aov', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-rc-m" label="Margin (%)"><${NumberInput} id="cd-rc-m" value=${d.margin} min=${1} max=${100} onChange=${function (v) { set('margin', v == null ? '' : v); }} /><//></div>
-        <p className="cd-note" id="cd-rc-out">${plan.text}</p><//>
+      ${r && r.marginAssumed ? h`<p className="cpd-note">Margin is assumed (${Math.round(r.margin * 100)}%). Set your real margin under Offers, Margin guardrail.</p>` : null}
+      <${MC.ui.Details} id="cpd-roi-calc" summary="Work out a return before you spend"><div className="cpd-grid">
+        <${Field} id="cpd-rc-b" label="Budget ($)"><${NumberInput} id="cpd-rc-b" value=${d.budget} min=${1} onChange=${function (v) { set('budget', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-rc-o" label="Expected orders"><${NumberInput} id="cpd-rc-o" value=${d.orders} min=${0} onChange=${function (v) { set('orders', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-rc-a" label="Average order ($)"><${NumberInput} id="cpd-rc-a" value=${d.aov} min=${1} onChange=${function (v) { set('aov', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-rc-m" label="Margin (%)"><${NumberInput} id="cpd-rc-m" value=${d.margin} min=${1} max=${100} onChange=${function (v) { set('margin', v == null ? '' : v); }} /><//></div>
+        <p className="cpd-note" id="cpd-rc-out">${plan.text}</p><//>
     <//>`;
   }
   function Clone(p) {
@@ -229,18 +229,18 @@
       toast('Cloned as a draft.', 'good', [{ label: 'Undo', kind: 'dispatch', action: { type: 'campaign/remove', payload: { id: nid } } }]);
       openCampaign(nid, 'overview');
     }
-    return h`<${Sec} id="cd-clone" title="Clone with changes" lede="Copy this campaign as a draft, swapping the audience, the offer or a word as you go.">
-      <div className="cd-grid">
-        <${Field} id="cd-cl-n" label="Name" hint=${pl.ok && pl.suggestion ? 'The naming pattern suggests “' + pl.suggestion + '”.' : null}><${TI} id="cd-cl-n" value=${d.name} placeholder=${c.name + ' (copy)'} onChange=${function (v) { set('name', v); }} /><//>
-        <${Field} id="cd-cl-s" label="Start (days from now, or move by)" hint="Empty starts it in three days."><${NumberInput} id="cd-cl-s" value=${d.shift} onChange=${function (v) { set('shift', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-cl-a" label="Audience"><${Select} id="cd-cl-a" value=${d.seg} options=${[{ value: '', label: 'Same as the original' }].concat(w.segments.order.map(function (id) { return { value: id, label: w.segments.byId[id].name }; }))} onChange=${function (v) { set('seg', v); }} /><//>
-        <${Field} id="cd-cl-o" label="Offer"><${Select} id="cd-cl-o" value=${d.offer} options=${[{ value: '', label: 'Same as the original' }].concat(offers.map(function (o) { return { value: o.id, label: o.name }; }))} onChange=${function (v) { set('offer', v); }} /><//>
-        <${Field} id="cd-cl-f" label="Replace this wording"><${TI} id="cd-cl-f" value=${d.find} onChange=${function (v) { set('find', v); }} /><//>
-        <${Field} id="cd-cl-r" label="With"><${TI} id="cd-cl-r" value=${d.rep} onChange=${function (v) { set('rep', v); }} /><//>
+    return h`<${Sec} id="cpd-clone" title="Clone with changes" lede="Copy this campaign as a draft, swapping the audience, the offer or a word as you go.">
+      <div className="cpd-grid">
+        <${Field} id="cpd-cl-n" label="Name" hint=${pl.ok && pl.suggestion ? 'The naming pattern suggests “' + pl.suggestion + '”.' : null}><${TI} id="cpd-cl-n" value=${d.name} placeholder=${c.name + ' (copy)'} onChange=${function (v) { set('name', v); }} /><//>
+        <${Field} id="cpd-cl-s" label="Start (days from now, or move by)" hint="Empty starts it in three days."><${NumberInput} id="cpd-cl-s" value=${d.shift} onChange=${function (v) { set('shift', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-cl-a" label="Audience"><${Select} id="cpd-cl-a" value=${d.seg} options=${[{ value: '', label: 'Same as the original' }].concat(w.segments.order.map(function (id) { return { value: id, label: w.segments.byId[id].name }; }))} onChange=${function (v) { set('seg', v); }} /><//>
+        <${Field} id="cpd-cl-o" label="Offer"><${Select} id="cpd-cl-o" value=${d.offer} options=${[{ value: '', label: 'Same as the original' }].concat(offers.map(function (o) { return { value: o.id, label: o.name }; }))} onChange=${function (v) { set('offer', v); }} /><//>
+        <${Field} id="cpd-cl-f" label="Replace this wording"><${TI} id="cpd-cl-f" value=${d.find} onChange=${function (v) { set('find', v); }} /><//>
+        <${Field} id="cpd-cl-r" label="With"><${TI} id="cpd-cl-r" value=${d.rep} onChange=${function (v) { set('rep', v); }} /><//>
       </div>
-      <${MC.ui.Details} id="cd-cl-prev" summary="What the copy will be" open=${true}>${pl.ok ? h`<ul className="cd-list" id="cd-cl-sum">${pl.summary.map(function (t, i) { return h`<li key=${i}>${t}</li>`; })}</ul>` : h`<p className="cd-note is-bad">${pl.error}</p>`}<//>
-      <div className="cd-actions"><${Btn} kind="secondary" id="cd-cl-go" disabled=${!pl.ok} onClick=${go}>Clone as a draft<//>
-        <${Btn} kind="secondary" size="sm" id="cd-cl-save" onClick=${function () { var r = act('cdepth/saveTemplate', { name: c.name, campaignId: c.id }, 'Saved “' + c.name + '” as a template.'); setMsg(r.ok ? { tone: 'good', text: 'Saved as a template. Find it under Templates and rules.' } : { tone: 'crit', text: r.error }); }}>Save as a template<//></div>
+      <${MC.ui.Details} id="cpd-cl-prev" summary="What the copy will be" open=${true}>${pl.ok ? h`<ul className="cpd-list" id="cpd-cl-sum">${pl.summary.map(function (t, i) { return h`<li key=${i}>${t}</li>`; })}</ul>` : h`<p className="cpd-note is-bad">${pl.error}</p>`}<//>
+      <div className="cpd-actions"><${Btn} kind="secondary" id="cpd-cl-go" disabled=${!pl.ok} onClick=${go}>Clone as a draft<//>
+        <${Btn} kind="secondary" size="sm" id="cpd-cl-save" onClick=${function () { var r = act('cdepth/saveTemplate', { name: c.name, campaignId: c.id }, 'Saved “' + c.name + '” as a template.'); setMsg(r.ok ? { tone: 'good', text: 'Saved as a template. Find it under Templates and rules.' } : { tone: 'crit', text: r.error }); }}>Save as a template<//></div>
       <${Msg} msg=${msg} />
     <//>`;
   }
@@ -248,21 +248,21 @@
   function Setup(p) {
     sub(function (w) { return w.cdepth; }); sub(function (w) { return w.experiments; }); sub(function (w) { return w.offers; });
     var c = p.campaign, w = world(), seed = MC.cdepth.seed(w);
-    return h`<div className="cd" id="cd-setup">
-      <p className="cd-lede" id="cd-lede">Set up how ${c.name} goes out: when each channel sends, who is held back, the languages and the test.</p>
-      <p className="cd-note">${seed.length ? plural(seed.length, 'test address', 'test addresses') + ' receive a trial of every email before it goes out.' : 'No test addresses yet.'} <button type="button" className="cd-link" onClick=${function () { try { MC.uiStore.setFocus('campaigns', { mode: 'rules', id: null }); } catch (e) { /* noop */ } }}>Edit them</button></p>
-      <${MC.ui.Details} id="cd-d-sending" summary="When each channel sends" open=${true}><${SendingPlan2} campaign=${c} /><//>
-      <${MC.ui.Details} id="cd-d-langs" summary="Languages"><${Languages} campaign=${c} key=${'l' + c.id} /><//>
-      <${MC.ui.Details} id="cd-d-test" summary="A/B/n and multivariate test"><${TestSetup} campaign=${c} key=${'t' + c.id} /><//>
-      <${MC.ui.Details} id="cd-d-hold" summary="Holdout"><${Holdout} campaign=${c} key=${'h' + c.id + (c.holdoutPct === undefined ? '' : c.holdoutPct)} /><//>
-      <${MC.ui.Details} id="cd-d-roi" summary="Return on spend"><${Return} campaign=${c} key=${'r' + c.id} /><//>
-      <${MC.ui.Details} id="cd-d-clone" summary="Clone with changes"><${Clone} campaign=${c} key=${'c' + c.id} /><//>
+    return h`<div className="cd" id="cpd-setup">
+      <p className="cpd-lede" id="cpd-lede">Set up how ${c.name} goes out: when each channel sends, who is held back, the languages and the test.</p>
+      <p className="cpd-note">${seed.length ? plural(seed.length, 'test address', 'test addresses') + ' receive a trial of every email before it goes out.' : 'No test addresses yet.'} <button type="button" className="cpd-link" onClick=${function () { try { MC.uiStore.setFocus('campaigns', { mode: 'rules', id: null }); } catch (e) { /* noop */ } }}>Edit them</button></p>
+      <${MC.ui.Details} id="cpd-d-sending" summary="When each channel sends" open=${true}><${SendingPlan2} campaign=${c} /><//>
+      <${MC.ui.Details} id="cpd-d-langs" summary="Languages"><${Languages} campaign=${c} key=${'l' + c.id} /><//>
+      <${MC.ui.Details} id="cpd-d-test" summary="A/B/n and multivariate test"><${TestSetup} campaign=${c} key=${'t' + c.id} /><//>
+      <${MC.ui.Details} id="cpd-d-hold" summary="Holdout"><${Holdout} campaign=${c} key=${'h' + c.id + (c.holdoutPct === undefined ? '' : c.holdoutPct)} /><//>
+      <${MC.ui.Details} id="cpd-d-roi" summary="Return on spend"><${Return} campaign=${c} key=${'r' + c.id} /><//>
+      <${MC.ui.Details} id="cpd-d-clone" summary="Clone with changes"><${Clone} campaign=${c} key=${'c' + c.id} /><//>
     </div>`;
   }
   function SendingPlan2(p) {
     var chs = Object.keys(MC.cdepth.schedule(world(), p.campaign.id));
-    return h`<div id="cd-sending"><p className="cd-note">Each channel can have its own send time, hourly limit and batches. The send time is used by every send; the hourly limit and batches are kept with the campaign and the sample workspace does not apply them.</p>
-      ${chs.length ? chs.map(function (ch) { return h`<${ChannelPlan} key=${p.campaign.id + ch} campaign=${p.campaign} channel=${ch} />`; }) : h`<p className="cd-note">This campaign has no email, SMS or push channel, so there is no send time to set.</p>`}</div>`;
+    return h`<div id="cpd-sending"><p className="cpd-note">Each channel can have its own send time, hourly limit and batches. The send time is used by every send; the hourly limit and batches are kept with the campaign and the sample workspace does not apply them.</p>
+      ${chs.length ? chs.map(function (ch) { return h`<${ChannelPlan} key=${p.campaign.id + ch} campaign=${p.campaign} channel=${ch} />`; }) : h`<p className="cpd-note">This campaign has no email, SMS or push channel, so there is no send time to set.</p>`}</div>`;
   }
   MC.views.CampaignSetup = Setup;
 
@@ -284,20 +284,20 @@
       setD({ shift: '', pct: '', total: '', tag: '' });
     }
     var bad = rows.filter(function (r) { return !r.ok; });
-    return h`<div className="cd-bulk" id="cd-bulk" role="group" aria-label="Edit the selected campaigns">
-      <p className="cd-lede">Edit ${plural(ids.length, 'campaign')} together. Nothing changes until you apply, and one Undo puts them all back.</p>
-      <div className="cd-grid">
-        <${Field} id="cd-bk-shift" label="Move dates (days, − for earlier)" hint="Only campaigns that have not started."><${NumberInput} id="cd-bk-shift" value=${d.shift} min=${-120} max=${120} onChange=${function (v) { set('shift', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-bk-pct" label="Change budgets by (%)"><${NumberInput} id="cd-bk-pct" value=${d.pct} min=${-90} max=${500} onChange=${function (v) { set('pct', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-bk-total" label="Or set every budget to ($)"><${NumberInput} id="cd-bk-total" value=${d.total} min=${0} onChange=${function (v) { set('total', v == null ? '' : v); }} /><//>
-        <${Field} id="cd-bk-tag" label="Add a tag"><${TI} id="cd-bk-tag" value=${d.tag} maxLength=${24} onChange=${function (v) { set('tag', v); }} /><//>
+    return h`<div className="cpd-bulk" id="cpd-bulk" role="group" aria-label="Edit the selected campaigns">
+      <p className="cpd-lede">Edit ${plural(ids.length, 'campaign')} together. Nothing changes until you apply, and one Undo puts them all back.</p>
+      <div className="cpd-grid">
+        <${Field} id="cpd-bk-shift" label="Move dates (days, − for earlier)" hint="Only campaigns that have not started."><${NumberInput} id="cpd-bk-shift" value=${d.shift} min=${-120} max=${120} onChange=${function (v) { set('shift', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-bk-pct" label="Change budgets by (%)"><${NumberInput} id="cpd-bk-pct" value=${d.pct} min=${-90} max=${500} onChange=${function (v) { set('pct', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-bk-total" label="Or set every budget to ($)"><${NumberInput} id="cpd-bk-total" value=${d.total} min=${0} onChange=${function (v) { set('total', v == null ? '' : v); }} /><//>
+        <${Field} id="cpd-bk-tag" label="Add a tag"><${TI} id="cpd-bk-tag" value=${d.tag} maxLength=${24} onChange=${function (v) { set('tag', v); }} /><//>
       </div>
-      ${any ? h`<${MC.ui.Details} id="cd-bk-prev" summary=${'Preview: ' + (rows.length - bad.length) + ' will change' + (bad.length ? ', ' + bad.length + ' will be skipped' : '')} open=${true}>
-        <table className="cd-table" aria-label="Preview of the bulk edit"><thead><tr><th scope="col">Campaign</th><th scope="col">Starts</th><th scope="col" className="num">Budget</th><th scope="col">Result</th></tr></thead><tbody>${rows.map(function (r) {
+      ${any ? h`<${MC.ui.Details} id="cpd-bk-prev" summary=${'Preview: ' + (rows.length - bad.length) + ' will change' + (bad.length ? ', ' + bad.length + ' will be skipped' : '')} open=${true}>
+        <table className="cpd-table" aria-label="Preview of the bulk edit"><thead><tr><th scope="col">Campaign</th><th scope="col">Starts</th><th scope="col" className="num">Budget</th><th scope="col">Result</th></tr></thead><tbody>${rows.map(function (r) {
           return h`<tr key=${r.id}><th scope="row">${r.name}</th><td>${r.start ? (r.start.from !== r.start.to ? dayShort(Math.floor(r.start.from / 24)) + ' → ' + dayShort(Math.floor(r.start.to / 24)) : dayShort(Math.floor(r.start.from / 24))) : '–'}</td>
             <td className="num">${r.budget ? (r.budget.from !== r.budget.to ? money(r.budget.from) + ' → ' + money(r.budget.to) : money(r.budget.from)) : '–'}</td><td>${r.ok ? (r.conflicts.length ? 'Changes; ' + r.conflicts[0] : 'Changes') : 'Skipped: ' + r.why}</td></tr>`; })}</tbody></table><//>` : null}
-      <div className="cd-actions"><${Btn} kind="secondary" id="cd-bk-go" disabled=${!any} onClick=${go}>Apply to ${plural(ids.length, 'campaign')}<//><${Btn} kind="secondary" size="sm" onClick=${p.onDone}>Clear selection<//></div>
-      <${Msg} msg=${msg} id="cd-bk-msg" />
+      <div className="cpd-actions"><${Btn} kind="secondary" id="cpd-bk-go" disabled=${!any} onClick=${go}>Apply to ${plural(ids.length, 'campaign')}<//><${Btn} kind="secondary" size="sm" onClick=${p.onDone}>Clear selection<//></div>
+      <${Msg} msg=${msg} id="cpd-bk-msg" />
     </div>`;
   }
   MC.views.CampaignBulkEdit = BulkEdit;
@@ -320,30 +320,30 @@
     function rename(x) { var r = act('campaign/update', { id: x.id, patch: { name: x.suggestion } }, 'Renamed to “' + x.suggestion + '”.'); if (!r.ok) setMsg({ tone: 'crit', text: r.error }); }
     function useT(t) { var r = act('cdepth/fromTemplate', { id: t.id, over: { name: (tname[t.id] || '').trim() || undefined } }, null); if (!r.ok) { setMsg({ tone: 'crit', text: r.error }); return; } var nid = r.info && r.info.campaignId || r.created[0]; toast('Draft started from “' + t.name + '”.', 'good', [{ label: 'Undo', kind: 'dispatch', action: { type: 'campaign/remove', payload: { id: nid } } }]); openCampaign(nid); }
     var chk = cd.nameCheck(w, { name: 'Spring trail push', goalType: 'revenue', channels: ['email'], startTick: w.meta.tick });
-    return h`<div className="cd" id="cd-rules">
-      <p className="cd-lede">Keep campaigns consistent: a naming pattern, saved templates and the addresses every email is tried on.</p>
-      <${Sec} id="cd-naming" title="Naming pattern" lede="Names that don’t fit are given a suggestion. Nothing is ever blocked.">
-        <div className="cd-grid"><${Field} id="cd-pat" label="Pattern" hint="Use {goal}, {name}, {month} and {channels}. {name} is required."><${TI} id="cd-pat" value=${pat} onChange=${function (v) { setPat(v); setMsg(null); }} /><//>
-          <div className="cd-actions cd-end"><${Btn} kind="secondary" size="sm" id="cd-pat-save" onClick=${function () { savePat(pat.trim()); }}>Save pattern<//>${conv ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { savePat(null); }}>Turn off<//>` : null}</div></div>
-        ${conv ? h`<p className="cd-note" id="cd-pat-eg">For example: ${cd.suggestName(w, { name: 'Spring trail push', goalType: 'revenue', channels: ['email'], startTick: w.meta.tick })}</p>` : null}
-        ${conv && off.length ? h`<ul className="cd-list" id="cd-off">${off.slice(0, 8).map(function (x) { return h`<li key=${x.id} className="cd-row"><span>“${x.name}” could be “${x.suggestion}”</span><${Btn} kind="secondary" size="sm" onClick=${function () { rename(x); }}>Rename<//></li>`; })}</ul>`
-          : (conv ? h`<p className="cd-note" id="cd-off-none">Every campaign name fits the pattern.</p>` : null)}
+    return h`<div className="cd" id="cpd-rules">
+      <p className="cpd-lede">Keep campaigns consistent: a naming pattern, saved templates and the addresses every email is tried on.</p>
+      <${Sec} id="cpd-naming" title="Naming pattern" lede="Names that don’t fit are given a suggestion. Nothing is ever blocked.">
+        <div className="cpd-grid"><${Field} id="cpd-pat" label="Pattern" hint="Use {goal}, {name}, {month} and {channels}. {name} is required."><${TI} id="cpd-pat" value=${pat} onChange=${function (v) { setPat(v); setMsg(null); }} /><//>
+          <div className="cpd-actions cpd-end"><${Btn} kind="secondary" size="sm" id="cpd-pat-save" onClick=${function () { savePat(pat.trim()); }}>Save pattern<//>${conv ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { savePat(null); }}>Turn off<//>` : null}</div></div>
+        ${conv ? h`<p className="cpd-note" id="cpd-pat-eg">For example: ${cd.suggestName(w, { name: 'Spring trail push', goalType: 'revenue', channels: ['email'], startTick: w.meta.tick })}</p>` : null}
+        ${conv && off.length ? h`<ul className="cpd-list" id="cpd-off">${off.slice(0, 8).map(function (x) { return h`<li key=${x.id} className="cpd-row"><span>“${x.name}” could be “${x.suggestion}”</span><${Btn} kind="secondary" size="sm" onClick=${function () { rename(x); }}>Rename<//></li>`; })}</ul>`
+          : (conv ? h`<p className="cpd-note" id="cpd-off-none">Every campaign name fits the pattern.</p>` : null)}
       <//>
-      <${Sec} id="cd-templates" title="Templates" lede="Save a campaign you like, then start new drafts from it.">
-        ${tpl.length ? h`<ul className="cd-list" id="cd-tpl">${tpl.map(function (t) { return h`<li key=${t.id} className="cd-row"><span><strong>${t.name}</strong> <span className="cd-note">${t.channels.map(chLabel).join(', ')}, ${t.days} days, ${money(Object.keys(t.budget).reduce(function (a, k) { return a + t.budget[k]; }, 0))}</span></span>
-          <span className="cd-actions"><${TI} id=${'cd-tpl-n-' + t.id} value=${tname[t.id] || ''} placeholder=${'Name of the new draft'} onChange=${function (v) { var n = Object.assign({}, tname); n[t.id] = v; setTname(n); }} />
-          <${Btn} kind="secondary" size="sm" id=${'cd-tpl-use-' + t.id} onClick=${function () { useT(t); }}>Start a draft<//>
-          <${Btn} kind="secondary" size="sm" onClick=${function () { var r = act('cdepth/removeTemplate', { id: t.id }, 'Removed the template.'); if (!r.ok) setMsg({ tone: 'crit', text: r.error }); }}>Remove<//></span></li>`; })}</ul>` : h`<p className="cd-note" id="cd-tpl-none">No templates yet. Save one from a campaign’s Set-up tab, or pick a campaign here.</p>`}
-        <div className="cd-grid"><${Field} id="cd-nt-c" label="Save a campaign as a template"><${Select} id="cd-nt-c" value=${nt.cid} placeholder="Choose a campaign" allowEmpty=${true} options=${w.campaigns.order.filter(function (id) { return !w.campaigns.byId[id].program; }).map(function (id) { return { value: id, label: w.campaigns.byId[id].name }; })} onChange=${function (v) { setNt({ cid: v, name: nt.name || (w.campaigns.byId[v] && w.campaigns.byId[v].name) || '' }); }} /><//>
-          <${Field} id="cd-nt-n" label="Template name"><${TI} id="cd-nt-n" value=${nt.name} onChange=${function (v) { setNt({ cid: nt.cid, name: v }); }} /><//></div>
-        <div className="cd-actions"><${Btn} kind="secondary" size="sm" id="cd-nt-save" disabled=${!nt.cid || !nt.name.trim()} onClick=${function () { var r = act('cdepth/saveTemplate', { name: nt.name.trim(), campaignId: nt.cid }, 'Template saved.'); if (r.ok) setNt({ cid: '', name: '' }); else setMsg({ tone: 'crit', text: r.error }); }}>Save template<//></div>
+      <${Sec} id="cpd-templates" title="Templates" lede="Save a campaign you like, then start new drafts from it.">
+        ${tpl.length ? h`<ul className="cpd-list" id="cpd-tpl">${tpl.map(function (t) { return h`<li key=${t.id} className="cpd-row"><span><strong>${t.name}</strong> <span className="cpd-note">${t.channels.map(chLabel).join(', ')}, ${t.days} days, ${money(Object.keys(t.budget).reduce(function (a, k) { return a + t.budget[k]; }, 0))}</span></span>
+          <span className="cpd-actions"><${TI} id=${'cpd-tpl-n-' + t.id} value=${tname[t.id] || ''} placeholder=${'Name of the new draft'} onChange=${function (v) { var n = Object.assign({}, tname); n[t.id] = v; setTname(n); }} />
+          <${Btn} kind="secondary" size="sm" id=${'cpd-tpl-use-' + t.id} onClick=${function () { useT(t); }}>Start a draft<//>
+          <${Btn} kind="secondary" size="sm" onClick=${function () { var r = act('cdepth/removeTemplate', { id: t.id }, 'Removed the template.'); if (!r.ok) setMsg({ tone: 'crit', text: r.error }); }}>Remove<//></span></li>`; })}</ul>` : h`<p className="cpd-note" id="cpd-tpl-none">No templates yet. Save one from a campaign’s Set-up tab, or pick a campaign here.</p>`}
+        <div className="cpd-grid"><${Field} id="cpd-nt-c" label="Save a campaign as a template"><${Select} id="cpd-nt-c" value=${nt.cid} placeholder="Choose a campaign" allowEmpty=${true} options=${w.campaigns.order.filter(function (id) { return !w.campaigns.byId[id].program; }).map(function (id) { return { value: id, label: w.campaigns.byId[id].name }; })} onChange=${function (v) { setNt({ cid: v, name: nt.name || (w.campaigns.byId[v] && w.campaigns.byId[v].name) || '' }); }} /><//>
+          <${Field} id="cpd-nt-n" label="Template name"><${TI} id="cpd-nt-n" value=${nt.name} onChange=${function (v) { setNt({ cid: nt.cid, name: v }); }} /><//></div>
+        <div className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-nt-save" disabled=${!nt.cid || !nt.name.trim()} onClick=${function () { var r = act('cdepth/saveTemplate', { name: nt.name.trim(), campaignId: nt.cid }, 'Template saved.'); if (r.ok) setNt({ cid: '', name: '' }); else setMsg({ tone: 'crit', text: r.error }); }}>Save template<//></div>
       <//>
-      <${Sec} id="cd-seed" title="Test addresses" lede="Every email is tried on these before it goes out. Up to 25.">
-        <label className="k-label" htmlFor="cd-addr">One address a line</label>
-        <textarea id="cd-addr" className="cd-area" rows="4" value=${addr} onChange=${function (e) { setAddr(e.target.value); setMsg(null); }}></textarea>
-        <div className="cd-actions"><${Btn} kind="secondary" size="sm" id="cd-addr-save" onClick=${saveAddr}>Save addresses<//></div>
+      <${Sec} id="cpd-seed" title="Test addresses" lede="Every email is tried on these before it goes out. Up to 25.">
+        <label className="k-label" htmlFor="cpd-addr">One address a line</label>
+        <textarea id="cpd-addr" className="cpd-area" rows="4" value=${addr} onChange=${function (e) { setAddr(e.target.value); setMsg(null); }}></textarea>
+        <div className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-addr-save" onClick=${saveAddr}>Save addresses<//></div>
       <//>
-      <${Msg} msg=${msg} id="cd-rules-msg" />
+      <${Msg} msg=${msg} id="cpd-rules-msg" />
     </div>`;
   }
   MC.views.CampaignRules = Rules;
@@ -372,45 +372,45 @@
       else if (e.key === 'Enter' && sel === i.id && delta) { e.preventDefault(); commit(); }
       else if (e.key === 'Escape' && delta) { setDelta(0); }
     }
-    var style = { gridTemplateColumns: 'var(--cd-label, 9rem) repeat(' + n + ', minmax(' + (scale === 'quarter' ? 10 : (scale === 'week' ? 70 : 26)) + 'px, 1fr))' };
+    var style = { gridTemplateColumns: 'var(--cpd-label, 9rem) repeat(' + n + ', minmax(' + (scale === 'quarter' ? 10 : (scale === 'week' ? 70 : 26)) + 'px, 1fr))' };
     var moved = {}; if (item && prev && prev.ok) moved = { start: Math.floor(prev.newStart / 24), end: Math.floor((prev.newEnd - 1) / 24) };
-    return h`<div className="cd cd-cal" id="cd-cal">
-      <p className="cd-lede">${dayShort(cal.fromDay)} to ${dayShort(cal.toDay)}. Select a bar to open or move it; with a bar focused, the arrow keys move it a day (Shift for a week) and Enter confirms after you see what it would collide with.</p>
-      <div className="cd-cal-bar-ctl">
-        <${Seg} id="cd-cal-scale" label="Calendar range" value=${scale} options=${[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }]} onChange=${function (v) { setScale(v); setAnchor(null); }} />
-        <${Seg} id="cd-cal-lane" label="Rows" value=${lane} options=${cd.LANES.map(function (l) { return { value: l[0], label: l[1] }; })} onChange=${setLane} />
-        <span className="cd-actions"><${Btn} kind="secondary" size="sm" id="cd-cal-prev" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) - step); }}>Earlier<//><${Btn} kind="secondary" size="sm" id="cd-cal-today" onClick=${function () { setAnchor(null); }}>Today<//><${Btn} kind="secondary" size="sm" id="cd-cal-next" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) + step); }}>Later<//></span>
+    return h`<div className="cd cpd-cal" id="cpd-cal">
+      <p className="cpd-lede">${dayShort(cal.fromDay)} to ${dayShort(cal.toDay)}. Select a bar to open or move it; with a bar focused, the arrow keys move it a day (Shift for a week) and Enter confirms after you see what it would collide with.</p>
+      <div className="cpd-cal-bar-ctl">
+        <${Seg} id="cpd-cal-scale" label="Calendar range" value=${scale} options=${[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }]} onChange=${function (v) { setScale(v); setAnchor(null); }} />
+        <${Seg} id="cpd-cal-lane" label="Rows" value=${lane} options=${cd.LANES.map(function (l) { return { value: l[0], label: l[1] }; })} onChange=${setLane} />
+        <span className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-cal-prev" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) - step); }}>Earlier<//><${Btn} kind="secondary" size="sm" id="cpd-cal-today" onClick=${function () { setAnchor(null); }}>Today<//><${Btn} kind="secondary" size="sm" id="cpd-cal-next" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) + step); }}>Later<//></span>
       </div>
-      <div className="cd-cal-scroll k-scroll-x"><div className="cd-cal-grid" style=${style} role="group" aria-label="Campaign calendar">
-        <div className="cd-cal-corner" style=${{ gridRow: 1, gridColumn: 1 }}></div>
-        ${cal.days.map(function (d, j) { var cc = MC.time.calendar(d); return h`<div key=${d} className=${cx('cd-cal-day', 'num', d === cal.today && 'is-today', (cc.dow === 0 || cc.dow === 6) && 'is-wkend')} style=${{ gridColumn: j + 2, gridRow: 1 }} title=${MC.time.dayLabel(d)}>${scale === 'quarter' ? (cc.d === 1 ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][cc.m - 1] : '') : (scale === 'week' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][cc.dow] + ' ' + cc.d : cc.d)}</div>`; })}
-        <div className="cd-cal-lab cd-cal-marklab" style=${{ gridRow: 2, gridColumn: 1 }}>Plan and peaks</div>
-        <div className="cd-cal-marks" style=${{ gridRow: 2, gridColumn: '2 / span ' + n }}>${cal.marks.length ? cal.marks.map(function (m, k) { return h`<span key=${k} className=${cx('cd-cal-mark', 'is-' + m.kind)} style=${{ gridColumn: col(m.day) - 1 + ' / ' + (col(Math.min(m.toDay, cal.toDay)) ) }} title=${m.label + ': ' + dayShort(m.day) + (m.toDay !== m.day ? ' to ' + dayShort(m.toDay) : '')}><span className="cd-cal-markt">${m.kind === 'blackout' ? 'Blackout: ' : (m.kind === 'hold' ? 'Hold: ' : '')}${m.label}</span></span>`; }) : h`<span className="cd-note">No blackouts, holds or peak events in this range.</span>`}</div>
+      <div className="cpd-cal-scroll k-scroll-x"><div className="cpd-cal-grid" style=${style} role="group" aria-label="Campaign calendar">
+        <div className="cpd-cal-corner" style=${{ gridRow: 1, gridColumn: 1 }}></div>
+        ${cal.days.map(function (d, j) { var cc = MC.time.calendar(d); return h`<div key=${d} className=${cx('cpd-cal-day', 'num', d === cal.today && 'is-today', (cc.dow === 0 || cc.dow === 6) && 'is-wkend')} style=${{ gridColumn: j + 2, gridRow: 1 }} title=${MC.time.dayLabel(d)}>${scale === 'quarter' ? (cc.d === 1 ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][cc.m - 1] : '') : (scale === 'week' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][cc.dow] + ' ' + cc.d : cc.d)}</div>`; })}
+        <div className="cpd-cal-lab cpd-cal-marklab" style=${{ gridRow: 2, gridColumn: 1 }}>Plan and peaks</div>
+        <div className="cpd-cal-marks" style=${{ gridRow: 2, gridColumn: '2 / span ' + n }}>${cal.marks.length ? cal.marks.map(function (m, k) { return h`<span key=${k} className=${cx('cpd-cal-mark', 'is-' + m.kind)} style=${{ gridColumn: col(m.day) - 1 + ' / ' + (col(Math.min(m.toDay, cal.toDay)) ) }} title=${m.label + ': ' + dayShort(m.day) + (m.toDay !== m.day ? ' to ' + dayShort(m.toDay) : '')}><span className="cpd-cal-markt">${m.kind === 'blackout' ? 'Blackout: ' : (m.kind === 'hold' ? 'Hold: ' : '')}${m.label}</span></span>`; }) : h`<span className="cpd-note">No blackouts, holds or peak events in this range.</span>`}</div>
         ${cal.lanes.map(function (l, li) {
           var base = 3 + li;
-          return h`<${R().Fragment} key=${l.id}><div className="cd-cal-lab" style=${{ gridRow: base, gridColumn: 1 }}>${l.label}<span className="cd-note"> ${l.items.length}</span></div>
-            <div className="cd-cal-lane" style=${{ gridRow: base, gridColumn: '2 / span ' + n }}>${l.items.map(function (i, k) {
+          return h`<${R().Fragment} key=${l.id}><div className="cpd-cal-lab" style=${{ gridRow: base, gridColumn: 1 }}>${l.label}<span className="cpd-note"> ${l.items.length}</span></div>
+            <div className="cpd-cal-lane" style=${{ gridRow: base, gridColumn: '2 / span ' + n }}>${l.items.map(function (i, k) {
               var s = (sel === i.id && prev && prev.ok) ? moved.start : i.startDay, e = (sel === i.id && prev && prev.ok) ? moved.end : i.endDay;
               var span = Math.max(1, Math.min(e, cal.toDay) - Math.max(s, cal.fromDay) + 1), c1 = Math.max(s, cal.fromDay) - cal.fromDay + 1;
               var lab = i.name + ', ' + i.status + ', ' + dayShort(i.startDay) + (i.program ? ', always on' : ' to ' + dayShort(i.endDay));
-              return h`<button key=${i.id + ':' + k} type="button" id=${'cd-bar-' + i.id + '-' + l.id} className=${cx('cd-cal-item', 'is-' + i.status, i.program && 'is-open', sel === i.id && 'is-sel', sel === i.id && prev && prev.blocked && 'is-blocked', i.movable && 'is-movable')} style=${{ gridColumn: c1 + ' / span ' + span, gridRow: (k % 3) + 1 }}
-                aria-label=${lab + (i.movable ? '. Arrow keys move it.' : '')} aria-pressed=${sel === i.id} title=${lab} onClick=${function () { pickItem(i); }} onKeyDown=${function (e2) { onKey(e2, i); }}><span className="cd-cal-itext">${span >= 4 ? i.name : ''}</span></button>`;
+              return h`<button key=${i.id + ':' + k} type="button" id=${'cpd-bar-' + i.id + '-' + l.id} className=${cx('cpd-cal-item', 'is-' + i.status, i.program && 'is-open', sel === i.id && 'is-sel', sel === i.id && prev && prev.blocked && 'is-blocked', i.movable && 'is-movable')} style=${{ gridColumn: c1 + ' / span ' + span, gridRow: (k % 3) + 1 }}
+                aria-label=${lab + (i.movable ? '. Arrow keys move it.' : '')} aria-pressed=${sel === i.id} title=${lab} onClick=${function () { pickItem(i); }} onKeyDown=${function (e2) { onKey(e2, i); }}><span className="cpd-cal-itext">${span >= 4 ? i.name : ''}</span></button>`;
             })}</div></${R().Fragment}>`;
         })}
-        ${!cal.lanes.length ? h`<p className="cd-note cd-cal-empty" style=${{ gridRow: 3, gridColumn: '1 / span ' + (n + 1) }}>No campaigns in this range. Plan one, or move the range.</p>` : null}
+        ${!cal.lanes.length ? h`<p className="cpd-note cpd-cal-empty" style=${{ gridRow: 3, gridColumn: '1 / span ' + (n + 1) }}>No campaigns in this range. Plan one, or move the range.</p>` : null}
       </div></div>
-      ${item ? h`<div className="cd-cal-panel" id="cd-cal-panel" role="region" aria-label=${'Selected: ' + item.name} aria-live="polite">
-        <h3 className="cd-h3">${item.name}</h3>
-        <p className="cd-note">${item.status}, ${dayShort(item.startDay)}${item.program ? ', always on' : ' to ' + dayShort(item.endDay)}${item.goal ? '. Part of the goal “' + item.goal + '”.' : '.'}</p>
-        ${item.movable ? h`<div className="cd-actions"><${Btn} kind="secondary" size="sm" id="cd-mv-m7" onClick=${function () { setDelta(delta - 7); }}>A week earlier<//><${Btn} kind="secondary" size="sm" id="cd-mv-m1" onClick=${function () { setDelta(delta - 1); }}>A day earlier<//><${Btn} kind="secondary" size="sm" id="cd-mv-p1" onClick=${function () { setDelta(delta + 1); }}>A day later<//><${Btn} kind="secondary" size="sm" id="cd-mv-p7" onClick=${function () { setDelta(delta + 7); }}>A week later<//></div>` : h`<p className="cd-note">${item.program ? 'Always-on programs have no dates to move.' : 'It has started, so its dates are fixed. Change the end date from the campaign.'}</p>`}
-        ${prev ? h`<div className=${cx('cd-prev', prev.blocked && 'is-blocked')} id="cd-mv-prev"><strong>${delta > 0 ? '+' : ''}${delta} days: ${prev.ok ? dayShort(Math.floor(prev.newStart / 24)) + ' to ' + dayShort(Math.floor((prev.newEnd - 1) / 24)) : ''}</strong>
-          ${prev.conflicts.length ? h`<ul className="cd-list">${prev.conflicts.map(function (x, i) { return h`<li key=${i} className=${'is-' + x.severity}>${x.severity === 'block' ? 'Blocked: ' : ''}${x.text}</li>`; })}</ul>` : h`<p className="cd-note">Nothing in the way.</p>`}
-          <div className="cd-actions"><${Btn} kind="secondary" size="sm" id="cd-mv-go" disabled=${!prev.ok || prev.blocked} onClick=${commit}>Move it<//><${Btn} kind="secondary" size="sm" onClick=${function () { setDelta(0); }}>Cancel<//></div></div>` : null}
-        <div className="cd-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { openCampaign(item.id); }}>Open the campaign<//></div>
-        <${Msg} msg=${msg} id="cd-cal-msg" />
+      ${item ? h`<div className="cpd-cal-panel" id="cpd-cal-panel" role="region" aria-label=${'Selected: ' + item.name} aria-live="polite">
+        <h3 className="cpd-h3">${item.name}</h3>
+        <p className="cpd-note">${item.status}, ${dayShort(item.startDay)}${item.program ? ', always on' : ' to ' + dayShort(item.endDay)}${item.goal ? '. Part of the goal “' + item.goal + '”.' : '.'}</p>
+        ${item.movable ? h`<div className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-mv-m7" onClick=${function () { setDelta(delta - 7); }}>A week earlier<//><${Btn} kind="secondary" size="sm" id="cpd-mv-m1" onClick=${function () { setDelta(delta - 1); }}>A day earlier<//><${Btn} kind="secondary" size="sm" id="cpd-mv-p1" onClick=${function () { setDelta(delta + 1); }}>A day later<//><${Btn} kind="secondary" size="sm" id="cpd-mv-p7" onClick=${function () { setDelta(delta + 7); }}>A week later<//></div>` : h`<p className="cpd-note">${item.program ? 'Always-on programs have no dates to move.' : 'It has started, so its dates are fixed. Change the end date from the campaign.'}</p>`}
+        ${prev ? h`<div className=${cx('cpd-prev', prev.blocked && 'is-blocked')} id="cpd-mv-prev"><strong>${delta > 0 ? '+' : ''}${delta} days: ${prev.ok ? dayShort(Math.floor(prev.newStart / 24)) + ' to ' + dayShort(Math.floor((prev.newEnd - 1) / 24)) : ''}</strong>
+          ${prev.conflicts.length ? h`<ul className="cpd-list">${prev.conflicts.map(function (x, i) { return h`<li key=${i} className=${'is-' + x.severity}>${x.severity === 'block' ? 'Blocked: ' : ''}${x.text}</li>`; })}</ul>` : h`<p className="cpd-note">Nothing in the way.</p>`}
+          <div className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-mv-go" disabled=${!prev.ok || prev.blocked} onClick=${commit}>Move it<//><${Btn} kind="secondary" size="sm" onClick=${function () { setDelta(0); }}>Cancel<//></div></div>` : null}
+        <div className="cpd-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { openCampaign(item.id); }}>Open the campaign<//></div>
+        <${Msg} msg=${msg} id="cpd-cal-msg" />
       </div>` : null}
-      ${cal.planned.length ? h`<div className="cd-planned" id="cd-planned"><h3 className="cd-h3">Planned, no campaign yet</h3><ul className="cd-list">${cal.planned.map(function (x) { return h`<li key=${x.id}>${x.label}: due ${dayShort(x.by)}</li>`; })}</ul></div>` : null}
-      <${MC.ui.Details} id="cd-cal-table" summary="The same campaigns as a table"><table className="cd-table" aria-label="Campaigns in this range"><thead><tr><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col">Dates</th><th scope="col">Channels</th></tr></thead><tbody>
+      ${cal.planned.length ? h`<div className="cpd-planned" id="cpd-planned"><h3 className="cpd-h3">Planned, no campaign yet</h3><ul className="cpd-list">${cal.planned.map(function (x) { return h`<li key=${x.id}>${x.label}: due ${dayShort(x.by)}</li>`; })}</ul></div>` : null}
+      <${MC.ui.Details} id="cpd-cal-table" summary="The same campaigns as a table"><table className="cpd-table" aria-label="Campaigns in this range"><thead><tr><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col">Dates</th><th scope="col">Channels</th></tr></thead><tbody>
         ${(function () { var seen = {}, rows = []; cal.lanes.forEach(function (l) { l.items.forEach(function (i) { if (!seen[i.id]) { seen[i.id] = 1; rows.push(i); } }); }); return rows.map(function (i) { return h`<tr key=${i.id}><th scope="row">${i.name}</th><td>${i.status}</td><td>${dayShort(i.startDay)}${i.program ? ', always on' : ' to ' + dayShort(i.endDay)}</td><td>${i.channels.map(chLabel).join(', ')}</td></tr>`; }); })()}</tbody></table><//>
     </div>`;
   }

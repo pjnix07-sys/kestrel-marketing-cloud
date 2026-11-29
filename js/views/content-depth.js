@@ -72,6 +72,7 @@
             return h`<${R().Fragment} key=${l.key}><div className="cd-lane" role="rowheader">${l.label}<span className="cd-dim"> ${plural(l.entries.length, 'item')}</span></div>
               <div className="cd-row" style=${{ gridColumn: '2 / span ' + cols, gridTemplateColumns: 'repeat(' + cols + ', minmax(0, 1fr))' }} role="row">${l.entries.map(function (e) {
                 var a = colOf(e.start), b = colOf(Math.max(e.start, e.end)), key = e.kind + ':' + e.id;
+                if (e.kind !== 'campaign' && b - a < 3) { a = Math.min(a, Math.max(0, cols - 4)); b = Math.min(cols - 1, a + 3); }   /* one-day items get room for their name */
                 return h`<button key=${key} type="button" className=${cx('cd-chip', 'is-' + e.kind, 'st-' + e.status, calMemo.sel === key && 'is-sel')} style=${{ gridColumn: (a + 1) + ' / span ' + (b - a + 1) }}
                   aria-pressed=${calMemo.sel === key ? 'true' : 'false'} title=${e.label + ' (' + e.status + ')'} onClick=${function () { set('sel', calMemo.sel === key ? null : key); }}><span>${e.label}</span></button>`; })}</div><//>`; })}
         </div>
