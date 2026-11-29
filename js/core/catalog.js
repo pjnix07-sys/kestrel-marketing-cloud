@@ -737,6 +737,7 @@
     validate: function (world, p, ctx) {
       var e = campErr(world, p.id, ctx); if (e) return e;
       if (p.exitOnOrder !== undefined && typeof p.exitOnOrder !== 'boolean') return 'Exit on order is on or off.';
+      if (p.moveRemoved !== undefined && typeof p.moveRemoved !== 'boolean') return 'Moving people is on or off.';
       return stepsErr(p.steps);
     },
     reduce: function (world, p, ctx) {
@@ -751,6 +752,10 @@
           var s = en.step[i];
           if (s < 0) continue;
           var ni = old[s] ? idx[old[s].id] : undefined;
+          if (ni === undefined && p.moveRemoved === true && old[s]) {   // Phase 7 N5: move people on a removed step to where it led, instead of exiting them
+            var onward = MC.journey.refs(old[s]).filter(function (t) { return idx[t] !== undefined; })[0];
+            if (onward !== undefined) { ni = idx[onward]; if (en.due) en.due[i] = ctx.tick; if (en.since) en.since[i] = ctx.tick; }
+          }
           if (ni === undefined) {
             en.step[i] = -2; en.exited = (en.exited || 0) + 1;
             if (MC.ledger) MC.ledger.exited(world, i, MC.ledger.campIdx(world, p.id), ctx.tick, 'other');   // Phase 6 M1: per-person history
@@ -2725,6 +2730,7 @@
       var e = campErr(world, p.id, ctx); if (e) return e;
       if (p.cap === null) return null;
       if (!isObj(p.cap)) return 'Say how many messages a day, or exempt the campaign.';
+      if (p.cap.transactional !== undefined) return p.cap.transactional === true ? null : 'Transactional must be on.';   // Phase 7 N5: an order or shipping message, explicitly never held back
       if (p.cap.exempt !== undefined) return p.cap.exempt === true ? null : 'Exempt must be on.';
       return rng('Daily cap', p.cap.perDay, 0, 10, true);
     },
@@ -2740,7 +2746,7 @@
       return c ? [{ type: 'campaign/setCap', payload: { id: p.id, cap: c.cap ? U().clone(c.cap) : null } }] : [];
     },
     describe: function (world, p) {
-      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
     }
   });
 

@@ -559,6 +559,13 @@
     var cols = p.columns || [];
     var rows = p.rows || [];
     var kf = keyFn(p.rowKey);
+    // Phase 7 N4 bulk: selection={keys:[id], onToggle(id,on), onAll(on, ids), name(row)} adds a checkbox column (js/ui/bulk.js).
+    if (p.selection) {
+      var selX = p.selection, allOn = rows.length > 0 && rows.every(function (r) { return selX.keys.indexOf(kf(r)) >= 0; });
+      cols = [{ key: '__sel', label: 'Select', width: '44px',
+        headerLabel: html`<label className="bk-pick"><input type="checkbox" checked=${allOn} aria-label=${'Select all ' + (selX.noun || 'rows')} onChange=${function (e) { selX.onAll(e.target.checked, rows.map(kf)); }} /></label>`,
+        render: function (r) { var id = kf(r); return html`<label className="bk-pick"><input type="checkbox" checked=${selX.keys.indexOf(id) >= 0} aria-label=${'Select ' + (selX.name ? selX.name(r) : id)} onChange=${function (e) { selX.onToggle(id, e.target.checked); }} /></label>`; } }].concat(cols);
+    }
     var freezeOK = p.freezeOrderWhileFocused !== false;
     var sortSt = React.useState(p.initialSort || null), sort = sortSt[0], setSort = sortSt[1];
     var pageSt = React.useState(0), page = pageSt[0], setPage = pageSt[1];
@@ -929,6 +936,18 @@
       }
       return;
     }
+    if (a.kind === 'run' && typeof a.run === 'function') {   // Phase 7 N1: palette actions carry their own undo
+      if (UI.dismissToast) UI.dismissToast(t.id);
+      a.run();
+      return;
+    }
+    // Phase 7 N2: a generic undo, any logged catalog action carried on the toast ({kind:'dispatch', action:{type, payload}}).
+    if (a.kind === 'dispatch' && a.action && MC.store && MC.store.dispatch) {
+      var rd = MC.store.dispatch(a.action);
+      if (UI.dismissToast) UI.dismissToast(t.id);
+      if (!rd || !rd.ok) { if (UI.addToast) UI.addToast({ text: "Couldn't undo: " + ((rd && rd.error) || 'the change no longer applies.'), tone: 'crit' }); }
+      return;
+    }
     if (a.kind === 'review') {
       if (UI.set) UI.set({ drawer: 'approvals' });
       if (UI.dismissToast) UI.dismissToast(t.id);
@@ -1123,6 +1142,8 @@
   function toastErr(msg) { try { MC.uiStore.addToast({ text: msg, tone: 'crit' }); } catch (e) { /* no ui */ } }
 
   U.PolicyEditor = function PolicyEditor(p) {
+    // Phase 7 N3: the toggles became the autonomy dial (same policy state). The old body stays as the fallback if that file didn't load.
+    if (U.AutonomyDial) { var Dial = U.AutonomyDial; return H()`<${Dial} scope=${p.scope} id=${p.id} />`; }
     var html = H(), scope = p.scope || 'workspace', GR = MC.guardrails, id = p.id || ('policy-' + scope);
     MC.hooks.useSelect(function (w) { return w && w.policy; });
     var persona = MC.hooks.useUi(function (s) { return s.persona || 'admin'; });

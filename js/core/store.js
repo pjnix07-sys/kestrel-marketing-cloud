@@ -122,7 +122,7 @@
   function hashRoute() {
     var h = '';
     try { h = String(window.location.hash || '').replace(/^#/, ''); } catch (e) { h = ''; }
-    return h;
+    return h.split('?')[0];   // Phase 7 N1: '#campaigns?mode=detail&id=..' is the page plus its deep-link query
   }
 
   // Guided first run (docs/DEMO.md part 2): {step 1..6, done, skipped, resumes, shown}. Lives in this UI state only,

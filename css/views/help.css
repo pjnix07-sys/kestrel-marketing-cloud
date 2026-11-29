@@ -1,0 +1,40 @@
+/* Help panel, glossary marks and popovers, getting-started checklist (Phase 7 N1). */
+.hp { display: flex; flex-direction: column; gap: 12px; }
+.hp-body { display: block; }
+.hp-tab { display: flex; flex-direction: column; gap: 10px; }
+.hp-h { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.hp-h2 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+.hp-lead { margin: 0; font-size: 14px; color: var(--ink-2); }
+.hp-note { margin: 0; font-size: 12px; color: var(--ink-3); }
+.hp-prog { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.hp-link { background: none; border: 0; padding: 4px 6px; min-height: 24px; font: inherit; font-size: 13px; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.hp-jobs { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.hp-chips, .hp-roles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.hp-chip { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; min-height: 28px; font: inherit; font-size: 13px; cursor: pointer; }
+.hp-chip.is-on { background: var(--ink); color: var(--surface); }
+.hp-keys { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.hp-keys > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.hp-keys dt { white-space: nowrap; } .hp-keys dd { margin: 0; color: var(--ink-2); text-align: right; }
+.hp-gl { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.hp-gl-i { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hp-gl-i.is-on { background: var(--surface-2); outline: 2px solid var(--ink); outline-offset: 0; padding: 8px; }
+.hp-gl dt { font-weight: 700; font-size: 14px; } .hp-gl dd { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+.hp-bar { height: 8px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; }
+.hp-bar span { display: block; height: 100%; background: var(--ink); }
+.hp-steps, .hp-walk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hp-step { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hp-tick { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--ink-3); padding-top: 3px; }
+.hp-step.is-done .hp-step-b strong { color: var(--ink-3); }
+.hp-step-b { display: flex; flex-direction: column; gap: 2px; font-size: 14px; } .hp-step-s { font-size: 13px; color: var(--ink-2); }
+.hp-step-a { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.hp-home { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.hp-home-t { margin: 0; font-size: 14px; } .hp-home-a { display: flex; gap: 8px; align-items: center; }
+/* glossary mark: a small "?" that follows the first use of a term; a 24px target with a drawn 16px dot */
+.gl-mark { position: relative; display: inline-block; vertical-align: baseline; width: 16px; height: 16px; margin: 0 2px 0 4px; padding: 0; border: 1px solid var(--ink-3); border-radius: 50%; background: transparent; color: var(--ink-2); font: inherit; font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; cursor: help; }
+.gl-mark::after { content: ""; position: absolute; inset: -4px; }
+.gl-mark:hover, .gl-mark[aria-expanded="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.gl-mark:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.gl-pop { position: fixed; z-index: 90; width: min(320px, calc(100vw - 16px)); padding: 12px; background: var(--surface); color: var(--ink); border: 1.5px solid var(--ink); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.gl-pop p { margin: 0; } .gl-pop-t { font-weight: 700; font-size: 14px; } .gl-pop-m { color: var(--ink-2); }
+.gl-pop-more { align-self: flex-start; background: none; border: 0; padding: 4px 0; min-height: 24px; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+@media (max-width: 520px) { .hp-step { grid-template-columns: 1fr; } .hp-tick { display: none; } .hp-step-a { justify-content: flex-start; } .hp-keys > div { flex-direction: column; } .hp-keys dd { text-align: left; } }

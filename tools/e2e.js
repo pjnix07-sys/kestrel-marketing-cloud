@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -2100,11 +2100,179 @@ async function secReports() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== Phase 7 N4: accessibility, mobile, bulk ============================== */
+async function secA11y() {
+  const A11Y = require('./a11y-test.js');
+  const STATE = () => { const de = document.documentElement; return { c: de.getAttribute('data-contrast'), m: de.getAttribute('data-motion'), t: de.getAttribute('data-text') }; };
+  /* ---- A. preferences: Settings -> Appearance, saved in this browser ---- */
+  let ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'settings/appearance');
+    await page.waitForSelector('#st-a11y', { timeout: 15000 });
+    await page.click('#st-a11y-contrast-more'); await page.click('#st-a11y-motion-reduce'); await page.click('#st-a11y-text-large');
+    const s1 = await page.evaluate(STATE);
+    await check('a11y: Appearance offers high contrast, reduced motion and larger text, applied at once', s1.c === 'more' && s1.m === 'reduce' && s1.t === 'large', JSON.stringify(s1), page);
+    const ratio = await page.evaluate(() => { const l = c => { const m = c.match(/\d+/g).map(Number); const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(m[0]) + .7152 * f(m[1]) + .0722 * f(m[2]); }; const cs = getComputedStyle(document.body); const a = l(cs.color), b = l(cs.backgroundColor); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); });
+    await check('a11y: high contrast gives body text at least 7:1', ratio >= 7, ratio.toFixed(1), page);
+    await page.reload(); await page.waitForFunction(READY, null, { timeout: 120000 });
+    const s2 = await page.evaluate(STATE);
+    await check('a11y: the three choices survive a reload', s2.c === 'more' && s2.m === 'reduce' && s2.t === 'large', JSON.stringify(s2), page);
+    const anim = await page.evaluate(() => document.getAnimations().filter(a => { const t = a.effect.getComputedTiming(); return a.playState === 'running' && (t.iterations === Infinity || t.duration > 5); }).length);
+    await check('a11y: with reduced motion chosen nothing keeps animating', anim === 0, String(anim), page);
+    await page.evaluate(() => MC.a11y.set({ contrast: 'auto', motion: 'auto', text: 'normal' }));
+    const s3 = await page.evaluate(STATE);
+    await check('a11y: Automatic and Normal put the page back', s3.c === null && s3.m === null && s3.t === null, JSON.stringify(s3), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* ---- B. the scripted gate on the main routes (full run: node tools/a11y-test.js) ---- */
+  ctx = await newCtx();
+  try {
+    const { page } = await openApp(ctx, 'home');
+    for (const r of A11Y.ROUTES.filter(x => ['home', 'approvals', 'campaigns', 'audiences', 'content', 'settings-appearance', 'plan'].includes(x[0]))) {
+      await A11Y.gotoRoute(page, r);
+      const res = await A11Y.scanPage(page, { phone: false, tabs: 30 });
+      const bad = res.issues.filter(i => i.severity !== 'moderate');
+      await check('a11y: ' + r[0] + ' has no serious issue (contrast, targets, names, headings, focus, keyboard)', !bad.length, bad.slice(0, 3).map(i => i.rule + ' ' + i.where + ' ' + i.detail).join(' | ') || (res.stats.targets + ' targets, ' + res.stats.tabStops + ' tab stops'), page);
+    }
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* ---- C. a keyboard path for every drag ---- */
+  ctx = await newCtx();
+  try {
+    const { page } = await openApp(ctx, 'plan');
+    await page.waitForSelector('#pl-calendar', { timeout: 20000 });
+    const bar = await page.evaluate(() => { const b = [...document.querySelectorAll('.pl-bar.is-movable')][0]; return b ? b.id : null; });
+    if (!bar) await warn('a11y: Plan calendar keyboard move', 'no movable campaign bar in the sample');
+    else {
+      const start = await page.evaluate(id => document.getElementById(id).getAttribute('aria-label'), bar);
+      await page.focus('#' + bar); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+      const preview = await page.evaluate(() => (document.getElementById('pl-conflicts') || {}).innerText || '');
+      await check('a11y: Plan calendar bar moves with Enter and arrow keys and shows conflicts before commit', /would run/.test(preview), preview.slice(0, 80), page);
+      await page.keyboard.press('Escape');
+      const after = await page.evaluate(id => document.getElementById(id).getAttribute('aria-label'), bar);
+      await check('a11y: Escape cancels the keyboard move', after === start, after, page);
+    }
+    await page.goto(BASE + '#campaigns'); await page.waitForFunction(READY, null, { timeout: 60000 });
+    await page.evaluate(() => { const w = MC.store.getState(); MC.uiStore.setFocus('campaigns', { mode: 'detail', id: w.campaigns.order[0], tab: 'journey' }); });
+    await page.waitForTimeout(800);
+    const jr = await page.evaluate(() => ({ up: !!document.getElementById('cmp-step-up'), down: !!document.getElementById('cmp-step-down') }));
+    if (jr.up) await check('a11y: the journey editor has Move earlier and Move later buttons (no drag needed)', jr.up && jr.down, JSON.stringify(jr), page);
+    else await warn('a11y: journey editor buttons', 'the first campaign has no journey tab in the sample', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* ---- D. phone, 360 x 740: decisions, status, steering, previews, Stop and Resume within two taps ---- */
+  ctx = await newCtx({ viewport: { width: 360, height: 740 } });
+  try {
+    const { page } = await openApp(ctx, 'home');
+    const noScroll = async n => { const m = await page.evaluate(() => ({ d: document.documentElement.scrollWidth, v: innerWidth })); await check('a11y phone: ' + n + ' has no sideways scroll at 360 px', m.d <= m.v + 1, JSON.stringify(m), page); };
+    await noScroll('Home');
+    // approvals: tap 1 = Approvals in the bottom bar, tap 2 = Approve on the first card
+    const before = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+    await page.click('#bbar-approvals'); await page.waitForSelector('.app-approvals-page', { timeout: 10000 });
+    await noScroll('Approvals');
+    const ap = page.locator('.app-prop-list button:has-text("Approve")').first();
+    const hit = await ap.boundingBox();
+    await check('a11y phone: the Approve button is at least 44 px tall', hit && hit.height >= 43.5, JSON.stringify(hit), page);
+    await ap.click(); await page.waitForTimeout(500);
+    const after = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+    await check('a11y phone: approve a decision in two taps from Home (bottom bar, then Approve)', after < before, before + ' -> ' + after, page);
+    // goal status and steering: tap 1 Goals, tap 2 the goal; status, steering box and a message preview are on that page
+    await page.click('#bbar-missions'); await page.waitForSelector('#page-title', { timeout: 10000 });
+    await noScroll('Goals');
+    await page.evaluate(() => { location.hash = '#missions/m-lhw'; }); await page.waitForTimeout(900);
+    const g = await page.evaluate(() => ({ steer: !!document.querySelector('#mr-steer-input'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    await check('a11y phone: the goal page shows status and a steering box', g.steer && g.doc, JSON.stringify({ steer: g.steer, doc: g.doc }), page);
+    await check('a11y phone: the goal page shows a message preview with no hover needed', /Preview for a sample person/.test(g.text), 'preview text', page);
+    // Stop and Resume: More, then Stop everything; Resume is on the banner (one tap)
+    await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-stop', { timeout: 8000 });
+    await page.click('#app-menu-stop'); await page.waitForTimeout(500);
+    const fz = await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()));
+    await check('a11y phone: Stop everything is two taps (More, Stop everything)', fz === true, String(fz), page);
+    await page.waitForSelector('#freeze-resume', { timeout: 8000 });
+    await page.click('#freeze-resume'); await page.waitForTimeout(500);
+    const fz2 = await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()));
+    await check('a11y phone: Resume is one tap on the banner', fz2 === false, String(fz2), page);
+    // no hover-only content: the rail tooltips are not the only label (bottom bar has visible labels) and nothing needs hover
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.bbar-item')].every(e => (e.getAttribute('aria-label') || e.textContent).trim().length > 0 && e.getBoundingClientRect().height >= 44));
+    await check('a11y phone: bottom bar items are named and at least 44 px tall', labels, String(labels), page);
+    const sc = await A11Y.scanPage(page, { phone: true, checks: ['target', 'names', 'reflow'] });
+    const bad = sc.issues.filter(i => i.severity !== 'moderate');
+    await check('a11y phone: the goal page has no target-size, name or reflow issue', !bad.length, bad.slice(0, 3).map(i => i.rule + ' ' + i.where + ' ' + i.detail).join(' | ') || 'clean', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* ---- E. bulk actions with one undo ---- */
+  ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'list' }));
+    await page.waitForSelector('#cmp-table', { timeout: 15000 });
+    const live = await page.evaluate(() => { const c = MC.store.getState().campaigns; return c.order.filter(id => c.byId[id].status === 'live').slice(0, 2).map(id => ({ id, name: c.byId[id].name })); });
+    for (const l of live) await page.check('input[aria-label="Select ' + l.name.replace(/"/g, '\\"') + '"]');
+    await check('bulk: selecting rows shows the action bar with the count', /2 selected/.test(await page.innerText('#bk-count-campaign')), await page.innerText('#bk-count-campaign'), page);
+    await page.click('#bk-campaign-pause'); await page.waitForTimeout(400);
+    const st1 = await page.evaluate(ids => ids.map(id => MC.store.getState().campaigns.byId[id].status), live.map(l => l.id));
+    await check('bulk: Pause pauses every selected campaign', st1.every(x => x === 'paused'), st1.join(), page);
+    await check('bulk: one sentence says what happened and offers Undo', /Paused 2 campaigns/.test(await page.innerText('#bk-msg-campaign')) && (await page.locator('#bk-campaign-undo').count()) === 1, await page.innerText('#bk-msg-campaign'), page);
+    await page.click('#bk-campaign-undo'); await page.waitForTimeout(400);
+    const st2 = await page.evaluate(ids => ids.map(id => MC.store.getState().campaigns.byId[id].status), live.map(l => l.id));
+    await check('bulk: ONE Undo puts the whole batch back', st2.every(x => x === 'live'), st2.join(), page);
+    // tags and archive on audiences
+    await page.evaluate(() => MC.uiStore.setFocus('audiences', { tab: 'segments' })); await page.goto(BASE + '#audiences'); await page.waitForFunction(READY, null, { timeout: 60000 });
+    await page.waitForSelector('.aud-segments input[type=checkbox][aria-label^="Select"]', { timeout: 15000 });
+    const boxes = page.locator('.aud-segments tbody input[type=checkbox]');
+    await boxes.nth(0).check(); await boxes.nth(1).check();
+    await page.fill('#bk-tag-audience', 'Spring push'); await page.click('#bk-audience-tag'); await page.waitForTimeout(400);
+    const tagged = await page.evaluate(() => { const s = MC.store.getState(); return Object.keys((s.bulk.labels.segment) || {}).length; });
+    await check('bulk: Add tag tags every selected audience', tagged === 2, String(tagged), page);
+    await check('bulk: the tag shows on the rows', (await page.locator('.aud-segments .bk-tag:has-text("Spring push")').count()) === 2, 'chips', page);
+    await page.click('#bk-audience-undo'); await page.waitForTimeout(300);
+    await check('bulk: Undo removes the tags again', (await page.evaluate(() => Object.keys(MC.store.getState().bulk.labels.segment || {}).length)) === 0, 'none', page);
+    await boxes.nth(0).check();
+    await page.click('#bk-audience-archive'); await page.waitForTimeout(400);
+    const hidden = await page.evaluate(() => Object.keys(MC.store.getState().bulk.archived.segment || {}).length);
+    await check('bulk: Archive hides audiences from the list (Show archived brings them back)', hidden === 1 && (await page.locator('#aud-show-archived').count()) === 1, String(hidden), page);
+    await page.click('#bk-audience-undo').catch(() => {}); 
+    // content
+    await page.goto(BASE + '#content'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#ct-show-archived', { timeout: 15000 });
+    const cb = page.locator('.ct-row-msg input[type=checkbox]');
+    if (await cb.count() >= 2) {
+      await cb.nth(0).check(); await cb.nth(1).check();
+      await page.click('#bk-content-archive'); await page.waitForTimeout(400);
+      const na = await page.evaluate(() => Object.keys(MC.store.getState().bulk.archived.message || {}).length);
+      await check('bulk: Archive works on content (messages)', na === 2, String(na), page);
+      await page.click('#bk-content-undo'); await page.waitForTimeout(300);
+      await check('bulk: Undo restores archived content', (await page.evaluate(() => Object.keys(MC.store.getState().bulk.archived.message || {}).length)) === 0, 'restored', page);
+    } else await warn('bulk: content', 'fewer than two message rows', page);
+    // approvals
+    await page.goto(BASE + '#approvals'); await page.waitForFunction(READY, null, { timeout: 60000 });
+    const pk = page.locator('.app-prop-list input[type=checkbox][aria-label^="Select"]');
+    const np = await pk.count();
+    if (np >= 2) {
+      const open0 = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+      await pk.nth(0).check(); await pk.nth(1).check();
+      await page.click('#bk-approval-approve'); await page.waitForTimeout(600);
+      const open1 = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+      await check('bulk: Approve selected approves several asks at once', open1 <= open0 - 2 + 0, open0 + ' -> ' + open1, page);
+      await page.click('#bk-approval-undo'); await page.waitForTimeout(500);
+      await check('bulk: one Undo reverses the approved batch', /Put back/.test(await page.innerText('#bk-msg-approval')), (await page.innerText('#bk-msg-approval')).slice(0, 80), page);
+    } else await warn('bulk: approvals', 'fewer than two pickable asks', page);
+    // determinism with bulk in the log
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
+    await check('bulk: replay from the action log matches after bulk actions (determinism)', rv.match === true, JSON.stringify(rv), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y]];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

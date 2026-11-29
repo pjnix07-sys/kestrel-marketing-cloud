@@ -96,7 +96,7 @@
     if (!w) return rows;
     var text = q.trim();
     if (!text) {
-      var rec = K.recents();
+      var rec = K.recents().filter(function (r) { return !(r.run && r.run.go && r.run.go.route === s.route && !(r.run.go.focus && Object.keys(r.run.go.focus).length)); });
       if (rec.length) rows.push({ head: 'Recent' });
       rec.forEach(function (r) {
         rows.push({ id: 'rec:' + r.key, kind: 'recent', title: r.label, sub: r.sub || (r.text ? 'Typed earlier' : ''), run: r.run, text: r.text, recKey: r.key, shortcut: '' });
@@ -228,13 +228,13 @@
           ${rows.map(function (it, k) {
             if (it.head) return html`<li key=${'h-' + it.head} className="pal-head" role="presentation">${it.head}</li>`;
             idx++;
-            var i = idx, on = i === cur, noun = it.kind === 'object' ? it.group : (KIND[it.kind] || it.group || '');
+            var i = idx, on = i === cur, noun = !typed ? '' : (it.kind === 'object' ? it.group : (KIND[it.kind] || it.group || ''));
             return html`<li key=${it.id} id=${'app-search-opt-' + i} role="option" aria-selected=${on ? 'true' : 'false'} aria-disabled=${it.disabled ? 'true' : undefined} data-kind=${it.kind} data-id=${it.id}
                 className=${cx('app-search-opt', 'pal-opt', on && 'is-cur', it.disabled && 'is-off')} onMouseMove=${function () { if (cur !== i) setCur(i); }} onClick=${function () { choose(it); }}>
               <span className="app-search-kind">${noun}</span>
               <span className="app-search-t">${it.title}${it.pinned ? html`<span className="pal-pinned"> (favourite)</span>` : null}</span>
               ${it.shortcut ? html`<span className="pal-keys" aria-label=${'Shortcut ' + it.shortcut}>${String(it.shortcut).split(' then ').map(function (kk, j) { return html`<span key=${j}>${j ? html`<span className="pal-then"> then </span>` : null}<kbd className="app-kbd pal-kbd">${kk}</kbd></span>`; })}</span>` : null}
-              <span className="app-search-sub">${it.sub}${it.reversible && !it.disabled && it.undoWindow ? ' ' + it.undoWindow + '.' : ''}</span>
+              <span className="app-search-sub">${it.sub}${it.reversible && !it.disabled && it.undoWindow ? (/[.!?]$/.test(it.sub || '') ? ' ' : '. ') + it.undoWindow + '.' : ''}</span>
             </li>`;
           })}
         </ul>
@@ -319,5 +319,6 @@
       } catch (e) { /* no history */ }
     }
     MC.uiStore.subscribe(function () { if (timer) window.clearTimeout(timer); timer = window.setTimeout(write, 150); });
+    timer = window.setTimeout(write, 700);   // once after load, so a restored address keeps its query
   };
 })();

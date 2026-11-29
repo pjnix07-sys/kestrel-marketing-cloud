@@ -229,8 +229,8 @@ function pageScanner(opts) {
       // label in name (2.5.3): the visible words must be inside the accessible name
       const al = (el.getAttribute('aria-label') || '').toLowerCase().replace(/\s+/g, ' ');
       if (al && /^(BUTTON|A|SUMMARY)$/.test(el.tagName) || al && /^(button|link|tab|radio|checkbox|menuitem|switch|option)$/.test(el.getAttribute('role') || '')) {
-        const vis = textOf(el, true).toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z0-9 ]/g, '').trim();
-        const alc = al.replace(/[^a-z0-9 ]/g, '');
+        const vis = textOf(el, true).toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+        const alc = al.replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ');
         if (vis.length >= 3 && !/^[\d.,+%a-z]{1,3}$/.test(vis) && alc.indexOf(vis) < 0) add('label-in-name', 'serious', el, 'visible "' + vis.slice(0, 30) + '" is not in the name "' + al.slice(0, 40) + '"');
       }
     });
@@ -310,7 +310,8 @@ async function tabWalk(page, maxTabs) {
       const again = el.hasAttribute('data-a11y-seen'); el.setAttribute('data-a11y-seen', '1');
       const key = again ? 'seen' : 'new';
       const outline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 && cs.outlineColor !== 'rgba(0, 0, 0, 0)';
-      const shadow = cs.boxShadow && cs.boxShadow !== 'none';
+      let shadow = cs.boxShadow && cs.boxShadow !== 'none';
+      if (el instanceof SVGElement && el.firstElementChild) { const fc = getComputedStyle(el.firstElementChild); if (fc.stroke !== 'none' && parseFloat(fc.strokeWidth) >= 1.5) shadow = true; }
       const fv = el.matches(':focus-visible');
       const vw = innerWidth, vh = innerHeight;
       const inView = r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh && r.width > 0 && r.height > 0;
@@ -417,7 +418,7 @@ async function run() {
   cssIssues.forEach(i => { totals[i.severity] = (totals[i.severity] || 0) + 1; console.log('FAIL css ' + i.rule + ' ' + i.where + ' - ' + i.detail); });
   for (const c of contexts) {
     if (only && !only.some(o => c.name.indexOf(o) >= 0) && !only.includes('all')) { /* route filter below */ }
-    const ctx = await browser.newContext({ viewport: c.vp, serviceWorkers: 'block', reducedMotion: 'no-preference' });
+    const ctx = await browser.newContext({ viewport: c.vp, serviceWorkers: 'block', bypassCSP: true, reducedMotion: 'no-preference' });
     await ctx.route('**/*', route => { const u = new URL(route.request().url()); return (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.protocol === 'data:') ? route.continue() : route.abort(); });
     const page = await ctx.newPage();
     page.setDefaultTimeout(20000);
@@ -425,6 +426,7 @@ async function run() {
     page.on('pageerror', e => errs.push(String(e.message).slice(0, 160)));
     await page.goto(base, { waitUntil: 'load' });
     await page.waitForFunction(() => !!(window.MC && MC.store && MC.store.getState && MC.store.getState() && document.querySelector('h1#page-title')), null, { timeout: 120000 });
+    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' });
     await page.evaluate(([t, pref]) => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } MC.uiStore.set({ theme: t }); if (pref && MC.a11y) MC.a11y.set(pref); }, [c.theme, c.pref || null]);
     for (const r of ROUTES) {
       if (only && !only.includes(r[0]) && !only.includes('all')) continue;

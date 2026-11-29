@@ -89,3 +89,36 @@ html[data-contrast="more"] .k-btn, html[data-contrast="more"] .k-input, html[dat
 
 /* ---- control edges: 3:1 against the surface (1.4.11) ---- */
 .vw-input, .vw-saved li { border-color: var(--control-border); }
+
+/* ---- contrast fixes found by tools/a11y-test.js ---- */
+/* every field edge is 3:1 against its surface, whatever the view set (invalid fields keep their error colour) */
+html select:not([aria-invalid="true"]), html textarea:not([aria-invalid="true"]),
+html input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([aria-invalid="true"]) { border-color: var(--control-border) !important; }
+.k-btn--danger { color: var(--on-accent); }
+/* settings tag shares a class name with the studio's block tag; keep the studio style out of Settings */
+.st-h2 .st-tag, .st-ws-main .st-tag, .st-block .st-tag { position: static; background: transparent; color: var(--ink-2); padding: 1px 8px; border-radius: var(--radius-pill); }
+.tm-bym-ask { color: var(--on-signal); }
+.v-campaigns .cm-goalline[data-tone="warn"] .cm-goalline-st { color: var(--warn); }
+.v-campaigns .cm-goalline[data-tone="good"] .cm-goalline-st { color: var(--good); }
+.v-campaigns .cm-goalline-st { color: var(--ink); }
+.mr-msg-prev { color: var(--mc-muted, var(--ink-3)); }
+.v-content .ct-faint { opacity: 1; }
+.xlink:only-child { display: inline-block; padding-block: 4px; }
+/* views that redefine --on-accent for their own scope: keep dark text on the lighter dark-theme accent */
+:root[data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0F1612; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0F1612; } }
+html[data-contrast="more"][data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #000000; }
+html[data-contrast="more"]:not([data-theme="dark"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #FFFFFF; }
+:root[data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --good: #78C7A2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --good: #78C7A2; } }
+
+/* dark cards inside the light theme (the decision card): text tokens flip with the card, so every child reads on it */
+.app-ask { --ink: #E6ECE7; --ink-2: #C3D0C7; --ink-3: #9DB0A4; --line: #2C3A31; --line-strong: #4A5C50; --paper: #0B120E; --surface: #0B120E; --surface-2: #17211B;
+  --focus: #E6ECE7; --control-border: #7C8F83; --accent: #4FA37F; --moss: #4FA37F; --on-accent: #0F1612; --crit: #F08A80; --good: #78C7A2; --warn: #E0A94A; color: var(--ink); }
+/* a glossary mark takes the colour of the text it sits in */
+.gl-mark { color: inherit; border-color: currentColor; }
+.bk-showarch { min-height: 24px; }
+@media (max-width: 639.98px) { .bk-showarch { min-height: 44px; } }
+/* links that stand alone on a line are 24 px tall (2.5.8) */
+a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-asks-sec li > a[href^="#"] { display: inline-block; padding-block: 4px; }
+.app-asks-msub a { display: inline-block; padding-block: 5px; }

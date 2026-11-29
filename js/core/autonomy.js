@@ -50,11 +50,8 @@
     d.forEach(function (x) { by[x.level].push(x.cls.toLowerCase()); });
     function list(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
     var out = [];
-    if (by.quiet.length) out.push('Agents do ' + list(by.quiet) + ' quietly');
-    if (by.tell.length) out.push('Agents do ' + list(by.tell) + ' and tell you');
-    if (by.suggest.length) out.push('they suggest ' + list(by.suggest));
-    if (by.off.length) out.push('they never do ' + list(by.off));
-    return out.join('; ') + '.';
+    ['quiet', 'tell', 'suggest', 'off'].forEach(function (lv) { if (by[lv].length) out.push(A.levelLabel(lv) + ': ' + list(by[lv])); });
+    return out.join('. ') + '.';
   };
 
   C().define('autonomy/set', {

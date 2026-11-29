@@ -35,58 +35,19 @@
       })}</ul></div>`;
   }
 
-  function Comment(p) {
-    var c = p.c, H = MC.history, w = p.w, Btn = MC.ui && MC.ui.Button;
-    var rs = R().useState(false), replying = rs[0], setReplying = rs[1];
-    var ts = R().useState(''), txt = ts[0], setTxt = ts[1];
-    var es = R().useState(null), err = es[0], setErr = es[1];
-    function send() {
-      var r = dispatch('message/comment', { id: p.messageId, text: txt, parent: c.id });
-      if (r.ok) { setTxt(''); setReplying(false); setErr(null); } else setErr(r.error);
-    }
-    function resolve() { var r = dispatch('message/resolveComment', { id: p.messageId, commentId: c.id, resolved: !c.resolved }); if (!r.ok) setErr(r.error); }
-    return h`<li className=${cx('rv-c', c.parent && 'is-reply', c.resolved && 'is-resolved')}>
-      <p className="rv-cmeta"><b>${H.who(c.by)}</b> ${DOT} ${rel(w, c.tick)}${c.resolved ? ' ' + DOT + ' resolved' : ''}</p>
-      ${c.anchor ? h`<p className="rv-anchor">On ${anchorText(w, c.anchor)}</p>` : null}
-      <p className="rv-text">${c.text}</p>
-      ${!c.parent && Btn ? h`<span className="rv-ctools">
-        <${Btn} kind="ghost" size="sm" onClick=${function () { setReplying(!replying); }}>Reply<//>
-        <${Btn} kind="ghost" size="sm" onClick=${resolve}>${c.resolved ? 'Reopen' : 'Resolve'}<//></span>` : null}
-      ${replying ? h`<div className="rv-new"><label className="k-sr" htmlFor=${'rv-r-' + c.id}>Your reply</label>
-        <textarea id=${'rv-r-' + c.id} className="rv-input" value=${txt} maxLength="600" onChange=${function (e) { setTxt(e.target.value); }} />
-        <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!txt.trim()} onClick=${send}>Reply<//>` : null}</span></div>` : null}
-      ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}
-    </li>`;
-  }
-
+  // Phase 7 N2: the thread itself is the one generic MC.views.CommentThread (mentions, agent answers, resolve, comment-to-edit);
+  // this keeps the review-only notes: the stale approval and what changed since this person looked.
   function ReviewThread(p) {
-    var H = MC.history, Btn = MC.ui && MC.ui.Button;
+    var H = MC.history;
     var m = MC.hooks.useSelect(function (w) { return w && MC.content ? MC.content.message(w, p.messageId) : null; });
-    var ts = R().useState(''), txt = ts[0], setTxt = ts[1];
-    var es = R().useState(null), err = es[0], setErr = es[1];
     var w = MC.store.getState();
     if (!m || !w) return null;
-    var thread = H.thread(m), as = R().useState(''), anchor = as[0], setAnchor = as[1];
-    var blocks = MC.content.blockIdsOf(m).map(function (id) { return MC.content.block(w, id); }).filter(Boolean);
-    function send() {
-      var r = dispatch('message/comment', { id: m.id, text: txt, anchor: anchor || undefined });
-      if (r.ok) { setTxt(''); setErr(null); } else setErr(r.error);
-    }
-    var can = MC.catalog.can(persona(), 'submit') || MC.catalog.can(persona(), 'review');
+    var T = MC.views.CommentThread;
     return h`<div className="rv-thread-wrap">
       ${m.review === 'approved' && m.approvedVer !== undefined ? h`<p className=${cx('rv-hint', H.staleApproval(m) && 'rv-stale')}>${H.staleApproval(m)
         ? 'Approved at version ' + m.approvedVer + ', then edited. It is on version ' + m.ver + ' and needs review again.' : 'Approved at version ' + m.approvedVer + '.'}</p>` : null}
       <${Since} m=${m} w=${w} />
-      ${thread.length ? h`<ul className="rv-thread" aria-label="Comments">${thread.map(function (c) { return h`<${Comment} key=${c.id} c=${c} w=${w} messageId=${m.id} />`; })}</ul>`
-        : h`<p className="rv-empty">No comments yet.</p>`}
-      ${can ? h`<div className="rv-new"><label className="k-sr" htmlFor=${'rv-new-' + m.id}>Add a comment</label>
-        <label className="rv-hint" htmlFor=${'rv-an-' + m.id}>About</label>
-        <select id=${'rv-an-' + m.id} className="k-select" value=${anchor} onChange=${function (e) { setAnchor(e.target.value); }}>
-          <option value="">The whole message</option>${blocks.map(function (b) { return h`<option key=${b.id} value=${b.id}>${anchorText(w, b.id)}</option>`; })}</select>
-        <textarea id=${'rv-new-' + m.id} className="rv-input" placeholder="Add a comment" value=${txt} maxLength="600" onChange=${function (e) { setTxt(e.target.value); }} />
-        <span className="rv-actions">${Btn ? h`<${Btn} kind="secondary" size="sm" disabled=${!txt.trim()} onClick=${send}>Comment<//>` : null}</span></div>`
-        : h`<p className="rv-hint">Your role can read comments but not add them.</p>`}
-      ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}
+      ${T ? h`<${T} obj=${{ kind: 'message', id: m.id }} />` : null}
     </div>`;
   }
 
@@ -131,17 +92,29 @@
         <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!note.trim()} onClick=${function () { decide('changes'); }}>Send back<//>` : null}</span></div>` : null}
       ${msg ? h`<p className=${'rv-msg is-' + msg.tone} role="alert">${msg.text}</p>` : null}
       ${open && it.kind === 'message' ? h`<${ReviewThread} messageId=${it.id} />` : null}
+      ${MC.ui && MC.ui.DecisionFacts ? h`<${MC.ui.DecisionFacts} dkey=${'r:' + it.kind + ':' + it.id} />` : null}
     </li>`;
   }
 
   function ReviewQueue() {
     var H = MC.history, VS = MC.savedViews;
     MC.hooks.useSelect(function (w) { return w ? w.content : null; });
-    var vst = VS ? VS.useViewState('approvals') : [null, null], vs = vst[0], setVs = vst[1];
+    // Phase 7 N2: inside the approvals desk the desk owns the filter, sort and saved views for every kind of decision.
+    var dctx = MC.ui && MC.ui.DeskCtx ? R().useContext(MC.ui.DeskCtx) : null;
+    var vst = VS && !dctx ? VS.useViewState('approvals') : [null, null], vs = vst[0], setVs = vst[1];
     var w = MC.store.getState();
     if (!w || !H) return null;
     var all = H.reviewQueue(w);
     if (!all.length) return null;
+    if (dctx) {
+      var keepR = all.filter(function (r) { return dctx.keep('r:' + r.kind + ':' + r.id); });
+      if (dctx.sorted) keepR = keepR.slice().sort(function (a, b) { return dctx.rank('r:' + a.kind + ':' + a.id) - dctx.rank('r:' + b.kind + ':' + b.id); });
+      if (!keepR.length) return null;
+      return h`<section className="rv" aria-labelledby="rv-h">
+        <h3 id="rv-h" className="app-asks-sub">Content to review <span className="app-asks-n">${all.length + ' waiting'}</span></h3>
+        <ul className="rv-list">${keepR.map(function (it) { return h`<${Card} key=${it.kind + it.id} it=${it} w=${w} />`; })}</ul>
+      </section>`;
+    }
     // Phase 6 M5: saved views and CSV for the review queue
     var vspec = VS ? { list: 'approvals', searchKeys: ['name', 'by'], fields: [
       { key: 'name', label: 'Name', get: function (r) { return r.name; } },

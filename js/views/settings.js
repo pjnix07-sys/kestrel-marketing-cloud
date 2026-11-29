@@ -799,7 +799,7 @@
         : html`<${RealPeople} key=${ws.id} workspace=${ws} />`}
       <div className="st-block">
         <${Details} id="st-audit-details" summary="Audit log">
-          ${ws.kind === 'sample' ? html`<${SampleAudit} />` : html`<${RealAudit} key=${ws.id} workspace=${ws} />`}
+          ${ws.kind === 'sample' ? html`<p className="st-quiet">The full log, with agents named, filters and export, is in <a href="#settings/audit" className="st-link" onClick=${function (e) { e.preventDefault(); go('settings', 'audit'); }}>Audit log</a>.</p>` : html`<${RealAudit} key=${ws.id} workspace=${ws} />`}
         <//>
       </div>
     <//>`;
@@ -988,8 +988,8 @@
       </div>
       <div className="st-block">
         <h3 className="st-h3">What agents may do without asking</h3>
-        <p className="st-quiet">The workspace default. A goal can set its own.</p>
-        ${Policy ? html`<${Policy} scope="workspace" id="st-policy" />` : null}
+        <p className="st-quiet">Four levels for each kind of action, set in <a href="#settings/autonomy" className="st-link" onClick=${function (e) { e.preventDefault(); go('settings', 'autonomy'); }}>Autonomy and approvals</a>. A goal can set its own.</p>
+        ${MC.autonomy ? html`<p className="st-quiet" id="st-policy">${MC.autonomy.summary(MC.store.getState(), null)}</p>` : (Policy ? html`<${Policy} scope="workspace" id="st-policy" />` : null)}
       </div>
     <//>`;
   }
@@ -1026,6 +1026,9 @@
   S.register({ id: 'notifications', label: 'Notifications', order: S.ORDER.notifications, Component: NotificationsSection });
   S.register({ id: 'agents', label: 'Agents and safety', order: S.ORDER.agents, Component: AgentsSection });
   S.register({ id: 'reset', label: 'Reset sample workspace', order: S.ORDER.reset, Component: ResetSection });
+  // Phase 7 lane N3: Autonomy and approvals, Audit log (agents-admin.js) and Developers (settings-dev.js) register here.
+  if (MC.agentsAdmin && MC.agentsAdmin.register) MC.agentsAdmin.register(S);
+  if (MC.settingsDev && MC.settingsDev.register) MC.settingsDev.register(S);
 
   /* ======================= a real workspace: Home and honest empty pages (MC.real) ======================= */
   function monthName(ym) { var m = /^(\d{4})-(\d\d)$/.exec(ym || ''); return m ? new Date(+m[1], +m[2] - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }) : String(ym || ''); }
@@ -1134,7 +1137,8 @@
     useEffect(function () { loadDataSections(); }, []);
     useEffect(function () { return function () { if (MC.real && MC.real.refreshSettings && MC.real.isReal()) MC.real.refreshSettings(); }; }, []);   // sending mode / seed list may have changed
     var ws = currentWorkspace(), list = S.list();
-    var cur = list.filter(function (x) { return x.id === want; })[0] || list[0];
+    var wantId = String(want || '').split('?')[0];   // Phase 7 N3: a section link may carry filters after a ? (audit?actor=agent); they are read where they are used
+    var cur = list.filter(function (x) { return x.id === wantId; })[0] || list[0];
     function pick(id) { go('settings', id); }
     // A deep link to a section that isn't registered yet (its file is still loading) waits; once everything is in, fall back.
     var Comp = cur ? cur.Component : null;

@@ -82,9 +82,9 @@
 
   /* one item: returns {ok, why, undo} where undo is a structured step for bulk/undo */
   function runItem(world, kind, op, id, tag, meta) {
-    var coll = collOf(world, kind, id);
+    var coll = kind === 'approval' ? 'proposal' : collOf(world, kind, id), r;
     if (!coll) return { ok: false, why: 'it no longer exists' };
-    var e = entity(world, coll, id), r;
+    var e = coll === 'proposal' ? (world.proposals && world.proposals.byId[id]) : entity(world, coll, id);
     if (kind === 'program' && !(e && e.program)) return { ok: false, why: 'it is not an always-on program' };
     if (op === 'pause' || op === 'resume') {
       var want = op === 'pause' ? 'paused' : 'live', from = op === 'pause' ? 'live' : 'paused';
@@ -158,7 +158,7 @@
       ids.forEach(function (id) {
         var r = runItem(world, p.kind, p.op, id, tag, meta);
         if (r.ok) { done.push(id); undo.push(r.undo); }
-        else skipped.push({ id: id, name: collOf(world, p.kind, id) ? nameOf(world, collOf(world, p.kind, id), id) : id, why: r.why });
+        else skipped.push({ id: id, name: p.kind === 'approval' ? ((world.proposals.byId[id] || {}).title || id) : (collOf(world, p.kind, id) ? nameOf(world, collOf(world, p.kind, id), id) : id), why: r.why });
       });
       if (!done.length) return 'Nothing changed: ' + (skipped[0] ? skipped[0].name + ' ' + skipped[0].why : 'nothing was selected') + (skipped.length > 1 ? ' (and ' + (skipped.length - 1) + ' more)' : '') + '.';
       var s = slice(world), n = s.seq + 1, bid = 'bk-' + n;

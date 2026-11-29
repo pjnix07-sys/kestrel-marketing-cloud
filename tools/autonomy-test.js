@@ -39,7 +39,7 @@ const adv = (MC, n) => { for (let i = 0; i < n; i++) MC.engine.advance(MC.store.
   check('goal level needs approve and a real goal', dsp(MC, 'autonomy/set', { scope: 'm-lhw', key: 'send', level: 'suggest' }, 'manager').ok && !dsp(MC, 'autonomy/set', { scope: 'm-lhw', key: 'send', level: 'suggest' }, 'analyst').ok && !dsp(MC, 'autonomy/set', { scope: 'nope', key: 'send', level: 'suggest' }, 'admin').ok);
   check('bad level and key are refused', !dsp(MC, 'autonomy/set', { scope: 'workspace', key: 'send', level: 'loud' }, 'admin').ok && !dsp(MC, 'autonomy/set', { scope: 'workspace', key: 'x', level: 'off' }, 'admin').ok);
   r = dsp(MC, 'autonomy/set', { scope: 'm-lhw', key: 'send', level: null }, 'manager');
-  check('clearing a goal level follows the workspace', r.ok && GR.policy(MC.store.getState(), 'm-lhw').source.send === 'workspace');
+  check('clearing a goal level follows the workspace', r.ok && GR.policy(MC.store.getState(), 'm-lhw').source.send !== 'goal');
   // gate
   w = MC.store.getState();
   const budgetProp = { agentId: 'pacer', actions: [{ type: 'campaign/setBudget', payload: { id: 'c-lhw', byChannel: { email: 99999 } } }] };

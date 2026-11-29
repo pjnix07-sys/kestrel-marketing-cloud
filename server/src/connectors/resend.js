@@ -51,12 +51,12 @@ const provider = {
   },
   async sync() { return { counts: {} }; },
   async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
-  async sendTest(ctx, creds, config, { to, subject, body, html }) {
+  async sendTest(ctx, creds, config, { to, subject, body, html, headers }) {
     if (!creds.fromAddress) return { ok: false, error: 'Add a from address first' };
     let r;
     try {
       r = await http(provider, 'https://api.resend.com/emails', { method: 'POST', headers: H(creds),
-        body: JSON.stringify({ from: creds.fromAddress, to: [to], subject: subject || 'Test email from Marketing Cloud', text: body || 'This is a test email.', ...(html ? { html } : {}) }) });
+        body: JSON.stringify({ from: creds.fromAddress, to: [to], subject: subject || 'Test email from Marketing Cloud', text: body || 'This is a test email.', ...(html ? { html } : {}), ...(headers ? { headers } : {}) }) });
     } catch (e) { return { ok: false, error: e.message }; }
     if (!r.ok) return { ok: false, error: (r.json && r.json.message) || 'Resend returned ' + r.status };
     return { ok: true, providerId: r.json.id };

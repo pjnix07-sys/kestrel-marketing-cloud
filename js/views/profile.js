@@ -213,6 +213,8 @@
         title: chLabel(x.ch) + (MC.CH.PAID.indexOf(x.ch) >= 0 ? ' ad' : ' message'), detail: nm || 'A past campaign', variant: v });
     });
     if (led && led.ok) led.events.forEach(function (e) {   // joined and left programs and journeys, with their ticks
+      // Phase 7 N5: a message a cap held back is a visible event, so "why didn't they get it" has an answer on the timeline
+      if (e.type === 'skipped') items.push({ id: 'lg' + e.id, t: e.t, kind: 'message', sub: 'skipped', title: 'Skipped (cap)' + (e.campaignName ? ': ' + e.campaignName : ''), detail: 'A message was not sent because they had reached a cap. They carried on to the next step.', skipped: true });
       if (e.type === 'enrolled' || e.type === 'exited') items.push({ id: 'lg' + e.id, t: e.t, kind: 'activity', sub: 'program', title: e.type === 'enrolled' ? 'Joined ' + (e.campaignName || 'a journey') : (e.text + (e.campaignName ? ': ' + e.campaignName : '')), detail: '' });
     });
     var orderDays = {};
@@ -322,7 +324,7 @@
           options=${PF.FILTERS.filter(function (x) { return x[0] === 'all' || counts[x[0]]; }).map(function (x) { return { value: x[0], label: x[1] }; })} />` : null}</div>
       ${!list.length ? h`<p className="pf-muted" id="pf-tl-empty">${all.length ? 'Nothing of that kind yet.' : 'Nothing on record yet. When they get a message, order or browse, it shows up here.'}</p>`
         : h`<ol className="pf-list" id="pf-timeline">${list.map(function (x) {
-          if (x.kind === 'message') return h`<${MessageRow} key=${x.id} item=${x} person=${p.person} />`;
+          if (x.kind === 'message' && !x.skipped) return h`<${MessageRow} key=${x.id} item=${x} person=${p.person} />`;
           return h`<li className=${cx('pf-item', 'is-' + x.kind)} key=${x.id}><span className="pf-when num">${stamp(x.t)}</span>
             <div className="pf-what"><p className="pf-title">${x.title}</p>${x.detail ? h`<p className="pf-muted">${x.detail}</p>` : null}</div></li>`;
         })}</ol>`}

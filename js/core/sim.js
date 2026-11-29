@@ -774,8 +774,23 @@
   }
   // Day roll: condition programs ("no order in N days") take in whoever matches their audience, and let exited people back in
   // once the re-entry window has passed. Event programs enrol hourly instead.
+  // Phase 7 N5 (F13): a program set to "leave when they no longer match" lets go of people who have left its audience, once a day.
+  function leaveUnmatched(world, c, t0, cache) {
+    var E = world.enroll && world.enroll[c.id], steps = c.journey && c.journey.steps;
+    if (!E || !E.step || !steps || !(c.segmentId || (c.include || []).length)) return;
+    var bits = audienceBits(world, c, cache), n = E.step.length, left = 0;
+    jx(E, t0);
+    if (LG) ledgerCtx = { w: world, a: LG.campIdx(world, c.id) };
+    for (var i = 0; i < n; i++) {
+      if (E.step[i] < 0 || bits[i]) continue;
+      jleave(E, steps, i, 'rule', t0, E.step[i]); left++;
+    }
+    if (left && E.pStat) pstat(E, 'unmatched');
+    if (left) buildOrder(world, c.id);
+  }
   function enrollDay(world, c, t0, cache) {
     var PRG = MC.programs;
+    if (PRG && c.program && PRG.norm(c.program).exit.onUnmatch) leaveUnmatched(world, c, t0, cache);
     if (PRG && c.program && PRG.isEvent(c)) return;
     var fresh = enrollNew(world, c, t0, cache);
     if (!PRG || !c.program) return;
@@ -843,7 +858,7 @@
     jdwell(E, steps, i, t);
     if (credit) { var st = jstat(E, credit.id); if (!(E.flags[i] & 4)) st.dropped++; jbump(st.why, why); }
     E.step[i] = -2; E.exited++;
-    if (LG && ledgerCtx) LG.exited(ledgerCtx.w, i, ledgerCtx.a, t, why === 'goal' ? 'goal' : why === 'dead' ? 'dead' : why === 'finished' ? 'end' : 'other');   // Phase 6 M1
+    if (LG && ledgerCtx) LG.exited(ledgerCtx.w, i, ledgerCtx.a, t, why === 'goal' ? 'goal' : why === 'capped' ? 'cap' : why === 'rule' ? 'rule' : why === 'dead' ? 'dead' : why === 'finished' ? 'end' : 'other');   // Phase 6 M1
   }
   // An order by someone inside a journey: credit the step they are on; leave when the journey exits on order.
   function journeyOrdered(world, E, c, i) {
@@ -882,6 +897,8 @@
     var quiet = g.quiet || { start: 21, end: 8, channels: ['sms', 'push'] };
     var freqCap = g.freqCap || { email: 4, sms: 2, push: 5 };
     var GR = MC.guardrails, capCtx = GR.capContext(world, c), tzOff = GR.tzOffsets(world);   // L3: daily caps + recipient-zone quiet hours
+    // Phase 7 N5 (F16): people's own topic and frequency choices (MC.consent), applied at send time
+    var CSm = MC.consent, prefs = CSm ? CSm.prefsMap(world) : null, cls0 = GR.messageClass(c), topic0 = CSm ? CSm.topicOf(c, cls0) : null;
     var ctlPol = c.ctl || {};
     var pol = [
       { alloc: c.alloc || {}, sendHour: c.sendHour || {}, paused: c.channelPaused || {} },
@@ -947,14 +964,24 @@
       var el = eligible(k, ch);
       if (!el) return skipped(s, 'noContent');
       if (!(P.consent[i] & bit) || (P.unsub[i] & bit)) return skipped(s, 'consent');
+      if (prefs && CSm.holds(prefs, P, i, t, ci, ch, cls0, topic0, capCtx)) return skipped(s, 'preference');
       var sup = P.supUntil[i * 3 + ci];
       if (!k && sup > t) return delayed(i, s, 'rest', sup);
       var base7 = i * 21 + ci * 7, s7 = 0;
       for (var q = 0; q < 7; q++) s7 += P.sent7[base7 + q];
-      if (s7 >= (freqCap[ch] || 99)) return delayed(i, s, 'cap', nextDay);
-      if (capCtx.limit > 0 && GR.capHit(capCtx, P, i, d)) return delayed(i, s, 'cap', nextDay);   // L3: daily cap, any channel
+      // Caps (L3 daily cap, 7-day channel limit, Phase 7 N5 rolling-window rules). What happens next is the step's choice: wait (default), skip or drop.
+      if (s7 >= (freqCap[ch] || 99) || (capCtx.limit > 0 && GR.capHit(capCtx, P, i, d)) || (capCtx.rules.length && GR.ruleHit(capCtx, capCtx.rules, P, i, t, ci))) {
+        var oc = GR.onCapOf(s);
+        if (oc === 'wait') return delayed(i, s, 'cap', nextDay);
+        if (LG) LG.skipped(world, i, allIdx, t, 'cap');   // visible in the customer view
+        jbump(jstat(E, s.id).skip, 'cap');
+        if (oc === 'drop') { if (LG) ledgerCtx = { w: world, a: allIdx }; jleave(E, steps, i, 'capped', t, E.step[i]); }
+        return SKIP;
+      }
+      if (capCtx.bypass.length && GR.ruleHit(capCtx, capCtx.bypass, P, i, t, ci)) jbump(jstat(E, s.id).delay, 'bypass');   // transactional: sent anyway, and counted
       if (!hourOk(h, i, ch, k)) return delayed(i, s, 'hours', nextOk(i, ch, k));
       if (quotaLeft(ch) <= 0) return delayed(i, s, 'budget', nextDay);
+      if (ch === 'email' && MC.deliverability && !MC.deliverability.take(world, d)) return delayed(i, s, 'warmup', nextDay);   // Phase 7 N5: warm-up and throttle
 
       if (!rng) rng = MC.rng.fork(seedOf(world), 'sim', c.id, t);
       var vi = rng.weighted(el.ws), v = el.vs[vi < 0 ? 0 : vi];

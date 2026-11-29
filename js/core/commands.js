@@ -324,6 +324,15 @@
     return '#' + p + (q ? '?' + q : '');
   };
 
+  // Applies an address query to the open page's focus (and opens Help when the address says so). Called by the router on load and on hashchange.
+  K.restore = function (hash) {
+    var s = K.splitHash(hash);
+    if (!s.query) return;
+    var raw = K.parseQuery(s.query), patch = K.decodeFocus(s.route, s.query);
+    if (Object.keys(patch).length && MC.uiStore) MC.uiStore.setFocus(s.route, patch);
+    if (raw.help && MC.uiStore) MC.uiStore.set({ drawer: 'help', helpTab: raw.help, helpTerm: raw.term || null });
+  };
+
   /* ======================= recents (this browser only) ======================= */
   var RKEY = 'mc.recents.v1';
   K.recents = function () {

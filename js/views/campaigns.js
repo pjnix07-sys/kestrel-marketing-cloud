@@ -481,8 +481,12 @@
      List
      ================================================================ */
   function ListMode() {
-    var rows = useSel(selRows) || EMPTY;
+    var allRows = useSel(selRows) || EMPTY;
     var DT = MC.ui && MC.ui.DataTable;
+    /* Phase 7 N4 bulk: pick several campaigns, pause / resume / archive / tag them, one undo for the batch (js/core/bulk.js) */
+    var BK = MC.bulk, bkw = useSel(function (w) { return w.bulk; }), bsel = BK ? BK.useSelection('campaign') : null, bshow = BK ? BK.useShowArchived('campaign') : [false, function () {}];
+    var bworld = MC.store.getState();
+    var rows = BK ? allRows.filter(function (r) { return BK.visible(bworld, 'campaign', r.id, bshow[0]); }) : allRows;
     var STATUS_RANK = { live: 0, paused: 1, scheduled: 2, draft: 3, completed: 4 };
     var cols = [
       { key: 'name', label: 'Campaign', sort: true, render: function (r) { return h`<span className="cm-strong">${r.name}</span>`; } },
@@ -492,6 +496,7 @@
       { key: 'goal', label: 'Goal progress', sort: true, sortValue: function (r) { return r.goal && r.goal.target ? r.goal.value / r.goal.target : 0; },
         render: function (r) { return h`<span className="num">${goalText(r.goal)}</span>`; } },
       { key: 'spend', label: 'Spend', align: 'right', sort: true, render: function (r) { return h`<span className="num">${money(r.spend, true)} / ${money(r.budget, true)}</span>`; } },
+      { key: 'tags', label: 'Tags', render: function (r) { var T = MC.ui.BulkTags; return BK && T ? h`<${T} tags=${BK.labelsOf(bworld, 'campaign', r.id)} />` : null; } },
       { key: 'agentChanges24h', label: 'Agent changes, 24h', align: 'right', sort: true,
         render: function (r) { return r.agentChanges24h > 0 ? h`<${AgentNote} text=${String(r.agentChanges24h)} title=${plural(r.agentChanges24h, 'agent change', 'agent changes') + ' in the last day'} />` : h`<span className="cm-muted num">0</span>`; } }
     ];
@@ -506,7 +511,8 @@
       { key: 'goal', label: 'Goal progress', num: true, get: function (r) { return r.goal && r.goal.target ? Math.round(r.goal.value / r.goal.target * 1000) / 1000 : null; } },
       { key: 'spend', label: 'Spend', num: true, get: function (r) { return r.spend; } },
       { key: 'budget', label: 'Budget', num: true, get: function (r) { return r.budget; } },
-      { key: 'agentChanges24h', label: 'Agent changes, 24h', num: true, get: function (r) { return r.agentChanges24h; } }
+      { key: 'agentChanges24h', label: 'Agent changes, 24h', num: true, get: function (r) { return r.agentChanges24h; } },
+      { key: 'tags', label: 'Tags', get: function (r) { return BK ? BK.labelsOf(bworld, 'campaign', r.id) : []; }, filter: true }
     ], searchKeys: ['name'] } : null;
     var shown = VS ? VS.apply(rows, spec, vs) : rows;
     if (VS && vs.cols) cols = cols.filter(function (c) { return vs.cols.indexOf(c.key) >= 0; });
@@ -516,9 +522,13 @@
         return h`<li key=${r.id}><${Link} onClick=${function () { openDetail(r.id); }}>${r.name}<//> <span className="cm-muted">${r.status}</span></li>`;
       })}</ul>`;
     }
+    var BBar = MC.ui && MC.ui.BulkBar;
     return h`<div className="cm-list">
       ${bar}
+      ${BK && BBar ? h`<label className="bk-showarch"><input type="checkbox" id="cmp-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived${BK.archivedCount(bworld, 'campaign') ? ' (' + BK.archivedCount(bworld, 'campaign') + ')' : ''}</label>
+        <${BBar} kind="campaign" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
       <div className="k-scroll-x"><${DT} key=${'cmp-' + rev} id="cmp-table" columns=${cols} rows=${shown} rowKey="id" label="All campaigns"
+        selection=${bsel ? { keys: bsel.ids, noun: 'campaigns', name: function (r) { return r.name; }, onToggle: bsel.toggle, onAll: function (on, ids) { bsel.set(ids, on); } } : null}
         onRowClick=${function (r) { openDetail(r.id); }} freezeOrderWhileFocused=${true} initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
         empty=${rows.length && !shown.length ? 'No campaign matches this view.' : 'No campaigns yet.'} /></div>
     </div>`;
@@ -1237,10 +1247,10 @@
   /* ---- Journey editor (lane J): add, remove and reorder steps, edit each one in place, see what it does for people.
      Steps and the exit-on-order setting are local drafts until Save, which is one undoable action (campaign/setJourney). ---- */
   var JW = {
-    goal: 'Reached the goal (they ordered)', finished: 'Finished the journey', dead: 'Reached a step with nowhere to go', removed: 'Their step was removed'
+    goal: 'Reached the goal (they ordered)', finished: 'Finished the journey', dead: 'Reached a step with nowhere to go', removed: 'Their step was removed', capped: 'Hit a cap and the step was set to leave'
   };
-  var JSKIP = { paused: 'That channel was paused', holdout: 'In the held-out group (never messaged)', noContent: 'No message was ready', consent: 'No consent, or unsubscribed' };
-  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard', plan: 'Waited for a blackout or hold in the plan' };
+  var JSKIP = { paused: 'That channel was paused', holdout: 'In the held-out group (never messaged)', noContent: 'No message was ready', consent: 'No consent, or unsubscribed', cap: 'Skipped (cap): a cap held the message back', preference: 'Skipped: their own topic or frequency choice' };
+  var JDELAY = { cap: 'Held by a frequency or daily cap', hours: 'Waited for the send window or quiet hours', budget: 'Waited for channel budget', rest: 'Rested by Fatigue Guard', plan: 'Waited for a blackout or hold in the plan', bypass: 'Order or shipping message sent past a cap (bypass)', warmup: 'Waited for the daily email limit (warm-up or throttle)' };
   function JR() { return MC.journey; }
   function medianText(hrs) {
     if (!fin(hrs)) return 'Not enough people yet';
@@ -1402,6 +1412,10 @@
         out.push(h`<${Field} key="ch" id="cmp-step-ch" label="Channel">
           <${Sel} id="cmp-step-ch" value=${s.channel} options=${OWNED_OPTS} disabled=${readOnly} onChange=${function (v) { patchStep(s.id, { channel: v }); }} /><//>`);
         out.push(h`<${StepSends} key="sends" campaign=${c} step=${s} />`);
+        // Phase 7 N5: what this step does with someone who is at a cap
+        if (isOwned(s.channel)) out.push(h`<${Field} key="oncap" id="cmp-step-oncap" label="If they have hit a cap" hint=${MC.guardrails.ON_CAP.filter(function (o) { return o.id === MC.guardrails.onCapOf(s); })[0].plain}>
+          <${Sel} id="cmp-step-oncap" value=${MC.guardrails.onCapOf(s)} disabled=${readOnly} options=${MC.guardrails.ON_CAP.map(function (o) { return { value: o.id, label: o.label }; })}
+            onChange=${function (v) { patchStep(s.id, { onCap: v === 'wait' ? undefined : v }); }} /><//>`);
         var hr = c.sendHour ? c.sendHour[s.channel] : undefined;
         out.push(h`<dl key="d" className="cm-dl">
           ${isOwned(s.channel) ? h`<dt>Send time</dt><dd>${hourLabel(hr)}${tags[s.id] ? h` <${AgentNote} text=${tags[s.id].text} />` : null}</dd>` : null}
@@ -1939,6 +1953,8 @@
       <${Tabs} id="cmp-tabs" label="Campaign sections" tabs=${tabs} value=${tab} panelId="cmp-tabpanel"
         onChange=${function (t) { setFocus({ tab: t }); }} />
       <div id="cmp-tabpanel" role="tabpanel" aria-labelledby=${'cmp-tabs-' + tab} className="cm-tabpanel">${body}</div>
+      ${/* Phase 7 N2 (D15): comments, mentions and agent answers on this campaign or program */ ''}
+      ${MC.views.Comments ? h`<${MC.views.Comments} kind="campaign" id=${c.id} />` : null}
       ${/* Phase 5 lane K (D8): every change to this campaign, by people and agents, with restore */ ''}
       ${MC.views.History ? h`<${MC.views.History} kind="campaign" id=${c.id} label="Version history" />` : null}
     </div>`;

@@ -325,7 +325,14 @@
   // Normalised decisions waiting on someone. Each: {key, type:'proposal'|'ask'|'review', id, title, from, fromName, tick, risk, because,
   //   steps:[string], diff:[{label,before,after}], affected:{people,text}, cost:{amount,text}, reversible:{level,label,detail,window,at},
   //   classes, channel, amount, obj:{kind,id}|null, missionId, expiresTick}
+  var memo = { keys: null, val: null };
   CB.decisions = function (w) {
+    // Cached on the identity of the slices it reads (copy-on-write), so cards can ask for it freely.
+    var keys = [w.proposals, w.missions, w.content, w.collab, w.campaigns, w.segments, w.variants, w.meta && w.meta.tick];
+    if (memo.keys && memo.keys.length === keys.length && keys.every(function (k, i) { return k === memo.keys[i]; })) return memo.val;
+    var v = decisionsRaw(w); memo.keys = keys; memo.val = v; return v;
+  };
+  function decisionsRaw(w) {
     var out = [], H = MC.history, M = MC.metrics, A = M && M.asks ? M.asks(w) : { missionAsks: [] };
     ((w.proposals && w.proposals.open) || []).forEach(function (id) {
       var p = w.proposals.byId[id];
@@ -375,7 +382,7 @@
     });
     out.sort(function (a, b) { return (a.tick - b.tick) || (a.key < b.key ? -1 : 1); });
     return out;
-  };
+  }
   function safe(fn) { try { return fn(); } catch (e) { return null; } }
 
   function isAway(w, person) {
@@ -478,6 +485,12 @@
     if (now.v > seen.v) out.push(CB.kindLabel(w, d.obj).toLowerCase() + ' edited (version ' + seen.v + ' to ' + now.v + ')');
     if (now.t > seen.t) out.push(plural(now.t - seen.t, 'new note in the trail', 'new notes in the trail'));
     return out.length ? { changed: out } : null;
+  };
+
+  // Decision keys this person has not looked at in their current state (for collab/seen).
+  CB.unseen = function (w, person) {
+    var sn = CB.slice(w).seen[person] || {};
+    return CB.decisions(w).filter(function (d) { var s = sn[d.key], n = CB.activity(w, d); return !s || s.c !== n.c || s.v !== n.v || s.t !== n.t; }).map(function (d) { return d.key; });
   };
 
   /* ======================= notification inbox (D17) ======================= */
@@ -902,15 +915,21 @@
       inverse: function (w, p) { var r = CB.slice(w).rules.byId[p.id]; return r ? [{ type: 'collab/rule', payload: { action: r.action, channel: r.channel, threshold: clone(r.threshold), approvers: r.approvers.slice() } }] : []; },
       describe: function () { return 'You removed an approval rule'; }
     });
+    // collab/seen {person, key | keys}: what this person has looked at, so a card can say what changed since. Only writes when something moved.
     Cat.define('collab/seen', {
-      by: ['user'], label: 'Mark a decision as seen',
-      validate: function (w, p, ctx) { var e = personErr(ctx, p && p.person, 'view'); if (e) return e; return typeof p.key !== 'string' ? 'Pick a decision.' : null; },
+      by: ['user'], label: 'Mark decisions as seen',
+      validate: function (w, p, ctx) {
+        var e = personErr(ctx, p && p.person, 'view'); if (e) return e;
+        var ks = p.keys || (p.key ? [p.key] : []);
+        return !Array.isArray(ks) || !ks.length || ks.length > 200 || ks.some(function (k) { return typeof k !== 'string'; }) ? 'Pick a decision.' : null;
+      },
       reduce: function (w, p) {
-        var d = CB.decisions(w).filter(function (x) { return x.key === p.key; })[0], s = CB.slice(w), sn = assign({}, s.seen), mine = assign({}, sn[p.person] || {});
-        mine[p.key] = d ? CB.activity(w, d) : { c: 0, v: 0, t: 0 }; sn[p.person] = mine; put(w, { seen: sn });
+        var ks = p.keys || [p.key], ds = CB.decisions(w), s = CB.slice(w), sn = assign({}, s.seen), mine = assign({}, sn[p.person] || {});
+        ks.forEach(function (k) { var d = ds.filter(function (x) { return x.key === k; })[0]; if (d) mine[k] = CB.activity(w, d); });
+        sn[p.person] = mine; put(w, { seen: sn });
       },
       inverse: function () { return []; },
-      describe: function () { return 'You marked a decision as seen'; }
+      describe: function () { return 'You marked decisions as seen'; }
     });
     // "Not now" on a decision that has no dismiss of its own (a goal question or content in review): it leaves your list until something changes.
     Cat.define('collab/defer', {

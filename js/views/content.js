@@ -182,6 +182,8 @@
     var vrs = useSel(function (w) { return w.variants; });
     var st = React.useState(0), bump = st[0], setBump = st[1];
     var xs = React.useState(function () { var b = p.openBlock || null; return b; }), open = xs[0], setOpen = xs[1];
+    /* Phase 7 N4 bulk: pick messages and blocks, archive / tag them, one undo for the batch (js/core/bulk.js) */
+    var BK = MC.bulk, bkw = useSel(function (w) { return w.bulk; }), bsel = BK ? BK.useSelection('content') : null, bshow = BK ? BK.useShowArchived('content') : [false, function () {}];
     // A link to a block (search, another screen) opens it in the list and brings it into view.
     React.useEffect(function () {
       if (!p.openBlock) return undefined;
@@ -216,7 +218,7 @@
     var filtered = !!(q || memo.show !== 'all' || memo.kind || memo.angle || memo.tone || memo.review || memo.channel);
     var showBlocks = memo.show !== 'messages', showMsgs = memo.show !== 'blocks' && !memo.kind;
     var rowsB = !showBlocks ? EMPTY : blocks.filter(function (b) {
-      if (b.archived) return false;
+      if (b.archived && !bshow[0]) return false;
       if (memo.kind && b.kind !== memo.kind) return false;
       if (!tagOk(b.tags)) return false;
       if (memo.review && b.review !== memo.review) return false;
@@ -225,6 +227,7 @@
       return true;
     });
     var rowsM = !showMsgs ? EMPTY : msgs.filter(function (m) {
+      if (BK && !BK.visible(w, 'message', m.id, bshow[0])) return false;
       if (!tagOk(m.tags)) return false;
       if (memo.review && m.review !== memo.review) return false;
       if (memo.channel && !(msgCh[m.id] || {})[memo.channel]) return false;
@@ -274,13 +277,15 @@
         ${sel1('ct-f-channel', 'Channel', chOpts, memo.channel, function (v) { set({ channel: v }); })}
         </div>
       <//>
+      ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="ct-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived</label>
+        <${MC.ui.BulkBar} kind="content" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
       <p className="ct-count" role="status" data-messages=${tot ? tot.messages : undefined}>${plural(tot && !filtered ? tot.messages : rowsM.length, 'message')} ${DOT} ${plural(tot && !filtered ? tot.blocks : rowsB.length, 'block')}${tot && !filtered ? ' ' + DOT + ' ' + plural(tot.channelVersions, 'channel version') : (tot ? ' ' + DOT + ' filtered from ' + tot.messages + ' messages and ' + tot.blocks + ' blocks' : '')}${selReady('contentPerformance') ? '' : ' ' + DOT + ' results appear here as soon as there is data'}</p>
       ${rowsM.length ? h`<section aria-label="Messages"><h2 className="ct-h">Messages</h2><p className="ct-meta">A message is one piece of marketing copy; its blocks (headline, body, button, image) are reused across messages.</p>
-        <ul className="ct-list">${rowsM.map(function (m) { return h`<${MessageRow} key=${m.id} w=${w} m=${m} chans=${Object.keys(msgCh[m.id] || {})} onOpen=${p.onOpenMessage} />`; })}</ul></section>` : null}
+        <ul className="ct-list">${rowsM.map(function (m) { return h`<${MessageRow} key=${m.id} w=${w} m=${m} chans=${Object.keys(msgCh[m.id] || {})} onOpen=${p.onOpenMessage} pick=${bsel} tags=${BK ? BK.labelsOf(w, 'message', m.id) : null} />`; })}</ul></section>` : null}
       ${rowsB.length ? h`<section aria-label="Blocks"><h2 className="ct-h">Blocks</h2>
         <ul className="ct-list">${rowsB.map(function (b) {
           return h`<${BlockRow} key=${b.id} w=${w} b=${b} used=${reuse[b.id] || 0} perf=${perf[b.id]} perfOn=${perfOn} open=${open === b.id}
-            onToggle=${function () { setOpen(open === b.id ? null : b.id); }} onOpenMessage=${p.onOpenMessage} />`;
+            onToggle=${function () { setOpen(open === b.id ? null : b.id); }} onOpenMessage=${p.onOpenMessage} pick=${bsel} tags=${BK ? BK.labelsOf(w, 'block', b.id) : null} />`;
         })}</ul></section>` : null}
       ${!rowsB.length && !rowsM.length ? h`<p className="ct-empty">${filtered ? 'Nothing matches. Clear the search or a filter to see more.' : 'No content yet. Ask the Content Writer for a message from Goals, or write one in Compose.'}</p>` : null}
     </div>`;
@@ -294,6 +299,8 @@
     var stack = slotBlockIds(m).filter(function (s) { return s.slot !== 'image' && s.slot !== 'product'; });
     return h`<li className="ct-row ct-row-msg">
       <div className="ct-row-head">
+        ${p.pick ? h`<${MC.ui.BulkPick} checked=${p.pick.has(m.id)} label=${'Select ' + m.name} onChange=${function (on) { p.pick.toggle(m.id, on); }} />` : null}
+        ${p.tags ? h`<${MC.ui.BulkTags} tags=${p.tags} />` : null}
         <button type="button" className="ct-title" onClick=${function () { p.onOpen(m.id); }}>${m.name}</button>
         <${ReviewPill} review=${m.review} />
       </div>
@@ -312,6 +319,8 @@
     var wu = p.open ? sel('whereUsed', w, b.id) : null;
     return h`<li id=${'ct-blk-' + b.id} className=${cx('ct-row', p.b.retired && 'is-retired')}>
       <div className="ct-row-head">
+        ${p.pick ? h`<${MC.ui.BulkPick} checked=${p.pick.has(b.id)} label=${'Select ' + kindLabel(b.kind) + ' block'} onChange=${function (on) { p.pick.toggle(b.id, on); }} />` : null}
+        ${p.tags ? h`<${MC.ui.BulkTags} tags=${p.tags} />` : null}
         <span className="ct-k">${kindLabel(b.kind)}</span>
         <div className="ct-val"><${BlockValue} block=${b} /></div>
         <${ReviewPill} review=${b.review} />

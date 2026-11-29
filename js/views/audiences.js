@@ -1008,7 +1008,11 @@
 
   function SegmentsTab(p) {
     var React = R();
-    var rows = useSel(function (w) { return sel('segmentRows', w) || EMPTY; }) || EMPTY;
+    var allRows = useSel(function (w) { return sel('segmentRows', w) || EMPTY; }) || EMPTY;
+    /* Phase 7 N4 bulk: pick several segments, archive / tag them, one undo for the batch (js/core/bulk.js) */
+    var BK = MC.bulk, bkw = useSel(function (w) { return w.bulk; }), bsel = BK ? BK.useSelection('audience') : null, bshow = BK ? BK.useShowArchived('segment') : [false, function () {}];
+    var bworld = MC.store.getState();
+    var rows = BK ? allRows.filter(function (r) { return BK.visible(bworld, 'segment', r.id, bshow[0]); }) : allRows;
     var campaigns = useSel(function (w) { return w.campaigns; });
     var segments = useSel(function (w) { return w.segments; });
     var selectedId = MC.hooks.useUi(function (s) { return s.focus && s.focus.audiences ? s.focus.audiences.segmentId : null; });
@@ -1028,9 +1032,10 @@
       { key: 'meanLtv', label: 'Predicted LTV', align: 'right', format: function (v) { return fmtMoney(v); } },
       { key: 'roas', label: 'Return', align: 'right', format: function (v) { return fmtRatio(v); } },
       { key: 'usedIn', label: 'Used in', render: function (r) { return r.usedIn && r.usedIn.length ? r.usedIn.map(cname).join(', ') : DASH; } },
-      { key: 'author', label: 'Author', render: function (r) { return h`<${Chip} agentId=${r.author && r.author.indexOf('agent:') === 0 ? r.author.slice(6) : 'user'} />`; } }
+      { key: 'author', label: 'Author', render: function (r) { return h`<${Chip} agentId=${r.author && r.author.indexOf('agent:') === 0 ? r.author.slice(6) : 'user'} />`; } },
+      { key: 'tags', label: 'Tags', render: function (r) { var T = MC.ui && MC.ui.BulkTags; return BK && T ? h`<${T} tags=${BK.labelsOf(bworld, 'segment', r.id)} />` : null; } }
     ];
-    if (!detailed) columns = columns.filter(function (c) { return ['name', 'count', 'change7', 'usedIn'].indexOf(c.key) >= 0; });
+    if (!detailed) columns = columns.filter(function (c) { return ['name', 'count', 'change7', 'usedIn', 'tags'].indexOf(c.key) >= 0; });
     /* Phase 6 M5: saved views, CSV with a field picker, link that restores the view */
     var VS = MC.savedViews, vst = VS ? VS.useViewState('audiences') : [null, null], vs = vst[0], setVs = vst[1];
     var vrev = React.useState(0), rev = vrev[0], setRev = vrev[1];
@@ -1042,7 +1047,8 @@
       { key: 'meanLtv', label: 'Predicted LTV', num: true, get: function (r) { return r.meanLtv; } },
       { key: 'roas', label: 'Return', num: true, get: function (r) { return r.roas; } },
       { key: 'usedIn', label: 'Used in', get: function (r) { return (r.usedIn || []).map(cname); } },
-      { key: 'author', label: 'Author', get: function (r) { return r.author && r.author.indexOf('agent:') === 0 ? 'Agent ' + r.author.slice(6) : 'You'; }, filter: true }
+      { key: 'author', label: 'Author', get: function (r) { return r.author && r.author.indexOf('agent:') === 0 ? 'Agent ' + r.author.slice(6) : 'You'; }, filter: true },
+      { key: 'tags', label: 'Tags', get: function (r) { return BK ? BK.labelsOf(bworld, 'segment', r.id) : []; }, filter: true }
     ] } : null;
     var shownRows = VS ? VS.apply(rows, vspec, vs) : rows;
     if (VS && vs.cols) columns = columns.filter(function (c) { return vs.cols.indexOf(c.key) >= 0; });
@@ -1070,8 +1076,10 @@
         </div>
         <p className="aud-muted aud-small">A segment is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
         ${VS && rows.length ? h`<${VS.Bar} list="audiences" spec=${vspec} rows=${rows} shown=${shownRows} state=${vs} label="segments" onState=${function (n) { setVs(n); setRev(rev + 1); }} />` : null}
+        ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="aud-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived${BK.archivedCount(bworld, 'segment') ? ' (' + BK.archivedCount(bworld, 'segment') + ')' : ''}</label>
+          <${MC.ui.BulkBar} kind="audience" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
         <div className="k-scroll-x aud-scroll">
-          ${rows.length ? h`<${Table} key=${'seg-' + rev} columns=${columns} rows=${shownRows} rowKey=${function (r) { return r.id; }} selectedKey=${selectedId}
+          ${rows.length ? h`<${Table} key=${'seg-' + rev} columns=${columns} selection=${bsel ? { keys: bsel.ids, noun: 'segments', name: function (r) { return r.name; }, onToggle: bsel.toggle, onAll: function (on, ids) { bsel.set(ids, on); } } : null} rows=${shownRows} rowKey=${function (r) { return r.id; }} selectedKey=${selectedId}
             initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
             onRowClick=${select} empty=${rows.length && !shownRows.length ? 'No segment matches this view.' : 'No segments yet.'} />` : h`<p className="aud-empty">No segments yet. Describe the customers you want in the Builder to create your first one. <${Btn} kind="secondary" size="sm" onClick=${function () { p.onTab('builder'); }}>Open the Builder<//></p>`}
         </div>
@@ -1113,6 +1121,7 @@
         }} />
         <${Msg} msg=${msg} />
         ${/* Phase 5 lane K (D8): who changed this audience, with restore */ ''}
+        ${MC.views.Comments ? h`<${MC.views.Comments} kind="segment" id=${s.id} />` : null}
         ${MC.views.History ? h`<${MC.views.History} kind="audience" id=${s.id} label="Version history" />` : null}
       </section>` : null}
       <${ScoutPanel} onTab=${p.onTab} />

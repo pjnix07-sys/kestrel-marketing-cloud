@@ -602,7 +602,7 @@
     for (var i = 0; i < ids.length && !goal; i++) goal = G.goalOfCampaign(world, ids[i]);
     var eff = G.policy(world, goal), need = G.policyNeeds(world, p), lv = 'quiet';
     need.keys.forEach(function (key) { if (G.LEVEL_RANK[eff.level[key]] < G.LEVEL_RANK[lv]) lv = eff.level[key]; });
-    if (!need.keys.length) lv = 'tell';
+    if (!need.keys.length) lv = eff.level.send === 'quiet' ? 'quiet' : 'tell';   // tuning that touches no class (pauses, traffic splits) follows how quietly sends run
     return { level: lv, classes: need.keys.slice(), goal: goal };
   };
 
@@ -652,7 +652,7 @@
   // 'transactional' | 'lifecycle' | 'marketing'
   G.messageClass = function (c) {
     if (!c) return 'marketing';
-    if (c.transactional || c.kind === 'transactional') return 'transactional';
+    if (c.transactional || c.kind === 'transactional' || (c.cap && c.cap.transactional)) return 'transactional';   // cap.transactional: set by campaign/setCap (Phase 7 N5), a logged, explicit choice
     return (c.program || c.kind === 'lifecycle') ? 'lifecycle' : 'marketing';
   };
   // Daily limit that applies to campaign c (0 = unlimited / exempt).

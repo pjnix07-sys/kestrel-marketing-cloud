@@ -10,6 +10,7 @@ const { makeCtx, normEmail, normPhone, uuid, CH_FIELD } = require('./ctx');
 const connectors = require('./connectors');
 const site = require('./site');
 const real = require('./realworld');
+const DP = require('./devplatform');   // Phase 7 lane N3: API keys and outbound webhooks
 
 const ORIGIN_OK = o => o === 'https://pjnix07-sys.github.io' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 const SETTINGS_KEYS = ['timezone', 'currency', 'locale', 'fiscal_year_start'];
@@ -93,7 +94,7 @@ function validateSettings(cur, b, err) {
   return out;
 }
 
-async function buildApp({ pool, secretKey, production = false, logger = false, siteOpts = null } = {}) {
+async function buildApp({ pool, secretKey, production = false, logger = false, siteOpts = null, webhookFetch = null } = {}) {
   const key = C.loadKey(secretKey, production);
   const box = key ? C.make(key) : null;
   const app = Fastify({ logger: logger ? { level: 'info', redact: ['req.headers.authorization'] } : false, bodyLimit: 10 * 1024 * 1024, trustProxy: true });
@@ -120,8 +121,18 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
   app.get('/health', async () => ({ ok: true }));
 
-  const audit = (ws, actor, action, target, summary) =>
-    pool.query('INSERT INTO audit_log(workspace_id,actor,action,target,summary) VALUES($1,$2,$3,$4,$5)', [ws, actor, action, target || null, summary || null]);
+  const dp = DP.create({ pool, box, production, fetchImpl: webhookFetch });
+  app.decorate('webhooks', dp);
+  const audit = async (ws, actor, action, target, summary) => {
+    await pool.query('INSERT INTO audit_log(workspace_id,actor,action,target,summary) VALUES($1,$2,$3,$4,$5)', [ws, actor, action, target || null, summary || null]);
+    // Outbound webhooks: every audit entry is an event, and the well-known ones also go out under their own name. Webhook and key changes don't loop.
+    if (ws && box && !/^(webhook|key)\./.test(action)) {
+      const data = { action, target: target || null, summary: summary || null, actor: actor || null };
+      const named = DP.actionToEvent(action);
+      if (named) dp.emit(ws, named, data);
+      dp.emit(ws, 'audit.entry', data);
+    }
+  };
 
   const needKey = () => { if (!box) { const e = new Error('Server has no SECRET_KEY configured'); e.statusCode = 503; throw e; } };
   const pub = r => ({ id: r.id, provider: r.provider, status: r.status, hint: r.hint, last_sync_at: r.last_sync_at, last_error: r.last_error });
@@ -163,6 +174,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
   // ---- public landing pages (Phase 4 lane C): no token; GET /p/:ws/:slug renders a published page with a strict CSP
   require('./pages').mount(app, { pool });
+  // ---- one-click unsubscribe and the preference page (Phase 7 lane N5, RFC 8058): public, signed links, see server/src/unsub.js
+  require('./unsub').mount(app, { pool, key });
   // ---- image assets (Phase 5 lane I): public GET /a/:ws/:id (see server/src/assets.js); uploads are in the token scope below
   require('./assets').mountPublic(app, { pool });
 
@@ -174,6 +187,15 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       const m = /^Bearer (\S+)$/.exec(h);
       if (!m) throw err(401, 'missing token');
       const hash = C.sha256(m[1]);
+      if (m[1].startsWith('mck_')) {   // a scoped API key (Phase 7 N3): hashed lookup, live until revoked or its overlap ends, only the scopes it was given
+        const k = await pool.query('UPDATE api_keys SET last_used_at=now() WHERE hash=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) RETURNING id, workspace_id, scopes, prefix', [hash]);
+        if (!k.rows[0]) throw err(401, 'invalid token');
+        const need = DP.scopeFor(req.method, req.routeOptions.url);
+        if (!need) throw err(403, 'API keys can\u2019t do this. It needs a person\u2019s token.');
+        if (!k.rows[0].scopes.includes(need)) throw err(403, 'This key doesn\u2019t have the ' + need + ' scope.');
+        req.ws = k.rows[0].workspace_id; req.role = 'key'; req.keyId = k.rows[0].id; req.actor = 'key:' + k.rows[0].prefix;
+        return;
+      }
       const r = await pool.query('UPDATE tokens SET last_used_at=now() WHERE hash=$1 RETURNING id, workspace_id, role', [hash]);
       if (!r.rows[0]) throw err(401, 'invalid token');
       req.ws = r.rows[0].workspace_id; req.role = r.rows[0].role; req.tokenId = r.rows[0].id; req.actor = 'token:' + hash.slice(0, 8);
@@ -379,6 +401,20 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       await A(req, 'event.track', id, b.type);
       return { id, profile_id: pid };
     });
+    // Phase 7 N3: up to 100 events in one call (same shape as POST /api/events); each is accepted or rejected on its own.
+    api.post('/api/events/batch', async (req) => {
+      const list = (req.body || {}).events;
+      if (!Array.isArray(list) || !list.length || list.length > 100) throw err(400, 'events must be a list of 1 to 100 events');
+      const ctx = ctxFor(req), results = [];
+      for (const b of list) {
+        if (!b || typeof b.type !== 'string' || !b.type) { results.push({ ok: false, error: 'type is required' }); continue; }
+        let pid = b.profile_id || null;
+        if (!pid && b.profile && (b.profile.email || b.profile.phone)) pid = await ctx.upsertProfile({ email: b.profile.email, phone: b.profile.phone, attrs: b.profile.attrs || {} });
+        results.push({ ok: true, id: await ctx.insertEvent({ profileId: pid, type: b.type, at: b.at, props: b.props || {}, source: b.source || 'api' }), profile_id: pid });
+      }
+      await A(req, 'event.track', null, 'Batch of ' + results.filter(x => x.ok).length + ' events');
+      return { results };
+    });
     api.get('/api/orders', async (req) => {
       const limit = Math.min(parseInt(req.query.limit) || 100, 500);
       return (await pool.query('SELECT id,profile_id,total,at,items,source,external_id FROM orders WHERE workspace_id=$1 ORDER BY at DESC LIMIT $2', [req.ws, limit])).rows;
@@ -480,14 +516,25 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       }
       return out;
     });
-    real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr });
+    real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey: key });
+    DP.mountApi(api, { pool, box, dp, err, A, needKey });   // Phase 7 lane N3: /api/keys and /api/webhooks
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
     require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)
-    api.get('/api/audit', async (req) => {
-      const limit = Math.min(parseInt(req.query.limit) || 50, 200); const p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
-      if (req.query.cursor) { p.push(req.query.cursor); w += ` AND id < $${p.length}`; }
+    // Audit log: filter by actor, action prefix, text and dates; format=csv exports exactly the filtered rows.
+    api.get('/api/audit', async (req, reply) => {
+      const q = req.query || {}, csv = q.format === 'csv', limit = csv ? 5000 : Math.min(parseInt(q.limit) || 50, 200), p = [req.ws, limit + 1]; let w = 'workspace_id=$1';
+      if (q.cursor) { p.push(q.cursor); w += ` AND id < $${p.length}`; }
+      if (q.actor) { p.push(String(q.actor)); w += ` AND actor=$${p.length}`; }
+      if (q.action) { p.push(String(q.action).replace(/[%_]/g, '') + '%'); w += ` AND action LIKE $${p.length}`; }
+      if (q.q) { p.push('%' + String(q.q).replace(/[%_]/g, '') + '%'); w += ` AND (summary ILIKE $${p.length} OR action ILIKE $${p.length} OR actor ILIKE $${p.length})`; }
+      for (const [k, op] of [['since', '>='], ['until', '<']]) if (q[k]) { const d = new Date(q[k]); if (isNaN(d)) throw err(400, 'bad ' + k); p.push(d.toISOString()); w += ` AND at ${op} $${p.length}`; }
       const rows = (await pool.query(`SELECT id,actor,action,target,at,summary FROM audit_log WHERE ${w} ORDER BY id DESC LIMIT $2`, p)).rows;
       const more = rows.length > limit; if (more) rows.pop();
+      if (csv) {
+        const cell = v => { const t = v == null ? '' : String(v instanceof Date ? v.toISOString() : v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        reply.header('content-type', 'text/csv; charset=utf-8');
+        return 'When,Actor,Action,Target,Summary\r\n' + rows.map(r => [r.at, r.actor, r.action, r.target, r.summary].map(cell).join(',')).join('\r\n') + '\r\n';
+      }
       return { items: rows, next_cursor: more ? String(rows[rows.length - 1].id) : null };
     });
   });

@@ -81,7 +81,9 @@
   function addTag(tag, attrs) {
     var el = document.createElement(tag);
     Object.keys(attrs).forEach(function (k) { if (attrs[k] !== undefined) el[k] = attrs[k]; });
-    document.head.appendChild(el);
+    // Phase 7 N4: view stylesheets go in before css/a11y.css so the accessibility layer always has the last word
+    var a11y = tag === 'link' ? document.querySelector('link[href^="css/a11y.css"]') : null;
+    if (a11y) document.head.insertBefore(el, a11y); else document.head.appendChild(el);
     return el;
   }
   function loadLazy(key) {
@@ -317,6 +319,7 @@
   function applyHash() {
     var h = '';
     try { h = String(window.location.hash || '').replace(/^#/, ''); } catch (e) { h = ''; }
+    h = h.split('?')[0];   // Phase 7 N1: the part after ? is the page's deep-link query, restored by MC.commands.restore below
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
@@ -353,6 +356,8 @@
       MC.uiStore.set({ route: 'agents', missionFocus: null });
     }
   }
+  var applyPath = applyHash;
+  applyHash = function () { applyPath(); try { if (MC.commands && MC.commands.restore) MC.commands.restore(window.location.hash); } catch (e) { report(e); } };
   applyHash();
   window.addEventListener('hashchange', applyHash);   // registered after the store's own handler, so it has the last word
 
@@ -442,15 +447,16 @@
   }
 
   function HelpContent(p) {
+    function open(tab) { p.onDone(); setUi({ drawer: 'help', helpTab: tab, helpTerm: null }); }
     return html`<div className="app-menu app-help">
       <h2 className="app-menu-heading">Help</h2>
-      <button type="button" className="app-menu-item" id=${(p.idp || 'app') + '-take-tour'} onClick=${function () { p.onDone(); startTour(); }}><span>Getting started</span></button>
-      <button type="button" className="app-menu-item" onClick=${function () { p.onDone(); openGoal(); }}><span>Set a new goal</span></button>
-      <dl className="app-keys">
-        <div><dt><kbd className="app-kbd">/</kbd> or <kbd className="app-kbd">Ctrl K</kbd></dt><dd>Search everything</dd></div>
-        <div><dt><kbd className="app-kbd">Ctrl Enter</kbd></dt><dd>Start a goal from the goal box</dd></div>
-        <div><dt><kbd className="app-kbd">Esc</kbd></dt><dd>Close a panel</dd></div>
-      </dl>
+      <button type="button" className="app-menu-item" id=${(p.idp || 'app') + '-help-screen'} onClick=${function () { open('screen'); }}><span>Help for this screen</span></button>
+      <button type="button" className="app-menu-item" onClick=${function () { open('shortcuts'); }}><span>Keyboard shortcuts</span></button>
+      <button type="button" className="app-menu-item" onClick=${function () { open('glossary'); }}><span>Glossary</span></button>
+      <button type="button" className="app-menu-item" onClick=${function () { open('walk'); }}><span>Walkthroughs by role</span></button>
+      <button type="button" className="app-menu-item" id=${(p.idp || 'app') + '-take-tour'} onClick=${function () { p.onDone(); startTour(); }}><span>Product tour</span></button>
+      <button type="button" className="app-menu-item" onClick=${function () { open('start'); }}><span>Getting started checklist</span></button>
+      <p className="app-menu-note"><kbd className="app-kbd">?</kbd> opens Help anywhere. <kbd className="app-kbd">Ctrl K</kbd> or <kbd className="app-kbd">/</kbd> opens the command palette.</p>
     </div>`;
   }
 
@@ -532,7 +538,7 @@
         <p className="app-page-lede">${n ? queueLine() + '. Agents hold decision work until you answer; everything else keeps running.'
           : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.'}</p>
       </header>
-      <${AsksPanel} />
+      ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
   }
 
@@ -582,6 +588,7 @@
     var msgSt = useState(null), msg = msgSt[0], setMsg = msgSt[1];
     var moreSt = useState(30), limit = moreSt[0], setLimit = moreSt[1];
     var holdSt = useState(false), hold = holdSt[0], setHold = holdSt[1];
+    var bsel = MC.bulk && MC.bulk.useSelection ? MC.bulk.useSelection('approval') : null;   // Phase 7 N4: pick several, Approve selected, one undo (js/ui/bulk.js)
     var lists = useMemo(function () {
       var l = proposalLists(props);
       if (hideIds) l.needs = l.needs.filter(function (x) { return !hideIds[x.id]; });
@@ -646,12 +653,15 @@
         ${msg ? html`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
         ${frozen.pending > 0 && NewPill ? html`<div className="app-newpill"><${NewPill} count=${frozen.pending} onClick=${frozen.reveal}
             label=${frozen.pending + (frozen.pending === 1 ? ' new proposal' : ' new proposals')} /></div>` : null}
+        ${tab === 'needs' && canApprove && bsel && ui('BulkBar') ? html`<${ui('BulkBar')} kind="approval" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
         ${shown.length ? html`<ul className="app-prop-list" onMouseEnter=${function () { setHold(true); }} onMouseLeave=${function () { setHold(false); }}
             onFocus=${function () { setHold(true); }} onBlur=${function (ev) { if (!ev.currentTarget.contains(ev.relatedTarget)) setHold(false); }}>
           ${shown.map(function (x) {
             return html`<li key=${x.id}>
+              ${tab === 'needs' && canApprove && bsel && x.risk !== 'high' && ui('BulkPick') ? html`<${ui('BulkPick')} checked=${bsel.has(x.id)} label=${'Select: ' + x.title} onChange=${function (on) { bsel.toggle(x.id, on); }} />` : null}
               ${tab === 'needs' ? html`<${DecisionNote} id=${x.id} risk=${x.risk} signoffs=${x.signoffs} />` : null}
               ${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}
+              ${tab === 'needs' && MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'p:' + x.id} />` : null}
               ${tab === 'history' ? html`<${DecisionMeta} p=${x} />` : null}</li>`;
           })}
         </ul>` : (Empty ? html`<${Empty} icon=${tab === 'needs' ? 'check-circle' : 'inbox'}
@@ -686,6 +696,7 @@
       ${a.why ? html`<p className="app-ask-why">${a.why}</p>` : null}
       ${(imp.lo || imp.hi) ? html`<p className="app-ask-impact">Impact <b>${nfmt(imp.lo) + ' to ' + nfmt(imp.hi)}</b>${imp.metric ? ' ' + imp.metric : ''}</p>` : null}
       ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
+      ${MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'a:' + m.id + ':' + a.id} />` : null}
       <div className="app-ask-opts" role="group" aria-label="Your answer">
         ${(a.options || []).map(function (o) {
           var def = o === a.default;
@@ -725,6 +736,18 @@
       return { list: out.filter(function (g) { return g.asks.length || g.props.length; }), taken: loose };
     }, [slice, props]);
     var PC = ui('ProposalCard');
+    // Phase 7 N2: the approvals desk's filter, sort and saved view (js/views/inbox.js) narrow and order these lists.
+    var dctx = MC.ui.DeskCtx ? window.React.useContext(MC.ui.DeskCtx) : null, hiddenByDesk = {};
+    if (dctx && (dctx.filtered || dctx.sorted)) {
+      var rk = function (key) { return dctx.rank(key); };
+      groups = { taken: groups.taken, list: groups.list.map(function (g) {
+        var asks = g.asks.filter(function (a) { return dctx.keep('a:' + g.m.id + ':' + a.id); }), pr = g.props.filter(function (x) { return dctx.keep('p:' + x.id); });
+        g.props.forEach(function (x) { if (!dctx.keep('p:' + x.id)) hiddenByDesk[x.id] = 1; });
+        if (dctx.sorted) { asks = asks.slice().sort(function (a, b) { return rk('a:' + g.m.id + ':' + a.id) - rk('a:' + g.m.id + ':' + b.id); }); pr = pr.slice().sort(function (a, b) { return rk('p:' + a.id) - rk('p:' + b.id); }); }
+        return { m: g.m, asks: asks, props: pr };
+      }).filter(function (g) { return g.asks.length || g.props.length; }) };
+      ((props && props.open) || []).forEach(function (id) { if (!dctx.keep('p:' + id)) hiddenByDesk[id] = 1; });
+    }
     var anyAsk = groups.list.some(function (g) { return g.asks.length; });
     return html`<div className="app-asks">
       ${!anyAsk && groups.list.length ? html`<p className="app-asks-none">No goal needs a decision from you.</p>` : null}
@@ -733,14 +756,14 @@
           <h3 id=${'asks-m-' + g.m.id} className="app-asks-sub app-asks-msub"><a href=${'#missions/' + encodeURIComponent(g.m.id)} onClick=${function (e) { e.preventDefault(); setUi({ drawer: null }); go('missions', g.m.id); }}>${missionGoal(g.m)}</a>
             <span className="app-asks-n">${(g.asks.length + g.props.length) + ' waiting'}</span></h3>
           ${g.asks.length ? html`<ul className="app-ask-list">${g.asks.map(function (a) { return html`<li key=${g.m.id + ':' + a.id}><${AskCard} m=${g.m} a=${a} /></li>`; })}</ul>` : null}
-          ${g.props.length ? html`<ul className="app-prop-list">${g.props.map(function (x) { return html`<li key=${x.id}>${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}</li>`; })}</ul>` : null}
+          ${g.props.length ? html`<ul className="app-prop-list">${g.props.map(function (x) { return html`<li key=${x.id}>${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}${MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'p:' + x.id} />` : null}</li>`; })}</ul>` : null}
         </section>`;
       }) : html`<section aria-labelledby="asks-h" className="app-asks-sec"><h3 id="asks-h" className="app-asks-sub">From your goals</h3><p className="app-asks-none">No goal needs a decision from you.</p></section>`}
       ${/* Phase 5 lane K: content waiting for review sits in the same queue */ null}
       ${MC.views && MC.views.ReviewQueue ? html`<section className="app-asks-sec"><${MC.views.ReviewQueue} /></section>` : null}
       <section aria-labelledby="props-h" className="app-asks-sec">
         <h3 id="props-h" className="app-asks-sub">${groups.list.some(function (g) { return g.props.length; }) ? 'Other agent proposals' : 'Agent proposals'}</h3>
-        <${ApprovalsPanel} hideIds=${groups.taken} />
+        <${ApprovalsPanel} hideIds=${Object.keys(hiddenByDesk).length ? Object.assign({}, groups.taken, hiddenByDesk) : groups.taken} />
       </section>
     </div>`;
   }
@@ -813,84 +836,10 @@
     return res.slice(0, 14).map(function (r) { return r.e; });
   }
   function openSearch() { setUi({ drawer: 'search' }); }
-  function SearchDialog() {
-    var drawer = useUi(selDrawer), open = drawer === 'search';
-    var qs = useState(''), q = qs[0], setQ = qs[1];
-    var cs = useState(0), cur = cs[0], setCur = cs[1];
-    var inp = useRef(null), prev = useRef(null);
-    var index = useMemo(function () { return open ? buildIndex(MC.store.getState()) : []; }, [open]);
-    var results = useMemo(function () { return open ? runSearch(index, q) : []; }, [open, index, q]);
-    useEffect(function () {
-      if (!open) return undefined;
-      prev.current = document.activeElement; setQ(''); setCur(0);
-      var raf = window.requestAnimationFrame(function () { if (inp.current) inp.current.focus(); });
-      return function () {
-        window.cancelAnimationFrame(raf);
-        var b = prev.current;
-        if (b && b.focus && document.contains(b)) { try { b.focus(); } catch (e) { /* gone */ } }
-      };
-    }, [open]);
-    useEffect(function () { setCur(0); }, [q]);
-    useEffect(function () {
-      var el = open && document.getElementById('app-search-opt-' + cur);
-      if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
-    }, [cur, open, results]);
-    if (!open) return null;
-    function close() { setUi({ drawer: null }); }
-    function choose(e) {
-      if (!e) return;
-      close();
-      if (e.kind === 'person') { go('audiences', { profileIdx: parseInt(e.id, 10), tab: 'profiles' }); return; }
-      if (MC.xref) MC.xref.go(e.kind, e.id);
-    }
-    function onKey(ev) {
-      if (ev.key === 'Escape') { ev.preventDefault(); close(); }
-      else if (ev.key === 'ArrowDown') { ev.preventDefault(); setCur(results.length ? (cur + 1) % results.length : 0); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); setCur(results.length ? (cur + results.length - 1) % results.length : 0); }
-      else if (ev.key === 'Home' && ev.ctrlKey) { ev.preventDefault(); setCur(0); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); choose(results[cur]); }
-      else if (ev.key === 'Tab') { ev.preventDefault(); if (inp.current) inp.current.focus(); }
-    }
-    var status = q.trim() ? (results.length ? results.length + (results.length === 1 ? ' result' : ' results') : 'No matches') : 'Goals';
-    return html`<div className="app-search-layer k-layer">
-      <div className="k-scrim" onClick=${close} aria-hidden="true"></div>
-      <div id="app-search" className="app-search" role="dialog" aria-modal="true" aria-label="Search" onKeyDown=${onKey}>
-        <div className="app-search-bar"><${Icon} name="search" size=${18} />
-          <input id="app-search-input" ref=${inp} className="app-search-input" type="text" role="combobox" autoComplete="off" spellCheck="false"
-            aria-expanded="true" aria-controls="app-search-list" aria-autocomplete="list" aria-activedescendant=${results.length ? 'app-search-opt-' + cur : undefined}
-            aria-label="Search missions, campaigns, audiences, messages, blocks and agents" placeholder="Search missions, campaigns, audiences, messages, agents"
-            value=${q} onChange=${function (e) { setQ(e.target.value); }} />
-          <button type="button" className="app-search-esc" onClick=${close} aria-label="Close search">Esc</button>
-        </div>
-        <p className="app-search-status" role="status" aria-live="polite">${status}</p>
-        <ul id="app-search-list" className="app-search-list" role="listbox" aria-label="Results">
-          ${results.map(function (e, i) {
-            return html`<li key=${e.kind + ':' + e.id} id=${'app-search-opt-' + i} role="option" aria-selected=${i === cur ? 'true' : 'false'} data-kind=${e.kind} data-id=${e.id}
-                className=${cx('app-search-opt', i === cur && 'is-cur')} onMouseMove=${function () { if (cur !== i) setCur(i); }} onClick=${function () { choose(e); }}>
-              <span className="app-search-kind">${KIND_NOUN[e.kind]}</span><span className="app-search-t">${e.label}</span><span className="app-search-sub">${e.sub}</span></li>`;
-          })}
-        </ul>
-      </div>
-    </div>`;
-  }
-  function useSearchHotkey() {
-    useEffect(function () {
-      function typing(t) { return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
-      function on(e) {
-        if (e.defaultPrevented) return;
-        var cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'k' || e.key === 'K');
-        var slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target);
-        if (!cmdK && !slash) return;
-        if (isReal()) return;   // search reads the sample world
-        var d = MC.uiStore.getState().drawer;
-        if (d && d !== 'search') return;
-        e.preventDefault();
-        setUi({ drawer: d === 'search' && cmdK ? null : 'search' });
-      }
-      document.addEventListener('keydown', on);
-      return function () { document.removeEventListener('keydown', on); };
-    }, []);
-  }
+  // Phase 7 N1: the search dialog became the command palette (js/ui/palette.js). The index and ranking stay here and are shared as MC.search.
+  MC.search = { index: buildIndex, run: runSearch, noun: KIND_NOUN };
+  function SearchDialog() { var P = ui('Palette'); return P ? html`<${P} />` : null; }
+  function useSearchHotkey() { var f = MC.ui && MC.ui.usePaletteKeys; if (f) f(); }   // Ctrl/Cmd+K, "/", "?", "n", "g" then a letter (js/ui/palette.js)
 
   /* ---------------- new goal drawer ---------------- */
   function NewGoalPanel() {
@@ -927,6 +876,11 @@
   }
 
   /* ---------------- compact menu sheet (phone and narrow tablet) ---------------- */
+  function MenuStop(p) {
+    var SC = ui('StopControl');
+    var on = useSel(function (w) { return !!(w && MC.guardrails && MC.guardrails.frozen(w)); });
+    return html`<${SC} variant=${on ? 'resume' : 'stop'} id="app-menu-stop" onDone=${p.onDone} />`;
+  }
   function MenuContent() {
     var route = useUi(selRoute);
     var n = useSel(selAskCount) || 0;
@@ -944,6 +898,7 @@
           <li><button type="button" className="app-menu-item" onClick=${function () { closeMenu(); openSearch(); }}><${Icon} name="search" size=${18} /><span>Search</span></button></li>
         </ul>
       </section>
+      ${/* Phase 7 N4 (F26): Stop everything / Resume is two taps from the bottom bar: More, then this button */ ui('StopControl') ? html`<section className="app-menu-section" aria-label="Stop everything"><${MenuStop} onDone=${closeMenu} /></section>` : null}
       <section className="app-menu-section" aria-label="Connect Claude"><${ConnectButton} /></section>
       <section className="app-menu-section"><${HelpContent} idp="app-menu" onDone=${closeMenu} /></section>
     </div>`;
@@ -1287,6 +1242,7 @@
       <main id="app-main" className=${cx('app-main', 'app-main--' + route)} tabIndex="-1">
         ${realWs && ready ? html`<${RealBar} />` : null}
         ${ready ? html`<${FreezeBanner} />` : null}
+        ${ready && route === 'home' && MC.help && MC.help.HomeChecklist ? html`<${MC.help.HomeChecklist} />` : null}
         ${ready || (realWs && route === 'settings') ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
         <${DevCheck} />
       </main>
@@ -1302,7 +1258,11 @@
       ${Drawer ? html`<${Drawer} id="app-menu" side="bottom" open=${drawer === 'menu'} onClose=${closeDrawer} title="Menu">
         <${MenuContent} />
       <//>` : null}
+      ${Drawer && MC.help ? html`<${Drawer} id="help-drawer" open=${drawer === 'help'} onClose=${closeDrawer} title="Help" width=${540}>
+        <${MC.help.Panel} />
+      <//>` : null}
       <${SearchDialog} />
+      ${MC.ui && MC.ui.ChordHint ? html`<${MC.ui.ChordHint} />` : null}
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}
       ${MC.explore && MC.explore.DrillHost ? html`<${MC.explore.DrillHost} />` : null}
@@ -1321,6 +1281,11 @@
     return;
   }
   watchToasts();
+  try {   // Phase 7 N1: deep links in the address, recent items, and glossary marks on the first use of each term
+    if (MC.ui.startDeepLinks) MC.ui.startDeepLinks();
+    if (MC.ui.startRecents) MC.ui.startRecents();
+    if (MC.help && MC.help.autoLink) MC.help.autoLink('app-main');
+  } catch (e) { report(e); }
   loadLazy('connect').catch(report);
   // Let the boot card paint before the (synchronous) world generation starts.
   window.requestAnimationFrame(function () { window.setTimeout(startBoot, 0); });
