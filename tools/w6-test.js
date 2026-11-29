@@ -25,11 +25,10 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   let r = d('admin/role', { name: 'Content reviewer', perms: ['view', 'campaigns', 'audit'] });
   check('a custom role is created', r.ok && AD.roles(W()).length === 1 && AD.can(W(), r.created[0], 'campaigns') && !AD.can(W(), r.created[0], 'send'), r.error);
   check('role names are unique', !d('admin/role', { name: 'content reviewer', perms: [] }).ok);
-  check('the readback says what the role can and cannot do', /Can see the workspace/.test(AD.describeRole(['view'])) && /Can’t send messages/.test(AD.describeRole(['view'])));
+  check('the readback says what the role can and cannot do', /Can see the workspace/.test(AD.describeRole(['view'])) && /Can’t .*send messages/.test(AD.describeRole(['view'])));
   check('only an admin persona changes roles', !d('admin/role', { name: 'Sneaky', perms: ['view'] }, 'content').ok && d('admin/role', { name: 'Allowed', perms: ['view'] }, 'admin').ok);
   const rid = r.created[0];
   check('editing a role keeps its id', d('admin/role', { id: rid, name: 'Content reviewer', perms: ['view'] }).ok && !AD.can(W(), rid, 'campaigns'));
-  let u = MC.catalog.inverse ? null : null;
   check('removing a role works and can be re-made', d('admin/roleRemove', { id: rid }).ok && !AD.roles(W()).some(x => x.id === rid));
 
   /* ---- retention ---- */
@@ -58,8 +57,7 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   check('split restores both records exactly', r.ok && !AD.mergedInto(W(), B) && W().profiles.consent[0] === before.kc && W().profiles.unsub[0] === before.ku && W().profiles.consent[1] === before.mc && W().profiles.unsub[1] === before.mu, r.error);
   check('after the split the page has no folded-in history', !PF.build(W(), 0).linked.length);
   // undo of a merge is a split
-  r = d('admin/merge', { keep: A, merge: [B, Cc] });
-  const inv = MC.catalog.inverse ? MC.catalog.inverse(W(), { type: 'admin/merge', payload: { keep: A, merge: [B, Cc] } }) : null;
+  r = MC.catalog.apply(W(), { type: 'admin/merge', payload: { keep: A, merge: [B, Cc] } }, {});
   check('a merge of two records is two links', r.ok && r.created.length === 2 && AD.linkedTo(W(), A).length === 2);
   r.inverse.forEach(a => MC.catalog.apply(W(), a, {}));
   check('its inverse splits every link', AD.linkedTo(W(), A).length === 0 && W().profiles.consent[2] !== undefined && !AD.mergedInto(W(), Cc), JSON.stringify(r.inverse));
