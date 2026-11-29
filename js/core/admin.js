@@ -236,7 +236,7 @@
         put(w, { links: { byId: byId, order: order }, merged: merged });
         MC.util.bump(w, 'profiles');
       },
-      inverse: function () { return [{ type: 'admin/split', payload: { link: '$created:0', all: '$created' } }]; },
+      inverse: function (w, p) { return p.merge.map(function (m, k) { return { type: 'admin/split', payload: { link: '$created:' + k } }; }); },
       describe: function (w, p) { return 'You merged ' + plural(p.merge.length, 'record') + ' into one customer'; }
     });
     d('admin/split', {

@@ -108,6 +108,7 @@
         <p className="gl-meta"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>
           <span className="gl-num">${f.progress}</span></p>
         ${f.verdict ? html`<p className=${cx('gl-verdict', 'is-' + f.tone)}>${f.verdict}</p>` : null}
+        ${(function () { var held = MC.missions.blockedBy ? MC.missions.blockedBy(w, m) : EMPTY, par = m.parentId ? MC.missions.get(w, m.parentId) : null; return held.length || par ? html`<p className="gl-rel">${held.length ? 'Waiting for another goal to finish. ' : ''}${par ? 'Part of ' + trunc(par.goalText, 50) + '.' : ''}</p>` : null; })()}
         ${f.ask ? html`<p className="gl-next"><span>Next decision</span> <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${open}>${f.ask.question}</a></p>` : null}
       </div>
       <div className="gl-chart"><${Progress} world=${w} facts=${f} /></div>

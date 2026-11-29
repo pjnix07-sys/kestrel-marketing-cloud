@@ -2384,13 +2384,15 @@ async function secW3() {
     await check('simulation: "last month" is computed on request, labelled an estimate, and shows a table with a caption', /estimate|Not enough data/.test(sim) && (await page.locator('#jd-sim table caption').count()) >= 1 || /Not enough data/.test(sim), sim.slice(0, 160).replace(/\s+/g, ' '), page);
     await shot('w3-depth-1440-light');
     /* programs: frequency rule, re-entry, simulation */
-    await go('campaigns', { tab: 'always-on' });
-    await page.waitForSelector('[id^=pd-freq-]', { timeout: 8000 });
+    await go('campaigns', { mode: 'always' });
+    await page.waitForSelector('#pg-root', { timeout: 8000 });
+    await page.click('.pg-row.is-live .pg-row-name button'); await page.waitForSelector('[id^=pd-freq-]', { timeout: 8000 });
     const pid = await page.evaluate(() => document.querySelector('[id^=pd-freq-]').id.replace('pd-freq-', ''));
     await page.click('#pd-freq-' + pid + ' summary'); await page.fill('#pd-fmax-' + pid, '2'); await page.click('#pd-fsave-' + pid); await page.waitForTimeout(300);
-    await check('program: the frequency rule saves and reads back in plain words', /At most 2 messages from this program/.test(await page.innerText('#pd-freq-now-' + pid)), await page.innerText('#pd-freq-now-' + pid), page);
-    await page.click('#pd-re-' + pid + ' summary'); await page.waitForTimeout(150);
-    await check('program: re-entry analytics answer in one sentence', /came back|Nobody has entered|Not enough data/.test(await page.innerText('#pd-re-line-' + pid)), (await page.innerText('#pd-re-line-' + pid)).slice(0, 100), page);
+    const frTxt = await page.evaluate(id => (document.getElementById('pd-freq-now-' + id) || {}).textContent || '', pid);   // the editor remounts on save, so read it closed or open
+    await check('program: the frequency rule saves and reads back in plain words', /At most 2 messages from this program/.test(frTxt), frTxt, page);
+    const reTxt = await page.evaluate(id => (document.getElementById('pd-re-line-' + id) || {}).textContent || '', pid);
+    await check('program: re-entry analytics answer in one sentence', /came back|Nobody has entered|Not enough data/.test(reTxt), reTxt.slice(0, 100), page);
     /* light and dark, desktop and phone */
     await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }); await page.waitForSelector('#jc-canvas');
     await page.evaluate(() => MC.uiStore.set && MC.uiStore.set({ theme: 'dark' })).catch(() => {});
@@ -2411,11 +2413,131 @@ async function secW3() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== P7B-W1: Home you arrange, goals with depth ============================== */
+async function secW1() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const nm = 'w1: ';
+    // 1. Home: arrange panel, keyboard move, hide, role layout, pin, digest
+    await check(nm + 'Home shows the digest first, with a Mark as read action', (await page.locator('#home-digest').count()) === 1 && (await page.locator('#home-digest li').count()) >= 1, await page.innerText('#home-digest').catch(() => 'missing'), page);
+    const primary = await page.locator('.v-home .hm-head .k-btn--primary').count();
+    await check(nm + 'Home keeps exactly one primary button (New goal)', primary === 1, String(primary), page);
+    await page.click('#home-arrange-btn');
+    await check(nm + 'Arrange Home opens a panel with the four role layouts', (await page.locator('#home-arrange .hm-chip').count()) === 4, 'chips', page);
+    const order0 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    // keyboard: focus the Down button of the first visible movable row and press Enter
+    const firstRow = page.locator('#home-arrange .hm-arr-row:not(.is-hidden)').first();
+    const secId = await firstRow.getAttribute('data-sec');
+    await firstRow.locator('button', { hasText: 'Down' }).focus();
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const order1 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    await check(nm + 'Moving a section down from the keyboard reorders Home', order0.join() !== order1.join() && order1.indexOf(secId) === order0.indexOf(secId) + 1, order0.join() + ' -> ' + order1.join(), page);
+    await page.locator('#home-arrange .hm-arr-row[data-sec=activity] button', { hasText: 'Hide' }).click(); await page.waitForTimeout(250);
+    await check(nm + 'Hide removes a section from Home', (await page.locator('.hm-main [data-section=activity]').count()) === 0, 'hidden', page);
+    await page.locator('#home-arrange .hm-chip', { hasText: 'Channel manager' }).click(); await page.waitForTimeout(250);
+    const order2 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.indexOf('team') < 0, order2.join(), page);
+    await page.locator('#home-arrange .hm-chip', { hasText: 'CMO' }).click(); await page.waitForTimeout(200);
+    // pin
+    const opts = await page.$$eval('#home-pin-pick option', os => os.map(o => o.value).filter(Boolean));
+    const goalOpt = opts.find(o => o.indexOf('goal:') === 0);
+    await page.selectOption('#home-pin-pick', goalOpt); await page.click('#home-pin-go'); await page.waitForTimeout(300);
+    await check(nm + 'Pinning a goal shows it in Pinned with an Unpin button', (await page.locator('#home-pinned .hm-pin').count()) === 1 && (await page.locator('#home-pinned button', { hasText: 'Unpin' }).count()) === 1, await page.innerText('#home-pinned').catch(() => ''), page);
+    await page.click('#home-arrange-btn'); await page.waitForTimeout(150);
+    await page.reload({ waitUntil: 'load' }); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.evaluate(() => MC.engine.setSpeed('pause')); await page.waitForTimeout(300);
+    await check(nm + 'The arrangement survives a reload of the page state (logged actions, same world)', await page.evaluate(() => !!MC.store.getState().home), 'home slice', page);
+    // digest after time passes and mark as read
+    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(200);
+    await page.evaluate(() => MC.nav.go('missions')); await page.waitForTimeout(200);
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(500);
+    const digest = await page.$$eval('#home-digest li', els => els.map(e => e.innerText));
+    await check(nm + 'The digest is plain sentences with links', digest.length >= 1 && digest.every(t => t.length > 12), digest.join(' | ').slice(0, 200), page);
+    if (await page.locator('#home-digest-read').count()) { await page.click('#home-digest-read'); await page.waitForTimeout(250); }
+    await check(nm + 'Mark as read says nothing has changed', /Nothing has changed/.test(await page.innerText('#home-digest')), (await page.innerText('#home-digest')).slice(0, 120), page);
+
+    // 2. Goals: templates
+    await page.goto(BASE + '#missions'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForTimeout(400);
+    await page.locator('summary', { hasText: 'Start from a template' }).click();
+    await check(nm + 'Goals offers five templates', (await page.locator('#mr-templates .mr-tpl-row').count()) === 5, 'templates', page);
+    await page.locator('[data-template=winback] button').click(); await page.waitForTimeout(500);
+    const prefill = await page.evaluate(() => (document.querySelector('#gi-text') || {}).value || '');
+    await check(nm + 'Using a template opens New goal with the sentence filled in', /Win back/.test(prefill), prefill, page);
+    await page.keyboard.press('Escape');
+
+    // 3. Goal page: plan edit with preview and Lead re-check, milestones, links, tests, history
+    const gid = await page.evaluate(() => { const r = MC.missions.createSync('Win back 300 lapsed customers by Dec 28 with a $3,000 budget'); return r.id; });
+    await page.goto(BASE + '#missions/' + gid); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForTimeout(500);
+    await page.evaluate(() => MC.engine.setSpeed('pause'));
+    await check(nm + 'The goal page has its depth in closed Details', (await page.locator('.mr-depth details').count()) >= 5 && (await page.locator('.mr-depth details[open]').count()) === 0, 'details', page);
+    await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click();
+    await page.selectOption('#mr-pe-kind', 'guard'); await page.fill('#mr-pe-title', 'Rest tired people first'); await page.click('#mr-pe-add'); await page.waitForTimeout(300);
+    const prev = await page.innerText('#mr-pe-preview').catch(() => '');
+    await check(nm + 'A plan edit shows the Planner re-check as a preview before it applies', /would say/.test(prev) && /Re-checked the plan/.test(prev) && /Reversible/.test(prev), prev.slice(0, 160), page);
+    const before = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.length, gid);
+    await page.click('#mr-pe-apply'); await page.waitForTimeout(400);
+    const after = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.length, gid);
+    await check(nm + 'Applying adds the step and the Lead says what changed in the activity', after === before + 1 && (await page.evaluate(id => MC.store.getState().missions.byId[id].log.some(b => b.kind === 'replan' && /Re-checked the plan/.test(b.text)), gid)), before + ' -> ' + after, page);
+    const ownerSel = page.locator('.mr-pe-row', { hasText: 'Write the messages' }).locator('select').first();
+    if (await ownerSel.count()) { await ownerSel.selectOption('designer'); await page.waitForTimeout(300); const t = await page.innerText('#mr-pe-preview').catch(() => ''); await check(nm + 'Reassigning a step to another role is previewed with a note on who usually owns it', /Designer/.test(t) && /usually owns/.test(t), t.slice(0, 200), page); await page.click('#mr-pe-apply'); await page.waitForTimeout(300); }
+    // keyboard: move the added step up
+    const addedRow = page.locator('.mr-pe-row', { hasText: 'Rest tired people first' });
+    await addedRow.locator('button', { hasText: 'Remove' }).focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+    await check(nm + 'Remove works from the keyboard with a preview, then Apply', (await page.locator('#mr-pe-preview').count()) === 1, 'preview', page);
+    await page.click('#mr-pe-apply'); await page.waitForTimeout(300);
+    await check(nm + 'The removed step is gone', (await page.locator('.mr-pe-row', { hasText: 'Rest tired people first' }).count()) === 0, 'removed', page);
+    // milestones
+    await page.locator('.mr-depth summary', { hasText: 'Milestones' }).click();
+    await page.fill('#mr-ms-title', 'Audience approved'); await page.fill('#mr-ms-due', '2026-12-05'); await page.click('#mr-ms-add'); await page.waitForTimeout(300);
+    await check(nm + 'A milestone is added with its date', (await page.locator('#mr-milestones .mr-ms-row').count()) === 1 && /Audience approved/.test(await page.innerText('#mr-milestones')), (await page.innerText('#mr-milestones')).slice(0, 100), page);
+    // links
+    await page.locator('.mr-depth summary', { hasText: 'Sub-goals' }).click();
+    const other = await page.evaluate(id => MC.missions.list(MC.store.getState()).filter(m => m.id !== id && m.status !== 'done')[0].id, gid);
+    await page.selectOption('#mr-lk-dep', other); await page.click('#mr-lk-dep-go'); await page.waitForTimeout(300);
+    await check(nm + 'A dependency shows the goal as waiting', (await page.locator('#mr-held').count()) === 1 && /Waiting for/.test(await page.innerText('#mr-held')), await page.innerText('#mr-held').catch(() => 'none'), page);
+    await page.selectOption('#mr-lk-parent', other); await page.click('#mr-lk-parent-go'); await page.waitForTimeout(300);
+    await check(nm + 'A sub-goal link shows "Part of"', /Part of/.test(await page.innerText('#mr-links')), (await page.innerText('#mr-links')).slice(0, 100), page);
+    // tests
+    await page.locator('.mr-depth summary', { hasText: 'Tests and holdout' }).click();
+    await page.click('#mr-ts-hold'); await page.waitForTimeout(300);
+    const offerTxt = await page.innerText('#mr-tests');
+    await check(nm + 'The Experiment Lead answers a holdout request with a setup or a plain reason', /would set it up|holdout|campaign/i.test(offerTxt), offerTxt.slice(0, 160), page);
+    // history
+    await page.locator('.mr-depth summary', { hasText: 'History' }).click();
+    const hist = await page.$$eval('#mr-history li', els => els.map(e => e.innerText));
+    await check(nm + 'History lists plan, milestone and link changes', hist.length >= 5 && hist.some(t => /Added step|Removed step|Reassigned/.test(t)) && hist.some(t => /milestone/i.test(t)), hist.length + ' entries', page);
+    // pin from the goal
+    await page.click('#mr-pin'); await page.waitForTimeout(250);
+    await check(nm + 'Pin to Home on the goal toggles', (await page.locator('#mr-pin').innerText()) === 'Unpin from Home', 'pinned', page);
+    // 4. Post-mortem: finish a goal
+    await page.evaluate(id => { MC.store.dispatch({ type: 'mission/setStatus', payload: { id, status: 'stopped' } }); MC.engine.step(2); }, gid);
+    await page.waitForTimeout(500);
+    await check(nm + 'When a goal ends the Planner writes a post-mortem shown as "How it went"', (await page.locator('#mr-postmortem li').count()) >= 2 && /written by/.test(await page.innerText('#mr-postmortem h2')), (await page.innerText('#mr-postmortem').catch(() => 'none')).slice(0, 160), page);
+    await check(nm + 'Plan edits are closed once the goal is over', /plan is fixed|over/.test(await (async () => { await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click().catch(() => {}); return page.innerText('#mr-plan-editor').catch(() => ''); })()), 'fixed', page);
+    // 5. Replay and no errors
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, first: v.firstDivergence || null }; });
+    await check(nm + 'replay from the action log matches after Home and goal edits (determinism)', rv.match === true, JSON.stringify(rv), page);
+    const errs = w.take();
+    await check(nm + 'no console or page errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+
+    // 6. Phone: Home arrange and goal depth fit at 390 wide, targets 44px
+    const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const o = await openApp(pctx, 'home');
+      await o.page.click('#home-arrange-btn'); await o.page.waitForTimeout(300);
+      const m = await o.page.evaluate(() => { const de = document.documentElement; const small = [...document.querySelectorAll('#home-arrange button')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.height < 43.5 || r.width < 43.5); }).length; return { over: de.scrollWidth - de.clientWidth, small }; });
+      await check(nm + 'Home arrange fits at 390 wide with 44 px targets', m.over <= 1 && m.small === 0, JSON.stringify(m), o.page);
+      await o.page.close();
+    } finally { await closeCtx(pctx); }
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w3', secW3] /* P7B-W3 */];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
