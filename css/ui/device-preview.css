@@ -169,3 +169,4 @@
 .dp-addr { display: grid; gap: 8px; } .dp-addr i { height: 2px; background: #8A998F; }
 @media (max-width: 760px) { .dp-compactwrap { flex-direction: column; } .dp-drawer .k-drawer-body { padding: 12px; } }
 .dp-phone.is-dark .dp-em-from div span, .dp-win.is-dark .dp-em-from div span { color: #A9B4AD; } /* AV2 */
+.dp-phone :is(h1,h2,h3,h4,p,b,strong), .dp-win :is(h1,h2,h3,h4,p,b,strong), .dp-card :is(h1,h2,h3,h4,p,b,strong) { color: inherit; } /* AV2: app dark-theme heading colour must not leak into a light device frame */

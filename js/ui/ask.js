@@ -177,7 +177,7 @@
   // <AskButton object={{kind:'campaign', id}} label="Ask" text="three subject lines for this" />
   function AskButton(p) {
     return html`<${Btn} kind=${p.kind || 'ghost'} size=${p.size || 'sm'} data-ask-button="true" onClick=${function () { MC.ui.openAsk({ text: '', object: p.object || currentObject(), roleId: p.roleId || null }); }}
-      aria-label=${p['aria-label'] || ('Ask the team about ' + (objectName(p.object) || 'this'))}>${p.label || 'Ask'}<//>`;
+      aria-label=${p['aria-label'] || ((p.label || 'Ask') + ': about ' + (objectName(p.object) || 'this'))}>${p.label || 'Ask'}<//>`;
   }
   MC.ui.AskButton = AskButton;
 

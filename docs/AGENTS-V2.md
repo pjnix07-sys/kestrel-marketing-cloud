@@ -1,4 +1,4 @@
-# The agent team, redesigned (decided Nov 29: role-based team of 11, built next, before Phase 7 wave 2)
+# The agent team, redesigned (decided Nov 29: role-based team of 11; built Nov 29)
 
 Question from the user: "What do the agents do in the app? I suspect it isn't enough… make sure the agents are meaningful and
 designed to reflect how an agent should help a marketer and a marketing team."
@@ -86,3 +86,16 @@ Phase 7 wave 1 (running) adds the autonomy dial, audit, comments and the palette
 **Agents v2** as its own phase before Phase 7 wave 2: roster and roles (3 new agents, 2 expanded), Ask-an-agent, team board,
 review gates, preference memory, briefs, scorecards, Claude-first reasoning — then Phase 7 wave 2 builds the remaining depth
 with each area's agent designed in from the start.
+
+## 7. Status (built Nov 29)
+- Built: MC.team (11 roles, duties, authority in words, scorecards, hand-offs, reversion cards), the Team board as the first Agents
+  tab, the daily brief on Home and the weekly brief (logged, Monday 7 am); new agents Lifecycle Manager, Data & Deliverability
+  Steward, Brand & Compliance Reviewer, Designer; review gates with one decision card for disagreements; Ask an agent anywhere
+  (palette and every object page, Claude-first with rules fallback, says which brain wrote it); preference memory (dismiss reasons
+  and draft edits become editable preferences, cited on cards); expanded duties and proposals for Audience Strategist, Experiment
+  Lead, Campaign Manager, Insight Analyst, Budget Pacer and Copy Drafter.
+- Naming: the goal-level lead keeps its established name "Planner"; the campaign role is "Campaign Manager" so the two never clash.
+- Not yet: brand-book edits do not create preferences automatically (banned words show as a read-only preference); the
+  Reviewer's "sent back" verdict is advisory (the Copy Drafter does not yet redraft on it); the reversion card uses all-time
+  counts (at least 3 changes, over 5% undone) rather than a strict 30-day window; Pacer, Campaign Manager and Experiment Lead
+  proposals rarely fire in the sample workspace because its traffic is small.

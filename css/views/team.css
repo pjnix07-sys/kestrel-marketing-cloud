@@ -9,7 +9,7 @@
 .tb-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; }
 .tb-none { margin: 0; font-size: 14px; color: var(--ink-3, #53645A); }
 .tb-note { margin: 6px 0 0; font-size: 13px; color: var(--ink-3, #53645A); }
-.tb-link, .tb a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong, #B4C0B5); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.tb-link, .tb a { display: inline-block; padding: 4px 0; /* AV2: 24 px targets */ color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong, #B4C0B5); text-underline-offset: 3px; overflow-wrap: anywhere; }
 .tb a:hover { text-decoration-color: var(--ink); }
 .tb-btn { font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 6px 12px; background: transparent; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 2px; cursor: pointer; }
 .tb-btn:hover { background: var(--ink); color: var(--paper, #E7EBE3); }
