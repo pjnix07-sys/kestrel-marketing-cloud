@@ -1029,6 +1029,7 @@
   // Phase 7 lane N3: Autonomy and approvals, Audit log (agents-admin.js) and Developers (settings-dev.js) register here.
   if (MC.agentsAdmin && MC.agentsAdmin.register) MC.agentsAdmin.register(S);
   if (MC.settingsDev && MC.settingsDev.register) MC.settingsDev.register(S);
+  if (MC.settingsN5 && MC.settingsN5.register) MC.settingsN5.register(S);   // Phase 7 N5: Deliverability (js/views/deliverability.js)
 
   /* ======================= a real workspace: Home and honest empty pages (MC.real) ======================= */
   function monthName(ym) { var m = /^(\d{4})-(\d\d)$/.exec(ym || ''); return m ? new Date(+m[1], +m[2] - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }) : String(ym || ''); }

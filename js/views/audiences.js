@@ -798,6 +798,9 @@
               ${audienceChoices(b.editingId).map(function (o) { return h`<option key=${o.value} value=${o.value}>${o.label}</option>`; })}
             </select>
           </div>`}
+          ${/* Phase 7 N5 (F4): the same rule as text, round-tripping with the builder */ !isStatic && MC.views.QueryEditor ? h`<${MC.ui.Details} id="aud-query-details" summary="Edit as a query (advanced)">
+            <${MC.views.QueryEditor} rule=${b.rule} onRule=${function (r) { setRule(function () { return r; }); }} onOpenProfile=${p.onOpenProfile} />
+          <//>` : null}
           ${plain ? h`<div className="aud-plain-words"><h3 className="aud-h3">In plain words</h3><p>${plain}</p></div>` : null}
           <div className="aud-save">
             <div className="aud-field">
@@ -1482,7 +1485,7 @@
   }
 
   /* ---------------- View ---------------- */
-  var TABS = [{ id: 'segments', label: 'Segments' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }];
+  var TABS = [{ id: 'segments', label: 'Segments' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }, { id: 'insight', label: 'Insight' }];   // Insight: Phase 7 N5 (predictive, lookalike, composition, compare)
   var TAB_IDS = TABS.map(function (t) { return t.id; });
   // Per-session conveniences that outlive a route change (never written to the world).
   var viewMemo = { segFilter: null, overlap: ['s-pnw', 's-lapsed', 's-highltv'] };
@@ -1537,6 +1540,7 @@
     else if (tab === 'builder') body = h`<${Builder} onOpenProfile=${openProfile} />`;
     else if (tab === 'profiles') body = h`<${ProfilesTab} segFilter=${segFilter} setSegFilter=${setSegFilter} openIdx=${openIdx} onOpen=${openProfile} />`;
     else if (tab === 'overlap') body = h`<${OverlapTab} chosen=${overlap} setChosen=${setOverlap} />`;
+    else if (tab === 'insight') body = MC.views.AudienceInsight ? h`<${MC.views.AudienceInsight} />` : null;
     else body = h`<${SegmentsTab} onTab=${jumpTab}
       onProfilesFor=${function (id) { setSegFilter(id); jumpTab('profiles'); }}
       onOverlapWith=${function (id) { var next = overlap.indexOf(id) >= 0 ? overlap : [id].concat(overlap).slice(0, MAX_OVERLAP); setOverlap(next); jumpTab('overlap'); }} />`;

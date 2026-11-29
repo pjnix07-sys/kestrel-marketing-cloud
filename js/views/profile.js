@@ -428,6 +428,7 @@
         </div>
         <aside className="pf-side">
           <section className="pf-card" aria-labelledby="pf-cs-h"><h2 className="pf-h2" id="pf-cs-h">Consent</h2><${Consent} consent=${H.consent} idx=${idx} /></section>
+          ${MC.views.PersonConsent ? h`<${MC.views.PersonConsent} idx=${idx} />` : null}
           <section className="pf-card" aria-labelledby="pf-val-h"><h2 className="pf-h2" id="pf-val-h">Value</h2>
             <dl className="pf-facts">
               <div><dt>Orders</dt><dd className="num">${MC.fmt && MC.fmt.num ? MC.fmt.num(H.value.orders) : H.value.orders}</dd></div>

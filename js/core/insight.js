@@ -154,7 +154,7 @@
     for (i = 0; i < n; i++) { if (a[i]) ca++; if (b[i]) cb++; if (a[i] && b[i]) both++; }
     var A = I.composition(w, a), B = I.composition(w, b);
     function avg(bits, c, k) { var s = 0; for (var q = 0; q < n; q++) if (bits[q]) s += w.profiles[k][q]; return c ? s / c : 0; }
-    return { a: { count: ca, comp: A, prop: avg(a, ca, 'prop'), churn: avg(a, cb, 'churn'), ltv: avg(a, ca, 'ltv') }, b: { count: cb, comp: B, prop: avg(b, cb, 'prop'), churn: avg(b, cb, 'churn'), ltv: avg(b, cb, 'ltv') },
+    return { a: { count: ca, comp: A, prop: avg(a, ca, 'prop'), churn: avg(a, ca, 'churn'), ltv: avg(a, ca, 'ltv') }, b: { count: cb, comp: B, prop: avg(b, cb, 'prop'), churn: avg(b, cb, 'churn'), ltv: avg(b, cb, 'ltv') },
       both: both, onlyA: ca - both, onlyB: cb - both, overlapOfA: ca ? both / ca : 0, overlapOfB: cb ? both / cb : 0 };
   };
 })();

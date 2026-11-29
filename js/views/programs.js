@@ -86,6 +86,7 @@
     var tOpts = PR.TRIGGER_ORDER.map(function (k) { return { value: k, label: PR.TRIGGERS[k].label }; });
     var hr = def.unit === 'hours';
     return h`<div className="pg-editor">
+      ${/* Phase 7 N5 (F13): entry, re-entry, exit and goal in one plain panel, with a labelled estimate of recent matches */ MC.views.EntryPanel ? h`<${MC.views.EntryPanel} campaign=${c} />` : null}
       <div className="pg-grid">
         <${Field} id=${'pg-t-' + c.id} label="Starts when">
           <${Select} id=${'pg-t-' + c.id} value=${d.type} options=${tOpts} onChange=${function (v) { var o = Object.assign({}, d, { type: v }); o.hours = PR.TRIGGERS[v].unit === 'hours' ? PR.TRIGGERS[v].def : o.hours; o.days = PR.TRIGGERS[v].unit === 'days' ? PR.TRIGGERS[v].def : o.days; setD(o); setMsg(null); }} />
@@ -120,6 +121,7 @@
             <${NumberInput} id=${'pg-h-' + c.id} value=${d.holdout} min=${0} max=${50} onChange=${function (v) { set('holdout', v == null ? 0 : v); }} /><//>
         </div>
       <//>
+      ${MC.views.PublishGuard ? h`<${MC.ui.Details} id=${'pg-guard-' + c.id} summary="Before it goes live: checks on the journey"><${MC.views.PublishGuard} campaign=${c} /><//>` : null}
       <p className="pg-preview" id=${'pg-pv-' + c.id}>In the last 30 days this would have taken in <strong className="num">${num(pv.entered)}</strong> ${pv.entered === 1 ? 'person' : 'people'}, <span className="num">${num(pv.reachable)}</span> they can message, about <span className="num">${num(pv.perWeek)}</span> a week.</p>
       ${/* Phase 4b (lane E): who would be sent this program's messages (js/views/eligibility.js) */ ''}
       ${MC.eligibility ? h`<${MC.ui.Details} id=${'pg-elig-' + c.id} summary="Who can get these messages"><${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ programId: c.id }} /><//>` : null}

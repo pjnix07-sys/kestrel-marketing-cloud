@@ -810,6 +810,7 @@
       <${Err} text=${cons.error || sup.error} />
       <${Block} id="sd-mode-h" title="Sending mode"><${SendingMode} api=${api} sample=${sample} wsId=${ws.id} /><//>
       <${Block} id="sd-cs-h" title="Consent by channel"><${ConsentSummary} rows=${rows} /><//>
+      ${MC.views && MC.views.ConsentLedger ? html`<${Block} id="sd-ledger-h" title="Consent ledger and preferences" lead="Who agreed, where it came from, and the proof."><${MC.views.ConsentLedger} /><//>` : null}
       <${Block} id="sd-ch-h" title="Consent history" lead="Look up when and how one person gave or withdrew consent."><${ConsentLog} api=${api} disabled=${sample} /><//>
       <${Block} id="sd-sup-h" title="Suppressions" lead="Addresses agents will never message. STOP replies, bounces and complaints land here on their own."><${Suppressions} api=${api} sample=${sample} wsId=${ws.id} onChange=${refresh} /><//>
       <${Block} id="sd-legal-h" title="Legal footer and address"><${Legal} workspace=${ws} api=${api} sample=${sample} /><//>

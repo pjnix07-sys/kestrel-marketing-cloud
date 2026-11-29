@@ -1376,8 +1376,9 @@
     function setSteps(fn) { draft.set(function (l) { return fn(l); }); }
     function patchStep(id, patch) { setSteps(function (l) { return l.map(function (s) { return s.id === id ? Object.assign({}, s, patch) : s; }); }); }
     function mapStep(id, fn) { setSteps(function (l) { return l.map(function (s) { return s.id === id ? fn(s) : s; }); }); }
+    var mvSt = React.useState(false), moveRemoved = mvSt[0], setMoveRemoved = mvSt[1];   // Phase 7 N5: move people off removed steps instead of letting them leave
     function save() {
-      var r = dispatch('campaign/setJourney', { id: c.id, steps: draft.value, exitOnOrder: !!exitDraft.value });
+      var r = dispatch('campaign/setJourney', { id: c.id, steps: draft.value, exitOnOrder: !!exitDraft.value, moveRemoved: moveRemoved ? true : undefined });
       if (r.ok) { if (draft.commit) draft.commit(); if (exitDraft.commit) exitDraft.commit(); setMsg({ tone: 'good', text: 'Journey saved.' }); }
       else setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the journey.' });
     }
@@ -1516,6 +1517,7 @@
           <${Check} id="cmp-journey-exit-on-order" label="People leave the journey when they order" checked=${!!exitDraft.value}
             onChange=${function (v) { exitDraft.set(!!v); }} />
         </div>`}
+        ${!readOnly && MC.views.PublishGuard ? h`<${MC.views.PublishGuard} campaign=${c} steps=${draft.value} dirty=${dirty} moveRemoved=${moveRemoved} onMove=${setMoveRemoved} onShow=${function (id) { setSel(id); }} />` : null}
         ${check.errors.length || check.warnings.length ? h`<ul className="cm-checks" id="cmp-journey-checks" aria-label="Journey checks">
           ${check.errors.map(function (x, i) { return h`<li key=${'e' + i} className="is-crit"><span className="cm-label">Fix before saving</span> ${x.text}</li>`; })}
           ${check.warnings.map(function (x, i) { return h`<li key=${'w' + i} className="is-warn"><span className="cm-label">Worth a look</span> ${x.text}${x.id ? h` <button type="button" className="cm-link" onClick=${function () { setSel(x.id); }}>Show</button>` : null}</li>`; })}
