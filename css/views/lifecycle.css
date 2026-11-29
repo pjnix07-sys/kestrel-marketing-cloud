@@ -1,0 +1,43 @@
+/* Lifecycle depth: caps and priority, entry panel, publish guard, audience insight (js/views/lifecycle.js). Flat, tokens only. */
+.lc-h2 { margin: 0 0 var(--space-1); font-family: var(--font-display); font-size: 18px; color: var(--ink); }
+.lc-h3 { margin: 0 0 var(--space-1); font-family: var(--font-display); font-size: 16px; color: var(--ink); }
+.lc-h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); color: var(--ink-2); }
+.lc-muted { margin: 0; color: var(--ink-3); font-size: var(--text-sm); }
+.lc-label { display: block; margin: var(--space-2) 0 var(--space-1); font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
+.lc-sentence { margin: 0 0 var(--space-2); color: var(--ink); }
+.lc-now { margin: var(--space-2) 0; color: var(--ink-2); }
+.lc-msg { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.lc-msg.is-good { color: var(--good); } .lc-msg.is-crit { color: var(--crit); }
+.lc-caps, .lc-card { padding: var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); margin-bottom: var(--space-4); }
+.lc-rows { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.lc-row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.lc-row-text { flex: 1 1 260px; color: var(--ink); font-size: var(--text-sm); }
+.lc-tag { display: inline-block; padding: 1px 8px; font-size: 12px; border: 1px solid var(--line-strong); color: var(--ink-2); background: var(--surface-2); white-space: nowrap; }
+.lc-tag.is-block { border-color: var(--crit); color: var(--crit); }
+.lc-tag.is-warn { border-color: var(--warn); color: var(--ink); }
+.lc-tag.is-estimate { border-style: dashed; }
+.lc-add { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; margin-top: var(--space-3); }
+.lc-prio { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.lc-prio li { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
+.lc-prio-n { display: inline-block; min-width: 24px; text-align: center; border: 1px solid var(--line-strong); font-weight: 600; }
+.lc-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-3); }
+.lc-dl dt { color: var(--ink-3); font-size: var(--text-sm); } .lc-dl dd { margin: 0; color: var(--ink); }
+.lc-check { display: flex; gap: var(--space-2); align-items: flex-start; margin: var(--space-2) 0; cursor: pointer; }
+.lc-check input { margin-top: 4px; width: 18px; height: 18px; }
+.lc-estimate { margin: var(--space-3) 0 0; padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: var(--text-sm); }
+.lc-findings { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.lc-finding { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; font-size: var(--text-sm); }
+.lc-link { font: inherit; background: none; border: 0; padding: 2px 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
+.lc-link:hover { color: var(--accent); }
+.lc-midflow { padding: var(--space-3); background: var(--surface-2); border: 1px solid var(--line); margin-top: var(--space-2); }
+.lc-list { margin: var(--space-1) 0; padding-left: var(--space-4); color: var(--ink-2); font-size: var(--text-sm); }
+.lc-range { width: 100%; max-width: 480px; min-height: 24px; accent-color: var(--accent); }
+.lc-row-inline { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; margin: var(--space-2) 0; }
+.lc-input { font: inherit; padding: 6px 10px; min-height: 36px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.lc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+.lc-table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); margin-top: var(--space-2); }
+.lc-table th, .lc-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.lc-table td { text-align: right; }
+.lc-insight { display: flex; flex-direction: column; }
+.lc-fieldset { border: 0; margin: var(--space-2) 0; padding: 0; }
+.lc-consent { display: flex; flex-direction: column; gap: var(--space-3); }

@@ -125,3 +125,5 @@ a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-ask
 /* the goal page's SMS preview sits on a white card in every theme; its bubble stays light */
 .mr-ver-sms span { background: #CFE2E8; color: #112019; }
 .gl-title a { display: inline-block; padding-block: 4px; }
+.dec-from a, a.act-goal { padding-block: 4px; }
+.st-n--spacer:focus-within .st-spacer-tag, .st-n--spacer:focus .st-spacer-tag { opacity: 1; }

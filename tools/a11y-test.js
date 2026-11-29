@@ -367,13 +367,17 @@ function hoverOnlyIssues() {
   const out = [];
   const files = [];
   (function walk(d) { fs.readdirSync(d).forEach(f => { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (p.endsWith('.css')) files.push(p); }); })(path.join(ROOT, 'css'));
-  files.forEach(f => {
+  const byFile = files.map(f => {
     const src = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const re = /([^{}]+)\{([^{}]*)\}/g;
     let m;
-    const rules = [];
-    while ((m = re.exec(src))) rules.push({ sel: m[1].trim(), body: m[2] });
-    rules.forEach(r => {
+    const rs = [];
+    while ((m = re.exec(src))) rs.push({ sel: m[1].trim(), body: m[2] });
+    return { f, rs };
+  });
+  const rules = [].concat(...byFile.map(x => x.rs));   // the keyboard rule may live in another file (css/a11y.css)
+  byFile.forEach(({ f, rs }) => {
+    rs.forEach(r => {
       if (!/:hover/.test(r.sel) || !/(visibility|display|opacity)\s*:/.test(r.body)) return;
       r.sel.split(',').forEach(s => {
         s = s.trim();
