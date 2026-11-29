@@ -98,7 +98,7 @@
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
     'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign', 'release-rollout': 'Release rollout',
-    'new-variant': 'New variant', 'new-segment': 'New segment', retarget: 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
+    'new-variant': 'New variant', 'new-segment': 'New segment', retarget: 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'start-test': 'Start a test', 'plan-shift': 'Budget move' /* AV2-A5 */, 'fix-fallbacks': 'Write merge fallbacks', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
   };
   var STATE_LABEL = { running: 'Running', paused: 'Paused', off: 'Off', queued: 'Queued run' };
   var AUTONOMY_LABEL = { off: 'Off', suggest: 'Suggest', autopilot: 'Autopilot' };

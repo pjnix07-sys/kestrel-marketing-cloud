@@ -20,7 +20,7 @@
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
     'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign', 'release-rollout': 'Release rollout',
-    'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks', 'design-fix': 'Design fix', 'landing-draft': 'Landing page draft' /* AV2-A3 */
+    'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'start-test': 'Start a test', 'plan-shift': 'Budget move' /* AV2-A5 */, 'fix-fallbacks': 'Write merge fallbacks', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks', 'design-fix': 'Design fix', 'landing-draft': 'Landing page draft' /* AV2-A3 */
   };
   var RISK = {
     low: { label: 'Low risk', bg: 'var(--good-soft)', fg: 'var(--good)' },

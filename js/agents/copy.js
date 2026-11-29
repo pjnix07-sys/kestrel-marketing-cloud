@@ -455,7 +455,7 @@
     if (fixes.length) {
       var f = fixes.slice(0, 3);
       out.proposals.push({
-        kind: 'new-blocks', risk: 'low', horizon: 0, target: { kind: 'item', id: 'fallbacks' },
+        kind: 'fix-fallbacks', risk: 'low', mustQueue: true, horizon: 0, target: { kind: 'library', id: 'fallbacks' },
         title: 'Write the fallback into ' + f.length + (f.length === 1 ? ' block' : ' blocks') + ' that rely on the default',
         rationale: 'These live blocks use a merge field with no fallback written: ' + f.map(function (x) { return '\u201c' + clipT(plainT(x.block.value), 40) + '\u201d'; }).join(', ') + '. Someone missing that field gets the built-in default today (for a first name, \u201cthere\u201d). Writing it into the block, like \u201cHi {first_name|there}\u201d, makes it visible and yours to change. The copies go to review; the live blocks are not touched.',
         evidence: f.map(function (x) { return { label: K.KIND_LABEL[x.block.kind], value: x.tokens.join(', ') + ' relies on the default' }; }),
@@ -515,6 +515,6 @@
     horizon: 96,
     observe: observe,
     decide: decide,
-    risk: function (draft) { return draft.kind === 'new-blocks' ? 'low' : 'medium'; }
+    risk: function (draft) { return draft.kind === 'new-blocks' || draft.kind === 'fix-fallbacks' ? 'low' : 'medium'; }
   });
 })();

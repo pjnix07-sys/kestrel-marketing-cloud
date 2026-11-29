@@ -20,7 +20,11 @@
   function sortedKeys(o) { return Object.keys(o || {}).sort(); }
   function isAgent(by) { return /^agent:/.test(str(by)); }
   function report(e) { if (window.console && console.error) console.error(e); }
-  function uniq(list) { var seen = {}, out = []; list.forEach(function (r) { var k = r.rule + '|' + r.text; if (!seen[k]) { seen[k] = 1; out.push(r); } }); return out; }
+  function uniq(list) {   // one line per rule and quoted word (\u201ccheap\u201d in the subject, the push and the headline is one finding)
+    var seen = {}, out = [];
+    list.forEach(function (r) { var q = /\u201c([^\u201d]+)\u201d/.exec(r.text), k = r.rule + '|' + (q ? q[1].toLowerCase() : r.text); if (!seen[k]) { seen[k] = 1; out.push(r); } });
+    return out;
+  }
 
   /* ---------------- reviewing one thing (pure) ---------------- */
   // -> { kind, id, ver, name, route, author, reasons: [{ rule, level, text }], verdict, to } for a queue item, or null when it no longer exists.
