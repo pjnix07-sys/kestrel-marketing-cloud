@@ -270,3 +270,23 @@ content, affinity, agent-eval and a live check with screenshots.
 
 Every new world object (offer, program, event, connection, consent record, experiment, report) is a logged catalog
 action with deterministic replay, read through `MC.metrics`/selectors, and visible through `MC.ui.Xref` links.
+
+## Phase 8: deep and wide (decided Nov 29)
+User direction: "this app still lacks a lot of depth and there's some bizarre UX choices… the content design tool is email only,
+landing pages are awkwardly their own nav sub menu, and there's no forms functionality… best in breed content design tools,
+including landing pages functionality from Framer and forms functionality from Jotform with integration patterns for forms from
+Marketo and HubSpot as our golden rule. Apply similar logic across the entire app. We're also missing a data management section
+and agent(s) to allow for the construction and management of a data model(s), connecting to applicable external sources."
+Research: docs/research/sites-and-design.md, forms.md, data-management.md, channels-lifecycle-refresh.md,
+platform-analytics-agents-refresh.md; audit: docs/AUDIT-UX.md.
+Decisions (Nov 29, user picked the recommended option on each):
+1. Navigation: Content becomes one hub (Library of every type, one all-channel Design studio, a New type picker; landing pages
+   and sites and forms are Library types, not tabs); a new **Data** rail item (Model, Sources, Identity, Quality, Destinations,
+   Governance); Connections and Data leave Settings. See PRODUCT.md section 2.
+2. Consolidation: Plan becomes Goals → Budget and scenarios (rail loses Plan); one calendar in Campaigns with key dates, holds and
+   goal deadlines as layers; one Approvals area (Home and Agents link to it, one count); Experiments set up in Campaigns, read in
+   Results; autonomy settings live once in Agents.
+3. Results leads with incremental (holdout-measured, with range); credited sits beside it, labelled.
+4. Ship Phase 7 wave 2 first, then Phase 8.
+New agent: **Data Architect** (builds and evolves the data model, infers schema from sources, proposes mappings, explains
+lineage), working with the Data & Deliverability Steward (health, freshness, consent).

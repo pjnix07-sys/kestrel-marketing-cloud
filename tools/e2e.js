@@ -1157,8 +1157,8 @@ async function secConsistency() {
 
 
 /* ============================== 9. Settings page, workspaces and the (stubbed) backend ============================== */
-const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['compliance', 'Compliance and sending'],
-  ['deliverability', 'Deliverability'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 added Deliverability (N5), Developers, Autonomy and approvals and Audit log (N3)
+const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['roles', 'Roles and permissions'], ['security', 'Security'], ['compliance', 'Compliance and sending'],
+  ['deliverability', 'Deliverability'], ['retention', 'Data retention'], ['export', 'Export and import'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['limits', 'Usage and limits'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 wave 2 (W6) added Roles, Security, Data retention, Export and import, Usage and limits
 const WS_ID = '3f2b8c1e-5d4a-4b7e-9c61-0a1b2c3d4e5f';
 const WS_TOKEN = 'mcw_S3cretOwnerToken_9f8e7d6c5b4a39281706';
 const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0123456789abcdef';
@@ -1228,7 +1228,7 @@ async function secSettings() {
   try {
     const { page, w } = await openApp(ctx, 'settings');
     const reg = await page.evaluate(() => MC.settings.list().map(x => x.id + ':' + x.label));
-    await check('settings: the registry holds the fifteen sections in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
+    await check('settings: the registry holds every section in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
     const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
     await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(SECTIONS.map(x => x[1] + '=#settings/' + x[0])), nav.join(' | '), page);
     w.take();

@@ -739,7 +739,7 @@
     function use(t) { try { MC.uiStore.set({ goalPrefill: t.sentence, drawer: 'goal' }); } catch (e) { /* shell not ready */ } }
     return html`<${D} summary="Start from a template"><ul className="mr-tpl" id="mr-templates" aria-label="Goal templates">${ts.map(function (t) {
       return html`<li key=${t.id} className="mr-tpl-row" data-template=${t.id}><span><b>${t.title}</b><br /><span className="mr-pe-s">${t.plan}</span><br /><span className="mr-tpl-s">${t.sentence}</span></span>
-        <button type="button" className="mr-sq mr-sq--wide" aria-label=${'Use the template: ' + t.title} onClick=${function () { use(t); }}>Use this</button></li>`; })}</ul><//>`;
+        <button type="button" className="mr-sq mr-sq--wide" aria-label=${'Use this template: ' + t.title} onClick=${function () { use(t); }}>Use this</button></li>`; })}</ul><//>`;
   }
 
   /* ======================= Goals list (#missions) ======================= */
