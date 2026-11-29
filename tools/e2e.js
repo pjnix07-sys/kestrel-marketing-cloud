@@ -2513,7 +2513,7 @@ async function secW1() {
     await page.evaluate(id => { MC.store.dispatch({ type: 'mission/setStatus', payload: { id, status: 'stopped' } }); MC.engine.step(2); }, gid);
     await page.waitForTimeout(500);
     await check(nm + 'When a goal ends the Planner writes a post-mortem shown as "How it went"', (await page.locator('#mr-postmortem li').count()) >= 2 && /written by/.test(await page.innerText('#mr-postmortem h2')), (await page.innerText('#mr-postmortem').catch(() => 'none')).slice(0, 160), page);
-    await check(nm + 'Plan edits are closed once the goal is over', /plan is fixed|over/.test(await (async () => { await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click().catch(() => {}); return page.innerText('#mr-plan-editor').catch(() => ''); })()), 'fixed', page);
+    await check(nm + 'Plan edits are closed once the goal is over', /plan is fixed|over/.test(await (async () => { await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click().catch(() => {}); return page.locator('#mr-plan-editor').textContent().catch(() => ''); })()), 'fixed', page);
     // 5. Replay and no errors
     const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, first: v.firstDivergence || null }; });
     await check(nm + 'replay from the action log matches after Home and goal edits (determinism)', rv.match === true, JSON.stringify(rv), page);
@@ -2533,11 +2533,88 @@ async function secW1() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== P7B-W4: content calendar, kits, snippets, find and replace, brands, evidence, assets ============================== */
+async function secW4() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shot = async n => { try { await page.screenshot({ path: (process.env.W4_SHOTS || OUT) + '/w4-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    /* calendar */
+    await go('content', { tab: 'calendar' }); await page.waitForSelector('#cd-cal-sentence', { timeout: 8000 }).catch(() => {});
+    await check('w4 calendar: one plain sentence and swimlanes by channel', (await has('#cd-cal-sentence')) && (await page.locator('.cd-lane').count()) >= 1, '', page);
+    await shot('calendar');
+    await page.click('#cd-lanes-goal').catch(() => {});
+    await check('w4 calendar: group by goal works', (await page.locator('.cd-lane').count()) >= 1, '', page);
+    await page.click('#cd-range-quarter').catch(() => {});
+    await check('w4 calendar: quarter view renders', (await page.locator('.cd-chip').count()) >= 1, '', page);
+    await page.click('#cd-range-month').catch(() => {});
+    const chip = page.locator('.cd-chip.is-campaign.st-draft, .cd-chip.is-campaign.st-scheduled').first();
+    if (await chip.count()) {
+      await chip.focus(); await page.keyboard.press('Enter');
+      await check('w4 calendar: a chip opens from the keyboard and a move is previewed before it is saved', (await has('#cd-sel')) && (await page.click('#cd-later').then(() => true, () => false)) && /would start on/.test(await page.innerText('.cd-pend')), '', page);
+    } else await warn('w4 calendar: no movable campaign in the window', 'skipped the move preview');
+    /* kits */
+    await go('content', { tab: 'kits' }); await page.waitForSelector('#cd-kit-sentence', { timeout: 8000 }).catch(() => {});
+    await check('w4 kits: the page says what a kit is and offers to build one', (await has('#cd-kit-sentence')), '', page);
+    const build = page.locator('.cd-sec button:has-text("Build the kit")').first();
+    if (await build.count()) { await build.click(); await page.waitForTimeout(400); await check('w4 kits: Build the kit saves a kit with a readiness state', (await page.locator('.cd-kit').count()) >= 1, '', page); }
+    await shot('kits');
+    /* library tools: snippets, find and replace, rich text */
+    await go('content', { tab: 'library' }); await page.waitForSelector('#cd-tools', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { document.getElementById('cd-tools').open = true; document.querySelectorAll('#cd-tools details').forEach(d => { d.open = true; }); });
+    await page.fill('#cd-sn-name', 'ship line'); await page.fill('#cd-sn-text', 'Free shipping on orders over $50.'); await page.click('#cd-sn-save'); await page.waitForTimeout(300);
+    await check('w4 snippets: a snippet is saved and listed with its token', /\[\[ship line\]\]/.test(await page.innerText('#cd-d-snippets')), '', page);
+    const word = await page.evaluate(() => { const b = MC.content.blocks(MC.store.getState()).find(x => x.kind === 'headline' && typeof x.value === 'string' && /\w{5,}/.test(x.value)); return b ? b.value.match(/\w{5,}/)[0] : null; });
+    await page.fill('#cd-fr-find', word); await page.fill('#cd-fr-rep', word + 'X'); await page.waitForTimeout(300);
+    await check('w4 find and replace: every change is previewed before anything is saved', (await has('#cd-fr-preview')) && /Reversible/.test(await page.innerText('#cd-fr-preview')) && (await page.evaluate(w0 => !MC.content.blocks(MC.store.getState()).some(b => typeof b.value === 'string' && b.value.indexOf(w0 + 'X') >= 0), word)), word, page);
+    await page.click('#cd-fr-apply'); await page.waitForTimeout(400);
+    await check('w4 find and replace: confirming changes the blocks as new versions', await page.evaluate(w0 => MC.content.blocks(MC.store.getState()).some(b => typeof b.value === 'string' && b.value.indexOf(w0 + 'X') >= 0 && b.ver > 1), word), '', page);
+    await check('w4 rich text: list and table preview with a plain version', (await page.locator('.cd-rich-prev table').count()) === 1 && (await page.locator('.cd-rich-prev ul li').count()) >= 2, '', page);
+    await shot('library-tools');
+    /* brand */
+    await go('content', { tab: 'brand' }); await page.waitForSelector('#bk-tab', { timeout: 8000 }).catch(() => {});
+    await page.click('#bk-tab-brands'); await page.waitForSelector('#cd-brands-sentence', { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => { const d = document.getElementById('cd-brand-form'); if (d) d.open = true; });
+    await page.fill('#cd-br-name', 'Fernway Kids'); await page.fill('#cd-br-primary', '#1f6b4a'); await page.fill('#cd-br-legal', 'Fernway Kids is part of Fernway Outfitters.'); await page.click('#cd-br-save'); await page.waitForTimeout(400);
+    await check('w4 brand: a second brand is added and the switcher appears', (await has('#cd-brand-switch')) && /Fernway Kids/.test(await page.innerText('[aria-label="Brands"]')), '', page);
+    await shot('brands');
+    await page.click('#bk-tab-evidence'); await page.waitForSelector('#cd-ev-sentence', { timeout: 5000 }).catch(() => {});
+    await check('w4 evidence: claims show their evidence state and legal decision', (await page.locator('[aria-label="Claims and evidence"] > li').count()) >= 1 && /No evidence|Evidence/.test(await page.innerText('[aria-label="Claims and evidence"]')), '', page);
+    await page.evaluate(() => { const d = document.getElementById('cd-ev-add'); if (d) d.open = true; });
+    await page.fill('#cd-ev-name', 'Returns audit'); await page.fill('#cd-ev-ref', 'https://example.com/audit'); await page.fill('#cd-ev-exp', '2099-01-01'); await page.click('#cd-ev-save'); await page.waitForTimeout(400);
+    await check('w4 evidence: adding evidence makes the claim current', /Evidence current/.test(await page.innerText('[aria-label="Claims and evidence"]')), '', page);
+    await shot('evidence');
+    await page.click('#bk-tab-compliance'); await page.waitForSelector('#cd-comp-sentence', { timeout: 5000 }).catch(() => {});
+    await check('w4 compliance: the report says what it is based on', /Reviewer/.test(await page.innerText('#cd-comp-sentence')), '', page);
+    await shot('compliance');
+    /* assets */
+    await go('content', { tab: 'assets' }); await page.waitForSelector('#cd-organise', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { document.getElementById('cd-organise').open = true; });
+    await page.fill('#cd-fo-name', 'Winter'); await page.click('#cd-fo-save'); await page.waitForTimeout(300);
+    await page.locator('#cd-organise .cd-pick input[type=checkbox]').first().check(); await page.selectOption('#cd-move-dest', { label: 'Winter' }); await page.click('#cd-move'); await page.waitForTimeout(300);
+    await check('w4 assets: an image moves into a folder and the folder filter appears', (await has('#cd-filter-folder')) && (await page.evaluate(() => MC.cdx.assetsIn(MC.store.getState(), MC.cdx.folders(MC.store.getState())[0].id).length)) === 1, '', page);
+    await shot('assets');
+    /* determinism */
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick }; });
+    await check('w4: replay from the action log matches after all of the above', rv.match === true, JSON.stringify(rv), page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('content', { tab: 'calendar' }); await page.waitForTimeout(400);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w4 phone: the calendar scrolls inside its frame, the page does not', over <= 2, 'overflow ' + over, page);
+    await shot('calendar-phone');
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

@@ -111,3 +111,7 @@
 .hm-pin-main a { color: var(--ink); }
 .hm-pin-s { color: var(--ink-2); }
 @media (max-width: 599.98px) { .hm-arrange-btn, .hm-sq, .hm-chip { min-height: 44px; } .hm-sq { min-width: 44px; } .hm-link { min-height: 44px; } }
+.v-home { grid-template-columns: minmax(0, 1fr); }
+.v-home > * { min-width: 0; }
+.hm-arr { box-sizing: border-box; width: 100%; }
+.hm-arr-pin select { flex: 1 1 160px; width: 100%; }

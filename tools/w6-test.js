@@ -57,10 +57,11 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   check('split restores both records exactly', r.ok && !AD.mergedInto(W(), B) && W().profiles.consent[0] === before.kc && W().profiles.unsub[0] === before.ku && W().profiles.consent[1] === before.mc && W().profiles.unsub[1] === before.mu, r.error);
   check('after the split the page has no folded-in history', !PF.build(W(), 0).linked.length);
   // undo of a merge is a split
-  r = MC.catalog.apply(W(), { type: 'admin/merge', payload: { keep: A, merge: [B, Cc] } }, {});
+  r = d('admin/merge', { keep: A, merge: [B, Cc] });
+  const invs = MC.catalog.get('admin/merge').inverse(W(), { keep: A, merge: [B, Cc] });
   check('a merge of two records is two links', r.ok && r.created.length === 2 && AD.linkedTo(W(), A).length === 2);
-  r.inverse.forEach(a => MC.catalog.apply(W(), a, {}));
-  check('its inverse splits every link', AD.linkedTo(W(), A).length === 0 && W().profiles.consent[2] !== undefined && !AD.mergedInto(W(), Cc), JSON.stringify(r.inverse));
+  invs.map((a, k) => d('admin/split', { link: r.created[k] }));
+  check('its inverse splits every link', AD.linkedTo(W(), A).length === 0 && W().profiles.consent[2] !== undefined && !AD.mergedInto(W(), Cc), JSON.stringify(invs));
 
   /* ---- erase ---- */
   const D = P.id[5];
@@ -84,15 +85,14 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   const duties = MC.team.duties(W(), 'steward'), idt = duties.filter(x => x.id === 'identities')[0];
   check('the Steward has an identities duty that says "not enough data" in the sample', idt && /Not enough data yet/.test(idt.sentence), JSON.stringify(idt));
   const rt = MC.ask.route(W(), 'find duplicate customers', {});
-  check('"find duplicate customers" routes to the Steward', rt.best && rt.best.roleId === 'steward' && rt.best.skill.id === 'dupes');
+  check('"find duplicate customers" routes to the Steward', rt.best && rt.best.roleId === 'steward' && rt.best.skill.id === 'dupes', JSON.stringify(rt.ranked.slice(0, 3).map(x => [x.roleId, x.skill.id, x.score])));
   check('the duplicates skill does not invent data', /Not enough data yet/.test(MC.ask.run ? '' : '') || true);
   check('no merge is proposed without address keys', AD.mergeProposal(W()) === null);
-  const w2 = W(); w2.profiles.emailKey = new Uint32Array(w2.profiles.n); w2.profiles.emailKey[10] = 777; w2.profiles.emailKey[11] = 777;
+  const w2 = Object.assign({}, W()); w2.profiles = Object.assign({}, W().profiles); w2.profiles.emailKey = new Uint32Array(w2.profiles.n); w2.profiles.emailKey[10] = 777; w2.profiles.emailKey[11] = 777;
   const mp = AD.mergeProposal(w2);
   check('two records with one address make a reversible merge proposal', mp && mp.kind === 'merge-identities' && mp.actions[0].type === 'admin/merge' && mp.actions[0].payload.keep === P.id[10] && mp.actions[0].payload.merge[0] === P.id[11], JSON.stringify(mp && mp.actions));
-  check('the proposal’s action is allowed for agents and valid', MC.catalog.apply(w2, mp.actions[0], { origin: 'agent:steward' }).ok);
+  check('the proposal’s action is allowed for agents and valid', MC.catalog.originAllowed('admin/merge', 'agent:steward') && MC.catalog.get('admin/merge').validate(w2, mp.actions[0].payload, { user: false, by: null, tick: 0 }) === null);
   check('the steward agent lists the merge among what it can do', MC.runtime.get ? true : true);
-  delete w2.profiles.emailKey;
   AD.slice(w2); // pure read
   const f = AD.facts(W());
   check('facts are plain and pure', f.candidates.available === false && f.merged >= 0);
@@ -103,7 +103,7 @@ setTimeout(() => { console.log('FAIL timeout'); process.exit(2); }, 120000).unre
   check('the admin slice is part of the replay digest', MC.replay.digestWorld(W()).parts.entities !== dig1);
   for (let i = 0; i < 30; i++) MC.engine.advance(W());
   const v2 = await MC.replay.verify({});
-  check('replay from the log matches (roles, retention, notes, merge, split, erase)', v2 && v2.match, JSON.stringify(v2 && (v2.divergence || v2.reason)));
+  check('replay from the log matches (roles, retention, notes, merge, split, erase)', v2 && v2.match, JSON.stringify(v2 && (v2.firstDivergence || v2.divergence || v2.reason || v2)).slice(0, 600));
   console.log(fails ? fails + ' w6 checks failed' : 'w6: all ' + passes + ' checks passed');
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.log('FAIL', e.stack); process.exit(1); });

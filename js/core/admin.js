@@ -420,7 +420,7 @@
       : { state: 'ok', sentence: 'No likely duplicates.' + (f.merged ? ' ' + plural(f.merged, 'record is', 'records are') + ' merged.' : ''), route: 'audiences', focus: { tab: 'profiles' } };
   } });
   skill('steward', { id: 'dupes', label: 'Find duplicate customers',
-    match: function (text) { var t = String(text || '').toLowerCase(); return /\b(duplicate|duplicates|merge|same person|twice)\b/.test(t) && /\b(customer|customers|people|person|profile|profiles|records?)\b/.test(t) ? 0.9 : /\bduplicate/.test(t) ? 0.6 : 0; },
+    match: function (text) { var t = String(text || '').toLowerCase(); return /\b(duplicate|duplicates|merge|same person|twice)\b/.test(t) && /\b(customer|customers|people|person|profile|profiles|records?)\b/.test(t) ? 0.97 : /\bduplicate/.test(t) ? 0.6 : 0; },
     run: function (w) {
       var f = AD.facts(w);
       if (!f.candidates.available) return { kind: 'answer', text: 'Not enough data yet: the sample customers carry no email addresses to compare. Once a store is connected I look for the same address on two records.' + (f.merged ? ' ' + plural(f.merged, 'record is', 'records are') + ' merged already.' : ''), evidence: [{ label: 'Customers', route: 'audiences' }] };
