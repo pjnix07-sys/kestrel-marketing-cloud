@@ -108,6 +108,7 @@
         <p className="gl-meta"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>
           <span className="gl-num">${f.progress}</span></p>
         ${f.verdict ? html`<p className=${cx('gl-verdict', 'is-' + f.tone)}>${f.verdict}</p>` : null}
+        ${(function () { var held = MC.missions.blockedBy ? MC.missions.blockedBy(w, m) : EMPTY, par = m.parentId ? MC.missions.get(w, m.parentId) : null; return held.length || par ? html`<p className="gl-rel">${held.length ? 'Waiting for another goal to finish. ' : ''}${par ? 'Part of ' + trunc(par.goalText, 50) + '.' : ''}</p>` : null; })()}
         ${f.ask ? html`<p className="gl-next"><span>Next decision</span> <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${open}>${f.ask.question}</a></p>` : null}
       </div>
       <div className="gl-chart"><${Progress} world=${w} facts=${f} /></div>
@@ -243,10 +244,85 @@
       var route = typeof r === 'string' ? r : r.route, m = /^missions\/(.+)$/.exec(route);
       return html`<a href=${'#' + (route === 'agents' ? 'team' : route)} onClick=${function (e) { e.preventDefault(); if (m) go('missions', decodeURIComponent(m[1])); else go(route, typeof r === 'object' ? r.focus : undefined); }}>${text}</a>`;
     }
-    return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief">
+    return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief" data-section="team">
       <h2 id="hm-team-h" className="hm-h">What the team did and needs from you <a className="hm-all" href="#team" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
       ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`}
       ${d.need.length ? html`<ul className="act-list" aria-label="Needs you">${d.need.map(function (x, i) { return html`<li key=${'n' + i}><strong>Needs you:</strong> ${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">Nothing needs you from the team.</p>`}
+    </section>`;
+  }
+
+  /* ======================= P7B-W1: the Home you arrange ======================= */
+  function routeLink(r, text) {
+    if (!r) return text;
+    var route = typeof r === 'string' ? r : r.route, m = /^missions\/(.+)$/.exec(route), focus = typeof r === 'object' ? (r.focus || undefined) : undefined;
+    return html`<a href=${'#' + (route === 'agents' ? 'team' : route)} onClick=${function (e) { e.preventDefault(); if (m) go('missions', decodeURIComponent(m[1])); else go(route, focus); }}>${text}</a>`;
+  }
+  function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }); } catch (e) { return { ok: false, error: String(e.message || e) }; } }
+  // The Lead's digest: what changed since you were last here, in plain sentences with links.
+  function Digest(p) {
+    var HM = MC.home, d = HM && HM.digest ? HM.digest(p.world) : null;
+    if (!d) return null;
+    return html`<section className="hm-sec hm-digest" aria-labelledby="hm-dig-h" id="home-digest" data-section="digest">
+      <h2 id="hm-dig-h" className="hm-h">Since you were last here <span className="hm-sub">${agentName('lead')}</span>
+        ${d.empty ? null : html`<button type="button" className="hm-link" id="home-digest-read" onClick=${function () { dispatch('home/visit', { markRead: true }); }}>Mark as read</button>`}</h2>
+      <ul className="act-list hm-dig" aria-label="Changes since your last visit">${d.lines.map(function (l, i) { return html`<li key=${i}>${routeLink(l.route ? { route: typeof l.route === 'string' ? l.route : l.route.route, focus: l.focus || (l.route && l.route.focus) } : null, l.text)}</li>`; })}</ul>
+      ${d.more ? html`<p className="hm-more">${plural(d.more, 'more change', 'more changes')}.</p>` : null}
+    </section>`;
+  }
+  function Pinned(p) {
+    var pins = MC.home.pins(p.world);
+    function unpin(x) { dispatch('home/pin', { kind: x.kind, id: x.id, on: false }); }
+    var KIND = { goal: 'Goal', report: 'Report', approval: 'Approval', program: 'Program' };
+    return html`<section className="hm-sec" aria-labelledby="hm-pin-h" id="home-pinned" data-section="pinned">
+      <h2 id="hm-pin-h" className="hm-h">Pinned</h2>
+      ${pins.length ? html`<ul className="hm-pins" aria-label="Pinned items">${pins.map(function (x) {
+        return html`<li key=${x.kind + x.id} className="hm-pin" data-pin=${x.kind + ':' + x.id}>
+          <span className="hm-pin-k">${KIND[x.kind]}</span>
+          <span className="hm-pin-main"><b>${routeLink({ route: x.route, focus: x.focus }, trunc(x.title, 80))}</b> <span className="hm-pin-s">${x.sentence}</span></span>
+          <button type="button" className="hm-link" aria-label=${'Unpin ' + trunc(x.title, 40)} onClick=${function () { unpin(x); }}>Unpin</button>
+        </li>`; })}</ul>`
+        : html`<p className="hm-quiet">Pin goals, reports, approvals or programs from Arrange Home, or with Pin on a goal.</p>`}
+    </section>`;
+  }
+  // Arrange Home: role layout, show/hide, move up/down (every move works from the keyboard), pins.
+  function Arrange(p) {
+    var HM = MC.home, React = window.React, w = p.world, l = HM.layout(w), ps = React.useState(''), pick = ps[0], setPick = ps[1], pn = HM.pinnable(w);
+    var msg = React.useState(null), err = msg[0], setErr = msg[1];
+    function run(type, payload) { var r = dispatch(type, payload); setErr(r && r.ok === false ? (r.error || 'That did not go through.') : null); return r; }
+    function say(text) { try { MC.uiStore.addToast({ text: text, tone: 'good' }); } catch (e) { /* shell not ready */ } }
+    function toggle(id) { run('home/layout', { hidden: l.hidden.indexOf(id) >= 0 ? l.hidden.filter(function (x) { return x !== id; }) : l.hidden.concat([id]) }); }
+    function move(id, dir) {
+      var o = HM.move(w, id, dir);
+      if (o && run('home/layout', { order: o }).ok !== false) say(HM.sectionLabel(id) + ' moved ' + dir + '.');
+    }
+    var vis = l.order.filter(function (id) { return l.hidden.indexOf(id) < 0 && id !== 'waiting'; }), Btn = ui('Button');
+    return html`<section className="hm-arr" id="home-arrange" aria-label="Arrange Home">
+      <p className="hm-arr-lead">Pick a starting layout, then hide or move sections. Your choices are saved for this workspace.</p>
+      <div className="hm-arr-roles" role="group" aria-label="Starting layout">${HM.ROLES.map(function (r) {
+        return html`<button key=${r.id} type="button" className=${cx('hm-chip', l.role === r.id && 'is-on')} aria-pressed=${l.role === r.id ? 'true' : 'false'} onClick=${function () { run('home/layout', { role: r.id }); }}>${r.label}</button>`; })}</div>
+      <p className="hm-arr-note">${HM.roleDef(l.role).line}${l.custom ? ' You have changed it.' : ''}</p>
+      <ol className="hm-arr-list" aria-label="Sections, top to bottom">${l.order.map(function (id) {
+        var hidden = l.hidden.indexOf(id) >= 0, vi = vis.indexOf(id), fixed = id === 'waiting';
+        return html`<li key=${id} className=${cx('hm-arr-row', hidden && 'is-hidden')} data-sec=${id}>
+          <span className="hm-arr-name">${HM.sectionLabel(id)}${hidden ? html` <span className="hm-arr-state">hidden</span>` : null}${fixed ? html` <span className="hm-arr-state">side column</span>` : null}</span>
+          <span className="hm-arr-btns">
+            <button type="button" className="hm-sq" aria-label=${'Move ' + HM.sectionLabel(id) + ' up'} disabled=${hidden || fixed || vi <= 0} onClick=${function () { move(id, 'up'); }}>Up</button>
+            <button type="button" className="hm-sq" aria-label=${'Move ' + HM.sectionLabel(id) + ' down'} disabled=${hidden || fixed || vi < 0 || vi >= vis.length - 1} onClick=${function () { move(id, 'down'); }}>Down</button>
+            <button type="button" className="hm-sq" aria-label=${(hidden ? 'Show ' : 'Hide ') + HM.sectionLabel(id)} aria-pressed=${hidden ? 'true' : 'false'} onClick=${function () { toggle(id); }}>${hidden ? 'Show' : 'Hide'}</button>
+          </span></li>`; })}</ol>
+      <div className="hm-arr-pin">
+        <label htmlFor="home-pin-pick">Pin to Home</label>
+        <select id="home-pin-pick" value=${pick} onChange=${function (e) { setPick(e.target.value); }}>
+          <option value="">Choose a goal, report, approval or program</option>
+          ${pn.map(function (x) { return html`<option key=${x.kind + x.id} value=${x.kind + ':' + x.id}>${{ goal: 'Goal', report: 'Report', approval: 'Approval', program: 'Program' }[x.kind]}: ${x.label}</option>`; })}
+        </select>
+        <button type="button" className="hm-sq hm-sq--wide" id="home-pin-go" disabled=${!pick} onClick=${function () { var a = pick.split(':'); if (run('home/pin', { kind: a[0], id: pick.slice(a[0].length + 1) }).ok !== false) setPick(''); }}>Pin</button>
+      </div>
+      <div className="hm-arr-foot">
+        <button type="button" className="hm-sq hm-sq--wide" id="home-arrange-reset" disabled=${!l.custom} onClick=${function () { run('home/layout', { reset: true }); }}>Reset to the ${HM.roleDef(l.role).label} layout</button>
+        <button type="button" className="hm-sq hm-sq--wide" onClick=${p.onClose}>Done</button>
+      </div>
+      ${err ? html`<p className="dec-err" role="alert">${err}</p>` : null}
     </section>`;
   }
 
@@ -262,7 +338,13 @@
   /* ======================= the page ======================= */
   function Home() {
     useStoreTick();
+    var React = window.React, ar = React.useState(false), arranging = ar[0], setArranging = ar[1];
     var w = world();
+    // P7B-W1: a visit moves the "since you were last here" marker (logged, silent; only when time has passed)
+    React.useEffect(function () {
+      var w0 = world(), v = w0 && MC.home && MC.home.visit ? MC.home.visit(w0) : null;
+      if (w0 && MC.home && (!v || v.last !== w0.meta.tick)) dispatch('home/visit', {});
+    }, []);
     if (!w) return html`<section className="v-home"><h1 id="page-title" tabIndex="-1">Home</h1></section>`;
     var goals = liveGoals(w), now = w.meta.tick, snap = null, total = 0;
     try { snap = MC.metrics.asks(w); } catch (e) { snap = null; }
@@ -273,35 +355,47 @@
       ? money(total, true) + ' from your goals so far' + (waiting ? ' ' + DOT + ' ' + queueWords(snap) : ' ' + DOT + ' nothing waiting on you')
       : 'No goals yet';
     var newBtn = Btn ? html`<${Btn} kind="primary" onClick=${openGoalDrawer}>New goal<//>` : html`<button type="button" onClick=${openGoalDrawer}>New goal</button>`;
+    var arrBtn = html`<button type="button" className="hm-arrange-btn" id="home-arrange-btn" aria-expanded=${arranging ? 'true' : 'false'} aria-controls="home-arrange" onClick=${function () { setArranging(!arranging); }}>Arrange Home</button>`;
+    var sections = {
+      digest: function () { return html`<${Digest} key="digest" world=${w} />`; },
+      pinned: function () { return html`<${Pinned} key="pinned" world=${w} />`; },
+      goals: function () {
+        return html`<section key="goals" className="hm-sec" aria-labelledby="hm-goals-h" data-section="goals">
+          <h2 id="hm-goals-h" className="hm-h">Goals <a className="hm-all" href="#missions" onClick=${function (e) { e.preventDefault(); go('missions'); }}>All goals</a></h2>
+          ${goals.length ? html`<${GoalRows} world=${w} goals=${goals} />` : (function () {
+            var E = ui('EmptyState');
+            return E ? html`<${E} title="Give the agents a goal" body="Say the outcome, the deadline and any limits. Agents plan it, do the work and ask you only for decisions." action=${newBtn} />` : null;
+          })()}
+        </section>`;
+      },
+      team: function () { return html`<${TeamBrief} key="team" world=${w} />`; },
+      revenue: function () {
+        return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
+          <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
+          <${RevenueChart} world=${w} />
+        </section>`;
+      },
+      activity: function () {
+        return html`<section key="activity" className="hm-sec" aria-labelledby="hm-act-h" data-section="activity">
+          <h2 id="hm-act-h" className="hm-h">Recent agent work</h2>
+          ${facts.length ? html`<ul className="act-list">${facts.map(function (f) { return html`<${FactRow} key=${f.key} fact=${f} now=${now} showGoal=${goals.length > 1} />`; })}</ul>`
+            : html`<p className="hm-quiet">Agent work shows here as it is done.</p>`}
+        </section>`;
+      }
+    };
+    var vis = MC.home.visible(w), main = vis.filter(function (id) { return id !== 'waiting' && sections[id]; });
     return html`<section className="v-home" aria-label="Home">
       <header className="hm-head">
         <div>
           <h1 id="page-title" tabIndex="-1">Home</h1>
           <p className="hm-hero">${hero}</p>
         </div>
-        <div className="hm-head-actions">${newBtn}</div>
+        <div className="hm-head-actions">${arrBtn}${newBtn}</div>
       </header>
+      ${arranging ? html`<${Arrange} world=${w} onClose=${function () { setArranging(false); }} />` : null}
       <div className="hm-grid">
-      <div className="hm-main">
-      <section className="hm-sec" aria-labelledby="hm-goals-h">
-        <h2 id="hm-goals-h" className="hm-h">Goals <a className="hm-all" href="#missions" onClick=${function (e) { e.preventDefault(); go('missions'); }}>All goals</a></h2>
-        ${goals.length ? html`<${GoalRows} world=${w} goals=${goals} />` : (function () {
-          var E = ui('EmptyState');
-          return E ? html`<${E} title="Give the agents a goal" body="Say the outcome, the deadline and any limits. Agents plan it, do the work and ask you only for decisions." action=${newBtn} />` : null;
-        })()}
-      </section>
-      <${TeamBrief} world=${w} />
-      <section className="hm-sec" aria-labelledby="hm-rev-h">
-        <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
-        <${RevenueChart} world=${w} />
-      </section>
-      <section className="hm-sec" aria-labelledby="hm-act-h">
-        <h2 id="hm-act-h" className="hm-h">Recent agent work</h2>
-        ${facts.length ? html`<ul className="act-list">${facts.map(function (f) { return html`<${FactRow} key=${f.key} fact=${f} now=${now} showGoal=${goals.length > 1} />`; })}</ul>`
-          : html`<p className="hm-quiet">Agent work shows here as it is done.</p>`}
-      </section>
-      </div>
-      <aside className="hm-side"><${Decisions} world=${w} /></aside>
+      <div className="hm-main">${main.map(function (id) { return sections[id](); })}</div>
+      ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}
       </div>
     </section>`;
   }

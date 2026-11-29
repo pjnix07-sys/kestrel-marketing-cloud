@@ -300,6 +300,7 @@
       <${Intro} title="Done by agents" lede="Changes agents made without asking. Undo works until the time shown, then they are permanent.">
         <${DoneByAgents} />
       <//>
+      ${MC.ui.AgentConfigSection ? html`<${MC.ui.AgentConfigSection} />` : null}
       <div className="st-block"><${U('Details')} id="aa-policy-details" summary="Who can do what, and try a change on the last 30 days">
         <h3 className="st-h3">Can they?</h3><${CanThey} />
         <h3 className="st-h3">Who has which permission</h3><${PolicyMatrix} />

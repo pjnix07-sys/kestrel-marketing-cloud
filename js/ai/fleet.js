@@ -401,7 +401,8 @@
       if (!world || !world.ai || !world.ai.pending || !world.ai.pending[job.runId]) { done = true; delete inflight[job.runId]; return; }
       var ctx;
       try { ctx = AI.context.build(world, job); } catch (e) { report(e); finish(function () { fallback(job, 'context'); }); return; }
-      AI.call({ system: ctx.system, user: ctx.user, schema: FL.schemaFor(job.agentId), maxTokens: 4000, effort: 'low', kind: 'agent',
+      var wmodel = MC.agentCfg && MC.agentCfg.modelId ? MC.agentCfg.modelId(world, job.agentId) : null;   /* P7B-W5 */
+      AI.call({ model: wmodel || undefined, system: ctx.system, user: ctx.user, schema: FL.schemaFor(job.agentId), maxTokens: 4000, effort: 'low', kind: 'agent',
         timeoutMs: Math.max(200, overall - (clock() - t0)), requestMs: FL.DEADLINE_MS }).then(function (r) {
         if (done) return;
         if (!r.ok) { finish(function () { fallback(job, r.error); }); return; }
@@ -409,6 +410,7 @@
         try { v = FL.validate(w, job, r.data, ctx.ground); } catch (e) { report(e); v = { ok: false, error: 'validation' }; }
         if (!v.ok) { finish(function () { fallback(job, v.error); }); return; }
         v.payload.ms = Math.round(r.ms);
+        if (wmodel) v.payload.model = wmodel;   /* P7B-W5 */
         finish(function () {
           if (AI.noteRun) AI.noteRun('agent');
           FL.last = { runId: job.runId, agentId: job.agentId, result: 'haiku', ms: v.payload.ms };

@@ -59,7 +59,7 @@ function runOf(MC, id) { const w = st(MC); return MC.runtime.def(id).decide(MC.r
   // duty functions return the contract shape
   const dutiesOf = role => MC.team && MC.team.duties ? MC.team.duties(st(MC), role) : (MC._pendingDuties || []).filter(d => d.roleId === role).map(d => Object.assign({ id: d.def.id }, d.def.check(st(MC))));
   ['lifecycle', 'steward'].forEach(role => dutiesOf(role).forEach(o => check('duty ' + role + '/' + o.id + ' shape', ['ok', 'watch', 'needs you', 'not set up'].indexOf(o.state) >= 0 && o.sentence.length > 5 && o.route && (typeof o.route === 'string' || typeof o.route.route === 'string'), JSON.stringify(o))));
-  check('lifecycle duties are mine, not placeholders', dutiesOf('lifecycle').map(d => d.id).join() === 'coverage,health,collisions,guard' && dutiesOf('steward').length === 5, dutiesOf('lifecycle').map(d => d.id).join());
+  check('lifecycle duties are mine, not placeholders', dutiesOf('lifecycle').map(d => d.id).join() === 'coverage,health,collisions,guard,canvas' /* P7B-W3: journey changes and tests */ && dutiesOf('steward').length >= 6 /* P7B-W6: identities (and other lanes' duties) */, dutiesOf('lifecycle').map(d => d.id).join() + ' | steward ' + dutiesOf('steward').map(d => d.id).join());
 
   // Steward: no signals, no proposal; complaints over the target, a throttle request from the Steward only
   check('steward proposes nothing without signals', runOf(MC, 'steward').proposals.length === 0);

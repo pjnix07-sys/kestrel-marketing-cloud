@@ -175,7 +175,47 @@
   /* ---------------- the model: build(world, idx) ---------------- */
   PF.FILTERS = [['all', 'Everything'], ['message', 'Messages'], ['activity', 'Activity and orders'], ['consent', 'Consent'], ['agent', 'Agents']];
 
-  PF.build = function (w, i) {
+  PF.build = function (w, i) {   /* P7B-W6: one customer page folds in the records merged into it */
+    var m = buildOne(w, i);
+    var AD = MC.admin, P = w && w.profiles;
+    if (!m.ok || !AD) return m;
+    var id = P.id[i], links = AD.linkedTo(w, id);
+    m.linked = [];
+    links.forEach(function (l) {
+      var mi = AD.indexOf(w, l.merged); if (mi < 0) return;
+      var mm = buildOne(w, mi); if (!mm.ok) return;
+      m.linked.push({ link: l.id, id: l.merged, idx: mi, name: mm.header.name, tick: l.tick });
+      mm.timeline.forEach(function (x) { m.timeline.push(assign2({}, x, { id: 'm' + mi + '-' + x.id, via: mm.header.name })); });
+    });
+    if (m.linked.length) m.timeline.sort(function (a, b) { return (b.t - a.t) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    m.mergedInto = AD.mergedInto(w, id); m.erased = !!AD.isErased(w, id); m.notes = AD.notes(w, id);
+    if (m.erased) { m.timeline = []; m.empty = true; }
+    return m;
+  };
+  function assign2(t) { for (var k = 1; k < arguments.length; k++) { var o = arguments[k]; for (var n in o) if (Object.prototype.hasOwnProperty.call(o, n)) t[n] = o[n]; } return t; }
+  // The words a person actually received, as far as the history can prove: fields edited since they got the message are shown as they were.
+  PF.received = function (w, variantId, t, version) {
+    var H = MC.history, v = w.variants && w.variants.byId && w.variants.byId[variantId];
+    if (!H || !H.timeline || !v) return { known: false, text: 'The message has since been removed, so its wording can’t be shown.', changed: [] };
+    var seen = {}, changed = [];
+    H.timeline(w, 'variant', variantId).slice().reverse().forEach(function (e) {   // oldest first
+      if (e.created || !(e.tick > t) || !e.changes) return;
+      e.changes.forEach(function (c) { if (!seen[c.key]) { seen[c.key] = 1; changed.push({ label: c.label, received: c.a, now: c.b }); } });
+    });
+    return { known: true, version: version, text: changed.length ? 'Edited since they got it. These parts read differently then:' : 'It reads the same today as when they got it.', changed: changed };
+  };
+  // Customers whose name contains the text, for picking a record to merge in (never offers the one being kept or an erased or merged one).
+  PF.find = function (w, q, exceptId) {
+    var P = w && w.profiles, AD = MC.admin, out = [], t = String(q || '').trim().toLowerCase();
+    if (!P || t.length < 2) return out;
+    for (var k = 0; k < P.n && out.length < 8; k++) {
+      var id = P.id[k]; if (id === exceptId || (AD && (AD.mergedInto(w, id) || AD.isErased(w, id)))) continue;
+      var nm = PF.displayName(w, k); if (nm.toLowerCase().indexOf(t) >= 0 || String(id).toLowerCase() === t) out.push({ id: id, idx: k, name: nm });
+    }
+    return out;
+  };
+
+  function buildOne(w, i) {
     var P = w && w.profiles;
     if (!P || !(i >= 0 && i < P.n) || Math.floor(i) !== i) return { ok: false, error: 'This customer isn’t available.' };
     var tick = w.meta ? w.meta.tick : 0, row = null;
@@ -205,7 +245,8 @@
         var v0 = variantFor(w, x.cid, x.ch);
         items.push({ id: 'tc' + x.slot, t: x.t, kind: 'message', channel: x.ch, campaignId: x.cid,
           title: chLabel(x.ch) + (MC.CH.PAID.indexOf(x.ch) >= 0 ? ' ad' : ' message') + (did.length ? ', ' + did.join(', ') : ', not opened'), detail: m.campaignName || 'A past campaign',
-          variant: v0, version: m.variant ? m.variant.version : null, versionNote: m.current ? m.current.text : null });
+          variant: v0, version: m.variant ? m.variant.version : null, versionNote: m.current ? m.current.text : null,
+          received: m.variant && m.variant.id ? PF.received(w, m.variant.id, x.t, m.variant.version) : null /* P7B-W6 */ });
         return;
       }
       var nm = campaignName(w, x.cid), v = variantFor(w, x.cid, x.ch);
@@ -304,7 +345,12 @@
       <span className="pf-when num">${stamp(x.t)}</span>
       <div className="pf-what">
         <p className="pf-title">${x.title}${x.campaignId ? h`: <button type="button" className="pf-link" onClick=${function () { goPage('campaigns', { mode: 'detail', id: x.campaignId, tab: 'overview' }); }}>${x.detail}</button>` : null}</p>
-        ${x.version ? h`<p className="pf-muted">Version ${x.version} of this message${x.versionNote ? '. ' + x.versionNote : ''}</p>` : null}
+        ${x.version ? h`<p className="pf-muted">Version ${x.version} of this message${x.versionNote && !(x.received && x.received.known) ? '. ' + x.versionNote : ''}</p>` : null}
+        ${x.received && x.received.known && x.received.changed.length ? h`<div className="pf-recv" id=${'pf-recv-' + x.id}><p className="pf-muted">${x.received.text}</p>
+          <ul className="pf-list">${x.received.changed.map(function (c, k) { return h`<li key=${k} className="pf-recv-row"><span className="pf-recv-l">${c.label}</span><span className="pf-recv-then">They got: ${c.received}</span><span className="pf-recv-now">Now: ${c.now}</span></li>`; })}</ul></div>` : null}
+        ${x.received && x.received.known && !x.received.changed.length && x.version ? h`<p className="pf-muted">${x.received.text}</p>` : null}
+        ${x.received && !x.received.known ? h`<p className="pf-muted">${x.received.text}</p>` : null}
+        ${x.via ? h`<p className="pf-muted">From a merged record: ${x.via}</p>` : null}
         ${x.variant && PP ? h`<button type="button" className="pf-link" aria-expanded=${open ? 'true' : 'false'} aria-controls=${pid} onClick=${function () { setOpen(!open); }}>${open ? 'Hide message' : 'Show the message'}</button>` : null}
         ${open && x.variant && PP ? h`<div id=${pid} className="pf-prev"><p className="pf-muted">The message as it reads today, with their first name filled in.</p>
           <${PP} variant=${x.variant} person=${p.person} /></div>` : null}
@@ -314,7 +360,11 @@
 
   function Timeline(p) {
     var React = R(), st = React.useState(memo.filter), f = st[0], setF = st[1], ms = React.useState(12), more = ms[0], setMore = ms[1];
-    var Seg = ui('Segmented'), all = p.items, shown = PF.filter(all, f), list = shown.slice(0, more);
+    var qs = React.useState(''), q = qs[0], setQ = qs[1];   /* P7B-W6: search the whole stream */
+    var Seg = ui('Segmented'), all = p.items, shown = PF.filter(all, f), list;
+    var term = q.trim().toLowerCase();
+    if (term) shown = shown.filter(function (x) { return (String(x.title) + ' ' + String(x.detail || '') + ' ' + stamp(x.t) + ' ' + (x.via || '')).toLowerCase().indexOf(term) >= 0; });
+    list = shown.slice(0, more);
     var counts = {};
     PF.FILTERS.forEach(function (x) { counts[x[0]] = PF.filter(all, x[0]).length; });
     function pick(v) { memo.filter = v; setF(v); setMore(12); }
@@ -322,7 +372,10 @@
       <div className="pf-card-head"><h2 className="pf-h2" id="pf-tl-h">Timeline</h2>
         ${Seg ? h`<${Seg} id="pf-filter" label="Show" size="sm" value=${f} onChange=${pick}
           options=${PF.FILTERS.filter(function (x) { return x[0] === 'all' || counts[x[0]]; }).map(function (x) { return { value: x[0], label: x[1] }; })} />` : null}</div>
-      ${!list.length ? h`<p className="pf-muted" id="pf-tl-empty">${all.length ? 'Nothing of that kind yet.' : 'Nothing on record yet. When they get a message, order or browse, it shows up here.'}</p>`
+      ${all.length > 3 ? h`<div className="pf-search"><label className="pf-label" htmlFor="pf-tl-q">Search this customer’s history</label>
+        <input id="pf-tl-q" type="search" className="pf-input" placeholder="A campaign, an order, a word" value=${q} onChange=${function (e) { setQ(e.target.value); setMore(12); }} />
+        ${term ? h`<p className="pf-muted" id="pf-tl-count" role="status">${plural(shown.length, 'match', 'matches')}</p>` : null}</div>` : null}
+      ${!list.length ? h`<p className="pf-muted" id="pf-tl-empty">${term ? 'Nothing matches that.' : all.length ? 'Nothing of that kind yet.' : 'Nothing on record yet. When they get a message, order or browse, it shows up here.'}</p>`
         : h`<ol className="pf-list" id="pf-timeline">${list.map(function (x) {
           if (x.kind === 'message' && !x.skipped) return h`<${MessageRow} key=${x.id} item=${x} person=${p.person} />`;
           return h`<li className=${cx('pf-item', 'is-' + x.kind)} key=${x.id}><span className="pf-when num">${stamp(x.t)}</span>
@@ -397,6 +450,139 @@
     })}${msg ? h`<li className=${cx('pf-msg', msg.ok ? 'is-good' : 'is-crit')} role="status">${msg.text}</li>` : null}</ul>`;
   }
 
+
+  /* ---------------- P7B-W6: identities, notes, privacy, and the server's full stream ---------------- */
+  function real() { return !!(MC.api && MC.api.isReal && MC.api.isReal()); }
+  function rest(method, path, body) {
+    if (!real()) return Promise.resolve({ ok: true, data: null });
+    return MC.api.request(method, path, body === undefined ? {} : { body: body });
+  }
+  function dl(name, text) {
+    try { var b = new Blob([text], { type: 'application/json' }), u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 2000); } catch (e) { /* no download */ }
+  }
+  function Msg(p) { return p.msg ? h`<p className=${cx('pf-msg', p.msg.ok ? 'is-good' : 'is-crit')} role="status" id=${p.id}>${p.msg.text}</p>` : null; }
+
+  function Identities(p) {
+    var React = R(), AD = MC.admin, st = React.useState(''), q = st[0], setQ = st[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1], Btn = ui('Button');
+    var w = p.world, id = p.id, hits = React.useMemo(function () { return q.trim().length >= 2 ? PF.find(w, q, id) : []; }, [q, id, w.profiles]);
+    var cand = AD ? AD.candidates(w, 200) : { available: false, pairs: [] }, mine = cand.pairs.filter(function (x) { return x.keep === id || x.merge === id; });
+    if (!AD) return null;
+    function act(res, ok) { setMsg(res && res.ok ? { ok: true, text: ok } : { ok: false, text: (res && res.error) || 'That didn’t work.' }); }
+    function merge(other) {
+      rest('POST', '/api/profiles/' + id + '/merge', { mergeIds: [other] }).then(function (r) {
+        if (!r.ok) { setMsg({ ok: false, text: r.error || 'The backend didn’t merge them.' }); return; }
+        act(MC.store.dispatch({ type: 'admin/merge', payload: { keep: id, merge: [other] } }), 'Merged. Their history now shows on this page; messages go out once.'); setQ('');
+      });
+    }
+    function split(l) {
+      var s = AD.slice(w).links.byId[l.link];
+      rest('POST', '/api/identity/' + l.link + '/split').then(function (r) {
+        if (!r.ok && real()) { setMsg({ ok: false, text: r.error || 'The backend didn’t split them.' }); return; }
+        act(MC.store.dispatch({ type: 'admin/split', payload: { link: l.link } }), 'Split. ' + l.name + ' is their own customer again.');
+      });
+    }
+    return h`<section className="pf-card" aria-labelledby="pf-id-h" id="pf-identities">
+      <h2 className="pf-h2" id="pf-id-h">Identities</h2>
+      ${p.linked.length ? h`<ul className="pf-list" aria-label="Merged records">${p.linked.map(function (l) {
+        return h`<li key=${l.link} className="pf-id-row"><span>${l.name}<span className="pf-muted"> merged ${stamp(l.tick)}</span></span>
+          ${Btn ? h`<${Btn} kind="ghost" size="sm" id=${'pf-split-' + l.link} onClick=${function () { split(l); }}>Split apart<//>` : null}</li>`; })}</ul>`
+        : h`<p className="pf-muted">One record. If this person is in the list twice, merge the other record in; you can split it apart again.</p>`}
+      ${mine.length ? h`<div className="pf-suggest" id="pf-suggest"><p className="pf-sentence">${plural(mine.length, 'other record shares', 'other records share')} this address.</p>
+        ${mine.map(function (x, k) { var other = x.keep === id ? x.merge : x.keep; return Btn ? h`<${Btn} key=${k} kind="secondary" size="sm" onClick=${function () { merge(other); }}>Merge it in<//>` : null; })}</div>` : null}
+      <label className="pf-label" htmlFor="pf-id-q">Merge in another record</label>
+      <input id="pf-id-q" type="search" className="pf-input" placeholder="Search by name" value=${q} onChange=${function (e) { setQ(e.target.value); }} />
+      ${hits.length ? h`<ul className="pf-list" id="pf-id-hits">${hits.map(function (x) { return h`<li key=${x.id} className="pf-id-row"><span>${x.name}</span>
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { merge(x.id); }}>Merge into this customer<//>` : null}</li>`; })}</ul>` : (q.trim().length >= 2 ? h`<p className="pf-muted">No one by that name.</p>` : null)}
+      <${Msg} msg=${msg} id="pf-id-msg" />
+    </section>`;
+  }
+
+  function Notes(p) {
+    var React = R(), AD = MC.admin, st = React.useState(''), t = st[0], setT = st[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1], Btn = ui('Button');
+    if (!AD) return null;
+    function add(e) {
+      e.preventDefault();
+      rest('POST', '/api/profiles/' + p.id + '/notes', { body: t }).then(function (r) {
+        if (!r.ok) { setMsg({ ok: false, text: r.error || 'The note didn’t save.' }); return; }
+        var res = MC.store.dispatch({ type: 'admin/note', payload: { profile: p.id, text: t } });
+        if (res && res.ok) { setT(''); setMsg(null); } else setMsg({ ok: false, text: res && res.error });
+      });
+    }
+    function del(n) { MC.store.dispatch({ type: 'admin/noteRemove', payload: { profile: p.id, id: n.id } }); }
+    return h`<section className="pf-card" aria-labelledby="pf-nt-h" id="pf-notes">
+      <h2 className="pf-h2" id="pf-nt-h">Notes</h2>
+      ${p.notes.length ? h`<ul className="pf-list">${p.notes.map(function (n) {
+        return h`<li key=${n.id} className="pf-note"><p className="pf-sentence">${n.text}</p><p className="pf-muted">${AD && MC.catalog.personaName ? MC.catalog.personaName(n.by) : n.by}, ${stamp(n.tick)}
+          ${Btn ? h` <${Btn} kind="ghost" size="sm" onClick=${function () { del(n); }}>Remove<//>` : null}</p></li>`; })}</ul>` : h`<p className="pf-muted">No notes yet. Write down what the team should know, like “prefers a phone call”. Don’t put card numbers or health details here.</p>`}
+      <form className="pf-form" onSubmit=${add}><label className="pf-label" htmlFor="pf-nt-t">Add a note</label>
+        <textarea id="pf-nt-t" className="pf-input pf-ta" rows="2" maxLength="2000" value=${t} onChange=${function (e) { setT(e.target.value); }}></textarea>
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" type="submit" id="pf-nt-add" disabled=${!t.trim()}>Add note<//>` : null}</form>
+      <${Msg} msg=${msg} id="pf-nt-msg" />
+    </section>`;
+  }
+
+  // GDPR: export everything held about this person, or erase them. The erase is logged and final.
+  function Privacy(p) {
+    var React = R(), AD = MC.admin, ms = React.useState(null), msg = ms[0], setMsg = ms[1], cf = React.useState(false), confirm = cf[0], setConfirm = cf[1], Btn = ui('Button'), IC = ui('InlineConfirm');
+    if (!AD) return null;
+    function exp() {
+      if (real()) {
+        rest('POST', '/api/profiles/' + p.id + '/gdpr', { action: 'export' }).then(function (r) {
+          if (!r.ok) { setMsg({ ok: false, text: r.error || 'The export didn’t run.' }); return; }
+          dl('customer-' + p.id + '.json', JSON.stringify(r.data, null, 2)); setMsg({ ok: true, text: 'Downloaded everything held about them.' });
+        });
+        return;
+      }
+      var m = PF.build(p.world, p.idx);
+      dl('customer-' + p.id + '.json', JSON.stringify({ note: 'Sample customer. Contact details are masked and no address is held.', id: p.id, name: m.header.name, contact: m.header.contact, consent: m.header.consent, value: m.header.value,
+        timeline: m.timeline.map(function (x) { return { when: stamp(x.t), kind: x.kind, title: x.title, detail: x.detail || '' }; }), notes: AD.notes(p.world, p.id) }, null, 2));
+      setMsg({ ok: true, text: 'Downloaded everything held about them.' });
+    }
+    function erase() {
+      rest('POST', '/api/profiles/' + p.id + '/gdpr', { action: 'erase' }).then(function (r) {
+        if (!r.ok) { setMsg({ ok: false, text: r.error || 'The erase didn’t run.' }); return; }
+        var res = MC.store.dispatch({ type: 'admin/erase', payload: { profile: p.id, confirm: true } });
+        setConfirm(false); setMsg(res && res.ok ? { ok: true, text: 'Erased. They won’t be messaged again.' } : { ok: false, text: res && res.error });
+      });
+    }
+    return h`<section className="pf-card" aria-labelledby="pf-pv-h" id="pf-privacy">
+      <h2 className="pf-h2" id="pf-pv-h">Privacy requests</h2>
+      <p className="pf-muted">${real() ? 'Export and erase run on the server and are written to the audit log.' : 'In the sample these change the sample only.'}</p>
+      <div className="pf-row">${Btn ? h`<${Btn} kind="secondary" size="sm" id="pf-gdpr-export" onClick=${exp}>Export their data<//>` : null}
+        ${confirm && IC ? h`<${IC} id="pf-gdpr-confirm" tone="crit" message="Erase this customer and stop all messages to them? This can’t be undone." confirmLabel="Erase" onConfirm=${erase} onCancel=${function () { setConfirm(false); }} />`
+          : (Btn ? h`<${Btn} kind="ghost" size="sm" id="pf-gdpr-erase" disabled=${p.erased} onClick=${function () { setConfirm(true); }}>Erase them<//>` : null)}</div>
+      <${Msg} msg=${msg} id="pf-pv-msg" />
+    </section>`;
+  }
+
+  // Real workspaces: the server holds the whole stream (events, orders, messages, consent). Search it and page back through it.
+  function ServerStream(p) {
+    var React = R(), st = React.useState({ items: [], next: null, loading: false, error: null, loaded: false }), s = st[0], setS = st[1];
+    var qs = React.useState(''), q = qs[0], setQ = qs[1], ks = React.useState(''), kind = ks[0], setKind = ks[1];
+    function load(before, replace) {
+      setS(function (x) { return assign2({}, x, { loading: true, error: null }); });
+      MC.api.request('GET', '/api/profiles/' + p.id + '/stream', { query: { q: q || undefined, kind: kind || undefined, before: before || undefined, limit: 50 } }).then(function (r) {
+        if (!r.ok) { setS(function (x) { return assign2({}, x, { loading: false, error: r.error, loaded: true }); }); return; }
+        setS(function (x) { return { items: replace ? r.data.items : x.items.concat(r.data.items), next: r.data.next_before, loading: false, error: null, loaded: true }; });
+      });
+    }
+    React.useEffect(function () { load(null, true); }, [p.id, kind]);
+    return h`<section className="pf-card" aria-labelledby="pf-sv-h" id="pf-stream">
+      <h2 className="pf-h2" id="pf-sv-h">Everything on record</h2>
+      <form className="pf-search" onSubmit=${function (e) { e.preventDefault(); load(null, true); }}>
+        <label className="pf-label" htmlFor="pf-sv-q">Search</label><input id="pf-sv-q" type="search" className="pf-input" value=${q} onChange=${function (e) { setQ(e.target.value); }} />
+        <label className="pf-label" htmlFor="pf-sv-k">Show</label>
+        <select id="pf-sv-k" className="pf-select" value=${kind} onChange=${function (e) { setKind(e.target.value); }}><option value="">Everything</option><option value="event">Events</option><option value="order">Orders</option><option value="message">Messages</option><option value="consent">Consent</option></select>
+      </form>
+      ${s.error ? h`<p className="pf-msg is-crit" role="alert">${s.error}</p>` : null}
+      ${s.loaded && !s.items.length && !s.error ? h`<p className="pf-muted">Nothing matches.</p>` : null}
+      <ul className="pf-list">${s.items.map(function (x) { return h`<li key=${x.id} className=${cx('pf-item', 'is-' + x.kind)}><span className="pf-when num">${new Date(x.at).toLocaleString()}</span>
+        <div className="pf-what"><p className="pf-title">${x.title}</p>${x.detail ? h`<p className="pf-muted">${x.detail}</p>` : null}
+          ${x.received && (x.received.subject || x.received.excerpt) ? h`<p className="pf-muted">They received${x.received.subject ? ' “' + x.received.subject + '”' : ''}${x.received.excerpt ? ': ' + x.received.excerpt : ''}${x.received.bodyHash ? ' (version ' + x.received.bodyHash + ')' : ''}</p>` : null}</div></li>`; })}</ul>
+      ${s.next ? h`<button type="button" className="pf-link" onClick=${function () { load(s.next, false); }}>Show older</button>` : null}
+    </section>`;
+  }
+
   function ProfilePage(p) {
     var React = R(), idx = p.idx;
     MC.hooks.useSelect(function (w) { return w && w.meta ? w.meta.tick : 0; });
@@ -425,6 +611,7 @@
       <div className="pf-grid">
         <div className="pf-main">
           <${Timeline} items=${m.timeline} person=${person} />
+          ${real() && !m.mergedInto && !m.erased ? h`<${ServerStream} id=${H.id} />` : null}
         </div>
         <aside className="pf-side">
           <section className="pf-card" aria-labelledby="pf-cs-h"><h2 className="pf-h2" id="pf-cs-h">Consent</h2><${Consent} consent=${H.consent} idx=${idx} /></section>
@@ -436,9 +623,15 @@
               <div><dt>Predicted lifetime value</dt><dd className="num">${money(H.value.ltv)}</dd></div>
               <div><dt>Likely to buy soon</dt><dd className="num">${pct(H.predicted.buy)}</dd></div>
             </dl></section>
+          ${m.mergedInto ? h`<section className="pf-card" id="pf-merged-into"><p className="pf-sentence">This record was merged into another customer. Their history shows there.</p>
+            <button type="button" className="pf-link" onClick=${function () { var k = MC.admin.indexOf(w, m.mergedInto); if (k >= 0) goPage('audiences', { profileIdx: k, tab: 'profiles' }); }}>Open that customer</button></section>` : null}
+          ${m.erased ? h`<section className="pf-card" id="pf-erased"><p className="pf-sentence">This customer was erased. Nothing about them is shown and no messages go to them.</p></section>` : null}
           <${NextDays} world=${w} idx=${idx} />
           <${WhyNot} world=${w} idx=${idx} />
           <${Programs} items=${m.programs} />
+          ${m.erased ? null : h`<${Identities} world=${w} id=${H.id} linked=${m.linked || []} />`}
+          ${m.erased ? null : h`<${Notes} id=${H.id} notes=${m.notes || []} />`}
+          ${h`<${Privacy} world=${w} id=${H.id} idx=${idx} erased=${m.erased} />`}
         </aside>
       </div>
       ${Details ? h`<${Details} summary="More about this customer" id="pf-details">

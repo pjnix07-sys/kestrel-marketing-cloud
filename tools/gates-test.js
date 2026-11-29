@@ -140,10 +140,10 @@ function act(MC, type, payload) { const r = MC.store.dispatch({ type, payload })
   check('the Reviewer never changed the review state (never blocks a person)', st(MC2).content.messages.byId[mid].review !== 'changes');
   const dutyOf = role => MC2.team ? MC2.team.duties(w2, role) : (MC2._pendingDuties || []).filter(d => d.roleId === role).map(d => Object.assign({ id: d.id }, d.check(w2)));
   const dutyList = dutyOf('reviewer').concat(dutyOf('designer'));
-  check('duties are registered for both roles', dutyList.length === 4, String(dutyList.length));
+  check('duties are registered for both roles', dutyList.length >= 4 /* P7B-W4 adds duties */, String(dutyList.length));
   dutyList.forEach(d => check('duty ' + d.id + ' answers with a state, a plain sentence and a route', ['ok', 'watch', 'needs you', 'not set up'].includes(d.state) && d.sentence.length > 10 && !!d.route, JSON.stringify(d)));
   const skills = MC2.ask ? MC2.ask.skills('reviewer').concat(MC2.ask.skills('designer')) : (MC2._pendingSkills || []).filter(s => s.roleId === 'reviewer' || s.roleId === 'designer');
-  check('skills are registered (reviewer 1, designer 2)', skills.length === 3, String(skills.length));
+  check('skills are registered (reviewer 1, designer 2)', skills.length >= 3 /* P7B-W4 adds skills */, String(skills.length));
   const sk = skills.filter(s => s.id === 'check-before-send')[0].run(w2, { messageId: mid });
   check('"check this before I send it" answers with evidence', sk.kind === 'answer' && sk.evidence[0].route === '/content/' + mid && /look at|passes/.test(sk.text), JSON.stringify(sk));
   check('skills match by intent', skills.filter(s => s.id === 'check-before-send')[0].match('check this before I send it') > 0.5 && skills.filter(s => s.id === 'phone-hero')[0].match('make the hero work on phones') > 0.5);

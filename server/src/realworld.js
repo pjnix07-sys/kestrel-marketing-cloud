@@ -266,7 +266,7 @@ function mount(api, d) {
       const r = results[i], t = targets[i];
       if (r.ok) counts.sent++; else { counts.failed++; if (t.id) failedIds.push(t.id); }
       await pool.query('INSERT INTO sends(id,workspace_id,channel,profile_id,message_ref,status,provider_id,meta) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-        [uuid(), ws, channel, t.id, messageRef, r.ok ? 'sent' : 'failed', r.providerId || null, JSON.stringify({ provider: c.provider, mode, seed: mode === 'test' ? true : undefined, error: r.ok ? null : String(r.error || 'Send failed').slice(0, 300) })]);
+        [uuid(), ws, channel, t.id, messageRef, r.ok ? 'sent' : 'failed', r.providerId || null, JSON.stringify({ provider: c.provider, mode, seed: mode === 'test' ? true : undefined, subject: content.subject ? String(content.subject).slice(0, 200) : undefined, excerpt: String(content.body).slice(0, 500), bodyHash: require('crypto').createHash('sha256').update(String(content.body)).digest('hex').slice(0, 16),   /* P7B-W6: the exact version a person received */ error: r.ok ? null : String(r.error || 'Send failed').slice(0, 300) })]);
     }
     await A(req, 'send.bulk', c.id, `${channel} "${messageRef}" via ${c.provider} (${mode}): ${counts.sent} sent, ${counts.failed} failed, ${counts.eligible} eligible of ${counts.requested}`);
     return { ok: true, mode, substituted: mode === 'test', channel, messageRef, provider: c.provider, counts, seedRecipients, dropped, failedIds, note };

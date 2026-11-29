@@ -91,7 +91,8 @@
       priority: isNum(p.priority) ? p.priority : 5,
       onConflict: p.onConflict === 'skip' ? 'skip' : 'wait',
       exit: { onOrder: !(p.exit && p.exit.onOrder === false), onUnmatch: !!(p.exit && p.exit.onUnmatch) },   // onUnmatch: Phase 7 N5, leave when no longer in the audience
-      template: typeof p.template === 'string' ? p.template : undefined
+      template: typeof p.template === 'string' ? p.template : undefined,
+      freq: isObj(p.freq) && isInt(p.freq.max) ? { max: p.freq.max, days: p.freq.days } : null   // P7B-W3: at most max messages from this program per person in `days` days
     };
   };
   PR.programErr = function (p) {
@@ -105,6 +106,7 @@
       if (!isObj(p.reentry) || ['never', 'days', 'always'].indexOf(p.reentry.mode) < 0) return 'Re-entry is never, after some days, or every time.';
       if (p.reentry.mode === 'days' && !(isInt(p.reentry.days) && p.reentry.days >= 1 && p.reentry.days <= 730)) return 'Re-entry days must be 1 to 730.';
     }
+    if (p.freq !== undefined && p.freq !== null && !(isObj(p.freq) && isInt(p.freq.max) && p.freq.max >= 1 && p.freq.max <= 8 && [1, 2, 3, 7, 14, 30].indexOf(p.freq.days) >= 0)) return 'A frequency rule is 1 to 8 messages in 1, 2, 3, 7, 14 or 30 days.';   // P7B-W3
     if (p.priority !== undefined && !(isInt(p.priority) && p.priority >= 1 && p.priority <= 9)) return 'Priority is a number from 1 to 9.';
     if (p.onConflict !== undefined && p.onConflict !== 'wait' && p.onConflict !== 'skip') return 'When two programs qualify, wait or skip.';
     return null;
@@ -552,5 +554,86 @@
   PR.priorityList = function (world) {
     return PR.list(world).map(function (c) { var p = PR.norm(c.program); return { id: c.id, name: c.name, priority: p.priority, onConflict: p.onConflict, status: c.status, cap: c.cap || null }; })
       .sort(function (a, b) { return (b.priority - a.priority) || (a.name < b.name ? -1 : 1); });
+  };
+
+  /* ================= P7B-W3: frequency rule, re-entry analytics, "what would have happened last month" ================= */
+  PR.FREQ_DAYS = [1, 2, 3, 7, 14, 30];
+  PR.freqText = function (program) {
+    var f = PR.norm(program).freq;
+    return f ? 'At most ' + plural(f.max, 'message', 'messages') + ' from this program to one person in ' + (f.days === 1 ? 'a day' : f.days + ' days') + '. A person at the limit follows each send step’s “if they have hit a cap” choice.' : 'No limit of its own: only your workspace caps apply.';
+  };
+  // Re-entry analytics from the ledger: how many people came back, how long they took, and what the policy blocked.
+  // Returns { ok, policy, entered, people, again, againPct, medianGapDays, blocked, alreadyIn, sentence }.
+  PR.reentryStats = function (world, c) {
+    var p = PR.norm(c.program || {}), lg = world.ledger, out = { ok: false, policy: PR.describe(c.program || {}).reentry, entered: 0, people: 0, again: 0, againPct: null, medianGapDays: null, blocked: 0, alreadyIn: 0 };
+    if (!c.program) { out.sentence = 'Re-entry applies to always-on programs.'; return out; }
+    var E = world.enroll && world.enroll[c.id];
+    if (E && E.pStat) { out.blocked = E.pStat.reentry || 0; out.alreadyIn = E.pStat.alreadyIn || 0; }
+    var ai = (world.campaigns.all || world.campaigns.order).indexOf(c.id);
+    if (!lg || ai < 0) { out.sentence = 'Not enough data yet.'; return out; }
+    var perPerson = {}, k, n = lg.k.length, gaps = [];
+    for (k = 0; k < n; k++) {
+      if (lg.k[k] !== 2 || lg.c[k] !== ai) continue;
+      var who = Math.floor(k / lg.S);
+      (perPerson[who] = perPerson[who] || []).push(lg.t[k]);
+    }
+    Object.keys(perPerson).forEach(function (w) {
+      var ts = perPerson[w].sort(function (a, b) { return a - b; });
+      out.people++; out.entered += ts.length;
+      if (ts.length > 1) { out.again++; for (var q = 1; q < ts.length; q++) gaps.push((ts[q] - ts[q - 1]) / 24); }
+    });
+    out.ok = out.people > 0;
+    out.againPct = out.people ? out.again / out.people : null;
+    if (gaps.length) { gaps.sort(function (a, b) { return a - b; }); out.medianGapDays = Math.round(gaps[Math.floor(gaps.length / 2)]); }
+    out.sentence = !out.ok ? 'Nobody has entered yet, so there is nothing to say about coming back.'
+      : num(out.again) + ' of ' + num(out.people) + ' ' + (out.people === 1 ? 'person' : 'people') + ' came back through the program a second time' + (out.medianGapDays !== null ? ', usually after about ' + plural(out.medianGapDays, 'day', 'days') : '') +
+        '. The policy (' + out.policy.toLowerCase() + ') held back ' + num(out.blocked) + ' and ' + num(out.alreadyIn) + ' were already inside.';
+    return out;
+  };
+  var SIM_DAYS = 30;
+  // Simulate the journey over the last `days` days from the logged events (a computed estimate, never animated): who would have entered,
+  // who could be reached, and how many people and messages reach each step. A pure function of the world.
+  // Returns { ok, reason, days, entered, reachable, unreachable, returning, rows:[{id,title,type,enter,sends}], sends:{channel:n}, ordersText, steps }.
+  PR.simulate = function (world, c, steps, opts) {
+    opts = opts || {};
+    var days = opts.days || SIM_DAYS, W = MC.whatif, J = MC.journey;
+    steps = steps || (c.journey && c.journey.steps) || [];
+    var out = { ok: false, reason: '', days: days, entered: 0, reachable: 0, unreachable: 0, returning: 0, rows: [], sends: {}, exits: 0, estimate: true };
+    if (!W || !W.project) { out.reason = 'Projection is not available.'; return out; }
+    var pr = W.project(world, c, { steps: steps, exitOnOrder: opts.exitOnOrder });
+    if (!pr.ok) { out.reason = pr.reason || 'Not enough data yet.'; return out; }
+    var scale = pr.program ? days / 7 : 1;
+    if (pr.program) {
+      var pv = PR.preview(world, { program: c.program, segmentId: c.segmentId, include: c.include, suppress: c.suppress, channels: c.channels }, days);
+      out.entered = pv.entered; out.reachable = pv.reachable; out.unreachable = pv.entered - pv.reachable;
+      // people who triggered in the window and were already enrolled before it (blocked or allowed back by the re-entry policy)
+      var ai = (world.campaigns.all || world.campaigns.order).indexOf(c.id), lg = world.ledger, p = PR.norm(c.program), t0 = world.meta.tick - days * 24;
+      if (lg && ai >= 0 && p.reentry.mode !== 'always') {
+        var prior = {}, k;
+        for (k = 0; k < lg.k.length; k++) if (lg.k[k] === 2 && lg.c[k] === ai && lg.t[k] < t0) prior[Math.floor(k / lg.S)] = 1;
+        var def = PR.TRIGGERS[p.trigger.type], seen = {};
+        if (def.ev) PR.scan(world, def.ev, t0 - PR.delayH(p.trigger), world.meta.tick - PR.delayH(p.trigger), function (te, i) { if (prior[i] && !seen[i]) { seen[i] = 1; out.returning++; } });
+      }
+    } else { out.entered = pr.treated; out.reachable = pr.treated; }
+    var adj = pr.program && out.entered > 0 && PR.norm(c.program).reentry.mode === 'never' ? Math.max(0, out.entered - out.returning) / out.entered : 1;
+    var total = {};
+    steps.forEach(function (s) {
+      var r = pr.rows[s.id];
+      if (!r) return;
+      var row = { id: s.id, title: J.title(s), type: s.type, unknown: !!r.unknown, enter: r.enter ? { lo: Math.round(r.enter.lo * scale * adj), mid: Math.round(r.enter.mid * scale * adj), hi: Math.round(r.enter.hi * scale * adj) } : null, sends: null };
+      if (s.type === 'send' && r.sends) { row.sends = { lo: Math.round(r.sends.lo * scale * adj), mid: Math.round(r.sends.mid * scale * adj), hi: Math.round(r.sends.hi * scale * adj) }; total[s.channel] = (total[s.channel] || 0) + row.sends.mid; }
+      if (s.type === 'exit' && row.enter) out.exits += row.enter.mid;
+      out.rows.push(row);
+    });
+    out.sends = total; out.ok = true; out.notes = pr.notes || [];
+    var rate = null;
+    try { var st = PR.stats(world, c); rate = st.rate; } catch (e) { rate = null; }
+    out.orders = rate !== null && rate > 0 ? Math.round(out.entered * adj * rate) : null;
+    return out;
+  };
+  PR.simulateSentence = function (sim) {
+    if (!sim || !sim.ok) return (sim && sim.reason) || 'Not enough data yet.';
+    var sends = Object.keys(sim.sends).sort().map(function (k) { return num(sim.sends[k]) + ' ' + ({ email: 'emails', sms: 'texts', push: 'push messages' }[k] || k); });
+    return 'Over the last ' + sim.days + ' days about ' + num(sim.entered) + ' people would have entered' + (sim.returning ? ' (' + num(sim.returning) + ' were already in and the re-entry rule would have kept them out)' : '') + ', ' + num(sim.reachable) + ' of them reachable. They would have received ' + (sends.length ? sends.join(', ') : 'no messages') + (sim.orders !== null ? ', and about ' + num(sim.orders) + ' would have ordered at the program’s usual rate' : '') + '. This is an estimate from past activity, not a promise.';
   };
 })();

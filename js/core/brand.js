@@ -94,7 +94,10 @@
     if (left <= B.EXPIRY_SOON_DAYS) return { state: 'soon', days: left, label: left === 0 ? 'Expires today' : 'Expires in ' + left + (left === 1 ? ' day' : ' days') };
     return { state: 'ok', days: left, label: 'Expires ' + MC.time.dayLabel(ed) };
   };
-  B.liveClaims = function (world) { return B.get(world).claims.filter(function (c) { return B.claimState(c, world).state !== 'expired'; }); };
+  B.liveClaims = function (world) {
+    // P7B-W4: a claim whose evidence has all expired is no longer allowed either
+    return B.get(world).claims.filter(function (c) { return B.claimState(c, world).state !== 'expired' && !(MC.cdx && MC.cdx.claimEvidence && MC.cdx.claimEvidence(world, c.id).state === 'expired'); });
+  };
   B.expiring = function (world) {
     return B.get(world).claims.map(function (c) { return { claim: c, st: B.claimState(c, world) }; }).filter(function (x) { return x.st.state === 'soon' || x.st.state === 'expired'; });
   };

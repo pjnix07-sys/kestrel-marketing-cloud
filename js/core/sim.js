@@ -870,6 +870,13 @@
     if (!(E.flags[i] & F_CONV)) { E.flags[i] |= F_CONV; jstat(E, steps[k].id).converted++; }
     if (c.journey.exitOnOrder && (c.status === 'live' || c.status === 'paused')) { if (LG) ledgerCtx = { w: world, a: LG.campIdx(world, c.id) }; jleave(E, steps, i, 'goal', t, k); }
   }
+  // P7B-W3: a journey may also end when a person opens or clicks (journey.exitOn); order stays journey.exitOnOrder.
+  function journeyEvent(world, E, c, i, ev) {
+    var x = c && c.journey && c.journey.exitOn, steps = c && c.journey && c.journey.steps, k = E.step[i];
+    if (!x || x.indexOf(ev) < 0 || !steps || k < 0 || !steps[k] || !(c.status === 'live' || c.status === 'paused')) return;
+    if (LG) ledgerCtx = { w: world, a: LG.campIdx(world, c.id) };
+    jleave(E, steps, i, 'goal', world.meta.tick, k);
+  }
   SIM.journeyHistMedian = function (hist) {
     var tot = 0, b;
     for (b = 0; b < hist.length; b++) tot += hist[b];
@@ -1024,6 +1031,7 @@
           if (P.openHr[i * 24 + h] < 255) P.openHr[i * 24 + h]++;
           if (P.eng[eb + 1] < 65535) P.eng[eb + 1]++;
           E.flags[i] |= 1;
+          journeyEvent(world, E, c, i, 'open');   // P7B-W3
           var prod = productFor(world, v, c, i);
           var aff = Math.max(CONST.affFloor, P.aff[i * 5 + prod.ci] || 0);
           var cf = Math.max(CONST.cfFloor, LP.cf ? LP.cf[i * 5 + ci] : 0.5);
@@ -1034,6 +1042,7 @@
             if (CPL) { planLog(CPL, 3, 1); planLedger(world, CPL, i, 1, d); }
             if (P.eng[eb + 2] < 65535) P.eng[eb + 2]++;
             E.flags[i] |= 2;
+            journeyEvent(world, E, c, i, 'click');   // P7B-W3
             var offer = v.offer || c.offer || 'none';
             var p0 = LP.p0 ? LP.p0[i] : 0, ps = LP.priceSens ? LP.priceSens[i] : 0;
             var pConv = Math.min(CONST.convMax, sig(CONST.convBase + CONST.convP0 * p0 + Lv.qv + (dq ? dq.v : 0) + (CONST.offerLift[offer] || 0) -

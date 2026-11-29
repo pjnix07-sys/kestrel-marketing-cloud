@@ -85,12 +85,98 @@
   function tickOfDate(s, end) { var d = s ? MC.time.dayOfYmd(s) : null; return d === null || d === undefined ? null : d * 24 + (end ? 23 : 0); }
   function draftOf(o) {
     var n = o ? MC.offers.norm(o) : MC.offers.norm({ type: 'percent', value: 15, status: 'active' });
-    return { name: n.name, type: n.type, value: n.value, minSpend: n.minSpend, segmentId: n.segmentId || '', start: dateStr(n.startTick), end: n.endTick === null ? '' : dateStr(n.endTick - 1), perPerson: n.caps.perPerson, total: n.caps.total === null ? '' : n.caps.total, stock: n.stock, status: n.status };
+    return { name: n.name, type: n.type, value: n.value, minSpend: n.minSpend, segmentId: n.segmentId || '', start: dateStr(n.startTick), end: n.endTick === null ? '' : dateStr(n.endTick - 1), perPerson: n.caps.perPerson, total: n.caps.total === null ? '' : n.caps.total, stock: n.stock, status: n.status,
+      channels: n.channels || [], budgetCap: n.budgetCap === null ? '' : n.budgetCap, priority: n.priority, stackable: n.stackable, exclusive: n.exclusive /* P7B-W2 */ };
   }
   function specOf(d) {
     return { name: d.name, type: d.type, value: d.type === 'freeship' || d.type === 'gift' ? 0 : +d.value, minSpend: +d.minSpend || 0, segmentId: d.segmentId || null,
-      startTick: tickOfDate(d.start, false), endTick: tickOfDate(d.end, true) === null ? null : tickOfDate(d.end, true) + 1, caps: { perPerson: +d.perPerson || 1, total: d.total === '' || d.total == null ? null : +d.total }, stock: d.stock, status: d.status };
+      startTick: tickOfDate(d.start, false), endTick: tickOfDate(d.end, true) === null ? null : tickOfDate(d.end, true) + 1, caps: { perPerson: +d.perPerson || 1, total: d.total === '' || d.total == null ? null : +d.total }, stock: d.stock, status: d.status,
+      channels: d.channels && d.channels.length ? d.channels.slice().sort() : null, budgetCap: d.budgetCap === '' || d.budgetCap == null ? null : +d.budgetCap, priority: +d.priority || 5, stackable: !!d.stackable, exclusive: !!d.exclusive /* P7B-W2 */ };
   }
+  /* ---------------- P7B-W2: channel rules, stacking, discount budget, code lists, misuse signals, the offer calendar ---------------- */
+  var CHS = function () { return MC.CH.ALL.map(function (c) { return { value: c, label: MC.CH.LABEL[c] || c }; }); };
+  function RulesFields(p) {
+    var d = p.d, set = p.set, o = p.offer, w = world(), id = o ? o.id : 'new', NumberInput = ui('NumberInput');
+    var spec = specOf(d), draft = Object.assign({ id: id }, MC.offers.norm(spec)), rep = MC.offers.stackReport(w, draft);
+    function toggle(ch) { var cur = (d.channels || []).slice(), i = cur.indexOf(ch); if (i >= 0) cur.splice(i, 1); else cur.push(ch); set('channels', cur); }
+    var cap = o ? MC.offers.capState(w, o.id) : null;
+    return h`<div className="of-rules" id=${'of-rules-' + id}>
+      <fieldset className="of-fieldset"><legend className="of-legend">Where it can be used</legend>
+        <div className="of-checks">${CHS().map(function (c) { return h`<label key=${c.value} className="of-check"><input type="checkbox" id=${'of-ch-' + id + '-' + c.value} checked=${(d.channels || []).indexOf(c.value) >= 0} onChange=${function () { toggle(c.value); }} /> ${c.label}</label>`; })}</div>
+        <p className="of-note">${(d.channels || []).length ? 'Only on ' + MC.offers.channelsText(draft) + '. A campaign that sends on other channels is flagged before it can use this offer.' : 'Every channel. Tick some to limit it.'}</p>
+      </fieldset>
+      <div className="of-grid">
+        <${Field} id=${'of-bc-' + id} label="Discount budget ($)" hint=${cap && cap.cap ? 'About ' + moneyK(cap.spent) + ' given away so far (' + Math.round(cap.pct * 100) + '%). The Budget Pacer watches it.' : 'The most this offer may give away. Empty for no limit.'}>
+          <${NumberInput} id=${'of-bc-' + id} value=${d.budgetCap} min=${1} onChange=${function (v) { set('budgetCap', v == null ? '' : v); }} /><//>
+        <${Field} id=${'of-pr-' + id} label="Priority (1 is first)" hint="Decides which offer applies when two clash and give the same."><${NumberInput} id=${'of-pr-' + id} value=${d.priority} min=${1} max=${9} onChange=${function (v) { set('priority', v == null ? 5 : v); }} /><//>
+      </div>
+      <label className="of-check"><input type="checkbox" id=${'of-sk-' + id} checked=${!!d.stackable} onChange=${function (e) { set('stackable', e.target.checked); }} /> Can combine with another offer (when the stacking rule allows it)</label>
+      <label className="of-check"><input type="checkbox" id=${'of-ex-' + id} checked=${!!d.exclusive} onChange=${function (e) { set('exclusive', e.target.checked); }} /> Exclusive: no other offer runs on its channels at the same time</label>
+      <div className="of-stack" id=${'of-stack-' + id} aria-live="polite"><h4 className="of-h4">If it clashes with another offer</h4>
+        ${rep.length ? h`<ul className="of-problems">${rep.map(function (x) { return h`<li key=${x.other.id}><strong>${x.other.name}:</strong> ${x.result.why}</li>`; })}</ul>` : h`<p className="of-note">No other active offer reaches the same people on the same channel at the same time.</p>`}</div>
+    </div>`;
+  }
+  function Pool(p) {
+    var o = p.offer, w = world(), pl = MC.offers.pool(w, o.id), st = R().useState(''), text = st[0], setText = st[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1];
+    var left = MC.offers.poolLeft(w, o.id), list = MC.offers.codeList(w, o.id), parsed = text.trim() ? MC.offers.parseCodes(w, o.id, text) : null;
+    function save() {
+      if (!parsed || !parsed.good.length) { setMsg({ tone: 'crit', text: 'Paste some codes first.' }); return; }
+      if (parsed.bad.length) { setMsg({ tone: 'crit', text: parsed.bad.length + ' lines can’t be used (the first is ' + parsed.bad[0].code + ': ' + parsed.bad[0].why + '). Fix or remove them, then import.' }); return; }
+      var r = run([{ type: 'offer/setPool', payload: { id: o.id, codes: parsed.good } }]);
+      if (!r.ok) setMsg({ tone: 'crit', text: r.error }); else { setText(''); p.onSaved(r, 'Imported ' + num(parsed.good.length) + ' codes.'); }
+    }
+    function drop() { var r = run([{ type: 'offer/setPool', payload: { id: o.id, codes: null } }]); if (r.ok) p.onSaved(r, 'Removed the imported list.'); else setMsg({ tone: 'crit', text: r.error }); }
+    function exportCsv() {
+      var blob = new Blob([MC.offers.codesCsv(w, o.id)], { type: 'text/csv' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = String(o.name).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-codes.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }
+    return h`<div className="of-pool" id=${'of-pool-' + o.id}>
+      <h4 className="of-h4">Code list</h4>
+      <p className="of-note" id=${'of-pool-sum-' + o.id}>${list.source === 'none' ? 'This offer has no codes yet.' : list.rows.length ? num(list.rows.length) + ' codes. ' + list.note + (left.left !== null ? ' About ' + num(left.left) + ' unused (' + num(left.used) + ' orders so far).' : '') : list.note}</p>
+      <div className="of-actions"><${Btn} kind="secondary" size="sm" id=${'of-export-' + o.id} disabled=${!list.rows.length} onClick=${exportCsv}>Export as CSV<//>
+        ${pl ? h`<${Btn} kind="secondary" size="sm" onClick=${drop}>Remove imported list<//>` : null}</div>
+      ${pl ? null : h`<label className="k-label" htmlFor=${'of-paste-' + o.id}>Import codes (one a line, or a CSV with a “code” column)</label>
+        <textarea id=${'of-paste-' + o.id} className="of-paste" rows="4" value=${text} onChange=${function (e) { setText(e.target.value); setMsg(null); }}></textarea>
+        ${parsed ? h`<p className=${cx('of-note', parsed.bad.length && 'is-bad')} id=${'of-paste-sum-' + o.id}>${num(parsed.good.length)} usable${parsed.bad.length ? ', ' + num(parsed.bad.length) + ' not usable: ' + parsed.bad.slice(0, 3).map(function (b) { return b.code + ' (' + b.why + ')'; }).join('; ') + (parsed.bad.length > 3 ? '…' : '') : ''}.</p>` : null}
+        <div className="of-actions"><${Btn} kind="secondary" size="sm" id=${'of-import-' + o.id} disabled=${!parsed || !parsed.good.length} onClick=${save}>Import ${parsed ? num(parsed.good.length) + ' ' : ''}codes<//></div>`}
+      ${msg ? h`<p className=${cx('of-msg', 'is-' + msg.tone)} role="alert">${msg.text}</p>` : null}
+    </div>`;
+  }
+  function Signals(p) {
+    var o = p.offer, w = world(), f = MC.offers.fraud(w, o.id), cap = MC.offers.capState(w, o.id);
+    return h`<div className="of-signals" id=${'of-signals-' + o.id}>
+      <h4 className="of-h4">Misuse and limits</h4>
+      <p className=${cx('of-note', f.level === 'high' && 'is-bad')} id=${'of-fraud-' + o.id}>${f.level === 'none' ? f.text : f.signals.map(function (s) { return s.text; }).join(' ')}</p>
+      ${cap.cap ? h`<p className=${cx('of-note', cap.level === 'over' && 'is-bad')} id=${'of-cap-' + o.id}>Discount budget: about ${moneyK(cap.spent)} of ${moneyK(cap.cap)} (${Math.round(cap.pct * 100)}%).${cap.level === 'over' ? ' Used up: the Budget Pacer asks you to archive it.' : (cap.level === 'near' ? ' Nearly used.' : '')}</p>` : null}
+    </div>`;
+  }
+  function StackRule() {
+    var w = world(), mode = MC.offers.stacking(w), ms = R().useState(null), msg = ms[0], setMsg = ms[1], Seg = ui('Segmented');
+    function set(v) { var r = run([{ type: 'offer/setStacking', payload: { mode: v } }]); setMsg(r.ok ? { tone: 'good', text: 'Saved.' } : { tone: 'crit', text: r.error }); }
+    return h`<div className="of-editor"><p className="of-note">When two offers reach the same people on the same channel at the same time, either the larger discount wins, or offers you marked “can combine” apply together (the margin floor still applies to the total).</p>
+      <${Seg} id="of-stack-mode" label="Stacking rule" value=${mode} options=${[{ value: 'best', label: 'The larger wins' }, { value: 'allow', label: 'Can combine' }]} onChange=${set} />
+      ${msg ? h`<p className=${cx('of-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}</div>`;
+  }
+  function OfferCalendar() {
+    var w = world(), cal = MC.offers.calendar(w), T = MC.time, span = cal.toDay - cal.fromDay + 1;
+    if (!cal.rows.length) return h`<p className="of-note" id="of-cal-empty">No offer has dates yet. Give an offer a start and end, or put it on a campaign, and it appears here.</p>`;
+    function pctOf(day) { return Math.max(0, Math.min(100, (day - cal.fromDay) / span * 100)); }
+    return h`<div className="of-cal" id="of-cal"><p className="of-note">${T.dayLabel(cal.fromDay, { style: 'short' })} to ${T.dayLabel(cal.toDay, { style: 'short' })}. A marker shows offers that clash.</p>
+      <ul className="of-cal-rows">${cal.rows.map(function (r) {
+        var e = r.endDay === null ? cal.toDay : r.endDay, left = pctOf(r.startDay), width = Math.max(1.5, pctOf(e + 1) - left), clash = r.clashes.length;
+        return h`<li key=${r.offer.id} className="of-cal-row" id=${'of-cal-' + r.offer.id}>
+          <span className="of-cal-name">${r.offer.name}</span>
+          <span className="of-cal-track" role="img" aria-label=${r.offer.name + ', ' + T.dayLabel(r.startDay, { style: 'short' }) + (r.openEnded ? ', no end date' : ' to ' + T.dayLabel(r.endDay, { style: 'short' })) + (clash ? ', clashes with ' + r.clashes[0].other.name : '')}>
+            <span className=${cx('of-cal-bar', 'is-' + r.offer.status, clash && 'is-clash')} style=${{ left: left + '%', width: width + '%' }}></span>
+            <span className="of-cal-today" style=${{ left: pctOf(cal.today) + '%' }} aria-hidden="true"></span></span>
+          <span className="of-cal-note">${MC.offers.describe(r.offer)}${clash ? ' · clashes with ' + r.clashes[0].other.name : ''}${r.cap.cap ? ' · ' + Math.round(r.cap.pct * 100) + '% of discount budget' : ''}</span></li>`;
+      })}</ul>
+      <${MC.ui.Details} id="of-cal-table" summary="The same offers as a table"><table className="of-table" aria-label="Offer calendar as a table"><thead><tr><th scope="col">Offer</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Clashes</th></tr></thead>
+        <tbody>${cal.rows.map(function (r) { return h`<tr key=${r.offer.id}><th scope="row">${r.offer.name}</th><td>${T.dayLabel(r.startDay, { style: 'short' })}</td><td>${r.endDay === null ? 'No end date' : T.dayLabel(r.endDay, { style: 'short' })}</td><td>${r.clashes.length ? r.clashes.map(function (x) { return x.other.name + ': ' + x.result.why; }).join(' ') : 'None'}</td></tr>`; })}</tbody></table><//>
+    </div>`;
+  }
+
   function Editor(p) {
     var o = p.offer, st = R().useState(function () { return draftOf(o); }), d = st[0], setD = st[1];
     var ms = R().useState(null), msg = ms[0], setMsg = ms[1];
@@ -134,6 +220,7 @@
           <${Field} id=${'of-ss-' + (o ? o.id : 'new')} label="Status"><${Select} id=${'of-ss-' + (o ? o.id : 'new')} value=${d.status} options=${[{ value: 'draft', label: 'Draft' }, { value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }]} onChange=${function (v) { set('status', v); }} /><//>
         </div>
       <//>
+      <${MC.ui.Details} id=${'of-rules-d-' + (o ? o.id : 'new')} summary="Channels, stacking and discount budget"><${RulesFields} d=${d} set=${set} offer=${o} /><//>
       <div className="of-actions"><${Btn} kind="primary" id=${'of-save-' + (o ? o.id : 'new')} onClick=${save}>${o ? 'Save changes' : 'Make offer'}<//>
         ${o ? null : h`<${Btn} kind="secondary" onClick=${p.onCancel}>Cancel<//>`}</div>
       ${msg ? h`<p className=${cx('of-msg', 'is-' + msg.tone)} role=${msg.tone === 'crit' ? 'alert' : 'status'}>${msg.text}</p>` : null}
@@ -233,7 +320,7 @@
         </div>
         ${o.legacy ? h`<p className="of-note">This is one of the five offers older campaigns use. Make it an offer of its own to give it codes, dates and limits.</p>
           <div className="of-actions"><${Btn} kind="secondary" size="sm" onClick=${function () { p.onMake(o); }}>Make an offer like this<//></div>`
-          : h`<${Codes} offer=${o} onSaved=${p.onSaved} /><${Attach} offer=${o} onSaved=${p.onSaved} />
+          : h`<${Codes} offer=${o} onSaved=${p.onSaved} /><${Pool} offer=${o} onSaved=${p.onSaved} /><${Signals} offer=${o} /><${Attach} offer=${o} onSaved=${p.onSaved} />
             <${MC.ui.Details} id=${'of-edit-' + o.id} summary="Edit the offer" open=${false}><${Editor} offer=${o} key=${o.id + ':' + o.ver} onSaved=${p.onSaved} /><//>
             ${/* Phase 5 lane K (D8): who changed this offer, with restore */ ''}
             ${MC.views.Comments ? h`<${MC.views.Comments} kind="offer" id=${o.id} />` : null}
@@ -304,6 +391,8 @@
         <ul className="of-rows">${legacy.map(function (o) { return h`<${Row} key=${o.id} offer=${o} onSaved=${done} onMake=${function (x) { setDraft({ from: x }); }} bump=${bump} />`; })}</ul>
       </section>` : null}
       ${/* Phase 4b lane G (D6): what each discount depth gives away and adds */ MC.ui.OfferCalc ? h`<${MC.ui.Details} id="of-calc" summary="How deep a discount? Margin given away against extra orders, with your floor marked"><${MC.ui.OfferCalc} /><//>` : null}
+      <${MC.ui.Details} id="of-calendar" summary="Offer calendar"><${OfferCalendar} /><//>
+      <${MC.ui.Details} id="of-stackrule" summary="Stacking rule"><${StackRule} key=${MC.offers.stacking(w)} /><//>
       <${MC.ui.Details} id="of-guard" summary="Margin guardrail and costs"><${Guardrail} key=${JSON.stringify(MC.offers.settings(w))} /><//>
     </div>`;
   }

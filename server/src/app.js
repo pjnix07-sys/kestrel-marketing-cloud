@@ -138,6 +138,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
   const pub = r => ({ id: r.id, provider: r.provider, status: r.status, hint: r.hint, last_sync_at: r.last_sync_at, last_error: r.last_error });
   const providerOr404 = id => { const p = connectors.get(id); if (!p || (production && id === 'demo')) { const e = new Error('Unknown provider'); e.statusCode = 404; throw e; } return p; };
   const err = (code, msg) => { const e = new Error(msg); e.statusCode = code; return e; };
+  const adm = require('./admin').create({ pool, box, connectors, err });   /* P7B-W6: admin, customer view, connections and data */
+  app.decorate('admin', adm);
   const shortErr = e => String((e && e.message) || e).slice(0, 300);
 
   // ---- public: workspace creation, webhooks
@@ -162,8 +164,9 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     const creds = c.secret_enc && box ? box.decrypt(c.secret_enc) : {};
     let ok = false;
     try { ok = !!(await p.verifyWebhook(req, creds, c.config || {})); } catch (e) { ok = false; }
-    if (!ok) return reply.code(401).send({ error: 'bad signature' });
+    if (!ok) { adm.recordHook(ws, provider, req, false, 401); return reply.code(401).send({ error: 'bad signature' }); }   /* P7B-W6 */
     const ctx = makeCtx(pool, ws, { logger: req.log });
+    adm.recordHook(ws, provider, req, true, 200);   /* P7B-W6: webhook inspector */
     const r = await p.webhook(ctx, req, creds, c.config || {});
     await audit(ws, 'webhook:' + provider, 'webhook.receive', c.id, 'Webhook from ' + provider);
     if (r && r.headers) Object.keys(r.headers).forEach(k => reply.header(k, r.headers[k]));
@@ -194,12 +197,15 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
         if (!need) throw err(403, 'API keys can\u2019t do this. It needs a person\u2019s token.');
         if (!k.rows[0].scopes.includes(need)) throw err(403, 'This key doesn\u2019t have the ' + need + ' scope.');
         req.ws = k.rows[0].workspace_id; req.role = 'key'; req.keyId = k.rows[0].id; req.actor = 'key:' + k.rows[0].prefix;
+        await adm.guard(req);   /* P7B-W6: IP allowlist */
         return;
       }
-      const r = await pool.query('UPDATE tokens SET last_used_at=now() WHERE hash=$1 RETURNING id, workspace_id, role', [hash]);
+      const r = await pool.query('UPDATE tokens SET last_used_at=now() WHERE hash=$1 RETURNING id, workspace_id, role, custom_role_id', [hash]);
       if (!r.rows[0]) throw err(401, 'invalid token');
       req.ws = r.rows[0].workspace_id; req.role = r.rows[0].role; req.tokenId = r.rows[0].id; req.actor = 'token:' + hash.slice(0, 8);
+      req.customRoleId = r.rows[0].custom_role_id || null;
       if (req.method !== 'GET' && req.role === 'viewer') throw err(403, 'read-only token');
+      await adm.guard(req);   /* P7B-W6: IP allowlist and custom role permissions */
     });
     const A = (req, action, target, summary) => audit(req.ws, req.actor, action, target, summary);
     const ctxFor = req => makeCtx(pool, req.ws, { logger: req.log });
@@ -335,6 +341,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       let counts = {}, error = null;
       try { const r = await p.sync(ctxFor(req), credsOf(c), c.config || {}); counts = (r && r.counts) || {}; } catch (e) { error = shortErr(e); }
       const r = await pool.query('UPDATE connections SET last_sync_at=CASE WHEN $3::text IS NULL THEN now() ELSE last_sync_at END, last_error=$3, status=CASE WHEN $3::text IS NULL THEN \'connected\' ELSE \'error\' END WHERE workspace_id=$1 AND id=$2 RETURNING id,provider,status,hint,last_sync_at,last_error', [req.ws, c.id, error]);
+      if (error) await adm.recordError(req.ws, { source: c.provider, kind: 'sync', message: error, payload: { connectionId: c.id } });   /* P7B-W6: error queue */
       await pool.query('INSERT INTO jobs(id,workspace_id,kind,status,result) VALUES($1,$2,$3,$4,$5)', [uuid(), req.ws, 'sync:' + c.provider, error ? 'failed' : 'done', JSON.stringify({ counts, error })]);
       await A(req, 'connection.sync', c.id, c.provider + (error ? ' failed' : ' ' + JSON.stringify(counts)));
       return { ...r.rows[0], counts };
@@ -407,7 +414,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       if (!Array.isArray(list) || !list.length || list.length > 100) throw err(400, 'events must be a list of 1 to 100 events');
       const ctx = ctxFor(req), results = [];
       for (const b of list) {
-        if (!b || typeof b.type !== 'string' || !b.type) { results.push({ ok: false, error: 'type is required' }); continue; }
+        if (!b || typeof b.type !== 'string' || !b.type) { results.push({ ok: false, error: 'type is required' }); await adm.recordError(req.ws, { source: 'api', kind: 'event', message: 'type is required', payload: b && typeof b === 'object' ? b : {} }); continue; }   /* P7B-W6: error queue */
         let pid = b.profile_id || null;
         if (!pid && b.profile && (b.profile.email || b.profile.phone)) pid = await ctx.upsertProfile({ email: b.profile.email, phone: b.profile.phone, attrs: b.profile.attrs || {} });
         results.push({ ok: true, id: await ctx.insertEvent({ profileId: pid, type: b.type, at: b.at, props: b.props || {}, source: b.source || 'api' }), profile_id: pid });
@@ -517,6 +524,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       return out;
     });
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey: key });
+    require('./admin').mount(api, { pool, box, connectors, err, A, adm, makeCtxFor: ctxFor });   /* P7B-W6 */
     DP.mountApi(api, { pool, box, dp, err, A, needKey });   // Phase 7 lane N3: /api/keys and /api/webhooks
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
     require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)

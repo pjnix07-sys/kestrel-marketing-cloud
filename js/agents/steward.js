@@ -51,6 +51,9 @@
       });
       trace.push({ step: 'decide', text: (why === 'complaints' ? 'Spam complaints' : 'Bounces') + ' are over the line, so I drafted an email cap for you to review. I never pause sending myself.' });
     } else trace.push({ step: 'decide', text: 'Rates are inside the limits; nothing to change.' });
+    /* P7B-W6: two records with one address are proposed for a merge (reversible: the customer page can split them) */
+    var mp = MC.admin && MC.admin.mergeProposal ? MC.admin.mergeProposal(world) : null;
+    if (mp) { proposals.push(mp); trace.push({ step: 'decide', text: 'Two customer records share an address, so I drafted a merge for you to review.' }); }
     return { proposals: proposals, insights: [], trace: trace };
   }
 
@@ -60,7 +63,7 @@
     autonomy: { 'default': 'suggest', allowed: ['off', 'suggest', 'autopilot'] },
     autopilotMaxRisk: 'low',
     params: {},
-    emits: ['deliverability/throttle'],
+    emits: ['deliverability/throttle', 'admin/merge'],   /* P7B-W6 */
     guardrails: ['consent'],
     notifyDefault: 'changes',
     materiality: { metric: 'complaints avoided', min: 0.2 },

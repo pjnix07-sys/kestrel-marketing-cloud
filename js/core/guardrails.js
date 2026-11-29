@@ -677,7 +677,10 @@
     var cls = G.messageClass(c), rl = G.capRules(world);
     // N5: rolling-window rules by channel and message type. Transactional messages bypass them, explicitly: `bypass` lists the rules that
     // would have held this message back, so the send path can count (log) every time the bypass was used.
-    return { limit: G.capLimit(world, c), cls: cls, clsOf: clsOf, rules: cls === 'transactional' ? [] : G.rulesFor(rl, cls), bypass: cls === 'transactional' ? rl.filter(function (r) { return r.type === 'any'; }) : [] };
+    /* P7B-W3: a program's own frequency rule counts only the messages this program sent (camp = its index in the touch ring) */
+    var pf = c && c.program && c.program.freq, own = [];
+    if (pf && pf.max >= 1 && cls !== 'transactional') own.push({ id: 'program', channel: 'any', type: 'any', max: pf.max, days: pf.days, hours: pf.days * 24, chIdx: -1, camp: all.indexOf(c.id) });
+    return { limit: G.capLimit(world, c), cls: cls, clsOf: clsOf, rules: cls === 'transactional' ? [] : G.rulesFor(rl, cls).concat(own), bypass: cls === 'transactional' ? rl.filter(function (r) { return r.type === 'any'; }) : [] };
   };
   // Messages of the same class delivered to profile i on day d (touch ring, newest 8).
   G.sentToday = function (ctx, P, i, d) {
@@ -789,6 +792,7 @@
         var k = i * 8 + j, c = P.touchC[k];
         if (c < 0 || P.touchCh[k] > 2 || P.touchT[k] <= lo || P.touchT[k] > t) continue;
         if (r.chIdx >= 0 && P.touchCh[k] !== r.chIdx) continue;
+        if (r.camp !== undefined && c !== r.camp) continue;   // P7B-W3: a program's own frequency rule
         var cl = ctx.clsOf ? ctx.clsOf[c] : 'marketing';
         if (cl === 'transactional') continue;
         if (r.type !== 'any' && cl !== r.type) continue;

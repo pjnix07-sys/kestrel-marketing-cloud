@@ -90,7 +90,7 @@
   A.urlOf = function (rec) {
     if (!rec || rec.source === 'scene') return '';
     if (rec.remote) { var base = MC.api && MC.api.base ? MC.api.base() : ''; return base + rec.remote; }
-    return A.mem[rec.id] || '';
+    return (rec.ver > 1 && A.mem[rec.id + '@' + rec.ver]) || A.mem[rec.id] || '';   /* P7B-W4: each replaced version keeps its own pixels */
   };
   A.isSampleOnly = function (rec) { return !!rec && rec.source !== 'scene' && !rec.remote; };
 
@@ -299,6 +299,29 @@
     }, function (e) { return { ok: false, error: (e && e.message) || 'Could not read that file.' }; });
   };
 
+  /* P7B-W4: replace the picture of an image everywhere it is used. Same checks as an upload; the id (and so every use) stays.
+     Resolves { ok, id } or { ok: false, error }. The caller shows the affected messages first (MC.cdx.usageMap). */
+  A.replaceFile = function (id, file) {
+    if (!file) return Promise.resolve({ ok: false, error: 'Pick an image first.' });
+    if (file.size > A.MAX_BYTES) return Promise.resolve({ ok: false, error: A.fileError(file.size, null) });
+    return readBuffer(file).then(function (buf) {
+      var u8 = new Uint8Array(buf), err = A.fileError(u8.length, u8);
+      if (err) return { ok: false, error: err };
+      var s = A.sniff(u8), real = !!(MC.api && MC.api.isReal && MC.api.isReal()), dataUrl = 'data:' + s.mime + ';base64,' + toBase64(u8);
+      return averageColour(dataUrl).then(function (colour) {
+        var rec = { id: id, mime: s.mime, w: s.w, h: s.h, bytes: u8.length, colour: colour, remote: '' };
+        var w0 = MC.store.getState(), cur = A.get(w0, id), nextVer = ((cur && cur.ver) || 1) + 1;
+        function go() {
+          var r = MC.store.dispatch({ type: 'asset/replace', payload: { asset: rec, note: str(file.name).slice(0, 80) } }) || { ok: false, error: 'No response.' };
+          return r.ok ? { ok: true, id: id } : { ok: false, error: r.error };
+        }
+        if (!real) { A.mem[id + '@' + nextVer] = dataUrl; var r0 = go(); if (!r0.ok) delete A.mem[id + '@' + nextVer]; else r0.sample = true; return r0; }
+        return MC.api.post('/api/assets', { name: str(file.name).slice(0, 120), data: dataUrl.slice(dataUrl.indexOf(',') + 1) }).then(function (r) { rec.remote = r.url; rec.bytes = r.size || rec.bytes; return go(); },
+          function (e) { return { ok: false, error: (e && e.message) || 'The upload did not go through.' }; });
+      });
+    }, function (e) { return { ok: false, error: (e && e.message) || 'Could not read that file.' }; });
+  };
+
   /* ---------------- catalog actions ---------------- */
   function cleanTags(list) {
     var seen = {}, out = [];
@@ -406,7 +429,64 @@
       inverse: function (world, p) { return [{ type: 'asset/remove', payload: { id: p.id, removed: p.removed === false } }]; },
       describe: function (world, p) { return p.removed === false ? 'You brought back the image ' + nm(world, p.id) : 'You removed the image ' + nm(world, p.id); }
     });
+    /* P7B-W4: version replace. The image keeps its id, so every block, message and page that uses it shows the new picture.
+       p = { asset: { id, mime, w, h, bytes, colour?, remote? }, note? }. versions[] keeps what each earlier version was. */
+    Cat.define('asset/replace', {
+      by: ['user'], label: 'Replace image',
+      entity: function (p) { return entity(p && p.asset && p.asset.id); },
+      validate: function (world, p) {
+        var a = p && p.asset, r = a && A.slice(world).byId[a.id];
+        if (!r || r.source === 'scene') return 'Only uploaded images can be replaced.';
+        if (r.removed) return 'Removed images can’t be replaced.';
+        if (A.MIMES.indexOf(a.mime) < 0) return 'Images must be PNG, JPEG, WebP or GIF.';
+        if (!isInt(a.w) || !isInt(a.h) || a.w < 1 || a.h < 1 || a.w > 12000 || a.h > 12000) return 'The image size is not valid.';
+        if (!isInt(a.bytes) || a.bytes < 1 || a.bytes > A.MAX_BYTES) return 'Images can be up to 2 MB.';
+        if (a.remote !== undefined && a.remote !== '' && !REMOTE_RE.test(str(a.remote))) return 'The stored address is not valid.';
+        if (a.colour !== undefined && a.colour !== '' && !HEX_RE.test(str(a.colour))) return 'The colour is not valid.';
+        if (p.restoreVer !== undefined && !isInt(p.restoreVer)) return 'Unknown version.';
+        return null;
+      },
+      reduce: function (world, p, ctx) {
+        var r = A.slice(world).byId[p.asset.id], a = p.asset, ver = p.restoreVer !== undefined ? p.restoreVer : (r.ver || 1) + 1;
+        var versions = (r.versions || [{ ver: 1, w: r.w, h: r.h, bytes: r.bytes, mime: r.mime, remote: r.remote, tick: r.addedTick || 0 }]).concat(p.restoreVer !== undefined ? [] : [{ ver: ver, w: a.w, h: a.h, bytes: a.bytes, mime: a.mime, remote: a.remote || '', tick: ctx.tick, note: str(p.note).slice(0, 80) }]);
+        var next = assign({}, r, { mime: a.mime, w: a.w, h: a.h, bytes: a.bytes, colour: a.colour || '', remote: a.remote || '', ver: ver, versions: versions.slice(-10) });
+        next.auto = A.autoTags(next);
+        slicePut(world, next);
+      },
+      inverse: function (world, p) {
+        var r = A.slice(world).byId[p.asset.id];
+        return r ? [{ type: 'asset/replace', payload: { asset: { id: r.id, mime: r.mime, w: r.w, h: r.h, bytes: r.bytes, colour: r.colour, remote: r.remote }, restoreVer: r.ver || 1 } }] : [];
+      },
+      describe: function (world, p) { return p.restoreVer !== undefined ? 'You restored an earlier version of the image ' + nm(world, p.asset.id) : 'You replaced the image ' + nm(world, p.asset.id) + ' everywhere it is used'; }
+    });
+    /* P7B-W4: tag many images at once. p = { ids, add?: [tag], remove?: [tag] } */
+    Cat.define('asset/bulkTag', {
+      by: ['user', 'agent:*'], label: 'Tag images',
+      entity: function () { return undefined; },
+      validate: function (world, p) {
+        if (!p || !Array.isArray(p.ids) || !p.ids.length || p.ids.length > 200) return 'Pick up to 200 images.';
+        var add = cleanTags(p.add), rem = cleanTags(p.remove);
+        if (!add.length && !rem.length) return 'Say which tags to add or remove.';
+        for (var i = 0; i < p.ids.length; i++) { var r = A.get(world, p.ids[i]); if (!r || r.removed) return 'An image no longer exists.'; }
+        return null;
+      },
+      reduce: function (world, p) {
+        var add = cleanTags(p.add), rem = cleanTags(p.remove);
+        p.ids.forEach(function (id) {
+          var r = A.get(world, id), tags = (r.tags || []).filter(function (t) { return rem.indexOf(t) < 0; });
+          add.forEach(function (t) { if (tags.indexOf(t) < 0) tags.push(t); });
+          tags = tags.slice(0, 12);
+          if (JSON.stringify(tags) !== JSON.stringify(r.tags || [])) slicePut(world, assign({}, r, { tags: tags }));
+        });
+      },
+      inverse: function (world, p) {
+        return p.ids.map(function (id) { var r = A.get(world, id); return { type: 'asset/update', payload: { id: id, tags: JSON.parse(JSON.stringify(r.tags || [])) } }; });
+      },
+      describe: function (world, p) { return 'You tagged ' + p.ids.length + (p.ids.length === 1 ? ' image' : ' images'); }
+    });
     if (Cat.UNDO_TABLE) {
+      Cat.UNDO_TABLE['asset/replace'] = ['content', 'puts the earlier picture back everywhere'];
+      Cat.UNDO_TABLE['asset/bulkTag'] = ['content', 'restores the previous tags'];
       Cat.UNDO_TABLE['asset/add'] = ['create', 'removes the image'];
       Cat.UNDO_TABLE['asset/update'] = ['content', 'restores the previous details'];
       Cat.UNDO_TABLE['asset/remove'] = ['content', 'brings the image back'];

@@ -179,6 +179,7 @@
       if (m.status === 'stopped' && p.status !== 'stopped') return 'A stopped mission can’t restart.';
       return null;
     }
+    if (GOALX[name]) return GOALX[name].validate(world, m, p, ctx);   /* P7B-W1 */
     return 'Unknown mission action.';
   };
 
@@ -266,6 +267,7 @@
       return;
     }
     m = getM(world, p.id);
+    if (GOALX[name]) { GOALX[name].reduce(world, m, p, ctx); return; }   /* P7B-W1 */
     if (name === 'step') {
       mm = applyPlanPatch(m, p, ctx);
       mm.log = addBeats(m.log, p.beats, tick);
@@ -471,6 +473,7 @@
     for (var i = 0; i < s.order.length; i++) {
       var id = s.order[i];
       try { dailyMission(world, id, t); } catch (e) { report(e); }
+      try { M.writePostmortem(world, id, t); } catch (e2) { report(e2); }   /* P7B-W1: the Lead writes the post-mortem when a goal ends */
     }
   };
 
@@ -493,16 +496,16 @@
   function missionHasWork(world, m) {
     if (!m || m.status === 'stopped' || m.status === 'done' || m.status === 'paused' || world.meta.tick < m.createdTick) return false;
     if (m.status === 'planning') return true;
-    var snap = {};
+    var snap = {}, held = M.blockedBy(world, m).length > 0;
     m.plan.forEach(function (st) { snap[st.id] = st.status; });
     var open = false;
     for (var i = 0; i < m.plan.length; i++) {
       var st = m.plan[i];
       if (st.status !== 'done' && st.status !== 'skipped') open = true;
       if (st.status === 'working') return true;
-      if (st.status === 'queued' && depsDone(snap, st)) return true;
+      if (st.status === 'queued' && depsDone(snap, st) && !held) return true;   /* P7B-W1: a goal waits for the goals it depends on */
     }
-    return !open && m.phase !== 'monitoring';   // all steps finished but the hand-off to monitoring has not happened yet
+    return !open && !held && m.phase !== 'monitoring';   // all steps finished but the hand-off to monitoring has not happened yet
   }
   // True while any mission has a step that is claimable or working (an answered ask or steer shows up here as an unblocked,
   // queued step). When this is false the engine runs no pulse and no timer.
@@ -547,7 +550,7 @@
       var sid = m.plan[i].id, st = stepById(cur, sid);
       if (!st || snap[sid] !== st.status) continue;
       if (st.status === 'working') finishStep(world, t, cur, st);
-      else if (st.status === 'queued' && st.needs.every(function (n) { return snap[n] === undefined || snap[n] === 'done' || snap[n] === 'skipped'; })) {
+      else if (st.status === 'queued' && !M.blockedBy(world, cur).length && st.needs.every(function (n) { return snap[n] === undefined || snap[n] === 'done' || snap[n] === 'skipped'; })) {
         startStep(world, t, cur, st);
         var cur2 = getM(world, id), st2 = cur2 && stepById(cur2, sid);
         if (st2 && st2.status === 'working' && cur2.status !== 'paused' && cur2.status !== 'stopped') finishStep(world, t, cur2, st2);
@@ -1548,6 +1551,316 @@
     missionPatch(world, t, m.id, mission, beats, addSteps);
     asks.forEach(function (a) { act(world, t, 'mission/ask', { id: m.id, ask: a }); });
   }
+
+  /* ======================= P7B-W1: goals with depth =======================
+     Templates, sub-goals, milestones, dependencies, goal-level tests and holdouts, full plan editing with a Lead re-check,
+     goal history and the Lead's post-mortem. All state sits on the mission object (already in the replay digest) and changes only
+     through logged mission/* actions: plan, milestone, link, test, postmortem. Every reader here is a pure function of the world. */
+  var GOALX = {};
+  var HIST_MAX = 60;
+  function addHist(m, tick, kind, text, by) {
+    return (m.history || []).concat([{ tick: tick, kind: kind, text: String(text).slice(0, 240), by: by || 'you' }]).slice(-HIST_MAX);
+  }
+  function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
+  function editable(s) { return s.status === 'queued' || s.status === 'blocked'; }
+  function stepIdx(plan, id) { for (var i = 0; i < plan.length; i++) if (plan[i].id === id) return i; return -1; }
+
+  /* ---- goal templates: the five common goal types as a sentence that already reads right (the brief-back still checks it) ---- */
+  M.goalTemplates = function (world) {
+    var today = world && world.meta ? T().dayOf(world.meta.tick) : 0;
+    function by(n) { return 'by ' + dayShort(today + n); }
+    return [
+      { id: 'winback', title: 'Win back lapsed customers', sentence: 'Win back 300 lapsed customers ' + by(21) + ' with a $3,000 budget', plan: 'Finds who lapsed, drafts a win-back campaign, writes the messages and sets send times.' },
+      { id: 'event', title: 'Make money from a sale', sentence: 'Make $20,000 from the sale ' + by(14) + ' with a $4,000 budget', plan: 'Finds your best customers, drafts the campaign, splits the budget and watches revenue daily.' },
+      { id: 'launch', title: 'Launch a product', sentence: 'Launch the new collection and get 200 orders ' + by(21) + ' with a $5,000 budget', plan: 'Finds likely buyers, drafts a launch campaign and tracks orders.' },
+      { id: 'grow', title: 'Get more sign-ups', sentence: 'Get 1,000 new sign-ups ' + by(28) + ' with a $4,000 budget', plan: 'Drafts a sign-up campaign across email, social and web.' },
+      { id: 'protect', title: 'Protect the list', sentence: 'Keep unsubscribes under 150 ' + by(28), plan: 'Rests over-messaged people and watches unsubscribes every morning.' }
+    ];
+  };
+
+  /* ---- dependencies and sub-goals ---- */
+  M.blockedBy = function (world, m) {
+    var out = [];
+    ((m && m.dependsOn) || []).forEach(function (id) { var d = getM(world, id); if (d && d.status !== 'done' && d.status !== 'stopped') out.push(d); });
+    return out;
+  };
+  M.children = function (world, id) { return M.list(world).filter(function (x) { return x.parentId === id; }); };
+  function reaches(world, from, to, key) {
+    var seen = {}, q = [from];
+    while (q.length) {
+      var id = q.shift(); if (id === to) return true; if (seen[id]) continue; seen[id] = 1;
+      var x = getM(world, id); if (!x) continue;
+      if (key === 'parentId') { if (x.parentId) q.push(x.parentId); } else (x.dependsOn || []).forEach(function (d) { q.push(d); });
+    }
+    return false;
+  }
+  GOALX.link = {
+    validate: function (world, m, p) {
+      if (['parent', 'depends', 'undepend'].indexOf(p.op) < 0) return 'Unknown link.';
+      if (p.op === 'parent' && (p.parentId === null || p.parentId === undefined)) return null;
+      var o = getM(world, p.op === 'parent' ? p.parentId : p.otherId);
+      if (!o) return 'That goal no longer exists.';
+      if (o.id === m.id) return 'A goal cannot link to itself.';
+      if (p.op === 'parent' && reaches(world, o.id, m.id, 'parentId')) return 'That would make a goal part of itself.';
+      if (p.op === 'depends') {
+        if (reaches(world, o.id, m.id, 'dependsOn')) return 'Those goals would wait on each other.';
+        if ((m.dependsOn || []).indexOf(o.id) >= 0) return 'Already waiting on that goal.';
+      }
+      return null;
+    },
+    reduce: function (world, m, p, ctx) {
+      var mm = assign({}, m), txt, o = p.op === 'parent' ? (p.parentId ? getM(world, p.parentId) : null) : getM(world, p.otherId), on = o ? '“' + clipTitle(o) + '”' : '';
+      if (p.op === 'parent') { mm.parentId = o ? o.id : null; txt = o ? 'Made this a sub-goal of ' + on + '.' : 'Made this a goal of its own again.'; }
+      else if (p.op === 'depends') { mm.dependsOn = (m.dependsOn || []).concat([o.id]); txt = 'Now waits for ' + on + (o.status === 'done' || o.status === 'stopped' ? ' (already finished).' : ' before its next step starts.'); }
+      else { mm.dependsOn = (m.dependsOn || []).filter(function (x) { return x !== p.otherId; }); txt = 'No longer waits for ' + on + '.'; }
+      mm.history = addHist(m, ctx.tick, 'link', txt, ctx.by);
+      mm.log = addBeats(m.log, [{ agentId: 'lead', kind: 'did', text: txt }], ctx.tick);
+      putM(world, mm);
+    }
+  };
+  function clipTitle(m) { var t = String(m.goalText || m.title || ''); return t.length > 56 ? t.slice(0, 55).replace(/\s+\S*$/, '') + '…' : t; }
+
+  /* ---- milestones: dated checkpoints, optionally tied to a step ---- */
+  GOALX.milestone = {
+    validate: function (world, m, p) {
+      var list = m.milestones || [];
+      if (['add', 'done', 'remove'].indexOf(p.op) < 0) return 'Unknown milestone change.';
+      if (p.op === 'add') {
+        if (typeof p.title !== 'string' || p.title.trim().length < 2) return 'Name the milestone.';
+        if (p.title.length > 100) return 'Keep the name under 100 characters.';
+        if (list.length >= 12) return 'A goal can have up to 12 milestones.';
+        if (p.due !== undefined && p.due !== null && !isInt(p.due)) return 'Give the due date as a day.';
+        if (p.stepId && stepIdx(m.plan, p.stepId) < 0) return 'That step no longer exists.';
+        return null;
+      }
+      return list.some(function (x) { return x.id === p.milestoneId; }) ? null : 'That milestone no longer exists.';
+    },
+    reduce: function (world, m, p, ctx) {
+      var mm = assign({}, m), list = (m.milestones || []).slice(), txt;
+      if (p.op === 'add') {
+        var n = 1; while (list.some(function (x) { return x.id === 'ms' + n; })) n++;
+        list.push({ id: 'ms' + n, title: p.title.trim().slice(0, 100), due: isInt(p.due) ? p.due : null, stepId: p.stepId || null, done: false, doneTick: null });
+        txt = 'Added milestone “' + p.title.trim().slice(0, 60) + '”' + (isInt(p.due) ? ', due ' + dayShort(p.due) : '') + '.';
+      } else if (p.op === 'done') {
+        list = list.map(function (x) { return x.id === p.milestoneId ? assign({}, x, { done: p.on !== false, doneTick: p.on !== false ? ctx.tick : null }) : x; });
+        var mx = list.filter(function (x) { return x.id === p.milestoneId; })[0];
+        txt = (mx.done ? 'Marked done: “' : 'Reopened: “') + mx.title + '”.';
+      } else {
+        var rm = list.filter(function (x) { return x.id === p.milestoneId; })[0];
+        list = list.filter(function (x) { return x.id !== p.milestoneId; });
+        txt = 'Removed milestone “' + rm.title + '”.';
+      }
+      mm.milestones = list;
+      mm.history = addHist(m, ctx.tick, 'milestone', txt, ctx.by);
+      putM(world, mm);
+    }
+  };
+  // State of a milestone now: done (by you or because its step finished), late, or open. Pure.
+  M.milestoneState = function (world, m, ms) {
+    var st = ms.stepId ? stepById(m, ms.stepId) : null;
+    if (ms.done || (st && st.status === 'done')) return 'done';
+    var today = world && world.meta ? dayOf(world.meta.tick) : 0;
+    return isInt(ms.due) && ms.due < today ? 'late' : 'open';
+  };
+
+  /* ---- goal-level tests and holdouts (MC.experiments is reused; the Experiment Lead sizes the card) ---- */
+  GOALX.test = {
+    validate: function (world, m, p) {
+      if (['add', 'remove'].indexOf(p.op) < 0) return 'Unknown test change.';
+      if (p.op === 'add') {
+        if (!(MC.experiments && MC.experiments.get(world, p.experimentId))) return 'That test no longer exists.';
+        if ((m.testIds || []).indexOf(p.experimentId) >= 0) return 'That test is already on this goal.';
+        return null;
+      }
+      return (m.testIds || []).indexOf(p.experimentId) >= 0 ? null : 'That test is not on this goal.';
+    },
+    reduce: function (world, m, p, ctx) {
+      var mm = assign({}, m), ex = MC.experiments.get(world, p.experimentId), q = ex ? String(ex.question || 'a test').slice(0, 80) : 'a test';
+      mm.testIds = p.op === 'add' ? (m.testIds || []).concat([p.experimentId]) : (m.testIds || []).filter(function (x) { return x !== p.experimentId; });
+      var txt = p.op === 'add' ? 'Added a ' + (ex && ex.kind === 'holdout' ? 'holdout' : 'test') + ' to this goal: ' + q : 'Took a test off this goal: ' + q;
+      mm.history = addHist(m, ctx.tick, 'test', txt, ctx.by);
+      mm.log = addBeats(m.log, [{ agentId: 'optimizer', kind: 'did', text: txt }], ctx.tick);
+      putM(world, mm);
+    }
+  };
+  // The Experiment Lead's offer for a goal: { ok, kind, payload, sentence, error } from the goal's campaign. Never guesses.
+  M.testOffer = function (world, m, kind) {
+    var X = MC.experiments, c = campaignOf(world, m) || (function () { var a = (m.artifacts || []).filter(function (x) { return x.kind === 'campaign' && world.campaigns.byId[x.id]; })[0]; return a ? world.campaigns.byId[a.id] : null; })();
+    if (!X || !c) return { ok: false, error: 'This goal has no campaign yet. A test can start once one is drafted.' };
+    var r;
+    if (kind === 'holdout') {
+      if (c.status === 'draft') return { ok: false, error: 'A holdout needs the campaign to be scheduled or live first.' };
+      r = X.cardFor(world, { campaignId: c.id, kind: 'holdout' });
+      return r.ok ? { ok: true, kind: kind, payload: r.payload, sentence: 'Hold out a small group from every message of ' + c.name + ' and compare their revenue per person with everyone else.' } : { ok: false, error: r.error };
+    }
+    var tt = X.testable(world).filter(function (t) { return t.campaignId === c.id; })[0];
+    if (!tt) return { ok: false, error: 'A test needs two versions of a message in ' + c.name + '. Add a second version first.' };
+    r = X.cardFor(world, { campaignId: c.id, channel: tt.channel });
+    if (!r.ok) return { ok: false, error: r.error };
+    var pw = r.power;
+    return { ok: true, kind: 'variants', payload: r.payload, sentence: r.payload.question + (pw && pw.ok ? ' About ' + MC.fmt.num(pw.perArm) + ' people per version, around ' + pw.days + ' days.' : ' Not enough sends yet to size it.') };
+  };
+  M.testsOf = function (world, m) {
+    var X = MC.experiments;
+    return (m.testIds || []).map(function (id) { return X ? X.get(world, id) : null; }).filter(Boolean);
+  };
+
+  /* ---- full plan editing, then the Lead re-checks the plan and says what changed ---- */
+  function agentLabel(id) { return L().agentName(id); }
+  function editPlan(m, p) {
+    var plan = (m.plan || []).map(function (s) { return assign({}, s, { needs: (s.needs || []).slice() }); }), i, s;
+    var info = { op: p.op, diff: [] };
+    if (p.op === 'add') {
+      if (L().KINDS.indexOf(p.kind) < 0) return { error: 'Pick what the step does.' };
+      if (plan.length >= L().MAX_STEPS) return { error: 'A plan can have at most ' + L().MAX_STEPS + ' steps.' };
+      var used = {}, k = plan.length + 1, id;
+      plan.forEach(function (x) { used[x.id] = true; });
+      do { id = 's' + (k++); } while (used[id]);
+      var title = typeof p.title === 'string' && p.title.trim() ? p.title.trim().slice(0, 120) : L().KIND_TITLE[p.kind];
+      var after = p.after && stepIdx(plan, p.after) >= 0 ? p.after : null;
+      var st = L().step(id, p.kind, title, after ? [after] : [], { steered: true });
+      if (p.agentId && MC.team && MC.team.agentIds().indexOf(p.agentId) >= 0) st.agentId = p.agentId;
+      var at = after ? stepIdx(plan, after) + 1 : plan.length;
+      if (!after) { var mi = -1; plan.forEach(function (x, j) { if (x.kind === 'monitor' && mi < 0) mi = j; }); if (mi >= 0) { at = mi; if (plan[mi].status === 'queued') plan[mi].needs.push(id); } }
+      plan.splice(at, 0, st);
+      info.step = st; info.diff.push({ what: 'Added step', from: '', to: title + ' (' + agentLabel(st.agentId) + ')' });
+    } else {
+      i = stepIdx(plan, p.stepId);
+      if (i < 0) return { error: 'That step no longer exists.' };
+      s = plan[i]; info.step = s;
+      if (p.op === 'retitle') {
+        if (typeof p.title !== 'string' || p.title.trim().length < 2) return { error: 'Give the step a name.' };
+        info.diff.push({ what: 'Renamed step', from: s.title, to: p.title.trim().slice(0, 120) }); s.title = p.title.trim().slice(0, 120);
+      } else {
+        if (!editable(s)) return { error: 'Only steps that have not started can be changed.' };
+        if (p.op === 'remove') {
+          if (s.kind === 'goal' || s.kind === 'monitor') return { error: 'The goal and monitoring steps stay.' };
+          if (s.status === 'blocked') return { error: 'Answer the open question on this step first.' };
+          plan.forEach(function (x) { var ix = x.needs.indexOf(s.id); if (ix >= 0) x.needs.splice.apply(x.needs, [ix, 1].concat(s.needs.filter(function (n) { return x.needs.indexOf(n) < 0; }))); });
+          plan.splice(i, 1);
+          info.diff.push({ what: 'Removed step', from: s.title, to: '' });
+        } else if (p.op === 'move') {
+          var j = p.dir === 'up' ? i - 1 : i + 1;
+          if (j < 1 || j >= plan.length) return { error: 'It cannot move further.' };
+          if (!editable(plan[j])) return { error: 'It cannot move past a step that has already started.' };
+          plan[i] = plan[j]; plan[j] = s;
+          info.diff.push({ what: 'Moved step ' + p.dir, from: 'Position ' + (i + 1), to: 'Position ' + (j + 1) });
+        } else if (p.op === 'reassign') {
+          if (!(MC.team && MC.team.agentIds().indexOf(p.agentId) >= 0)) return { error: 'Pick a role from the team.' };
+          if (p.agentId === s.agentId) return { error: 'It already belongs to that role.' };
+          info.diff.push({ what: 'Reassigned step', from: agentLabel(s.agentId), to: agentLabel(p.agentId) }); s.agentId = p.agentId;
+        } else return { error: 'Unknown plan change.' };
+      }
+    }
+    var seen = {};
+    for (var q = 0; q < plan.length; q++) {
+      for (var n = 0; n < plan[q].needs.length; n++) if (!seen[plan[q].needs[n]]) { var nx = stepById({ plan: plan }, plan[q].needs[n]); return { error: '“' + plan[q].title + '” needs “' + (nx ? nx.title : 'another step') + '” to come first.' }; }
+      seen[plan[q].id] = true;
+    }
+    var ce = L().checkPlan(plan, m.data && m.data.template);
+    if (ce) return { error: ce };
+    return { plan: plan, info: info };
+  }
+  // The Lead's re-check after an edit: says what changed and what to watch. Pure. { text, notes }
+  M.recheck = function (before, after, info) {
+    var notes = [], open = after.filter(function (s) { return s.status !== 'done' && s.status !== 'skipped'; });
+    after.forEach(function (s) {
+      if (s.status === 'done' || s.status === 'skipped') return;
+      var usual = L().KIND_AGENT[s.kind];
+      if (usual && s.agentId !== usual) notes.push(agentLabel(s.agentId) + ' now runs “' + s.title + '”, which ' + agentLabel(usual) + ' usually owns; it keeps to the same limits and asks where the autonomy settings say to.');
+    });
+    if (info.op === 'add' && info.step && STEP_POLICY[info.step.kind]) notes.push('You added “' + info.step.title + '” yourself, so it goes ahead without asking again; spend limits still apply.');
+    var open0 = before.filter(function (s) { return s.status !== 'done' && s.status !== 'skipped'; }).length;
+    var head = 'Re-checked the plan after your edit: ' + plural(open.length, 'step') + ' left' + (open.length !== open0 ? ' (was ' + open0 + ')' : '') + '.';
+    return { text: head + ' ' + (notes.length ? notes.slice(0, 2).join(' ') : 'Nothing else needs to change.'), notes: notes };
+  };
+  GOALX.plan = {
+    validate: function (world, m, p) {
+      if (m.status === 'stopped' || m.status === 'done') return 'That goal has finished.';
+      var r = editPlan(m, p);
+      return r.error || null;
+    },
+    reduce: function (world, m, p, ctx) {
+      var r = editPlan(m, p), rc = M.recheck(m.plan, r.plan, r.info), mm = assign({}, m);
+      mm.plan = r.plan;
+      if (p.op === 'add' && m.phase === 'monitoring') mm.phase = 'executing';
+      var sum = r.info.diff.map(function (d) { return d.what + (d.to ? ': ' + d.to : (d.from ? ': ' + d.from : '')); }).join('; ');
+      mm.history = addHist(m, ctx.tick, 'plan', sum + '.', ctx.by);
+      mm.log = addBeats(m.log, [{ agentId: 'lead', kind: 'replan', text: rc.text, diff: r.info.diff }], ctx.tick);
+      putM(world, mm);
+    }
+  };
+  M.planEdit = function (id, p) { return MC.store.dispatch({ type: 'mission/plan', payload: assign({ id: id }, p) }); };
+  // Dry run for the UI: would this edit pass, and what would the Lead say? { ok, error?, text?, diff? }
+  M.previewPlanEdit = function (world, id, p) {
+    var m = getM(world, id); if (!m) return { ok: false, error: 'That goal no longer exists.' };
+    var err = GOALX.plan.validate(world, m, assign({ id: id }, p)); if (err) return { ok: false, error: err };
+    var r = editPlan(m, assign({ id: id }, p)), rc = M.recheck(m.plan, r.plan, r.info);
+    return { ok: true, text: rc.text, diff: r.info.diff };
+  };
+
+  /* ---- goal history: your edits plus the turning points the agents logged, newest first ---- */
+  M.history = function (world, m) {
+    var out = [];
+    (m.history || []).forEach(function (h, i) { out.push({ key: 'h' + i, tick: h.tick, text: h.text, by: h.by === 'you' || h.by === 'user' || !h.by ? 'You' : (L().agentName(String(h.by).replace(/^agent:/, '')) || h.by), kind: h.kind }); });
+    (m.steers || []).forEach(function (s, i) { out.push({ key: 's' + i, tick: s.tick, text: 'Steered: ' + s.text, by: 'You', kind: 'steer' }); });
+    (m.log || []).forEach(function (b, i) { if (b.kind === 'replan' || b.kind === 'result') out.push({ key: 'l' + i, tick: b.tick, text: b.text, by: L().agentName(b.agentId), kind: b.kind }); });
+    out.push({ key: 'c', tick: m.createdTick, text: 'Goal set: ' + L().objectiveText(m.objective) + '.', by: 'You', kind: 'created' });
+    out.sort(function (a, b) { return (b.tick - a.tick) || (a.key < b.key ? -1 : 1); });
+    return out;
+  };
+
+  /* ---- the Lead's post-mortem when a goal ends ---- */
+  M.buildPostmortem = function (world, m) {
+    var lines = [], r = null, X = MC.experiments, o = m.objective || {};
+    try { r = MC.metrics && MC.metrics.mission ? MC.metrics.mission(world, m.id) : null; } catch (e) { r = null; }
+    var outcome = m.status === 'stopped' ? 'stopped' : (r && (r.band === 'met' || r.band === 'missed') ? r.band : 'ended');
+    if (m.status === 'stopped') lines.push({ text: 'The goal was stopped before its date. Everything made so far was kept.', route: null });
+    else if (r && r.text && (r.band === 'met' || r.band === 'missed')) lines.push({ text: r.text, route: null });
+    else lines.push({ text: 'The goal ended without enough results to call it.', route: null });
+    var arts = (m.artifacts || []).reduce(function (a, x) { a[x.kind] = (a[x.kind] || 0) + 1; return a; }, {});
+    var made = ['campaign', 'segment', 'variant'].filter(function (k) { return arts[k]; }).map(function (k) { return plural(arts[k], { campaign: 'campaign', segment: 'audience', variant: 'message version' }[k], { campaign: 'campaigns', segment: 'audiences', variant: 'message versions' }[k]); });
+    if (made.length) lines.push({ text: 'The team made ' + listJoin(made) + '.', route: null });
+    if (r && isNum(r.revenue) && r.revenue > 0) lines.push({ text: 'Revenue linked to this goal: ' + money(r.revenue) + '.', route: null });
+    var answered = (m.asks || []).filter(function (a) { return a.status === 'answered'; }).length, steers = (m.steers || []).length, edits = (m.history || []).filter(function (h) { return h.kind === 'plan'; }).length;
+    var did = [];
+    if (answered) did.push(plural(answered, 'decision') + ' from you');
+    if (steers) did.push(plural(steers, 'steer'));
+    if (edits) did.push(plural(edits, 'plan edit'));
+    if (m.replans) did.push(plural(m.replans, 'automatic re-plan'));
+    lines.push({ text: did.length ? 'Along the way: ' + listJoin(did) + '.' : 'The plan ran as first written, with no changes.', route: null });
+    var ms = m.milestones || [], msDone = ms.filter(function (x) { return M.milestoneState(world, m, x) === 'done'; }).length;
+    if (ms.length) lines.push({ text: msDone + ' of ' + plural(ms.length, 'milestone') + ' reached.', route: null });
+    M.testsOf(world, m).forEach(function (ex) {
+      var rd = null; try { rd = X.readout(world, ex); } catch (e) { rd = null; }
+      lines.push({ text: 'Test “' + String(ex.question || '').slice(0, 70) + '”: ' + (rd && rd.text ? rd.text : (ex.status === 'decided' ? 'decided.' : 'not enough data yet.')), route: { route: 'analytics', focus: { tab: 'experiments' } } });
+    });
+    if (outcome === 'missed') lines.push({ text: m.replans >= M.MAX_REPLANS ? 'It fell short even after ' + plural(m.replans, 'automatic re-plan') + '. Next time give it more time, budget or audience at the start.' : 'It fell short. A test or holdout on the next goal would show which lever matters.', route: null });
+    else if (outcome === 'met') lines.push({ text: 'It worked: reuse this plan as the starting point for the next ' + (m.data && m.data.template ? m.data.template.replace('event', 'sale') : 'goal') + ' goal.', route: null });
+    void o;
+    return { outcome: outcome, lines: lines };
+  };
+  GOALX.postmortem = {
+    validate: function (world, m, p) {
+      if (m.status !== 'done' && m.status !== 'stopped') return 'A post-mortem is written when a goal ends.';
+      if (m.postmortem && !p.rewrite) return 'This goal already has a post-mortem.';
+      if (!Array.isArray(p.lines) || !p.lines.length) return 'A post-mortem needs at least one line.';
+      return null;
+    },
+    reduce: function (world, m, p, ctx) {
+      var mm = assign({}, m);
+      mm.postmortem = { tick: ctx.tick, outcome: String(p.outcome || 'ended'), by: 'lead', lines: p.lines.slice(0, 12).map(function (l) { return { text: String(l.text || '').slice(0, 300), route: l.route || null }; }) };
+      mm.history = addHist(m, ctx.tick, 'postmortem', 'The Planner wrote the post-mortem.', 'lead');
+      mm.log = addBeats(m.log, [{ agentId: 'lead', kind: 'result', text: 'Wrote the post-mortem: ' + mm.postmortem.lines[0].text }], ctx.tick);
+      putM(world, mm);
+    }
+  };
+  M.writePostmortem = function (world, id, t) {
+    var m = getM(world, id);
+    if (!m || (m.status !== 'done' && m.status !== 'stopped') || m.postmortem || t < m.createdTick) return;
+    var b = M.buildPostmortem(world, m);
+    act(world, t, 'mission/postmortem', { id: id, outcome: b.outcome, lines: b.lines });
+  };
 
   M.checkin = checkin;
   M.stepById = stepById;

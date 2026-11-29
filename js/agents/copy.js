@@ -464,6 +464,8 @@
         diff: f.map(function (x) { return { label: K.KIND_LABEL[x.block.kind], before: clipT(plainT(x.block.value), 70), after: clipT(plainT(x.text), 70) }; })
       });
     }
+    /* P7B-W4: copy the Reviewer sent back is redrafted as a new version for review, citing the Reviewer's reasons */
+    if (MC.cdx && MC.cdx.redraftProposals) MC.cdx.redraftProposals(world).forEach(function (pr) { out.proposals.push(pr); });
     var tg = translationGaps(world);
     if (tg.gaps.length) {
       out.insights.push({ kind: 'insight', severity: 'info', key: 'i18n|' + Math.floor(T().dayOf(ctx.tick) / 7), title: tg.gaps.length + (tg.gaps.length === 1 ? ' live block has' : ' live blocks have') + ' no ' + tg.gaps[0].missing[0] + ' version',

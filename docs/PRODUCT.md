@@ -22,8 +22,12 @@ real decisions. What changes is the framing: it reads like software you use, not
 ## 2. Navigation: a minimal icon rail (supersedes the top bar and the CLAUDE.md sidebar ban for this shape)
 Left rail, 64 px, icons only; the name shows on hover and on keyboard focus (tooltip, 300 ms delay, no delay when
 moving between items), and is the accessible name. Active item: a filled square background, no stripe.
-Order (top): mark; **New goal** (+); **Home**; **Goals**; **Approvals** (count badge); **Campaigns**; **Audiences**;
-**Content**; **Results**; **Agents**. Bottom: **Search** (⌘K or /); **Help** (Getting started, shortcuts); **Claude**
+Order (top, decided Nov 29 for Phase 8): mark; **New** (+, a type picker: goal, campaign, message, page, form, audience,
+report); **Home**; **Goals** (includes Plan as "Budget and scenarios"); **Approvals** (count badge; the one home for
+decisions); **Campaigns** (the one calendar, journeys, offers, experiments set-up); **Audiences** (includes consent and
+subscriptions); **Data** (model, sources, identity, quality, destinations, governance); **Content** (one Library of every type
+— messages for every channel, landing pages and sites, forms, blocks, images — and one Design studio for all channels);
+**Results** (reads; incremental leads); **Agents**. Bottom: **Search** (⌘K or /); **Help** (Getting started, shortcuts); **Claude**
 (connect state dot); **Settings** (theme, detail level, notifications, reset sample workspace).
 Under 760 px wide: a bottom bar with Home, Goals, Approvals, Results and More (sheet listing every other item with names).
 No top bar. Each page starts with its own header: title, one plain sentence of what is happening, the primary action.

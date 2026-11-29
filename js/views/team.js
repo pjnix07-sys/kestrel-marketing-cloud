@@ -61,7 +61,7 @@
       <ul className="tb-duties" aria-label=${'Standing duties of ' + r.title}>${ds.map(function (d) { return html`<${Dutyrow} key=${d.id} d=${d} />`; })}</ul>
       <p className="tb-wait"><span className="tb-k">Waiting on</span> ${wait0 ? html`<span><strong>${wait0.who}</strong>: <${Jump} to=${wait0.route}>${wait0.text}<//>${waiting.length > 1 ? ' and ' + (waiting.length - 1) + ' more' : ''}</span>` : 'Nothing.'}</p>
       <p className="tb-auth"><span className="tb-k">Authority</span> ${auth}</p>
-      <${Details} id=${'tb-' + r.id + '-more'} summary="Work, results and what it has learned">
+      <${Details} id=${'tb-' + r.id + '-more'} summary="Work, results, your instructions and what it has learned">
         <div className="tb-more">
           ${names.length ? html`<p><span className="tb-k">Also does</span> ${names.join(', ')}.</p>` : null}
           <p><span className="tb-k">Skills you can ask for</span> ${r.skills.join('; ')}.</p>
@@ -69,6 +69,8 @@
             ${work.items.length ? html`<ul className="tb-list">${work.items.map(function (x, i) { return html`<li key=${i}><${Jump} to=${x.route}>${x.text}<//></li>`; })}</ul>` : html`<p>Nothing right now.</p>`}</div>
           <p><span className="tb-k">This week</span> ${TM.weekText(wk)}</p>
           <p><span className="tb-k">Scorecard</span> ${TM.scoreText(sc)}</p>
+          <div><p className="tb-k">How it works for you</p>
+            ${MC.ui && MC.ui.AgentConfig ? html`<${MC.ui.AgentConfig} roleId=${r.id} />` : null}</div>
           <div><p className="tb-k">What it has learned about how you like things</p>
             ${Prefs ? html`<${Prefs} roleId=${r.id} />` : (prefs && prefs.length ? html`<ul className="tb-list">${prefs.map(function (x) { return html`<li key=${x.id}>${x.text}</li>`; })}</ul>`
               : html`<p>Nothing yet. When you dismiss a suggestion with a reason or edit a draft, it remembers.</p>`)}</div>

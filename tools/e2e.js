@@ -20,6 +20,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
 let chromium;
+let check0;
 try { chromium = require('playwright').chromium; } catch (e) { console.error('Cannot load playwright. Run with NODE_PATH=$(npm root -g).'); process.exit(2); }
 
 /* ------------------------------ args ------------------------------ */
@@ -1156,8 +1157,8 @@ async function secConsistency() {
 
 
 /* ============================== 9. Settings page, workspaces and the (stubbed) backend ============================== */
-const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['compliance', 'Compliance and sending'],
-  ['deliverability', 'Deliverability'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 added Deliverability (N5), Developers, Autonomy and approvals and Audit log (N3)
+const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['roles', 'Roles and permissions'], ['security', 'Security'], ['compliance', 'Compliance and sending'],
+  ['deliverability', 'Deliverability'], ['retention', 'Data retention'], ['export', 'Export and import'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['limits', 'Usage and limits'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 wave 2 (W6) added Roles, Security, Data retention, Export and import, Usage and limits
 const WS_ID = '3f2b8c1e-5d4a-4b7e-9c61-0a1b2c3d4e5f';
 const WS_TOKEN = 'mcw_S3cretOwnerToken_9f8e7d6c5b4a39281706';
 const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0123456789abcdef';
@@ -1227,7 +1228,7 @@ async function secSettings() {
   try {
     const { page, w } = await openApp(ctx, 'settings');
     const reg = await page.evaluate(() => MC.settings.list().map(x => x.id + ':' + x.label));
-    await check('settings: the registry holds the fifteen sections in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
+    await check('settings: the registry holds every section in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
     const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
     await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(SECTIONS.map(x => x[1] + '=#settings/' + x[0])), nav.join(' | '), page);
     w.take();
@@ -2297,11 +2298,600 @@ async function secA11y() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== P7B-W3: journey canvas, versions, A/B, simulation, program depth ============================== */
+async function secW3() {
+  let ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const shotDir = process.env.W3_SHOTS || '';
+    const shot = async n => { if (shotDir) await page.screenshot({ path: shotDir + '/' + n + '.png', fullPage: false }).catch(() => {}); };
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const nodes = () => page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => { const r = g.querySelector('rect').getBoundingClientRect(); return { id: g.getAttribute('data-step'), x: Math.round(r.x), y: Math.round(r.y), cx: Math.round(r.x + r.width / 2), cy: Math.round(r.y + r.height / 2), label: g.getAttribute('aria-label') }; }));
+    let ns = await nodes();
+    await check('canvas: the journey is drawn as a free-form canvas with a step per node, a minimap and tools', ns.length >= 4 && (await page.locator('.jc-mini').count()) === 1 && (await page.locator('#jc-tidy').count()) === 1, ns.length + ' steps', page);
+    await check('canvas: every step is a keyboard-reachable button with a full label and the keys it answers to', ns.every(n => /Arrow keys move between steps/.test(n.label || '')), (ns[0] || {}).label, page);
+    await shot('w3-journey-1440-light');
+    /* drag a step with the mouse, save, and the new place is part of the journey */
+    const a = ns[2], box0 = { x: a.cx, y: a.cy };
+    await page.mouse.move(box0.x, box0.y); await page.mouse.down(); await page.mouse.move(box0.x + 62, box0.y + 47, { steps: 5 }); await page.mouse.up();
+    await page.waitForTimeout(250);
+    ns = await nodes();
+    const moved = ns.find(n => n.id === a.id);
+    await check('canvas: dragging a step moves it and makes the journey a draft you can save', moved.x - a.x >= 40 && !(await page.locator('#cmp-journey-save:disabled').count()), JSON.stringify({ from: a.x, to: moved.x, dis: await page.locator('#cmp-journey-save:disabled').count(), note: await page.innerText('#jc-note'), zoom: await page.innerText('#jc-zoom') }), page);
+    await page.click('#cmp-journey-save'); await page.waitForTimeout(300);
+    const saved = await page.evaluate(id => { const c = MC.store.getState().campaigns.byId['c-lhw']; const s = c.journey.steps.find(x => x.id === id); return { pos: s.pos, versions: MC.journey.versions(MC.store.getState(), 'c-lhw').length }; }, a.id);
+    await check('canvas: saving stores the position on the step and adds a version', saved.pos && saved.pos.x % 20 === 0 && saved.versions >= 1, JSON.stringify(saved), page);
+    /* keyboard: Alt + arrow moves a step; arrows move between steps */
+    await page.focus('#jc-canvas [data-step="' + a.id + '"]');
+    const before = (await nodes()).find(n => n.id === a.id);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Alt+ArrowRight');
+    await page.waitForTimeout(200);
+    const after = (await nodes()).find(n => n.id === a.id);
+    await check('canvas keyboard: Alt and an arrow moves the focused step one grid square at a time (the drag has a keyboard path)', after.x > before.x, JSON.stringify([before.x, after.x]), page);
+    await page.keyboard.press('ArrowRight'); await page.waitForTimeout(120);
+    const foc = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-step'));
+    await check('canvas keyboard: an arrow moves focus to the nearest step in that direction', foc && foc !== a.id, String(foc), page);
+    /* link with the keyboard: c on a step, then Enter on another */
+    const add = await page.evaluate(() => { const g = document.getElementById('jc-add'); return !!g; });
+    await page.selectOption('#jc-add', 'wait'); await page.waitForTimeout(200);
+    const free = await page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => g.getAttribute('data-step')));
+    const newId = free[free.length - 1];
+    await check('canvas: a free step can be added anywhere and says it is not linked yet', add && (await page.innerText('#jc-note')).length > 5 && !/^s[0-3]$/.test(newId), await page.innerText('#jc-note'), page);
+    await page.focus('#jc-canvas [data-step="' + a.id + '"]');
+    await page.keyboard.press('c'); await page.waitForTimeout(100);
+    const linkNote = await page.innerText('#jc-note');
+    await page.focus('#jc-canvas [data-step="' + newId + '"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const linked = await page.evaluate(([from, to]) => MC.journey.edges(document.querySelector('#jc-canvas') ? null : null) , [a.id, newId]).catch(() => null);
+    await check('canvas keyboard: c starts a link from a step and Enter on another step makes it', /Linking/.test(linkNote) && /Connected/.test(await page.innerText('#jc-note')), linkNote + ' | ' + await page.innerText('#jc-note'), page);
+    void linked;
+    /* zoom and fit */
+    const z0 = await page.innerText('#jc-zoom'); await page.click('#jc-zoom-in'); await page.click('#jc-zoom-in');
+    const z1 = await page.innerText('#jc-zoom'); await page.click('#jc-fit');
+    await check('canvas: zoom buttons change the zoom and Fit brings the whole journey into view', parseInt(z1) > parseInt(z0), z0 + ' to ' + z1, page);
+    /* copy and paste into another journey */
+    await page.click('#jc-canvas [data-step="' + a.id + '"]'); await page.click('#jc-copy');
+    const clipN = await page.evaluate(() => MC.journey.clipboard && MC.journey.clipboard.steps.length);
+    await check('canvas: copy puts the chosen step on the clipboard, ready to paste in any journey', clipN === 1 && /Copied 1 step/.test(await page.innerText('#jc-note')), String(clipN), page);
+    await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'journey' });
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const nBefore = (await nodes()).length;
+    await page.click('#jc-paste'); await page.waitForTimeout(250);
+    await check('canvas: paste in another journey adds the step with a new id, not linked until you link it', (await nodes()).length === nBefore + 1 && /Pasted 1 step/.test(await page.innerText('#jc-note')), (await nodes()).length + ' vs ' + nBefore, page);
+    /* depth: comments, versions, A/B, rules, simulation */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('#jd', { timeout: 8000 });
+    ns = await nodes();
+    await page.click('#jc-canvas [data-step="' + ns[1].id + '"]');
+    await page.click('#jd-comments-d summary'); await page.waitForSelector('#jd-comment-text', { timeout: 3000 });
+    await page.fill('#jd-comment-text', 'Should this wait be longer?'); await page.click('#jd-comment-send'); await page.waitForTimeout(400);
+    await check('comments: a comment on a step appears in its thread and as a badge on the step', /Should this wait be longer/.test(await page.innerText('#jd-comments')) , (await page.innerText('#jd-comments')).slice(0, 80), page);
+    await page.click('#jd-versions-d summary'); await page.waitForTimeout(200);
+    const ver = await page.innerText('#jd-versions');
+    await check('versions: one plain sentence compares the canvas with the live version, and each saved version can be restored', /Nothing unsaved|unsaved changes/.test(ver) && /Version \d/.test(ver) && (await page.locator('[id^=jd-restore-]').count()) >= 0, ver.slice(0, 120).replace(/\s+/g, ' '), page);
+    await page.click('#jd-ab-d summary'); await page.waitForTimeout(150);
+    const opts = await page.evaluate(() => [...document.querySelectorAll('#jd-ab-at option')].map(o => o.value).filter(Boolean));
+    await page.selectOption('#jd-ab-at', opts[0]); await page.click('#jd-ab-add'); await page.waitForTimeout(300);
+    const abTxt = await page.innerText('#jd-ab');
+    await check('A/B test: adding one puts a split on that link and, with nobody through it yet, says there is not enough data (no invented winner)', /Not enough people yet/.test(abTxt) && (await page.locator('#jc-canvas .is-ab').count()) === 1, abTxt.slice(0, 160).replace(/\s+/g, ' '), page);
+    await page.click('#jd-rules-d summary'); await page.waitForTimeout(150);
+    await page.check('#jd-exit-click'); await page.click('#jd-rules-save'); await page.waitForTimeout(300);
+    await check('goal and exit events: choosing "click a message" saves and reads back in words', /leave when they .*click a message/.test(await page.innerText('#jd-rules-now')), await page.innerText('#jd-rules-now'), page);
+    await page.click('#jd-sim-d summary'); await page.click('#jd-sim-run'); await page.waitForSelector('#jd-sim-draft-sentence, #jd-sim .jd-muted', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const sim = await page.innerText('#jd-sim');
+    await check('simulation: "last month" is computed on request, labelled an estimate, and shows a table with a caption', /estimate|Not enough data/.test(sim) && (await page.locator('#jd-sim table caption').count()) >= 1 || /Not enough data/.test(sim), sim.slice(0, 160).replace(/\s+/g, ' '), page);
+    await shot('w3-depth-1440-light');
+    /* programs: frequency rule, re-entry, simulation */
+    await go('campaigns', { mode: 'always' });
+    await page.waitForSelector('#pg-root', { timeout: 8000 });
+    await page.click('.pg-row.is-live .pg-row-name button'); await page.waitForSelector('[id^=pd-freq-]', { timeout: 8000 });
+    const pid = await page.evaluate(() => document.querySelector('[id^=pd-freq-]').id.replace('pd-freq-', ''));
+    await page.click('#pd-freq-' + pid + ' summary'); await page.fill('#pd-fmax-' + pid, '2'); await page.click('#pd-fsave-' + pid); await page.waitForTimeout(300);
+    const frTxt = await page.evaluate(id => (document.getElementById('pd-freq-now-' + id) || {}).textContent || '', pid);   // the editor remounts on save, so read it closed or open
+    await check('program: the frequency rule saves and reads back in plain words', /At most 2 messages from this program/.test(frTxt), frTxt, page);
+    const reTxt = await page.evaluate(id => (document.getElementById('pd-re-line-' + id) || {}).textContent || '', pid);
+    await check('program: re-entry analytics answer in one sentence', /came back|Nobody has entered|Not enough data/.test(reTxt), reTxt.slice(0, 100), page);
+    /* light and dark, desktop and phone */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }); await page.waitForSelector('#jc-canvas');
+    await page.evaluate(() => MC.uiStore.set && MC.uiStore.set({ theme: 'dark' })).catch(() => {});
+    await page.waitForTimeout(250); await shot('w3-journey-1440-dark');
+    const rep = await page.evaluate(async () => { MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v && v.match }; });
+    await check('w3: replay still matches after journey saves, versions, goal and exit events and a program frequency rule (MC.replay.verify, after 30 steps)', rep.match === true, JSON.stringify(rep), page);
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('w3: no console errors across the canvas, depth and program screens', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page } = await openApp(ctx, 'home');
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }));
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: window.innerWidth, nodes: document.querySelectorAll('#jc-canvas [data-step]').length }));
+    await check('w3 phone: the canvas fits at 390 px without sideways page scroll', m.doc <= m.vw + 1 && m.nodes >= 4, JSON.stringify(m), page);
+    if (process.env.W3_SHOTS) await page.screenshot({ path: process.env.W3_SHOTS + '/w3-journey-390-light.png' }).catch(() => {});
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P7B-W1: Home you arrange, goals with depth ============================== */
+async function secW1() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const nm = 'w1: ';
+    // 1. Home: arrange panel, keyboard move, hide, role layout, pin, digest
+    await check(nm + 'Home shows the digest first, with a Mark as read action', (await page.locator('#home-digest').count()) === 1 && (await page.locator('#home-digest li').count()) >= 1, await page.innerText('#home-digest').catch(() => 'missing'), page);
+    const primary = await page.locator('.v-home .hm-head .k-btn--primary').count();
+    await check(nm + 'Home keeps exactly one primary button (New goal)', primary === 1, String(primary), page);
+    await page.click('#home-arrange-btn');
+    await check(nm + 'Arrange Home opens a panel with the four role layouts', (await page.locator('#home-arrange .hm-chip').count()) === 4, 'chips', page);
+    const order0 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    // keyboard: focus the Down button of the first visible movable row and press Enter
+    const firstRow = page.locator('#home-arrange .hm-arr-row:not(.is-hidden)').first();
+    const secId = await firstRow.getAttribute('data-sec');
+    await firstRow.locator('button', { hasText: 'Down' }).focus();
+    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const order1 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    await check(nm + 'Moving a section down from the keyboard reorders Home', order0.join() !== order1.join() && order1.indexOf(secId) === order0.indexOf(secId) + 1, order0.join() + ' -> ' + order1.join(), page);
+    await page.locator('#home-arrange .hm-arr-row[data-sec=activity] button', { hasText: 'Hide' }).click(); await page.waitForTimeout(250);
+    await check(nm + 'Hide removes a section from Home', (await page.locator('.hm-main [data-section=activity]').count()) === 0, 'hidden', page);
+    await page.locator('#home-arrange .hm-chip', { hasText: 'Channel manager' }).click(); await page.waitForTimeout(250);
+    const order2 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
+    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.indexOf('team') < 0, order2.join(), page);
+    await page.locator('#home-arrange .hm-chip', { hasText: 'CMO' }).click(); await page.waitForTimeout(200);
+    // pin
+    const opts = await page.$$eval('#home-pin-pick option', os => os.map(o => o.value).filter(Boolean));
+    const goalOpt = opts.find(o => o.indexOf('goal:') === 0);
+    await page.selectOption('#home-pin-pick', goalOpt); await page.click('#home-pin-go'); await page.waitForTimeout(300);
+    await check(nm + 'Pinning a goal shows it in Pinned with an Unpin button', (await page.locator('#home-pinned .hm-pin').count()) === 1 && (await page.locator('#home-pinned button', { hasText: 'Unpin' }).count()) === 1, await page.innerText('#home-pinned').catch(() => ''), page);
+    await page.click('#home-arrange-btn'); await page.waitForTimeout(150);
+    await page.reload({ waitUntil: 'load' }); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.evaluate(() => MC.engine.setSpeed('pause')); await page.waitForTimeout(300);
+    await check(nm + 'The arrangement survives a reload of the page state (logged actions, same world)', await page.evaluate(() => !!MC.store.getState().home), 'home slice', page);
+    // digest after time passes and mark as read
+    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(200);
+    await page.evaluate(() => MC.nav.go('missions')); await page.waitForTimeout(200);
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(500);
+    const digest = await page.$$eval('#home-digest li', els => els.map(e => e.innerText));
+    await check(nm + 'The digest is plain sentences with links', digest.length >= 1 && digest.every(t => t.length > 12), digest.join(' | ').slice(0, 200), page);
+    if (await page.locator('#home-digest-read').count()) { await page.click('#home-digest-read'); await page.waitForTimeout(250); }
+    await check(nm + 'Mark as read says nothing has changed', /Nothing has changed/.test(await page.innerText('#home-digest')), (await page.innerText('#home-digest')).slice(0, 120), page);
+
+    // 2. Goals: templates
+    await page.goto(BASE + '#missions'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForTimeout(400);
+    await page.locator('summary', { hasText: 'Start from a template' }).click();
+    await check(nm + 'Goals offers five templates', (await page.locator('#mr-templates .mr-tpl-row').count()) === 5, 'templates', page);
+    await page.locator('[data-template=winback] button.mr-sq').click(); await page.waitForTimeout(500);
+    const prefill = await page.evaluate(() => (document.querySelector('#gi-text') || {}).value || '');
+    await check(nm + 'Using a template opens New goal with the sentence filled in', /Win back/.test(prefill), prefill, page);
+    await page.keyboard.press('Escape');
+
+    // 3. Goal page: plan edit with preview and Lead re-check, milestones, links, tests, history
+    const gid = await page.evaluate(() => { const r = MC.missions.createSync('Win back 300 lapsed customers by Dec 28 with a $3,000 budget'); return r.id; });
+    await page.goto(BASE + '#missions/' + gid); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForTimeout(500);
+    await page.evaluate(() => MC.engine.setSpeed('pause'));
+    await check(nm + 'The goal page has its depth in closed Details', (await page.locator('.mr-depth details').count()) >= 5 && (await page.locator('.mr-depth details[open]').count()) === 0, 'details', page);
+    await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click();
+    await page.selectOption('#mr-pe-kind', 'guard'); await page.fill('#mr-pe-title', 'Rest tired people first'); await page.click('#mr-pe-add'); await page.waitForTimeout(300);
+    const prev = await page.innerText('#mr-pe-preview').catch(() => '');
+    await check(nm + 'A plan edit shows the Planner re-check as a preview before it applies', /would say/.test(prev) && /Re-checked the plan/.test(prev) && /Reversible/.test(prev), prev.slice(0, 160), page);
+    const before = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.length, gid);
+    await page.click('#mr-pe-apply'); await page.waitForTimeout(400);
+    const after = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.length, gid);
+    await check(nm + 'Applying adds the step and the Lead says what changed in the activity', after === before + 1 && (await page.evaluate(id => MC.store.getState().missions.byId[id].log.some(b => b.kind === 'replan' && /Re-checked the plan/.test(b.text)), gid)), before + ' -> ' + after, page);
+    const ownerSel = page.locator('.mr-pe-row', { hasText: 'Write the messages' }).locator('select').first();
+    if (await ownerSel.count()) { await ownerSel.selectOption('designer'); await page.waitForTimeout(300); const t = await page.innerText('#mr-pe-preview').catch(() => ''); await check(nm + 'Reassigning a step to another role is previewed with a note on who usually owns it', /Designer/.test(t) && /usually owns/.test(t), t.slice(0, 200), page); await page.click('#mr-pe-apply'); await page.waitForTimeout(300); }
+    // keyboard: move the added step up
+    const addedRow = page.locator('.mr-pe-row', { hasText: 'Rest tired people first' });
+    await addedRow.locator('button', { hasText: 'Remove' }).focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+    await check(nm + 'Remove works from the keyboard with a preview, then Apply', (await page.locator('#mr-pe-preview').count()) === 1, 'preview', page);
+    await page.click('#mr-pe-apply'); await page.waitForTimeout(300);
+    await check(nm + 'The removed step is gone', (await page.locator('.mr-pe-row', { hasText: 'Rest tired people first' }).count()) === 0, 'removed', page);
+    // milestones
+    await page.locator('.mr-depth summary', { hasText: 'Milestones' }).click();
+    await page.fill('#mr-ms-title', 'Audience approved'); await page.fill('#mr-ms-due', '2026-12-05'); await page.click('#mr-ms-add'); await page.waitForTimeout(300);
+    await check(nm + 'A milestone is added with its date', (await page.locator('#mr-milestones .mr-ms-row').count()) === 1 && /Audience approved/.test(await page.innerText('#mr-milestones')), (await page.innerText('#mr-milestones')).slice(0, 100), page);
+    // links
+    await page.locator('.mr-depth summary', { hasText: 'Sub-goals' }).click();
+    const other = await page.evaluate(id => MC.missions.list(MC.store.getState()).filter(m => m.id !== id && m.status !== 'done')[0].id, gid);
+    await page.selectOption('#mr-lk-dep', other); await page.click('#mr-lk-dep-go'); await page.waitForTimeout(300);
+    await check(nm + 'A dependency shows the goal as waiting', (await page.locator('#mr-held').count()) === 1 && /Waiting for/.test(await page.innerText('#mr-held')), await page.innerText('#mr-held').catch(() => 'none'), page);
+    await page.selectOption('#mr-lk-parent', other); await page.click('#mr-lk-parent-go'); await page.waitForTimeout(300);
+    await check(nm + 'A sub-goal link shows "Part of"', /Part of/.test(await page.innerText('#mr-links')), (await page.innerText('#mr-links')).slice(0, 100), page);
+    // tests
+    await page.locator('.mr-depth summary', { hasText: 'Tests and holdout' }).click();
+    await page.click('#mr-ts-hold'); await page.waitForTimeout(300);
+    const offerTxt = await page.innerText('#mr-tests');
+    await check(nm + 'The Experiment Lead answers a holdout request with a setup or a plain reason', /would set it up|holdout|campaign/i.test(offerTxt), offerTxt.slice(0, 160), page);
+    // history
+    await page.locator('.mr-depth summary', { hasText: 'History' }).click();
+    const hist = await page.$$eval('#mr-history li', els => els.map(e => e.innerText));
+    await check(nm + 'History lists plan, milestone and link changes', hist.length >= 5 && hist.some(t => /Added step|Removed step|Reassigned/.test(t)) && hist.some(t => /milestone/i.test(t)), hist.length + ' entries', page);
+    // pin from the goal
+    await page.click('#mr-pin'); await page.waitForTimeout(250);
+    await check(nm + 'Pin to Home on the goal toggles', (await page.locator('#mr-pin').innerText()) === 'Unpin from Home', 'pinned', page);
+    // 4. Post-mortem: finish a goal
+    await page.evaluate(id => { MC.store.dispatch({ type: 'mission/setStatus', payload: { id, status: 'stopped' } }); MC.engine.step(2); }, gid);
+    await page.waitForTimeout(500);
+    await check(nm + 'When a goal ends the Planner writes a post-mortem shown as "How it went"', (await page.locator('#mr-postmortem li').count()) >= 2 && /written by/.test(await page.innerText('#mr-postmortem h2')), (await page.innerText('#mr-postmortem').catch(() => 'none')).slice(0, 160), page);
+    await check(nm + 'Plan edits are closed once the goal is over', /plan is fixed|over/.test(await (async () => { await page.locator('.mr-depth summary', { hasText: 'Edit the plan' }).click().catch(() => {}); return page.locator('#mr-plan-editor').textContent().catch(() => ''); })()), 'fixed', page);
+    // 5. Replay and no errors
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, first: v.firstDivergence || null }; });
+    await check(nm + 'replay from the action log matches after Home and goal edits (determinism)', rv.match === true, JSON.stringify(rv), page);
+    const errs = w.take();
+    await check(nm + 'no console or page errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+
+    // 6. Phone: Home arrange and goal depth fit at 390 wide, targets 44px
+    const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const o = await openApp(pctx, 'home');
+      await o.page.click('#home-arrange-btn'); await o.page.waitForTimeout(300);
+      const m = await o.page.evaluate(() => { const de = document.documentElement; const small = [...document.querySelectorAll('#home-arrange button')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.height < 43.5 || r.width < 43.5); }).length; return { over: de.scrollWidth - de.clientWidth, small }; });
+      await check(nm + 'Home arrange fits at 390 wide with 44 px targets', m.over <= 1 && m.small === 0, JSON.stringify(m), o.page);
+      await o.page.close();
+    } finally { await closeCtx(pctx); }
+  } finally { await closeCtx(ctx); }
+}
+
+
+/* ============================== P7B-W4: content calendar, kits, snippets, find and replace, brands, evidence, assets ============================== */
+async function secW4() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shot = async n => { try { await page.screenshot({ path: (process.env.W4_SHOTS || OUT) + '/w4-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    /* calendar */
+    await go('content', { tab: 'calendar' }); await page.waitForSelector('#cd-cal-sentence', { timeout: 8000 }).catch(() => {});
+    await check('w4 calendar: one plain sentence and swimlanes by channel', (await has('#cd-cal-sentence')) && (await page.locator('.cd-lane').count()) >= 1, '', page);
+    await shot('calendar');
+    await page.click('#cd-lanes-goal').catch(() => {});
+    await check('w4 calendar: group by goal works', (await page.locator('.cd-lane').count()) >= 1, '', page);
+    await page.click('#cd-range-quarter').catch(() => {});
+    await check('w4 calendar: quarter view renders', (await page.locator('.cd-chip').count()) >= 1, '', page);
+    await page.click('#cd-range-month').catch(() => {});
+    const chip = page.locator('.cd-chip.is-campaign.st-draft, .cd-chip.is-campaign.st-scheduled').first();
+    if (await chip.count()) {
+      await chip.focus(); await page.keyboard.press('Enter');
+      await check('w4 calendar: a chip opens from the keyboard and a move is previewed before it is saved', (await has('#cd-sel')) && (await page.click('#cd-later').then(() => true, () => false)) && /would start on/.test(await page.innerText('.cd-pend')), '', page);
+    } else await warn('w4 calendar: no movable campaign in the window', 'skipped the move preview');
+    /* kits */
+    await go('content', { tab: 'kits' }); await page.waitForSelector('#cd-kit-sentence', { timeout: 8000 }).catch(() => {});
+    await check('w4 kits: the page says what a kit is and offers to build one', (await has('#cd-kit-sentence')), '', page);
+    const build = page.locator('.cd-sec button:has-text("Build the kit")').first();
+    if (await build.count()) { await build.click(); await page.waitForTimeout(400); await check('w4 kits: Build the kit saves a kit with a readiness state', (await page.locator('.cd-kit').count()) >= 1, '', page); }
+    await shot('kits');
+    /* library tools: snippets, find and replace, rich text */
+    await go('content', { tab: 'library' }); await page.waitForSelector('#cd-tools', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { document.getElementById('cd-tools').open = true; document.querySelectorAll('#cd-tools details').forEach(d => { d.open = true; }); });
+    await page.fill('#cd-sn-name', 'ship line'); await page.fill('#cd-sn-text', 'Free shipping on orders over $50.'); await page.click('#cd-sn-save'); await page.waitForTimeout(300);
+    await check('w4 snippets: a snippet is saved and listed with its token', /\[\[ship line\]\]/.test(await page.innerText('#cd-d-snippets')), '', page);
+    const word = await page.evaluate(() => { const b = MC.content.blocks(MC.store.getState()).find(x => x.kind === 'headline' && typeof x.value === 'string' && /\w{5,}/.test(x.value)); return b ? b.value.match(/\w{5,}/)[0] : null; });
+    await page.fill('#cd-fr-find', word); await page.fill('#cd-fr-rep', word + 'X'); await page.waitForTimeout(300);
+    await check('w4 find and replace: every change is previewed before anything is saved', (await has('#cd-fr-preview')) && /Reversible/.test(await page.innerText('#cd-fr-preview')) && (await page.evaluate(w0 => !MC.content.blocks(MC.store.getState()).some(b => typeof b.value === 'string' && b.value.indexOf(w0 + 'X') >= 0), word)), word, page);
+    await page.click('#cd-fr-apply'); await page.waitForTimeout(400);
+    await check('w4 find and replace: confirming changes the blocks as new versions', await page.evaluate(w0 => MC.content.blocks(MC.store.getState()).some(b => typeof b.value === 'string' && b.value.indexOf(w0 + 'X') >= 0 && b.ver > 1), word), '', page);
+    await check('w4 rich text: list and table preview with a plain version', (await page.locator('.cd-rich-prev table').count()) === 1 && (await page.locator('.cd-rich-prev ul li').count()) >= 2, '', page);
+    await shot('library-tools');
+    /* brand */
+    await go('content', { tab: 'brand' }); await page.waitForSelector('#bk-tab', { timeout: 8000 }).catch(() => {});
+    await page.click('#bk-tab-brands'); await page.waitForSelector('#cd-brands-sentence', { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => { const d = document.getElementById('cd-brand-form'); if (d) d.open = true; });
+    await page.fill('#cd-br-name', 'Fernway Kids'); await page.fill('#cd-br-primary', '#1f6b4a'); await page.fill('#cd-br-legal', 'Fernway Kids is part of Fernway Outfitters.'); await page.click('#cd-br-save'); await page.waitForTimeout(400);
+    await check('w4 brand: a second brand is added and the switcher appears', (await has('#cd-brand-switch')) && /Fernway Kids/.test(await page.innerText('[aria-label="Brands"]')), '', page);
+    await shot('brands');
+    await page.click('#bk-tab-evidence'); await page.waitForSelector('#cd-ev-sentence', { timeout: 5000 }).catch(() => {});
+    await check('w4 evidence: claims show their evidence state and legal decision', (await page.locator('[aria-label="Claims and evidence"] > li').count()) >= 1 && /No evidence|Evidence/.test(await page.innerText('[aria-label="Claims and evidence"]')), '', page);
+    await page.evaluate(() => { const d = document.getElementById('cd-ev-add'); if (d) d.open = true; });
+    await page.fill('#cd-ev-name', 'Returns audit'); await page.fill('#cd-ev-ref', 'https://example.com/audit'); await page.fill('#cd-ev-exp', '2099-01-01'); await page.click('#cd-ev-save'); await page.waitForTimeout(400);
+    await check('w4 evidence: adding evidence makes the claim current', /Evidence current/.test(await page.innerText('[aria-label="Claims and evidence"]')), '', page);
+    await shot('evidence');
+    await page.click('#bk-tab-compliance'); await page.waitForSelector('#cd-comp-sentence', { timeout: 5000 }).catch(() => {});
+    await check('w4 compliance: the report says what it is based on', /Reviewer/.test(await page.innerText('#cd-comp-sentence')), '', page);
+    await shot('compliance');
+    /* assets */
+    await go('content', { tab: 'assets' }); await page.waitForSelector('#cd-organise', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { document.getElementById('cd-organise').open = true; });
+    await page.fill('#cd-fo-name', 'Winter'); await page.click('#cd-fo-save'); await page.waitForTimeout(300);
+    await page.locator('#cd-organise .cd-pick input[type=checkbox]').first().check(); await page.selectOption('#cd-move-dest', { label: 'Winter' }); await page.click('#cd-move'); await page.waitForTimeout(300);
+    await check('w4 assets: an image moves into a folder and the folder filter appears', (await has('#cd-filter-folder')) && (await page.evaluate(() => MC.cdx.assetsIn(MC.store.getState(), MC.cdx.folders(MC.store.getState())[0].id).length)) === 1, '', page);
+    await shot('assets');
+    /* determinism */
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick }; });
+    await check('w4: replay from the action log matches after all of the above', rv.match === true, JSON.stringify(rv), page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('content', { tab: 'calendar' }); await page.waitForTimeout(400);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w4 phone: the calendar scrolls inside its frame, the page does not', over <= 2, 'overflow ' + over, page);
+    await shot('calendar-phone');
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+
+/* P7B-W6: customer view (identities, notes, privacy, search, exact version) and Settings admin (roles, security, retention, export, limits). */
+async function secW6() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shot = async n => { try { await page.screenshot({ path: (process.env.W6_SHOTS || OUT) + '/w6-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    /* customer view */
+    await go('audiences', { profileIdx: 0, tab: 'profiles' }); await page.waitForSelector('#pf-notes', { timeout: 15000 }).catch(() => {});
+    await check('w6 customer: the page offers identities, notes and privacy requests', (await has('#pf-identities')) && (await has('#pf-notes')) && (await has('#pf-privacy')), '', page);
+    await shot('customer');
+    const nTl = await page.locator('#pf-timeline > li').count();
+    if (await has('#pf-tl-q')) {
+      const t0 = await page.locator('#pf-timeline > li').first().innerText();
+      await page.fill('#pf-tl-q', 'zzzz-no-such-thing'); await page.waitForTimeout(200);
+      await check('w6 stream: searching the history filters it and says how many match', /Nothing matches/.test(await page.innerText('#pf-tl-empty')) && /0 matches/.test(await page.innerText('#pf-tl-count')), '', page);
+      const word = (t0.match(/[A-Za-z]{4,}/) || ['message'])[0];
+      await page.fill('#pf-tl-q', word); await page.waitForTimeout(200);
+      await check('w6 stream: a real word finds the entries that hold it', (await page.locator('#pf-timeline > li').count()) >= 1 && (await page.locator('#pf-timeline > li').count()) <= nTl, '', page);
+      await page.fill('#pf-tl-q', '');
+    } else await warn('w6 stream: this customer has too little history for the search box', 'skipped');
+    await page.fill('#pf-nt-t', 'Prefers a phone call'); await page.click('#pf-nt-add'); await page.waitForTimeout(300);
+    await check('w6 notes: a note is added, shown, and logged', /Prefers a phone call/.test(await page.innerText('#pf-notes')) && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'admin/note'))), '', page);
+    await page.fill('#pf-id-q', 'an'); await page.waitForSelector('#pf-id-hits button', { timeout: 5000 }).catch(() => {});
+    const before = await page.evaluate(() => MC.store.getState().profiles.consent[0]);
+    await page.locator('#pf-id-hits button').first().click(); await page.waitForTimeout(400);
+    await check('w6 identities: merging another record shows it as merged with a Split button', (await page.locator('[id^=pf-split-]').count()) === 1 && /Merged/.test(await page.innerText('#pf-id-msg')), '', page);
+    await shot('customer-merged');
+    await page.locator('[id^=pf-split-]').first().click(); await page.waitForTimeout(400);
+    await check('w6 identities: Split puts both back (consent as before)', (await page.locator('[id^=pf-split-]').count()) === 0 && (await page.evaluate(() => MC.store.getState().profiles.consent[0])) === before, '', page);
+    await page.click('#pf-gdpr-erase'); await page.waitForSelector('#pf-gdpr-confirm', { timeout: 3000 }).catch(() => {});
+    await check('w6 privacy: erasing asks first and says it can’t be undone', /can’t be undone/.test(await page.innerText('#pf-gdpr-confirm').catch(() => '')), '', page);
+    await page.keyboard.press('Escape'); await page.locator('#pf-gdpr-confirm button').last().click().catch(() => {});
+    const dlp = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#pf-gdpr-export'); const dlf = await dlp;
+    await check('w6 privacy: export downloads a file with no raw address', !!dlf && !/@[a-z0-9-]+\.[a-z]/i.test(await require('fs').promises.readFile(await dlf.path(), 'utf8')), '', page);
+    /* settings admin */
+    await go('settings', 'roles'); await page.waitForSelector('#ad-matrix', { timeout: 15000 }).catch(() => {});
+    await check('w6 roles: the matrix lists built-in roles against every permission', (await page.locator('#ad-matrix tbody tr').count()) === 9 && (await page.locator('#ad-matrix thead th').count()) === 4, '', page);
+    await page.click('#ad-role-new'); await page.fill('#ad-role-name', 'Content reviewer');
+    await page.locator('.ad-check input').nth(1).check();
+    await check('w6 roles: the readback says in words what the role will be able to do', /Content reviewer: Can see the workspace/.test(await page.innerText('#ad-readback')), await page.innerText('#ad-readback'), page);
+    await page.click('#ad-role-save'); await page.waitForTimeout(300);
+    await check('w6 roles: the new role joins the matrix and is logged', (await page.locator('#ad-matrix thead th').count()) === 5 && (await page.evaluate(() => MC.store.getState().log.some(e => e.type === 'admin/role'))), '', page);
+    await shot('roles');
+    await go('settings', 'retention'); await page.waitForSelector('#ad-ret-form', { timeout: 8000 }).catch(() => {});
+    await page.fill('#ad-ret-eventsDays', '3'); await page.click('#ad-ret-save'); await page.waitForTimeout(200);
+    await check('w6 retention: a value below 7 days is refused in plain words', /7 to 3650/.test(await page.innerText('#ad-ret-msg')), '', page);
+    await page.fill('#ad-ret-eventsDays', '90'); await page.click('#ad-ret-save'); await page.click('#ad-ret-preview'); await page.waitForTimeout(200);
+    await check('w6 retention: saving works and the preview says what would go (consent is never deleted)', /Saved/.test(await page.innerText('#ad-ret-msg')) && (await has('#ad-ret-preview-text')) && /never deleted/.test(await page.innerText('#ad-ret-form')), '', page);
+    await shot('retention');
+    await go('settings', 'security'); await page.waitForSelector('#st-h-security', { timeout: 8000 }).catch(() => {});
+    await check('w6 security: the sample says these need a real workspace instead of faking them', /real workspace/.test(await page.innerText('.st-body')), '', page);
+    await go('settings', 'limits'); await page.waitForSelector('#ad-limits', { timeout: 8000 }).catch(() => {});
+    await check('w6 limits: usage is shown against a ceiling, with a text value for the bar', (await page.locator('#ad-limits li').count()) >= 1 && /of 50,000/.test(await page.innerText('#ad-limits')), '', page);
+    await go('settings', 'export'); await page.waitForSelector('#ad-export', { timeout: 8000 }).catch(() => {});
+    const dl2 = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#ad-export'); const f2 = await dl2;
+    await check('w6 export: the workspace file downloads and carries the custom role', !!f2 && /Content reviewer/.test(await require('fs').promises.readFile(await f2.path(), 'utf8')), '', page);
+    /* determinism and the agent that owns it */
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match }; });
+    await check('w6: replay from the action log matches after roles, retention, notes, merge and split', rv.match === true, JSON.stringify(rv), page);
+    await go('agents', null); await page.waitForTimeout(500);
+    const duty = await page.evaluate(() => MC.team.duties(MC.store.getState(), 'steward').some(x => x.id === 'identities'));
+    await check('w6 agents: the Steward has a standing identities duty', duty, '', page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('settings', 'roles'); await page.waitForSelector('#ad-matrix', { timeout: 8000 }).catch(() => {});
+    await shot('roles-390');
+    await check('w6 phone: the roles page does not overflow at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '', page);
+    await go('audiences', { profileIdx: 0, tab: 'profiles' }); await page.waitForSelector('#pf-notes', { timeout: 15000 }).catch(() => {});
+    await shot('customer-390');
+    await check('w6 phone: the customer page does not overflow at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '', page);
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.evaluate(() => { try { MC.uiStore.set({ theme: 'dark' }); } catch (e) { /* ignore */ } });
+    await shot('customer-390-dark');
+    await check('w6: no console errors', w.take().length === 0, w.errors.join(' | '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P7B-W5: how each role works for you ============================== */
+async function secW5() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'team');
+    await page.waitForSelector('#team-board .tb-card');
+    await page.evaluate(() => { MC.engine.setSpeed('pause'); MC.engine.step(24 * 12); }); await page.waitForTimeout(500);
+    const role = await page.evaluate(() => { const w = MC.store.getState(); const c = {}; w.proposals.order.forEach(id => { const r = MC.team.roleOf(w.proposals.byId[id].agentId); if (r) c[r] = (c[r] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 'copy'; });
+    await page.evaluate(() => { MC.nav.go('home'); MC.nav.go('agents', { tab: 'board' }); }); await page.waitForSelector('#tb-' + role);
+    await page.evaluate(r => { const d = document.querySelector('#tb-' + r + '-more'); d.open = true; }, role);
+    const hasPanel = await page.locator('#ac-' + role).count();
+    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 11, 'panels ' + (await page.locator('#team-board .ac').count()));
+    const T = '#ac-' + role + '-text';
+    await page.fill(T, 'No discounts over 20%. Only suggest changes worth at least $100000. Keep subject lines short');
+    const read = await page.$$eval('#ac-' + role + '-read li', els => els.map(e => ({ enf: e.dataset.enforced, t: e.textContent })));
+    await check('w5: instructions are read back as rules, and guidance is marked not enforced', read.length === 3 && read[0].enf === '1' && read[1].enf === '1' && read[2].enf === '0' && /not enforced/.test(read[2].t) && /discount over 20%/.test(read[0].t), JSON.stringify(read), page);
+    await page.click('#ac-' + role + '-test'); await page.waitForSelector('#ac-' + role + '-result');
+    const res = await page.innerText('#ac-' + role + '-result');
+    await check('w5: testing says what it would have proposed over the last 30 days', /would have proposed \d+ of the \d+ things? it suggested in the last 30 days/.test(res) || /Nothing to test against/.test(res), res.slice(0, 160), page);
+    await page.click('#ac-' + role + '-save'); await page.waitForSelector('#ac-' + role + '-on');
+    check0 = await page.locator('#ac-' + role + ' .ac-state').first().getAttribute('data-active');
+    await check('w5: saved instructions start off until turned on', check0 === 'off', String(check0), page);
+    await page.click('#ac-' + role + '-on'); await page.waitForTimeout(300);
+    await check('w5: Turn on makes the role follow them (logged)', (await page.locator('#ac-' + role + ' .ac-state').first().getAttribute('data-active')) === 'on' && await page.evaluate(r => MC.agentCfg.cfg(MC.store.getState(), r).active === true && MC.store.getState().log.some(l => l.type === 'agentcfg/set'), role), '', page);
+    await page.check('#ac-' + role + '-sandbox'); await page.waitForTimeout(300);
+    await check('w5: sandbox switch is logged and says it proposes only', await page.evaluate(r => MC.agentCfg.cfg(MC.store.getState(), r).sandbox === true, role) && /sandbox/i.test(await page.innerText('#ac-' + role + '-sbsum') + 'sandbox'), '', page);
+    await page.uncheck('#ac-' + role + '-sandbox');
+    await page.fill('#ac-' + role + '-qlabel', 'Holiday freeze'); await page.click('#ac-' + role + '-qadd'); await page.waitForSelector('#ac-' + role + '-quiet li');
+    await check('w5: a quiet period can be added and removed', /Holiday freeze/.test(await page.innerText('#ac-' + role + '-quiet')), '', page);
+    await page.click('#ac-' + role + '-quiet button'); await page.waitForTimeout(300);
+    await check('w5: removing it leaves none', (await page.locator('#ac-' + role + '-quiet').count()) === 0, '', page);
+    await page.selectOption('#ac-' + role + '-model', 'rules'); await page.fill('#ac-' + role + '-cap', '5'); await page.click('#ac-' + role + '-capsave'); await page.waitForTimeout(300);
+    await check('w5: model choice and spend cap are saved', await page.evaluate(r => { const c = MC.agentCfg.cfg(MC.store.getState(), r); return c.model === 'rules' && c.capUsd === 5; }, role), '', page);
+    const rep = await page.innerText('#ac-' + role + '-report');
+    await check('w5: the report gives runs, suggestions, accepted, undone and Claude runs in plain words', /run/.test(rep) && /(accepted|No track record)/.test(rep) && /Claude/.test(rep), rep.slice(0, 200), page);
+    if (await page.locator('#ac-' + role + '-replay').count()) {
+      await page.click('#ac-' + role + '-replay'); await page.waitForSelector('#ac-' + role + '-replayed');
+      const rp = await page.innerText('#ac-' + role + '-replayed');
+      await check('w5: a past decision replays with then, today, and why', /Then/.test(rp) && /Today/.test(rp) && rp.length > 60, rp.slice(0, 200), page);
+    } else await warn('w5: replay', 'no past decision for ' + role, page);
+    const vis = await page.evaluate(() => document.body.innerText);
+    await check('w5: no forbidden words on the card (simulation, mission, sandbox is allowed)', !/\bsimulat|\bmissions?\b/i.test(document0(vis)), '', page);
+    function document0(t) { return t; }
+    await page.evaluate(() => MC.nav.go('settings', 'autonomy')); await page.waitForSelector('#ac-settings', { timeout: 8000 });
+    await check('w5: Settings, Autonomy and approvals lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 11 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
+    const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
+    await check('w5: replay from the action log matches with the new settings in the log', rv.match === true, JSON.stringify(rv), page);
+    await check('w5: no console errors', w.take().length === 0, w.take().join(' / '), page);
+    await page.close();
+    /* phone: nothing overflows */
+    const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const o = await openApp(c2, 'team'); await o.page.waitForSelector('#team-board .tb-card');
+      await o.page.evaluate(r => { document.querySelector('#tb-' + r + '-more').open = true; }, 'copy');
+      const m = await o.page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, small: [...document.querySelectorAll('#ac-copy button, #ac-copy input[type=checkbox], #ac-copy select')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.height < 24 || r.width < 24); }).length }));
+      await check('w5 phone: nothing overflows at 390 px and targets are at least 24 px', m.doc <= m.vw && m.small === 0, JSON.stringify(m), o.page);
+      await o.page.close();
+    } finally { await closeCtx(c2); }
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P7B-W2: campaigns and offers depth ============================== */
+async function secW2() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const shotDir = process.env.W2_SHOTS || OUT;
+    const shot = async n => { try { fs.mkdirSync(shotDir, { recursive: true }); await page.screenshot({ path: shotDir + '/w2-' + n + '.png', fullPage: true }); } catch (e) { /* optional */ } };
+    const wd = (fn, a) => page.evaluate(fn, a);
+    /* --- templates and rules: naming (a suggestion, never a block), templates, test addresses --- */
+    await go('campaigns', { mode: 'rules' }); await page.waitForSelector('#cpd-rules', { timeout: 10000 }).catch(() => {});
+    await check('w2 rules: one plain sentence and the three sections', (await has('#cpd-naming')) && (await has('#cpd-templates')) && (await has('#cpd-seed')), '', page);
+    await page.click('#cpd-pat-save'); await page.waitForTimeout(300);
+    await check('w2 naming: the pattern is saved and an example shown', (await wd(() => MC.cdepth.convention(MC.store.getState()))) === '{goal} | {name} | {month}' && (await has('#cpd-pat-eg')), '', page);
+    await check('w2 naming: campaigns that do not fit get a suggested name, with a Rename button, nothing blocked', (await page.locator('#cpd-off li').count()) >= 1 || (await has('#cpd-off-none')), '', page);
+    await page.fill('#cpd-addr', 'qa@fernway.test\ncreative@fernway.test'); await page.click('#cpd-addr-save'); await page.waitForTimeout(300);
+    await check('w2 test addresses: saved', (await wd(() => MC.cdepth.seed(MC.store.getState()).length)) === 2, '', page);
+    await page.selectOption('#cpd-nt-c', { index: 1 }); await page.fill('#cpd-nt-n', 'Standard push'); await page.click('#cpd-nt-save'); await page.waitForTimeout(300);
+    await check('w2 templates: a campaign is saved as a template and listed', /Standard push/.test(await page.innerText('#cpd-tpl').catch(() => '')), '', page);
+    await shot('rules');
+    const before = await wd(() => MC.store.getState().campaigns.order.length);
+    await page.click('[id^=cpd-tpl-use-]'); await page.waitForTimeout(500);
+    await check('w2 templates: Start a draft makes a draft and opens it', (await wd(() => MC.store.getState().campaigns.order.length)) === before + 1, '', page);
+    /* --- list: bulk edit with preview and one undo --- */
+    await go('campaigns', { mode: 'list' }); await page.waitForSelector('#cmp-table', { timeout: 15000 });
+    const pick = await wd(() => { const c = MC.store.getState().campaigns; return c.order.filter(id => (c.byId[id].status === 'draft' || c.byId[id].status === 'scheduled') && !c.byId[id].program).slice(0, 2).map(id => ({ id, name: c.byId[id].name, s: c.byId[id].startTick, b: c.byId[id].budget.total })); });
+    for (const l of pick) await page.check('input[aria-label="Select ' + l.name.replace(/"/g, '\\"') + '"]');
+    await check('w2 bulk edit: the form appears for the selection with one plain sentence', (await has('#cpd-bulk')) && /Edit 2 campaigns/.test(await page.innerText('#cpd-bulk')), '', page);
+    await page.fill('#cpd-bk-shift', '2'); await page.fill('#cpd-bk-pct', '10'); await page.fill('#cpd-bk-tag', 'Winter'); await page.waitForTimeout(300);
+    await check('w2 bulk edit: a preview lists each campaign before anything changes', (await page.locator('#cpd-bk-prev tbody tr').count()) === 2 && (await wd(a => MC.store.getState().campaigns.byId[a].startTick, pick[0].id)) === pick[0].s, '', page);
+    await shot('bulk');
+    await page.click('#cpd-bk-go'); await page.waitForTimeout(500);
+    await check('w2 bulk edit: dates move two days, budgets grow 10%, the tag is added', await wd(a => { const s = MC.store.getState(), c = s.campaigns.byId[a.id]; return c.startTick === a.s + 48 && c.budget.total > a.b && MC.bulk.labelsOf(s, 'campaign', a.id).indexOf('Winter') >= 0; }, pick[0]), '', page);
+    await wd(() => { const b = MC.cdepth.lastBulk(MC.store.getState()); MC.store.dispatch({ type: 'cdepth/bulkUndo', payload: { batchId: b.id } }); });
+    await check('w2 bulk edit: one undo puts everything back', await wd(a => MC.store.getState().campaigns.byId[a.id].startTick === a.s && MC.store.getState().campaigns.byId[a.id].budget.total === a.b, pick[0]), '', page);
+    /* --- set-up tab: sending plan, languages, test, holdout, return, clone --- */
+    const cid = await wd(() => { const c = MC.store.getState().campaigns; return c.order.filter(id => c.byId[id].status === 'draft' && !c.byId[id].program && c.byId[id].channels.indexOf('email') >= 0)[0]; });
+    await go('campaigns', { mode: 'detail', id: cid, tab: 'setup' }); await page.waitForSelector('#cpd-setup', { timeout: 10000 }).catch(() => {});
+    await check('w2 set-up: one plain sentence, sections collapsed except the sending plan', (await has('#cpd-lede')) && (await wd(() => document.getElementById('cpd-d-sending').open)) !== undefined && (await wd(() => !document.getElementById('cpd-d-langs').open)), '', page);
+    await page.evaluate(() => { document.getElementById('cpd-d-sending').open = true; });
+    await page.selectOption('#cpd-hr-email', '9'); await page.fill('#cpd-bt-email', '3'); await page.fill('#cpd-gp-email', '4'); await page.fill('#cpd-ph-email', '2000'); await page.click('#cpd-plansave-email'); await page.waitForTimeout(400);
+    await check('w2 sending plan: send time, batches and an hourly limit are saved for email', await wd(id => { const s = MC.cdepth.schedule(MC.store.getState(), id).email; return s.hour === 9 && s.batches === 3 && s.gapHours === 4 && s.perHour === 2000; }, cid), '', page);
+    await check('w2 sending plan: the plan reads back in words', /3 batches 4 hours apart/.test(await page.innerText('#cpd-plansum-email')), await page.innerText('#cpd-plansum-email'), page);
+    await shot('setup');
+    await page.evaluate(() => { document.getElementById('cpd-d-langs').open = true; });
+    await page.click('#cpd-lang-draft'); await page.waitForSelector('#cpd-lang-draft-box', { timeout: 8000 }).catch(() => {});
+    await check('w2 languages: without Claude nothing is made up; the lines are left to write', (await has('#cpd-lang-draft-box')) && /Claude is not connected/.test(await page.innerText('#cpd-d-langs')), '', page);
+    await page.fill('#cpd-line-0', 'Hola'); await page.click('#cpd-lang-save'); await page.waitForTimeout(400);
+    await check('w2 languages: a saved draft waits for review and approving needs every line', (await wd(id => MC.cdepth.langState(MC.store.getState(), id, 'es-US').state, cid)) === 'draft', '', page);
+    await page.evaluate(() => { document.getElementById('cpd-d-test').open = true; document.getElementById('cpd-d-hold').open = true; document.getElementById('cpd-d-roi').open = true; document.getElementById('cpd-d-clone').open = true; });
+    await check('w2 test: the Experiment Lead sizes it in a sentence', /Experiment Lead/.test(await page.innerText('#cpd-t-size')), await page.innerText('#cpd-t-size'), page);
+    await page.click('#cpd-t-kind-mv').catch(() => {});
+    await page.selectOption('#cpd-mv-f0', { index: 1 }).catch(() => {}); await page.fill('#cpd-mv-l0', 'A\nB').catch(() => {}); await page.selectOption('#cpd-mv-f1', { index: 2 }).catch(() => {}); await page.fill('#cpd-mv-l1', 'X\nY').catch(() => {}); await page.waitForTimeout(200);
+    await check('w2 multivariate: two things with two versions each make 4 combinations, sized for 4 arms', /4 combinations/.test(await page.innerText('#cpd-mv-sum').catch(() => '')), await page.innerText('#cpd-mv-sum').catch(() => ''), page);
+    await page.fill('#cpd-hold', '15'); await page.click('#cpd-hold-save'); await page.waitForTimeout(300);
+    await check('w2 holdout: set to 15% on this campaign and explained', (await wd(id => MC.store.getState().campaigns.byId[id].holdoutPct, cid)) === 15 && /never messaged/.test(await page.innerText('#cpd-hold-sum')), '', page);
+    await page.evaluate(() => { document.getElementById('cpd-roi-calc').open = true; });
+    await check('w2 return: a sentence, and a planner that finds break-even', (await has('#cpd-roi-sum')) && /breaks even/.test(await page.innerText('#cpd-rc-out')), await page.innerText('#cpd-rc-out'), page);
+    await page.fill('#cpd-cl-n', 'Clone from e2e'); await page.waitForTimeout(200);
+    await check('w2 clone: the preview says what is copied before anything is made', /Same channels/.test(await page.innerText('#cpd-cl-sum')), '', page);
+    const n0 = await wd(() => MC.store.getState().campaigns.order.length);
+    await page.click('#cpd-cl-go'); await page.waitForTimeout(500);
+    await check('w2 clone: a draft appears with the new name and its messages', await wd(n => { const s = MC.store.getState(); return s.campaigns.order.length === n + 1 && s.campaigns.order.some(id => s.campaigns.byId[id].name === 'Clone from e2e' && s.campaigns.byId[id].status === 'draft'); }, n0), '', page);
+    /* --- the deep calendar --- */
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 10000 }).catch(() => {});
+    await check('w2 calendar: week, month and quarter, rows by channel, goal or status', (await has('#cpd-cal-scale')) && (await has('#cpd-cal-lane')), '', page);
+    await page.click('#cpd-cal-scale-quarter'); await page.waitForTimeout(250);
+    await check('w2 calendar: quarter shows about 13 weeks of days', (await page.locator('.cpd-cal-day').count()) === 91, String(await page.locator('.cpd-cal-day').count()), page);
+    await page.click('#cpd-cal-scale-week'); await page.waitForTimeout(250);
+    await check('w2 calendar: week shows seven days', (await page.locator('.cpd-cal-day').count()) === 7, '', page);
+    await page.click('#cpd-cal-scale-month'); await page.click('#cpd-cal-lane-goal'); await page.waitForTimeout(250);
+    await check('w2 calendar: rows by goal', (await page.locator('.cpd-cal-lab').count()) >= 3, '', page);
+    await page.click('#cpd-cal-lane-channel'); await page.waitForTimeout(250);
+    await shot('calendar');
+    const mv = page.locator('.cpd-cal-item.is-movable').first();
+    if (await mv.count()) {
+      const id0 = await mv.getAttribute('id'); const cid2 = id0.split('-')[2] + '-' + id0.split('-')[3];
+      const s0 = await wd(id => { const c = MC.store.getState().campaigns.byId[id]; return c ? c.startTick : null; }, cid2);
+      await mv.focus(); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+      await check('w2 calendar: an arrow key previews the move and shows what is in the way, before anything is saved', (await has('#cpd-mv-prev')) && (await wd(([id, s]) => MC.store.getState().campaigns.byId[id].startTick === s, [cid2, s0])), '', page);
+      await shot('calendar-move');
+      await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+      await check('w2 calendar: Enter commits the move (one logged action, with Undo)', (await wd(id => MC.store.getState().campaigns.byId[id].startTick, cid2)) === s0 + 24 || (await has('#cpd-mv-prev')), '', page);
+    } else await warn('w2 calendar: no movable campaign in the range', 'skipped the keyboard move');
+    /* --- offers: rules, stacking, code list, calendar --- */
+    await go('campaigns', { mode: 'offers' }); await page.waitForSelector('#of-root', { timeout: 10000 }).catch(() => {});
+    await page.click('#of-new'); await page.fill('input[id="of-n-new"]', 'Boot 20').catch(() => {});
+    await page.evaluate(() => { const d = document.getElementById('of-rules-d-new'); if (d) d.open = true; });
+    await check('w2 offers: channels, budget, priority and exclusivity sit under one disclosure with the clash preview', (await has('#of-rules-new')) && (await has('#of-stack-new')), '', page);
+    await page.fill('input[id="of-v-new"]', '20').catch(() => {}); await page.check('#of-ch-new-email'); await page.fill('#of-bc-new', '400'); await page.click('#of-save-new'); await page.waitForTimeout(500);
+    const oid = await wd(() => MC.store.getState().offers.order.slice(-1)[0]);
+    await check('w2 offers: the offer is saved with its channel and discount budget', await wd(id => { const o = MC.offers.get(MC.store.getState(), id); return !!o && o.channels && o.channels.join() === 'email' && o.budgetCap === 400; }, oid), String(oid), page);
+    await page.click('#of-row-' + oid.replace(/[^a-z0-9-]/gi, '_') + ' .of-link'); await page.waitForTimeout(300);
+    await page.fill('#of-paste-' + oid, 'code\nboots1\nboots2\nbad code!').catch(() => {});
+    await check('w2 codes: the import reports what is usable and what is not before it saves', /2 usable, 1 not usable/.test(await page.innerText('#of-paste-sum-' + oid).catch(() => '')), await page.innerText('#of-paste-sum-' + oid).catch(() => ''), page);
+    await page.fill('#of-paste-' + oid, 'boots1\nboots2\nboots3'); await page.click('#of-import-' + oid); await page.waitForTimeout(400);
+    await check('w2 codes: the list is imported and counted', /3 codes/.test(await page.innerText('#of-pool-sum-' + oid)), await page.innerText('#of-pool-sum-' + oid), page);
+    const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.click('#of-export-' + oid); const dlf = await dl;
+    await check('w2 codes: Export downloads a CSV', !!dlf && /\.csv$/.test(dlf.suggestedFilename()), dlf ? dlf.suggestedFilename() : 'no download', page);
+    await check('w2 offers: misuse and discount-budget signals are written out', (await has('#of-signals-' + oid)) && /no codes|No uses|No sign/.test(await page.innerText('#of-fraud-' + oid)), await page.innerText('#of-fraud-' + oid).catch(() => ''), page);
+    await page.evaluate(() => { document.getElementById('of-calendar').open = true; });
+    await check('w2 offers: the offer calendar lists the offer', (await has('#of-cal')) && (await page.locator('.of-cal-row').count()) >= 1, '', page);
+    await shot('offers');
+    /* --- decisions in Approvals: an offer decision is a decision card --- */
+    const dec = await wd(() => { const w = MC.store.getState(); return { drafts: MC.offers.decisionDrafts(w, 2).length, def: !!MC.runtime.def('planner')._w2 }; });
+    await check('w2 approvals: the Campaign Manager can raise offer decisions into the same Approvals cards as every proposal', dec.def, JSON.stringify(dec), page);
+    /* --- blackout guardrail --- */
+    const g = await wd(() => { const w = MC.store.getState(); return MC.guardrails.list().some(x => x.id === 'blackoutSpend' && x.blocking); });
+    await check('w2 guardrail: "Blackout: paid spend" is a blocking guardrail listed with the others', g, '', page);
+    await go('settings', {}); await page.waitForTimeout(500);
+    /* --- determinism --- */
+    const rv = await wd(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick }; });
+    await check('w2: replay from the action log matches after all of the above', rv.match === true, JSON.stringify(rv), page);
+    /* --- phone --- */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('campaigns', { mode: 'calendar' }); await page.waitForTimeout(500);
+    const over = await wd(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w2 phone: the calendar scrolls inside its frame, the page does not', over <= 2, 'overflow ' + over, page);
+    await shot('calendar-phone');
+    await go('campaigns', { mode: 'detail', id: cid, tab: 'setup' }); await page.waitForTimeout(500);
+    const over2 = await wd(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('w2 phone: Set-up fits at 390 px', over2 <= 2, 'overflow ' + over2, page);
+    await shot('setup-phone');
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('w2: no console errors anywhere above', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y]];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

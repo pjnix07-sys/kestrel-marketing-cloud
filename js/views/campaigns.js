@@ -527,6 +527,7 @@
       ${bar}
       ${BK && BBar ? h`<label className="bk-showarch"><input type="checkbox" id="cmp-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived${BK.archivedCount(bworld, 'campaign') ? ' (' + BK.archivedCount(bworld, 'campaign') + ')' : ''}</label>
         <${BBar} kind="campaign" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
+      ${bsel && MC.views.CampaignBulkEdit && bsel.ids.length ? h`<${MC.views.CampaignBulkEdit} ids=${bsel.ids} onDone=${bsel.clear} />` : null}   ${/* P7B-W2: dates, budget and tags */ ''}
       <div className="k-scroll-x"><${DT} key=${'cmp-' + rev} id="cmp-table" columns=${cols} rows=${shown} rowKey="id" label="All campaigns"
         selection=${bsel ? { keys: bsel.ids, noun: 'campaigns', name: function (r) { return r.name; }, onToggle: bsel.toggle, onAll: function (on, ids) { bsel.set(ids, on); } } : null}
         onRowClick=${function (r) { openDetail(r.id); }} freezeOrderWhileFocused=${true} initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
@@ -539,6 +540,7 @@
      ================================================================ */
   var STATUS_WORD = { draft: 'Draft', scheduled: 'Scheduled', live: 'Live', paused: 'Paused', completed: 'Completed' };
   function CalendarMode() {
+    if (MC.views.CampaignCalendar) return h`<${MC.views.CampaignCalendar} />`;   /* P7B-W2: week / month / quarter, swimlanes, conflicts before a move */
     var rows = useSel(selRows) || EMPTY;
     var tick = useSel(selTick) || 0;
     var campaigns = useSel(selCampaigns);
@@ -705,7 +707,7 @@
   }
   var DETAIL_TABS = [
     { id: 'overview', label: 'Overview' }, { id: 'journey', label: 'Journey' }, { id: 'content', label: 'Content' },
-    { id: 'audience', label: 'Audience' }, { id: 'budget', label: 'Budget' }, { id: 'activity', label: 'Activity' }
+    { id: 'audience', label: 'Audience' }, { id: 'budget', label: 'Budget' }, { id: 'setup', label: 'Set-up' } /* P7B-W2 */, { id: 'activity', label: 'Activity' }
   ];
 
   function useCampaign(id) {
@@ -1525,11 +1527,15 @@
         </ul>` : null}
         <div className="cm-journey-grid">
           <div className="cm-journey-flow">
-            ${FD ? h`<${FD} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
+            ${/* P7B-W3: the free-form canvas replaces the fixed diagram while editing; the diagram stays for ended campaigns and as a fallback */ MC.ui.JourneyCanvas && !readOnly ? h`<${MC.ui.JourneyCanvas} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} readOnly=${readOnly}
+                comments=${MC.ui.journeyComments ? MC.ui.journeyComments(getWorld(), c.id) : null} onSelect=${function (id) { setSel(id); }} onChange=${function (ns) { setSteps(function () { return ns; }); }} />`
+              : FD ? h`<${FD} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
                 ariaLabel=${'Journey for ' + c.name} />` : h`<p className="cm-muted">The journey diagram appears once the chart library has loaded.</p>`}
           </div>
           <div className="cm-inspector" aria-live="off">${inspector()}</div>
         </div>
+        ${/* P7B-W3: comments, versions, A/B test, goal and exit events, simulation */ MC.ui.JourneyDepth ? h`<${MC.ui.JourneyDepth} campaign=${c} steps=${draft.value} stats=${stats} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
+          onChange=${function (ns) { setSteps(function () { return ns; }); }} onRestore=${function (ns) { if (draft.reset) draft.reset(); }} />` : null}
         ${summary.entered > 0 ? h`<${MC.ui.Details} id="cmp-journey-why" summary="Why people left this journey">
           ${Object.keys(summary.why || EMPTY_OBJ).length ? h`<ul className="cm-facts">${Object.keys(summary.why).sort().map(function (k) { return h`<li key=${k}><span className="num">${num(summary.why[k])}</span> ${JW[k] || k}</li>`; })}</ul>`
             : h`<p className="cm-muted cm-small">Nobody has left yet.</p>`}
@@ -1945,6 +1951,7 @@
     else if (tab === 'content') body = h`<${ContentTab} campaign=${c} />`;
     else if (tab === 'audience') body = h`<${AudienceTab} key=${c.id} campaign=${c} tick=${tick} />`;
     else if (tab === 'budget') body = h`<${BudgetTab} key=${c.id} campaign=${c} />`;
+    else if (tab === 'setup' && MC.views.CampaignSetup) body = h`<${MC.views.CampaignSetup} key=${c.id} campaign=${c} />`;   /* P7B-W2: sending plan, languages, test, holdout, return, clone */
     else if (tab === 'activity') body = h`<${ActivityTab} campaign=${c} tick=${tick} />`;
     else body = h`<${Overview} campaign=${c} tick=${tick} />`;
     return h`<div className="cm-detail">
@@ -2441,7 +2448,7 @@
   /* ================================================================
      View
      ================================================================ */
-  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }, { id: 'offers', label: 'Offers' }];
+  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }, { id: 'offers', label: 'Offers' }, { id: 'rules', label: 'Templates & rules' } /* P7B-W2 */];
   var lastIndexMode = 'board';
 
   /* The Always-on tab (js/views/programs.js, css/views/programs.css) loads the first time it opens. */
@@ -2503,7 +2510,7 @@
       : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
         + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
         + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
-    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : h`<${Board} />`;
+    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : mode === 'rules' && MC.views.CampaignRules ? h`<${MC.views.CampaignRules} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">
         <div className="cm-head-titles">
@@ -2539,7 +2546,7 @@
     } else if (mode === 'detail' && focus.id) body = h`<${Detail} focus=${focus} backMode=${lastIndexMode} />`;
     else if (mode === 'planner') body = h`<${PlannerView} key=${'planner-' + (focus.id || 'new')} focus=${focus} />`;
     else {
-      var m = mode === 'list' || mode === 'calendar' || mode === 'always' || mode === 'offers' ? mode : 'board';
+      var m = mode === 'list' || mode === 'calendar' || mode === 'always' || mode === 'offers' || mode === 'rules' ? mode : 'board';
       lastIndexMode = m;
       body = h`<${Index} mode=${m} />`;
     }

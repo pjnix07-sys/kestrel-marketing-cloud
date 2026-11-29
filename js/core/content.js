@@ -146,7 +146,13 @@
       if (!b) { err = err || ('A block in this message no longer exists (' + id + ').'); return null; }
       var ver = vers && vers[id] !== undefined ? vers[id] : b.ver;
       if (used.indexOf(id) < 0) { used.push(id); blockVers[id] = ver; }
-      return { block: b, value: K.valueOf(b, opts.locale, ver) };
+      var val = K.valueOf(b, opts.locale, ver);
+      /* P7B-W4: [[snippet]] expands at render; list and table markup becomes plain text outside email and web */
+      if (typeof val === 'string' && MC.cdx) {
+        val = MC.cdx.expandSnippets(w, val);
+        if (slot === 'body' && channel !== 'email' && channel !== 'web') val = MC.cdx.rich.toPlain(val);
+      }
+      return { block: b, value: val };
     }
     var parts = { claims: [] };
     var h = get('headline', K.slotBlockId(message, 'headline', channel)); parts.headline = h ? str(h.value) : '';
