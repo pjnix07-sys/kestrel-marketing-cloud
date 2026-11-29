@@ -114,7 +114,7 @@
     obs.pages.slice(0, Math.max(0, 1 - proposals.length)).forEach(function (p) {
       var d = p.draft;
       proposals.push({
-        kind: 'landing-draft', risk: 'low', target: { kind: 'campaign', id: p.campaignId }, horizon: 0, mustQueue: true,
+        kind: 'landing-draft', risk: 'low', target: { kind: 'landing', id: d.slug, campaignId: p.campaignId } /* AV2: a new page does not change the (possibly draft) campaign */, horizon: 0, mustQueue: true,
         title: 'Draft a landing page for ' + p.campaignName,
         rationale: p.campaignName + ' runs an offer (' + offerLabel(null, p.offer) + ') and has no landing page, so clicks land on the shop home page. This is a draft built from the approved message and offer; it is not published until you publish it.' + (d.notes.length ? ' ' + d.notes[0] : ''),
         evidence: [{ label: 'Offer', value: offerLabel(null, p.offer) }, { label: 'Sections', value: String(d.blocks.length) }],

@@ -129,7 +129,7 @@
   function agentName(id) {
     try { var d = MC.runtime && MC.runtime.def ? MC.runtime.def(id) : null; if (d && d.name) return d.name; } catch (e) { /* ignore */ }
     var names = { optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-      analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Planner' };
+      analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Manager' };
     return names[id] || id;
   }
   function dispatch(action) {

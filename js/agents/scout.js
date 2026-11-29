@@ -515,7 +515,7 @@
         title: 'New list: ' + ld.name + ' (people most like your top-spending 10%)',
         rationale: 'The ' + num(ld.count) + ' people most like your ' + num(ld.seed) + ' top-spending customers (similar age, tenure, orders, spend and interests; similarity ' + Math.round(ld.similarity * 100) + '%). They are about ' + ld.lift.toFixed(1) + ' times as likely to buy as everyone, an estimate.' +
           (ld.warnings.length ? ' Note: ' + ld.warnings[0].text : '') + ' Saved as a fixed list; nothing else changes.',
-        evidence: [{ label: 'People', value: num(ld.count) }, { label: 'Seed', value: num(ld.seed) + ' top spenders' }, { label: 'Expected lift (estimate)', value: ld.lift.toFixed(1) + 'x' }],
+        evidence: [{ label: 'People', value: num(ld.count) }, { label: 'Based on', value: num(ld.seed) + ' top spenders' }, { label: 'Expected lift (estimate)', value: ld.lift.toFixed(1) + 'x' }],
         impact: { metric: 'extra orders', delta: Math.round(g2 * 10) / 10, lo: Math.round(g2 * 5) / 10, hi: Math.round(g2 * 15) / 10, unit: '#', horizonDays: 30, confidence: 'low' },
         risk: 'low', horizon: 0,
         actions: [{ type: 'segment/createStatic', payload: { name: ld.name.slice(0, 60), source: 'csv', ids: ld.ids } }],

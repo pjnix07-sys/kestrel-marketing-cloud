@@ -27,7 +27,7 @@
   function money(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
 
   /* ---------------- names ---------------- */
-  var NAMES = { lead: 'Lead', planner: 'Campaign Planner', lifecycle: 'Lifecycle Manager', scout: 'Audience Strategist', copy: 'Copy Drafter',
+  var NAMES = { lead: 'Lead', planner: 'Campaign Manager', lifecycle: 'Lifecycle Manager', scout: 'Audience Strategist', copy: 'Copy Drafter',
     designer: 'Designer', reviewer: 'Brand & Compliance Reviewer', optimizer: 'Experiment Lead', pacer: 'Budget Pacer', analyst: 'Insight Analyst',
     steward: 'Data & Deliverability Steward', guard: 'Lifecycle Manager', sendtime: 'Lifecycle Manager' };
   G.name = function (id) {

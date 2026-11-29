@@ -69,7 +69,7 @@
   }
   var AGENT_NAMES = {
     optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-    scout: 'Segment Scout', copy: 'Copy Drafter', analyst: 'Insight Analyst', planner: 'Campaign Planner'
+    scout: 'Segment Scout', copy: 'Copy Drafter', analyst: 'Insight Analyst', planner: 'Campaign Manager'
   };
   function IconOf(p) {
     var I = U.Icon;

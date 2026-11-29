@@ -2,7 +2,7 @@
    Opens on the Board with one primary action (Plan a campaign). List and Calendar are tabs.
    Campaign detail keeps dense material (journey, content, audience, budget, activity) behind tabs.
    The Planner turns a brief into a plan through MC.runtime.preview('planner', ...) and degrades to a
-   plain draft when the Campaign Planner is not loaded. Dates are calendar dates and relative times;
+   plain draft when the Campaign Manager is not loaded. Dates are calendar dates and relative times;
    no clock or tick is ever shown. Editors live in local drafts and never get replaced by a tick. */
 (function () {
   'use strict';
@@ -95,7 +95,7 @@
 
   var AGENT_NAMES = {
     optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Planner'
+    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Manager'
   };
   function agentIdOf(by) { return typeof by === 'string' && by.indexOf('agent:') === 0 ? by.slice(6) : (AGENT_NAMES[by] ? by : null); }
   function agentName(id) {
@@ -408,7 +408,7 @@
   function PlannerSuggestion(p) {
     var pr = p.proposal;
     return h`<li className="cm-suggest">
-      <${AgentNote} text="Suggested by Campaign Planner" />
+      <${AgentNote} text="Suggested by Campaign Manager" />
       <p className="cm-suggest-title">${pr.title}</p>
       ${pr.rationale ? h`<p className="cm-suggest-why">${pr.rationale}</p>` : null}
       <${Link} onClick=${openApprovals}>Review in Approvals<//>
@@ -2366,7 +2366,7 @@
         <p className="cm-plan-empty-title">${available ? 'Your plan appears here' : 'Plan by hand'}</p>
         <p className="cm-muted">${available
           ? 'Start with a name, a goal and a budget, then select Draft plan. The planner proposes an audience, channel mix, journey, content and a forecast, and you accept each part.'
-          : 'The Campaign Planner isn’t available right now. Fill in the brief and save it as a draft campaign; you can finish the details by hand.'}</p>
+          : 'The Campaign Manager isn’t available right now. Fill in the brief and save it as a draft campaign; you can finish the details by hand.'}</p>
         <p className="cm-label" id="plan-examples-label">Or start from an example</p>
         <div className="cm-examples" role="group" aria-labelledby="plan-examples-label">
           ${BRIEF_EXAMPLES.map(function (ex) {
@@ -2377,7 +2377,7 @@
     } else if (!sections) {
       right = h`<div className="cm-plan-empty">
         <p className="cm-plan-empty-title">No recommendations for this brief</p>
-        <p className="cm-muted">The Campaign Planner isn’t available right now, so this draft will use your brief as written: an even budget split, a standard journey for the goal and starter copy for each channel. Every part stays editable after you save it.</p>
+        <p className="cm-muted">The Campaign Manager isn’t available right now, so this draft will use your brief as written: an even budget split, a standard journey for the goal and starter copy for each channel. Every part stays editable after you save it.</p>
       </div>`;
     } else {
       right = h`<div className="cm-plan">

@@ -1,4 +1,4 @@
-/* Marketing Cloud - Campaign Planner agent and MC.planner. Turns a brief into a full plan the
+/* Marketing Cloud - Campaign Manager agent and MC.planner. Turns a brief into a full plan the
    marketer can accept section by section: audience (ranked by expected value), channels and budget
    (equal-marginal split on response curves), journey, content, forecast and preflight checks. The
    same planner drafts an event campaign once a week when a holiday is coming up with nothing planned.
@@ -517,7 +517,7 @@
     var budget = Math.max(500, Math.min(6000, Math.floor(cap * 0.8 * days / 100) * 100));
     var brief = { name: spec.name, goal: { type: 'revenue', target: null }, productFocus: null, segmentId: null, budget: budget,
       startDay: startDay, endDay: endDay, channels: ['email', 'sms', 'push', 'social'], tone: spec.tone, offer: spec.offer,
-      notes: 'A short ' + e.label + ' push drafted by the Campaign Planner. Review the audience, offer and budget before scheduling.',
+      notes: 'A short ' + e.label + ' push drafted by the Campaign Manager. Review the audience, offer and budget before scheduling.',
       eventDay: e.day };
     var plan = PL.plan(world, brief, {}, { params: p });
     var aud = plan.sections.audience.options[plan.sections.audience.chosen];
@@ -588,7 +588,7 @@
     return { proposals: (res.proposals || []).concat([extra]), insights: res.insights || [], trace: tr };
   };
 
-  /* AV2-A5: Campaign Planner duties. Calendar gaps from the Plan (your own key dates and shipping cutoffs, beside the holidays above),
+  /* AV2-A5: Campaign Manager duties. Calendar gaps from the Plan (your own key dates and shipping cutoffs, beside the holidays above),
      the launch checklist for what starts soon, and what the last campaign's review says the next brief should do. */
   function duty(role, def) {
     if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
@@ -699,7 +699,7 @@
   }
 
   MC.runtime.register({
-    id: ID, name: 'Campaign Planner', short: 'Turns a brief into a full plan you can edit section by section.', icon: 'flag', order: 8,
+    id: ID, name: 'Campaign Manager', short: 'Turns a brief into a full plan you can edit section by section.', icon: 'flag', order: 8,
     cadence: { 'default': 168, min: 24, max: 168, phase: 58 },
     autonomy: { 'default': 'suggest', allowed: ['off', 'suggest'] },
     autopilotMaxRisk: 'low',

@@ -821,7 +821,7 @@
       stepDone(m, 's1', t0 + 2);
       beat(m, t0 + 6, 'scout', 'did', 'Found ' + fm.num(rc.n) + ' lapsed hikers (no order in 120+ days); ' + fm.num(rc.reach) + ' (' + fm.pct(rc.n ? rc.reach / rc.n : 0, 0) + ') can be reached by email.');
       stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found ' + fm.num(rc.n) + ' lapsed hikers.', decision: audienceDecision(spec) });
-      beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Planner.');
+      beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Manager.');
       beat(m, t0 + 12, 'planner', 'did', 'Wave 1 is “' + c.name + '”: ' + joinWords(c.channels.map(chWord)) + (offerPct ? ', ' + offerPct + '% off' : '') + ', ' + fm.money(c.budget.total) + ', running through ' + L.dayShort(lastDay) + '.');
       stepDone(m, 's3', t0 + 12, { artifact: { kind: 'campaign', id: c.id }, note: 'Wave 1 is live.' });
       m.artifacts = [{ kind: 'segment', id: spec.segmentId }, { kind: 'campaign', id: c.id }];
@@ -854,7 +854,7 @@
       stepDone(m, 's1', t0 + 3);
       beat(m, t0 + 6, 'scout', 'did', 'Found ' + fm.num(rc.n) + ' ' + lc1(sg.name) + '; ' + fm.num(rc.reach) + ' (' + fm.pct(rc.n ? rc.reach / rc.n : 0, 0) + ') can be reached by email. They get first access.');
       stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found ' + fm.num(rc.n) + ' members.', decision: audienceDecision(spec) });
-      beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Planner.');
+      beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Manager.');
       beat(m, t0 + 14, 'planner', 'did', '“' + c.name + '” covers ' + joinWords(chs.map(chWord)) + ' with ' + fm.money(c.budget.total) + ', starting ' + L.dayShort(Math.floor(c.startTick / 24)) + '.');
       stepDone(m, 's3', t0 + 14, { artifact: { kind: 'campaign', id: c.id }, note: 'Drafted and scheduled.' });
       beat(m, t0 + 20, 'copy', 'did', 'The campaign carries ' + vs.length + ' messages across ' + joinWords(chs.map(chWord)) + ', all checked against the brand book.');

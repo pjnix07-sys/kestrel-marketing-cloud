@@ -7,7 +7,7 @@ designed to reflect how an agent should help a marketer and a marketing team."
 | Agent | What it actually does | Area |
 |---|---|---|
 | **Lead** (orchestrator) | Turns a goal sentence into a plan, brief-back, re-plans on steering and drift, writes the activity log | Goals |
-| **Campaign Planner** | Drafts a campaign from a brief (audience, channels, budget, journey, content, forecast); drafts event campaigns; proposes the biggest lifecycle gap; suggests an offer | Campaigns |
+| **Campaign Manager** | Drafts a campaign from a brief (audience, channels, budget, journey, content, forecast); drafts event campaigns; proposes the biggest lifecycle gap; suggests an offer | Campaigns |
 | **Segment Scout** | Finds 1–2-condition rules whose members bought more; proposes new segments | Audiences |
 | **Copy Drafter** | Writes headline/body blocks in the winning angle when the leader tires; drafts landing pages | Content |
 | **Variant Optimizer** | Thompson sampling across variants; pauses losers; tests a headline block everywhere | Live campaigns |
@@ -55,7 +55,7 @@ designed to reflect how an agent should help a marketer and a marketing team."
 | Role (agent) | Owns | Standing duties | On request |
 |---|---|---|---|
 | **Lead** (team lead / strategist) | Goals, the quarter | Plans goals, re-plans on drift, writes the weekly **CMO brief**, arbitrates conflicts between agents | "Plan Q1", "what should we do next week?" |
-| **Campaign Planner** (campaign manager) | Campaigns, calendar | Drafts campaigns for goals and calendar gaps, runs launch checklists, staged rollouts, post-campaign review into the next brief | "Plan a gift guide for Dec 10" |
+| **Campaign Manager** (campaign manager) | Campaigns, calendar | Drafts campaigns for goals and calendar gaps, runs launch checklists, staged rollouts, post-campaign review into the next brief | "Plan a gift guide for Dec 10" |
 | **Lifecycle Manager** (NEW; absorbs Fatigue Guard + Send-Time Tuner as skills) | Programs, journeys, caps, quiet hours | Keeps lifecycle coverage complete, watches program health, resolves cap/priority collisions, protects people from over-messaging, tunes send times, guards journey publishes | "Build an abandoned-cart flow", "why didn't Sam get the welcome?" |
 | **Audience Strategist** (Segment Scout, expanded) | Audiences | Finds and maintains segments, predictive and lookalike audiences, overlap and audience health, suppression hygiene | "Find people likely to buy boots this month" |
 | **Copy Drafter** (copywriter) | Messages and blocks | Writes and refreshes copy in the brand voice, translations, personalisation fallbacks | "Three subject lines for this", "make it shorter" |

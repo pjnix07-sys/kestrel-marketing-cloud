@@ -18,7 +18,7 @@
   var C = MC.catalog, assign = Object.assign;
 
   var ROLES = [
-    { id: 'lead', name: 'Lead', agent: 'lead' }, { id: 'planner', name: 'Campaign Planner', agent: 'planner' },
+    { id: 'lead', name: 'Lead', agent: 'lead' }, { id: 'planner', name: 'Campaign Manager', agent: 'planner' },
     { id: 'lifecycle', name: 'Lifecycle Manager', agent: 'lifecycle' }, { id: 'audience', name: 'Audience Strategist', agent: 'scout' },
     { id: 'copy', name: 'Copy Drafter', agent: 'copy' }, { id: 'designer', name: 'Designer', agent: 'designer' },
     { id: 'reviewer', name: 'Brand & Compliance Reviewer', agent: 'reviewer' }, { id: 'experiments', name: 'Experiment Lead', agent: 'optimizer' },
@@ -465,7 +465,7 @@
     }
   });
 
-  /* ---- Campaign Planner ---- */
+  /* ---- Campaign Manager ---- */
   var MONTHS3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   function dateFromText(w, t) {
     var T = MC.time, today = Math.floor(w.meta.tick / 24), y = parseInt(String(T.ymd(today)).slice(0, 4), 10) || 2026;

@@ -25,7 +25,7 @@
       agents: ['lead'], classes: [],
       owns: [{ label: 'Goals', route: 'missions' }, { label: 'The quarter', route: 'plan' }],
       skills: ['Plan next quarter', 'What should we do next week?'] },
-    { id: 'planner', title: 'Campaign Planner', job: 'Campaign manager. Drafts campaigns, runs launch checklists and learns from each one.',
+    { id: 'planner', title: 'Campaign Manager', job: 'Campaign manager. Drafts campaigns, runs launch checklists and learns from each one.',
       agents: ['planner'], classes: ['send', 'spend'],
       owns: [{ label: 'Campaigns', route: 'campaigns' }, { label: 'The calendar', route: 'plan' }],
       skills: ['Plan a campaign for a date', 'Draft an event campaign'] },
@@ -69,7 +69,7 @@
   var BYROLE = {}, ROLE_OF = {}, ROLE_NAME = {};
   ROLES.forEach(function (r) { BYROLE[r.id] = r; r.agents.forEach(function (a) { ROLE_OF[a] = r.id; }); });
   // Names the existing agents had before roles (still matched when reading old text, never shown).
-  var OLD_NAMES = { guard: 'Fatigue Guard', sendtime: 'Send-Time Tuner', scout: 'Segment Scout', optimizer: 'Variant Optimizer', planner: 'Campaign Planner' };
+  var OLD_NAMES = { guard: 'Fatigue Guard', sendtime: 'Send-Time Tuner', scout: 'Segment Scout', optimizer: 'Variant Optimizer', planner: 'Campaign Manager' };
   var SKILL_NAME = { guard: 'Rest over-messaged people', sendtime: 'Tune send times' };
 
   TM.roles = function () { return ROLES.slice(); };
@@ -380,18 +380,18 @@
     var total = 0; ids.forEach(function (id) { total += per[id].done; });
     var asks = tryDo(function () { return MC.metrics.asks(world); }, null);
     var title = 'Week of ' + (MC.time && MC.time.dayLabel ? MC.time.dayLabel(day, { style: 'short' }) : 'day ' + day);
-    if (total) lines.push({ text: 'The team made ' + plural(total, 'change') + ' this week: ' + list(ids.map(function (id) { return BYROLE[id].title + ' ' + per[id].done; })) + '.', route: { route: 'agents', focus: { tab: 'activity' } } });
+    if (total) lines.push({ text: ids.length === 1 ? BYROLE[ids[0]].title + ' made ' + plural(total, 'change') + ' this week.' : 'The agents made ' + plural(total, 'change') + ' this week: ' + list(ids.map(function (id) { return BYROLE[id].title + ' (' + per[id].done + ')'; })) + '.', route: { route: 'agents', focus: { tab: 'activity' } } });
     var realised = 0, lo = 0, hi = 0, any = false;
     ROLES.forEach(function (r) { var sc = TM.scorecard(world, r.id); if (sc.realized !== null) { any = true; realised += sc.realized; lo += sc.lo; hi += sc.hi; } });
     if (any) lines.push({ text: 'Measured impact so far: ' + money(realised) + ' (range ' + money(lo) + ' to ' + money(hi) + ').', route: { route: 'agents', focus: { tab: 'board' } } });
     var ms = liveMissions(world);
-    if (ms.length) lines.push({ text: plural(ms.length, 'goal') + ' in progress.', route: 'missions' });
+    if (ms.length) lines.push({ text: plural(ms.length, 'goal') + (ms.length === 1 ? ' was' : ' were') + ' in progress when this was written.', route: 'missions' });
     var hs = TM.handoffs(world, t - 168).length;
     if (hs) lines.push({ text: plural(hs, 'hand-off') + ' between agents.', route: { route: 'agents', focus: { tab: 'board' } } });
     var rev = TM.allReversions(world);
     rev.forEach(function (x) { lines.push({ text: x.text, route: { route: 'agents', focus: { tab: 'board' } } }); });
     var n = asks ? asks.count : 0;
-    lines.push({ text: n ? plural(n, 'thing') + ' need' + (n === 1 ? 's' : '') + ' your decision.' : 'Nothing is waiting on you.', route: 'approvals' });
+    lines.push({ text: n ? plural(n, 'thing') + (n === 1 ? ' was' : ' were') + ' waiting on you when this was written.' : 'Nothing was waiting on you when this was written.', route: 'approvals' });
     if (!total && !ms.length && !any) lines.unshift({ text: 'Not enough data yet to say how the week went.', route: null });
     return { week: Math.floor(day / 7), day: day, tick: t, title: title, lines: lines };
   };

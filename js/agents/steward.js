@@ -138,7 +138,7 @@
   duty(ROLE, { id: 'freshness', label: 'Data freshness', check: function (world) {
     var f = freshness(world), sample = f.mode === 'sample' ? ' (sample sources)' : '';
     if (!f.rows.length) return { state: 'not set up', sentence: 'No data source is connected yet.', route: 'settings', focus: { section: 'workspace' } };
-    if (f.stale.length) return { state: f.mode === 'sample' ? 'watch' : 'needs you', sentence: f.stale[0].label + ': ' + (f.stale[0].text || 'out of date') + (f.stale.length > 1 ? ' (and ' + (f.stale.length - 1) + ' more)' : '') + sample, route: 'settings', focus: { section: 'workspace' } };
+    if (f.stale.length) return { state: f.mode === 'sample' ? 'watch' : 'needs you', sentence: f.stale[0].label + ': ' + (f.stale[0].text || 'out of date') + (f.stale.length > 1 ? ' ' + plural(f.stale.length - 1, 'other source needs', 'other sources need') + ' attention too.' : '') + (sample ? ' Sample sources.' : ''), route: 'settings', focus: { section: 'workspace' } };
     if (f.drift) return { state: 'watch', sentence: plural(f.drift, 'field changed', 'fields changed') + ' at the source and still need a decision' + sample + '.', route: 'settings', focus: { section: 'workspace' } };
     return { state: 'ok', sentence: f.unknown ? 'No source is late; ' + plural(f.unknown, 'source has', 'sources have') + ' not been checked yet.' : 'Every source synced on schedule' + sample + '.', route: 'settings', focus: { section: 'workspace' } };
   } });

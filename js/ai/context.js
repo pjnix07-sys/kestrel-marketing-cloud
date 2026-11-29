@@ -219,7 +219,7 @@
       brandBook: brandBook(), productCatalog: catalogSummary(), channels: channelRules(), guardrails: guardrailDefs(),
       actionCatalog: actionCatalog(), agents: agentRoster(), segmentAttributes: segmentAttrs(),
       segmentRuleShape: { op: 'all|any', items: [{ attr: 'key', cmp: 'one of the attribute ops', value: 'number | [lo, hi] | [values] | true/false' }] },
-      handoffs: 'Segment Scout finds audiences that the Campaign Planner and the marketer target. Copy Drafter writes challengers that the Variant Optimizer then tests. ' +
+      handoffs: 'Segment Scout finds audiences that the Campaign Manager and the marketer target. Copy Drafter writes challengers that the Variant Optimizer then tests. ' +
         'Send-Time Tuner, Budget Pacer and Fatigue Guard tune live campaigns. Insight Analyst watches everyone\'s results and flags goals at risk.'
     };
     prefixCache = MANUAL + '\n\nREFERENCE (JSON, sorted keys)\n' + CX.stable(ref);

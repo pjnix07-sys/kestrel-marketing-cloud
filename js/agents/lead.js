@@ -48,7 +48,7 @@
     if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1: role names */
     try { var d = MC.runtime && MC.runtime.def(id); if (d && d.name) return d.name; } catch (e) { /* fall through */ }
     return { scout: 'Segment Scout', copy: 'Copy Drafter', guard: 'Fatigue Guard', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer',
-      planner: 'Campaign Planner', optimizer: 'Variant Optimizer', analyst: 'Insight Analyst' }[id] || id;
+      planner: 'Campaign Manager', optimizer: 'Variant Optimizer', analyst: 'Insight Analyst' }[id] || id;
   }
   L.agentName = agentName;
 
@@ -683,7 +683,7 @@
     return plan;
   };
 
-  /* ======================= brief for the Campaign Planner step ======================= */
+  /* ======================= brief for the Campaign Manager step ======================= */
   // brief(world, mission) -> the MC.planner brief for this mission at today's date.
   L.brief = function (world, m) {
     var d = m.data || {}, o = m.objective, cons = (o && o.constraints) || [];

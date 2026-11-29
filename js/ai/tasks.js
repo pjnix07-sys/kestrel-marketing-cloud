@@ -296,7 +296,7 @@
     var instructions = 'Plan a marketing mission from the marketer\'s sentence. Pick the template (winback, launch, event, grow, protect), the metric (reactivations, revenue, orders, signups, unsubs), ' +
       'the numeric target and how many days from today the deadline is (byInDays). "audience" is a short plain label for who it is for; "segmentId" is one of the saved segment ids in the snapshot or "". ' +
       'Copy every limit the marketer states into "constraints": maxDiscountPct (number), maxSpend (dollars), maxSendsPerWeek (number), excludeChannel (email, sms, push, social or web); values as strings. Never invent limits. ' +
-      'Then list 5 to 12 steps in order. Step kinds and owners: goal (Lead, always first), audience (Segment Scout), campaign (Campaign Planner), copy (Copy Drafter), guard (Fatigue Guard), sendtime (Send-Time Tuner), pacer (Budget Pacer), handoff (Lead), monitor (Insight Analyst, always last). ' +
+      'Then list 5 to 12 steps in order. Step kinds and owners: goal (Lead, always first), audience (Segment Scout), campaign (Campaign Manager), copy (Copy Drafter), guard (Fatigue Guard), sendtime (Send-Time Tuner), pacer (Budget Pacer), handoff (Lead), monitor (Insight Analyst, always last). ' +
       '"after" lists the 1-based numbers of steps that must finish first. Audience comes before campaign; copy, sendtime and pacer come after campaign. A protect-the-list mission has no campaign or copy step.\n\nSentence: ' + text;
     return ask(instructions, { segmentIds: segIds }, schema, function (d, ground) {
       if (!d || Ld.TEMPLATES.indexOf(d.template) < 0 || Ld.METRICS.indexOf(d.metric) < 0) return null;

@@ -831,7 +831,7 @@
     return res;
   };
 
-  // ---- Campaign Planner: the draft campaign ----
+  // ---- Campaign Manager: the draft campaign ----
   function evenSplit(total, chans) {
     var out = {}, share = Math.floor(total / chans.length / 10) * 10, used = 0;
     chans.forEach(function (ch, i) { var v = i === chans.length - 1 ? total - used : share; out[ch] = v; used += v; });
@@ -1039,7 +1039,7 @@
 
   // ---- Fatigue Guard ----
   // Guard weighs the proposed send against how often each person has heard from us. Where the campaign (Copy Drafter's message,
-  // Campaign Planner's dates) would send to people already at the limit, Guard says no to those people and the beat records both
+  // Campaign Manager's dates) would send to people already at the limit, Guard says no to those people and the beat records both
   // positions and how it was settled: they are rested, the rest still get it, and the expected cost is stated.
   EXEC.guard = function (world, t, m, st) {
     var c = campaignOf(world, m), d = m.data || {}, gp = guardParams(world), P = world.profiles;
@@ -1087,7 +1087,7 @@
         : 'Nobody crosses the bar, so the send goes to everyone who agreed to hear from the brand.' };
     var beats = [];
     if (total && c && !!(d.campaignId)) {
-      // Guard vs the proposer of the send (Copy Drafter when messages exist, else Campaign Planner): quantify what resting costs
+      // Guard vs the proposer of the send (Copy Drafter when messages exist, else Campaign Manager): quantify what resting costs
       var proposer = d.content && d.content.messages && d.content.messages.length ? 'copy' : 'planner', exp = 0, buyers = 0, aovSum = 0;
       for (var pi = 0; pi < P.n; pi++) { if (P.orders[pi] > 0 && P.aov[pi] > 0) { buyers++; aovSum += P.aov[pi]; } }
       var aov = buyers ? aovSum / buyers : 80;

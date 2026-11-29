@@ -1,4 +1,4 @@
-// AV2-A5: expanded roles (Audience Strategist, Experiment Lead, Campaign Planner, Insight Analyst, Budget Pacer, Copy Drafter).
+// AV2-A5: expanded roles (Audience Strategist, Experiment Lead, Campaign Manager, Insight Analyst, Budget Pacer, Copy Drafter).
 // Duties, new proposals, honouring the autonomy dial, determinism and on-request skills. Usage: node tools/roles-test.js
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -74,7 +74,7 @@ const approve = (MC, id) => MC.store.dispatch({ type: 'proposal/approve', payloa
     }
   }
 
-  /* ---- Campaign Planner ---- */
+  /* ---- Campaign Manager ---- */
   {
     const today = Math.floor(w.meta.tick / 24);
     const day = today + 12;
