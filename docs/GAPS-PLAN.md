@@ -244,6 +244,13 @@ important, by phase:
   instead of guess; policy matrix with "can they?" preview; audit log naming agents with diffs; connection health and schema
   drift handling; palette that runs actions; WCAG 2.2 AA gate and two-tap phone approvals; scoped API keys and a webhook log.
 
+## Agents v2 (decided Nov 29)
+The agents are redesigned as a role-based team of 11 that maps to a marketing team (docs/AGENTS-V2.md): Lead, Campaign Planner,
+Lifecycle Manager (new; absorbs Fatigue Guard and Send-Time Tuner as skills), Audience Strategist, Copy Drafter, Designer
+(new), Brand & Compliance Reviewer (new), Experiment Lead, Budget Pacer, Insight Analyst, Data & Deliverability Steward (new).
+Each owns an area with standing duties, accepts tasks from anywhere ("Ask an agent"), reviews the others' work where a human
+team would, learns your preferences, and has a scorecard. Built next, after Phase 7 wave 1 and before Phase 7 wave 2.
+
 ## How we will build it
 Same harness as before: the lead prototypes each new surface on real state and looks at it first; Sonnet workers
 build lanes with strict file ownership; every phase ends with e2e, smoke (identical twice), missions, metrics,
