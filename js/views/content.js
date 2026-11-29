@@ -848,7 +848,9 @@
       ${creating ? h`<${CreateMount} what="Create" kind=${creating} onClose=${function () { setCreating(null); }} onDone=${created} />` : null}
       <div id="ct-panel" role="tabpanel" aria-labelledby=${'ct-tab-' + tab}>
         ${!ready ? h`<p className="ct-empty">Loading content${ELL}</p>`
-          : tab === 'library' ? h`<${Library} onOpenMessage=${openMessage} openBlock=${focus.blockId || null} openKey=${fkey + '|' + kick} />`
+          : tab === 'library' ? h`<div><${Library} onOpenMessage=${openMessage} openBlock=${focus.blockId || null} openKey=${fkey + '|' + kick} />${/* P7B-W4 */ MC.views.contentDepth && MC.views.contentDepth.Tools ? h`<${MC.views.contentDepth.Tools} />` : null}</div>`
+          : tab === 'calendar' ? (MC.views.contentDepth ? h`<${MC.views.contentDepth.Calendar} />` : null)
+          : tab === 'kits' ? (MC.views.contentDepth ? h`<${MC.views.contentDepth.Kits} />` : null)
           : tab === 'compose' ? h`<div>
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>

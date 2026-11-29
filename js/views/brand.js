@@ -250,8 +250,9 @@
     var sentence = !book ? 'Loading' + ELL : book.confirmed ? 'Every draft is scored against this. Say it once here and agents follow it everywhere.' : 'An agent read your copy and wrote down how you sound. Check it, and every draft is scored against it.';
     return h`<div className="bk">
       <p className="bk-sentence">${sentence}</p>
-      ${MC.ui.Segmented ? h`<${MC.ui.Segmented} id="bk-tab" size="sm" label="Brand sections" value=${tab} onChange=${setTab} options=${[{ value: 'book', label: 'Brand book' }, { value: 'compare', label: 'Compare copy' }]} />` : null}
-      ${!w ? null : tab === 'book' ? h`<${Book} />` : h`<${ComparePanel} />`}
+      ${MC.ui.Segmented ? h`<${MC.ui.Segmented} id="bk-tab" size="sm" label="Brand sections" value=${tab} onChange=${setTab} options=${[{ value: 'book', label: 'Brand book' }, { value: 'compare', label: 'Compare copy' }].concat(MC.views.brandDepth ? [{ value: 'brands', label: 'Brands and tone' }, { value: 'evidence', label: 'Evidence and legal' }, { value: 'compliance', label: 'Compliance' }] : [])} />` : null}
+      ${/* P7B-W4 */ MC.views.brandDepth && MC.views.brandDepth.Switcher ? h`<${MC.views.brandDepth.Switcher} />` : null}
+      ${!w ? null : tab === 'book' ? h`<${Book} />` : tab === 'compare' ? h`<${ComparePanel} />` : tab === 'brands' ? h`<${MC.views.brandDepth.Brands} />` : tab === 'evidence' ? h`<${MC.views.brandDepth.Evidence} />` : h`<${MC.views.brandDepth.Compliance} />`}
     </div>`;
   }
   MC.views.brandBook = BrandView;

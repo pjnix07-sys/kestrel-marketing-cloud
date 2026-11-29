@@ -267,6 +267,7 @@
     if (isNum(offer.endTick) && c.startTick > offer.endTick) out.push('The campaign starts after the offer ends.');
     var g = O.guardrail(world, offer, c.productFocus);
     if (!g.ok) out.push('Margin after the offer is about ' + g.afterPct + '%, under your ' + g.floorPct + '% floor.');
+    out = out.concat(O.channelProblems(world, offer, c));   /* P7B-W2 */
     return out;
   };
 
@@ -385,6 +386,253 @@
     }
     return { create: acts[0] || null, offerId: ex ? ex.id : null };
   };
+
+  /* ======================= P7B-W2: code pools, stacking, channel rules, discount budget caps, fraud signals, the offer calendar ======================= */
+  // Where an offer may be used, in words.
+  O.channelsText = function (o) { return o && o.channels && o.channels.length ? o.channels.map(function (c) { return (MC.CH.LABEL[c] || c).toLowerCase(); }).join(' and ') : 'every channel'; };
+  O.stacking = function (world) { var m = world && world.offers && world.offers.stacking; return m === 'allow' ? 'allow' : 'best'; };
+  O.STACK_WORDS = { best: 'One offer applies: the larger discount wins', allow: 'Offers marked “can combine” apply together' };
+
+  /* ---- code pools: import a list of codes, export any offer’s codes ---- */
+  O.pool = function (world, id) { var P = world && world.offers && world.offers.pools; return (P && P[id]) || null; };
+  // Reads pasted CSV or a plain list: an optional "code" header, one code a line (or the first column). -> { good, bad:[{code, why}] }
+  O.parseCodes = function (world, offerId, text) {
+    var lines = String(text || '').split(/\r?\n/), good = [], bad = [], seen = {}, taken = {}, first = true;
+    O.list(world).forEach(function (o) { if (o.id === offerId) return; if (o.codes && o.codes.shared) taken[o.codes.shared] = o.name; var pl = O.pool(world, o.id); if (pl) pl.codes.forEach(function (c) { taken[c] = o.name; }); });
+    lines.forEach(function (ln) {
+      var cell = ln.split(',')[0].replace(/^["'\s]+|["'\s]+$/g, '');
+      if (!cell) return;
+      if (first && /^code(s)?$/i.test(cell)) { first = false; return; }
+      first = false;
+      var c = cell.toUpperCase();
+      if (!O.CODE_RE.test(c)) { bad.push({ code: cell.slice(0, 30), why: 'not 3 to 24 letters, numbers, dashes or underscores' }); return; }
+      if (seen[c]) { bad.push({ code: c, why: 'listed twice' }); return; }
+      if (taken[c]) { bad.push({ code: c, why: 'already used by “' + taken[c] + '”' }); return; }
+      seen[c] = 1; good.push(c);
+    });
+    return { good: good, bad: bad };
+  };
+  // Every code the app knows for an offer: an imported pool, or the sample's derived unique codes. { rows:[code], source, note }
+  O.codeList = function (world, id) {
+    var o = O.get(world, id), pl = O.pool(world, id);
+    if (!o) return { rows: [], source: 'none', note: '' };
+    if (pl) return { rows: pl.codes.slice(), source: 'pool', note: 'Imported list.' };
+    var c = o.codes || {};
+    if (c.mode === 'shared' && c.shared) return { rows: [c.shared], source: 'shared', note: 'One shared code.' };
+    if (c.mode === 'unique' && c.where === 'sample') { var r = [], i; for (i = 0; i < (c.count || 0); i++) r.push(O.codeFor(o, i)); return { rows: r, source: 'derived', note: 'Worked out from the offer, the same every time.' }; }
+    if (c.mode === 'unique') return { rows: [], source: 'remote', note: 'These codes live on your backend or in your store; only the first few are listed there.' };
+    return { rows: [], source: 'none', note: 'This offer has no codes.' };
+  };
+  function cell(x) { x = String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+  O.codesCsv = function (world, id) {
+    var o = O.get(world, id), l = O.codeList(world, id);
+    return ['code,offer'].concat(l.rows.map(function (c) { return cell(c) + ',' + cell(o ? o.name : ''); })).join('\r\n') + '\r\n';
+  };
+  O.poolLeft = function (world, id) {
+    var l = O.codeList(world, id), res = O.results(world, id), o = O.get(world, id), single = !o || !o.caps || o.caps.perPerson === 1;
+    return { total: l.rows.length, used: res.redemptions, left: single && l.source !== 'shared' ? Math.max(0, l.rows.length - res.redemptions) : null };
+  };
+
+  /* ---- stacking and channel rules ---- */
+  function openWindow(o) { return { from: isNum(o.startTick) ? o.startTick : -Infinity, to: isNum(o.endTick) ? o.endTick : Infinity }; }
+  function sharedChannels(a, b) {
+    var all = MC.CH.ALL, ca = a.channels && a.channels.length ? a.channels : all, cb = b.channels && b.channels.length ? b.channels : all;
+    return ca.filter(function (c) { return cb.indexOf(c) >= 0; });
+  }
+  // Do two offers reach the same people on the same channel at the same time? (Different audiences are treated as separate.)
+  O.overlaps = function (a, b) {
+    var wa = openWindow(a), wb = openWindow(b);
+    if (!(wa.from < wb.to && wb.from < wa.to)) return false;
+    if (a.segmentId && b.segmentId && a.segmentId !== b.segmentId) return false;
+    return sharedChannels(a, b).length > 0;
+  };
+  function giveOf(world, o) { return O.givenPerOrder(world, o, O.basis(world)); }
+  // stack(world, a, b) -> { overlap, together, winner, loser, why }  (the answer shown before anything is saved)
+  O.stack = function (world, a, b) {
+    if (!O.overlaps(a, b)) return { overlap: false, together: false, winner: null, loser: null, why: 'They never apply to the same people on the same channel at the same time.' };
+    var ga = giveOf(world, a), gb = giveOf(world, b), ex = a.exclusive || b.exclusive, chs = sharedChannels(a, b).map(function (c) { return (MC.CH.LABEL[c] || c).toLowerCase(); }).join(' and ');
+    if (!ex && a.stackable && b.stackable && O.stacking(world) === 'allow') {
+      var bs = O.basis(world), after = bs.price > 0 ? Math.round((bs.margin * bs.price - (ga + gb)) / bs.price * 100) : null, fl = O.settings(world).marginFloorPct;
+      return { overlap: true, together: true, winner: null, loser: null, marginAfter: after, floorOk: after === null || after >= fl,
+        why: 'Both apply together on ' + chs + ', giving away about ' + money(ga + gb) + ' an order' + (after !== null ? ' (margin about ' + after + '%' + (after < fl ? ', under your ' + fl + '% floor' : '') + ')' : '') + '.' };
+    }
+    var pa = a.priority || 5, pb = b.priority || 5, win, why;
+    if (ex && pa !== pb) { win = pa < pb ? a : b; why = (a.exclusive ? a.name : b.name) + ' is exclusive on ' + chs + ', so the higher priority (' + win.name + ') applies and the other does not.'; }
+    else if (ga !== gb) { win = ga > gb ? a : b; why = 'One offer applies on ' + chs + ': the larger discount wins. ' + win.name + ' gives about ' + money(Math.max(ga, gb)) + ' an order against ' + money(Math.min(ga, gb)) + '.'; }
+    else if (pa !== pb) { win = pa < pb ? a : b; why = 'They give the same, so the higher priority (' + win.name + ') applies.'; }
+    else { win = a.name <= b.name ? a : b; why = 'They give the same and share a priority, so ' + win.name + ' applies (first by name). Set a priority to choose.'; }
+    return { overlap: true, together: false, winner: win, loser: win === a ? b : a, why: why };
+  };
+  // Against every other offer that is not archived: [{ other, result }] for those that overlap.
+  O.stackReport = function (world, offer) {
+    var out = [];
+    O.list(world).forEach(function (o) {
+      if (o.status === 'archived' || o.id === offer.id) return;
+      var r = O.stack(world, offer, o);
+      if (r.overlap) out.push({ other: o, result: r });
+    });
+    return out;
+  };
+  // A campaign's offer against the rules: channel limits and any overlap with another live offer.
+  O.channelProblems = function (world, offer, c) {
+    var out = [];
+    if (offer && offer.channels && offer.channels.length && c) {
+      var off = c.channels.filter(function (ch) { return offer.channels.indexOf(ch) < 0; });
+      if (off.length) out.push('“' + offer.name + '” is for ' + O.channelsText(offer) + ' only; this campaign also sends on ' + off.map(function (x) { return (MC.CH.LABEL[x] || x).toLowerCase(); }).join(' and ') + '.');
+    }
+    return out;
+  };
+
+  /* ---- discount-spend budget caps (the Budget Pacer guards them) ---- */
+  O.capState = function (world, id) {
+    var o = O.get(world, id);
+    if (!o || !isNum(o.budgetCap) || !(o.budgetCap > 0)) return { cap: null, spent: 0, pct: 0, level: 'none' };
+    var spent = O.results(world, id).given, pct = spent / o.budgetCap;
+    return { cap: o.budgetCap, spent: spent, pct: pct, level: pct >= 1 ? 'over' : (pct >= 0.8 ? 'near' : 'ok') };
+  };
+  O.capsOver = function (world) {
+    return O.list(world).filter(function (o) { return o.status === 'active'; }).map(function (o) { return { offer: o, cap: O.capState(world, o.id) }; })
+      .filter(function (x) { return x.cap.level === 'near' || x.cap.level === 'over'; });
+  };
+
+  /* ---- redemption fraud signals: shared-code abuse (the Data & Deliverability Steward flags them) ---- */
+  function dailyConversions(world, cids) {
+    var f = MC.F, days = (world.metrics && world.metrics.days) || [], out = [];
+    days.forEach(function (e) { var n = 0; cids.forEach(function (cid) { var cd = e.c && e.c[cid]; if (cd && cd.tot) n += cd.tot[f.CONV] || 0; }); if (n > 0) out.push({ day: e.day, n: n }); });
+    return out;
+  };
+  // fraud(world, id) -> { level: 'none'|'watch'|'high', signals:[{id, level, text}], text }
+  O.fraud = function (world, id) {
+    var o = O.get(world, id), out = { level: 'none', signals: [], text: '' };
+    if (!o) return out;
+    var coded = (o.codes && o.codes.mode !== 'none') || !!O.pool(world, id);
+    if (!coded) { out.text = 'This offer has no codes, so there is no code to misuse.'; return out; }
+    var res = O.results(world, id), used = res.redemptions, cs = O.campaignsOf(world, id), aud = 0;
+    cs.forEach(function (c) { aud += audienceOf(world, c); });
+    if (o.segmentId && world.segments.byId[o.segmentId] && isNum(world.segments.byId[o.segmentId].count)) aud = world.segments.byId[o.segmentId].count;
+    var perPerson = (o.caps && o.caps.perPerson) || 1;
+    if (o.codes && o.codes.mode === 'shared' && aud > 0 && used >= 20 && used > aud * perPerson)
+      out.signals.push({ id: 'over-audience', level: 'high', text: 'The shared code was used ' + num(used) + ' times, more than the ' + num(aud * perPerson) + ' uses its ' + num(aud) + ' people are allowed. It has probably left the audience it was made for.' });
+    if (o.codes && o.codes.mode === 'shared' && used >= 30) {
+      var series = dailyConversions(world, cs.map(function (c) { return c.id; })), tot = 0, top = 0;
+      series.forEach(function (d) { tot += d.n; if (d.n > top) top = d.n; });
+      if (series.length >= 4 && tot >= 30 && top / tot >= 0.6) out.signals.push({ id: 'burst', level: 'watch', text: Math.round(top / tot * 100) + '% of the uses came on a single day. A code posted on a coupon site looks like this.' });
+    }
+    if (o.caps && isNum(o.caps.total) && o.caps.total > 0 && isNum(o.startTick) && isNum(o.endTick) && o.endTick > o.startTick && used >= o.caps.total * 0.8 && world.meta.tick < o.startTick + (o.endTick - o.startTick) / 2)
+      out.signals.push({ id: 'cap-burn', level: 'watch', text: 'Over 80% of the total uses are gone before the offer is half way through its dates.' });
+    var lv = O.live(id);
+    if (lv && lv.redemptions && lv.redemptions.hasCodes && o.codes && o.codes.mode === 'unique' && lv.redemptions.redemptions > (lv.redemptions.codesUsed || 0) * perPerson)
+      out.signals.push({ id: 'reuse', level: 'high', text: 'Your store shows ' + num(lv.redemptions.redemptions) + ' orders on ' + num(lv.redemptions.codesUsed || 0) + ' different one-per-person codes. Some codes were used more than once.' });
+    out.level = out.signals.some(function (s) { return s.level === 'high'; }) ? 'high' : (out.signals.length ? 'watch' : 'none');
+    out.text = out.signals.length ? out.signals[0].text : (used ? 'No sign of misuse in ' + num(used) + ' uses.' : 'No uses yet.');
+    return out;
+  };
+  O.fraudAll = function (world) {
+    return O.list(world).map(function (o) { return { offer: o, fraud: O.fraud(world, o.id) }; }).filter(function (x) { return x.fraud.level !== 'none'; });
+  };
+
+  /* ---- the offer calendar ---- */
+  // calendar(world) -> { fromDay, toDay, rows:[{ offer, startDay, endDay|null, campaigns:[{id,name,startDay,endDay}], clashes:[{other, result}], cap }] }
+  O.calendar = function (world, opt) {
+    opt = opt || {};
+    var today = Math.floor(world.meta.tick / 24), from = isNum(opt.fromDay) ? opt.fromDay : today - 14, to = isNum(opt.toDay) ? opt.toDay : today + 77, rows = [];
+    O.list(world).forEach(function (o) {
+      if (o.status === 'archived' && !opt.archived) return;
+      var s = isNum(o.startTick) ? Math.floor(o.startTick / 24) : null, e = isNum(o.endTick) ? Math.floor((o.endTick - 1) / 24) : null;
+      var cs = O.campaignsOf(world, o.id).map(function (c) { return { id: c.id, name: c.name, startDay: Math.floor(c.startTick / 24), endDay: Math.floor((c.endTick - 1) / 24) }; });
+      var sd = s !== null ? s : (cs.length ? Math.min.apply(null, cs.map(function (c) { return c.startDay; })) : today), ed = e !== null ? e : (cs.length ? Math.max.apply(null, cs.map(function (c) { return c.endDay; })) : null);
+      if (ed !== null && ed < from) return;
+      if (sd > to) return;
+      rows.push({ offer: o, startDay: sd, endDay: ed, openEnded: e === null, campaigns: cs, clashes: O.stackReport(world, o).filter(function (x) { return !x.result.together; }), cap: O.capState(world, o.id) });
+    });
+    rows.sort(function (a, b) { return a.startDay - b.startDay || (a.offer.id < b.offer.id ? -1 : 1); });
+    return { fromDay: from, toDay: to, today: today, rows: rows };
+  };
+
+  /* ---- offer decisions as cards in Approvals: the Campaign Manager proposes start, raise and extend (pure; the agent wraps these) ---- */
+  O.decisionDrafts = function (world, max) {
+    var out = [], sg = O.suggestions(world);
+    sg.filter(function (s0) { var cc = world.campaigns.byId[s0.campaignId]; return cc && cc.status === 'scheduled'; }).slice(0, max || 1).forEach(function (s) {   // agents never change drafts
+      var c = world.campaigns.byId[s.campaignId], f = s.forecast, best = s.best, cur = f.curRow, key = best.key;
+      var raise = cur && cur.key !== 'none', plan = O.applyActions(world, s.campaignId, key), acts = [], t = O.TIERS[key];
+      if (!t) return;
+      if (plan.create) { var cr = JSON.parse(JSON.stringify(plan.create)); cr.payload.tmpId = '$offer1'; acts.push(cr); }
+      acts.push({ type: 'campaign/setOffer', payload: { id: s.campaignId, offerId: plan.offerId || '$offer1' } });
+      var ex = best.extra;
+      out.push({ kind: 'offer-decision', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: s.campaignId },
+        title: (raise ? 'Raise the offer on ' : 'Start ') + (raise ? c.name + ' to ' + best.label.toLowerCase() : best.label.toLowerCase() + ' on ' + c.name),
+        rationale: best.label + ' is expected to add about ' + num(ex.mid) + ' ' + f.noun + ' (' + num(ex.lo) + ' to ' + num(ex.hi) + ') and about ' + money(best.net.mid, { compact: true }) + ' after the margin it gives away' + (cur && cur.net ? ', against ' + money(cur.net.mid, { compact: true }) + ' for ' + cur.label.toLowerCase() : '') + '. Margin after the offer: about ' + best.margin + '%.',
+        evidence: [{ label: 'People it reaches', value: num(f.audience) }, { label: 'Margin after', value: best.margin + '%' }, { label: 'Based on', value: f.basis === 'model' ? 'how this store responds to offers' : 'your own past campaigns' }],
+        impact: { metric: 'revenue', unit: '$', delta: Math.round(best.net.mid), lo: Math.round(best.net.lo), hi: Math.round(best.net.hi), horizonDays: Math.max(1, Math.round((c.endTick - c.startTick) / 24)), confidence: 0.6 },
+        actions: acts, diff: [{ label: 'Offer on ' + c.name, before: cur ? cur.label : 'No offer', after: best.label }] });
+    });
+    // Extend: an active offer ending within two days that has paid for itself (a held-out range above zero) and has cap room.
+    var now = world.meta.tick;
+    O.list(world).forEach(function (o) {
+      if (out.length >= (max || 1) + 1 || o.status !== 'active' || !isNum(o.endTick) || o.endTick < now || o.endTick > now + 48) return;
+      var res = O.results(world, o.id), cap = O.capState(world, o.id);
+      if (!res.ready || !(res.incrementalLo > 0) || cap.level === 'near' || cap.level === 'over') return;
+      var live = res.campaigns.filter(function (x) { return x.status === 'live'; })[0];
+      if (!live) return;
+      out.push({ kind: 'offer-decision', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: live.id },
+        title: 'Extend ' + o.name + ' by a week',
+        rationale: res.text + ' It ends ' + MC.time.dayLabel(Math.floor((o.endTick - 1) / 24), { style: 'short' }) + '. The low end of the range is above zero, so a week more is likely to keep paying for itself.',
+        evidence: [{ label: 'Added so far', value: money(res.incremental, { compact: true }) }, { label: 'Range', value: money(res.incrementalLo, { compact: true }) + ' to ' + money(res.incrementalHi, { compact: true }) }],
+        impact: null, actions: [{ type: 'offer/update', payload: { id: o.id, patch: { endTick: o.endTick + 7 * 24 } } }],
+        diff: [{ label: 'Ends', before: MC.time.dayLabel(Math.floor((o.endTick - 1) / 24), { style: 'short' }), after: MC.time.dayLabel(Math.floor((o.endTick + 7 * 24 - 1) / 24), { style: 'short' }) }] });
+    });
+    return out;
+  };
+  // The Budget Pacer's draft when an active offer has used its discount budget.
+  O.capDrafts = function (world) {
+    var out = [];
+    O.capsOver(world).forEach(function (x) {
+      if (x.cap.level !== 'over') return;
+      var live = O.campaignsOf(world, x.offer.id).filter(function (c) { return c.status === 'live' || c.status === 'paused'; })[0];
+      if (!live) return;
+      out.push({ kind: 'offer-cap', risk: 'low', horizon: 0, target: { kind: 'campaign', id: live.id }, title: 'Archive ' + x.offer.name + ': its discount budget is used up',
+        rationale: x.offer.name + ' has given away about ' + money(x.cap.spent, { compact: true }) + ' against a ' + money(x.cap.cap, { compact: true }) + ' discount budget. Archiving it keeps new campaigns and codes from using it; campaigns already running keep it until they end.',
+        evidence: [{ label: 'Given away', value: money(x.cap.spent, { compact: true }) }, { label: 'Budget', value: money(x.cap.cap, { compact: true }) }], impact: null,
+        actions: [{ type: 'offer/update', payload: { id: x.offer.id, patch: { status: 'archived' } } }], diff: [{ label: 'Status', before: 'Active', after: 'Archived' }] });
+    });
+    return out;
+  };
+
+  /* ---- logged actions: imports and the stacking rule ---- */
+  (function () {
+    var C = MC.catalog, assign2 = Object.assign;
+    if (!C || !C.define) return;
+    function roleE(ctx, perm, what) { return C.can && ctx.user && !C.can(ctx.by, perm) ? 'Your role can’t ' + what + '.' : null; }
+    C.define('offer/setPool', {
+      by: ['user'], label: 'Import a code list', entity: function () { return undefined; },
+      validate: function (world, p, ctx) {
+        var e = roleE(ctx, 'approve', 'change offers'); if (e) return e;
+        var o = p && O.get(world, p.id);
+        if (!o) return 'That offer no longer exists.';
+        if (p.codes === null) return O.pool(world, p.id) ? null : 'This offer has no imported list.';
+        if (!Array.isArray(p.codes) || !p.codes.length) return 'The list has no codes.';
+        if (p.codes.length > 5000) return 'Import up to 5,000 codes at a time.';
+        var chk = O.parseCodes(world, p.id, p.codes.join('\n'));
+        if (chk.bad.length) return 'Some codes can’t be used: ' + chk.bad[0].code + ' (' + chk.bad[0].why + ')' + (chk.bad.length > 1 ? ' and ' + (chk.bad.length - 1) + ' more' : '') + '.';
+        return null;
+      },
+      reduce: function (world, p, ctx) {
+        var S = world.offers || {}, pools = assign2({}, S.pools);
+        if (p.codes === null) delete pools[p.id]; else pools[p.id] = { codes: p.codes.map(function (c) { return String(c).toUpperCase(); }), tick: ctx.tick, by: ctx.by || 'user' };
+        world.offers = assign2({}, S, { pools: pools });
+      },
+      inverse: function (world, p) { var pl = O.pool(world, p.id); return [{ type: 'offer/setPool', payload: { id: p.id, codes: pl ? pl.codes.slice() : null } }]; },
+      describe: function (world, p) { var o = O.get(world, p.id); return p.codes === null ? 'You removed the imported codes from “' + (o ? o.name : p.id) + '”' : 'You imported ' + p.codes.length + ' codes for “' + (o ? o.name : p.id) + '”'; }
+    });
+    C.define('offer/setStacking', {
+      by: ['user'], label: 'Offer stacking rule', entity: function () { return undefined; },
+      validate: function (world, p, ctx) { var e = roleE(ctx, 'settings', 'change the stacking rule'); if (e) return e; return p && (p.mode === 'best' || p.mode === 'allow') ? null : 'Pick “the larger wins” or “offers marked can combine apply together”.'; },
+      reduce: function (world, p) { world.offers = assign2({}, world.offers || {}, { stacking: p.mode }); },
+      inverse: function (world) { return [{ type: 'offer/setStacking', payload: { mode: O.stacking(world) } }]; },
+      describe: function (world, p) { return 'You set the offer stacking rule: ' + O.STACK_WORDS[p.mode].toLowerCase(); }
+    });
+    if (C.UNDO_TABLE) { C.UNDO_TABLE['offer/setPool'] = ['setting', 'restores the previous code list']; C.UNDO_TABLE['offer/setStacking'] = ['setting', 'restores the previous stacking rule']; }
+  })();
 
   /* ======================= real workspace: the backend's codes and redemptions ======================= */
   var live = {};   // offerId -> { at, codes, redemptions } (display only, never in the world)

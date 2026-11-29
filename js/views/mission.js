@@ -561,6 +561,187 @@
     </section>`;
   }
 
+  /* ======================= P7B-W1: goals with depth (plan editing, milestones, links, tests, history, post-mortem) ======================= */
+  function dispatchA(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }); } catch (e) { return { ok: false, error: String(e.message || e) }; } }
+  function toast(text) { try { MC.uiStore.addToast({ text: text, tone: 'good' }); } catch (e) { /* shell not ready */ } }
+  function Msg(p) { return p.text ? html`<p className="dec-err mr-err" role="alert">${p.text}</p>` : null; }
+  function Sq(p) { return html`<button type="button" className=${cx('mr-sq', p.className)} id=${p.id} aria-label=${p.label} disabled=${p.disabled} onClick=${p.onClick}>${p.children}</button>`; }
+  var KIND_WORDS = { audience: 'Find an audience', campaign: 'Draft a campaign', copy: 'Write messages', guard: 'Rest over-messaged people', sendtime: 'Choose send times', pacer: 'Split the budget', extend: 'Extend the campaign', widen: 'Widen the audience', rewrite: 'Rewrite messages', offer: 'Check the offer', channel: 'Change channels', budget: 'Fit the budget' };
+  function ownerOptions(cur) {
+    var roles = MC.team && MC.team.roles ? MC.team.roles() : [], seen = {}, out = [];
+    roles.forEach(function (r) { out.push({ id: r.agents[0], label: r.title }); seen[r.agents[0]] = 1; });
+    if (cur && !seen[cur]) out.push({ id: cur, label: agentName(cur) });
+    return out;
+  }
+
+  function PlanEditor(p) {
+    var React = R(), m = p.m, w = p.world, st = React.useState(null), pend = st[0], setPend = st[1], es = React.useState(null), err = es[0], setErr = es[1];
+    var ns = React.useState({ kind: 'copy', title: '', after: '' }), nw = ns[0], setNw = ns[1];
+    var over = m.status === 'done' || m.status === 'stopped', plan = m.plan || EMPTY;
+    function ask(edit) {
+      var pv = MC.missions.previewPlanEdit(w, m.id, edit);
+      if (!pv.ok) { setPend(null); setErr(pv.error); return; }
+      setErr(null); setPend({ edit: edit, text: pv.text, diff: pv.diff });
+    }
+    function apply() {
+      var r = MC.missions.planEdit(m.id, pend.edit);
+      if (r && r.ok) { toast('Plan updated. The Planner re-checked it.'); setPend(null); setErr(null); } else setErr((r && r.error) || 'That did not go through.');
+    }
+    var anyEdit = function (s) { return s.status === 'queued' || s.status === 'blocked'; };
+    return html`<div className="mr-pe" id="mr-plan-editor">
+      <p className="mr-dp-lead">${over ? 'This goal is over, so its plan is fixed.' : 'Add, remove, reorder or hand a step to another role. Steps that have started stay as they are. The Planner re-checks the plan and says what changed before you confirm.'}</p>
+      <ol className="mr-pe-list" aria-label="Plan steps in order">${plan.map(function (s, i) {
+        var ed = !over && anyEdit(s), owners = ownerOptions(s.agentId);
+        return html`<li key=${s.id} className="mr-pe-row" data-step=${s.id}>
+          <span className="mr-pe-n">${i + 1}</span>
+          <span className="mr-pe-t">${s.title}<span className="mr-pe-s"> ${DOT} ${s.status}</span></span>
+          <label className="mr-pe-own"><span className="sr-only-l">Owner of ${s.title}</span>
+            <select value=${s.agentId} disabled=${!ed} aria-label=${'Owner of ' + s.title} onChange=${function (e) { ask({ op: 'reassign', stepId: s.id, agentId: e.target.value }); }}>${owners.map(function (o) { return html`<option key=${o.id} value=${o.id}>${o.label}</option>`; })}</select></label>
+          <span className="mr-pe-btns">
+            <${Sq} label=${'Move ' + s.title + ' up'} disabled=${!ed || i < 2} onClick=${function () { ask({ op: 'move', stepId: s.id, dir: 'up' }); }}>Up<//>
+            <${Sq} label=${'Move ' + s.title + ' down'} disabled=${!ed || i >= plan.length - 1} onClick=${function () { ask({ op: 'move', stepId: s.id, dir: 'down' }); }}>Down<//>
+            <${Sq} label=${'Remove ' + s.title} disabled=${!ed || s.kind === 'goal' || s.kind === 'monitor'} onClick=${function () { ask({ op: 'remove', stepId: s.id }); }}>Remove<//>
+          </span></li>`; })}</ol>
+      ${over ? null : html`<div className="mr-pe-add">
+        <label>Add a step <select id="mr-pe-kind" value=${nw.kind} onChange=${function (e) { setNw(Object.assign({}, nw, { kind: e.target.value })); }}>${Object.keys(KIND_WORDS).map(function (k) { return html`<option key=${k} value=${k}>${KIND_WORDS[k]}</option>`; })}</select></label>
+        <label>Name it <input id="mr-pe-title" type="text" maxLength="120" value=${nw.title} placeholder="Optional" onChange=${function (e) { setNw(Object.assign({}, nw, { title: e.target.value })); }} /></label>
+        <label>After <select id="mr-pe-after" value=${nw.after} onChange=${function (e) { setNw(Object.assign({}, nw, { after: e.target.value })); }}><option value="">Before monitoring</option>${plan.map(function (s) { return html`<option key=${s.id} value=${s.id}>${trunc(s.title, 40)}</option>`; })}</select></label>
+        <${Sq} id="mr-pe-add" className="mr-sq--wide" label="Preview the new step" onClick=${function () { ask({ op: 'add', kind: nw.kind, title: nw.title, after: nw.after || undefined }); }}>Preview<//>
+      </div>`}
+      ${pend ? html`<div className="mr-pe-prev" id="mr-pe-preview" role="group" aria-label="Preview of your edit">
+        <p className="mr-pe-lead"><b>${agentName('lead')}</b> would say: ${pend.text}</p>
+        <ul className="mr-pe-diff">${pend.diff.map(function (d, i) { return html`<li key=${i}><b>${d.what}</b>${d.from ? html` <s>${d.from}</s>` : null}${d.to ? html` ${d.from ? '→ ' : ''}${d.to}` : null}</li>`; })}</ul>
+        <p className="mr-pe-rev">Reversible: steps you add or move can be taken out again. Nothing sends because of a plan edit.</p>
+        <div className="mr-pe-act"><button type="button" className="mr-sq mr-sq--wide mr-sq--go" id="mr-pe-apply" onClick=${apply}>Apply this change</button><button type="button" className="mr-sq mr-sq--wide" onClick=${function () { setPend(null); }}>Cancel</button></div>
+      </div>` : null}
+      <${Msg} text=${err} />
+    </div>`;
+  }
+
+  function Milestones(p) {
+    var React = R(), m = p.m, w = p.world, M = MC.missions, ts = React.useState(''), title = ts[0], setTitle = ts[1], ds = React.useState(''), due = ds[0], setDue = ds[1];
+    var ss = React.useState(''), step = ss[0], setStep = ss[1], es = React.useState(null), err = es[0], setErr = es[1];
+    var over = m.status === 'done' || m.status === 'stopped', list = m.milestones || EMPTY;
+    function add() {
+      var day = due ? MC.time.dayOfYmd(due) : null;
+      var r = dispatchA('mission/milestone', { id: m.id, op: 'add', title: title, due: day === undefined ? null : day, stepId: step || undefined });
+      if (r.ok) { setTitle(''); setDue(''); setStep(''); setErr(null); } else setErr(r.error);
+    }
+    var WORD = { done: 'Reached', late: 'Late', open: 'Open' };
+    return html`<div className="mr-ms" id="mr-milestones">
+      ${list.length ? html`<ul className="mr-ms-list" aria-label="Milestones">${list.map(function (x) {
+        var s = M.milestoneState(w, m, x);
+        return html`<li key=${x.id} className=${cx('mr-ms-row', 'is-' + s)} data-ms=${x.id}>
+          <span className=${cx('mr-ms-st', 'is-' + s)}>${WORD[s]}</span>
+          <span className="mr-ms-t">${x.title}${isInt(x.due) ? html` <span className="mr-pe-s">${DOT} due ${dayShort(x.due)}</span>` : null}${x.stepId ? html` <span className="mr-pe-s">${DOT} follows a step</span>` : null}</span>
+          <span className="mr-pe-btns">
+            ${x.stepId ? null : html`<${Sq} label=${(x.done ? 'Reopen ' : 'Mark reached: ') + x.title} onClick=${function () { dispatchA('mission/milestone', { id: m.id, op: 'done', milestoneId: x.id, on: !x.done }); }}>${x.done ? 'Reopen' : 'Reached'}<//>`}
+            <${Sq} label=${'Remove milestone ' + x.title} onClick=${function () { dispatchA('mission/milestone', { id: m.id, op: 'remove', milestoneId: x.id }); }}>Remove<//>
+          </span></li>`; })}</ul>` : html`<p className="hm-quiet">No milestones yet. Add a checkpoint, such as “Audience approved” by a date.</p>`}
+      ${over ? null : html`<div className="mr-pe-add">
+        <label>Milestone <input id="mr-ms-title" type="text" maxLength="100" value=${title} onChange=${function (e) { setTitle(e.target.value); }} /></label>
+        <label>Due <input id="mr-ms-due" type="date" value=${due} onChange=${function (e) { setDue(e.target.value); }} /></label>
+        <label>Reached when <select id="mr-ms-step" value=${step} onChange=${function (e) { setStep(e.target.value); }}><option value="">I mark it</option>${(m.plan || EMPTY).map(function (s) { return html`<option key=${s.id} value=${s.id}>${trunc(s.title, 36)} is done</option>`; })}</select></label>
+        <${Sq} id="mr-ms-add" className="mr-sq--wide" label="Add the milestone" disabled=${!title.trim()} onClick=${add}>Add<//>
+      </div>`}
+      <${Msg} text=${err} />
+    </div>`;
+  }
+  function isInt(x) { return fin(x) && Math.floor(x) === x; }
+
+  function GoalLinks(p) {
+    var React = R(), m = p.m, w = p.world, M = MC.missions, es = React.useState(null), err = es[0], setErr = es[1], ps = React.useState(''), par = ps[0], setPar = ps[1], ds = React.useState(''), dep = ds[0], setDep = ds[1];
+    var others = M.list(w).filter(function (x) { return x.id !== m.id; }), kids = M.children(w, m.id);
+    function run(payload) { var r = dispatchA('mission/link', Object.assign({ id: m.id }, payload)); setErr(r.ok ? null : r.error); return r; }
+    var parent = m.parentId ? others.filter(function (x) { return x.id === m.parentId; })[0] : null;
+    var waits = (m.dependsOn || EMPTY).map(function (id) { return M.get(w, id); }).filter(Boolean);
+    var gl = function (x) { return html`<a href=${'#missions/' + x.id} onClick=${function (e) { e.preventDefault(); MC.nav.go('missions', x.id); }}>${trunc(x.goalText, 70)}</a>`; };
+    return html`<div className="mr-lk" id="mr-links">
+      <p className="mr-lk-row">${parent ? html`Part of ${gl(parent)} <${Sq} label="Make this a goal of its own" onClick=${function () { run({ op: 'parent', parentId: null }); }}>Detach<//>` : 'Not part of a bigger goal.'}</p>
+      ${parent ? null : html`<div className="mr-pe-add"><label>Make it part of <select id="mr-lk-parent" value=${par} onChange=${function (e) { setPar(e.target.value); }}><option value="">Choose a goal</option>${others.map(function (x) { return html`<option key=${x.id} value=${x.id}>${trunc(x.goalText, 60)}</option>`; })}</select></label>
+        <${Sq} id="mr-lk-parent-go" className="mr-sq--wide" label="Make it a sub-goal" disabled=${!par} onClick=${function () { if (run({ op: 'parent', parentId: par }).ok) setPar(''); }}>Set<//></div>`}
+      ${kids.length ? html`<p className="mr-lk-row">Sub-goals: ${kids.map(function (x, i) { return html`<span key=${x.id}>${i ? ', ' : ''}${gl(x)}</span>`; })}</p>` : null}
+      <p className="mr-lk-row">${waits.length ? 'Waits for: ' : 'Does not wait for any other goal.'}${waits.map(function (x, i) { return html`<span key=${x.id}>${i ? ', ' : ''}${gl(x)} <span className="mr-pe-s">(${x.status === 'done' ? 'finished' : x.status === 'stopped' ? 'stopped' : 'in progress'})</span> <${Sq} label=${'Stop waiting for ' + x.goalText} onClick=${function () { run({ op: 'undepend', otherId: x.id }); }}>Remove<//></span>`; })}</p>
+      <div className="mr-pe-add"><label>Wait for <select id="mr-lk-dep" value=${dep} onChange=${function (e) { setDep(e.target.value); }}><option value="">Choose a goal</option>${others.filter(function (x) { return (m.dependsOn || EMPTY).indexOf(x.id) < 0; }).map(function (x) { return html`<option key=${x.id} value=${x.id}>${trunc(x.goalText, 60)}</option>`; })}</select></label>
+        <${Sq} id="mr-lk-dep-go" className="mr-sq--wide" label="Wait for that goal" disabled=${!dep} onClick=${function () { if (run({ op: 'depends', otherId: dep }).ok) setDep(''); }}>Wait<//></div>
+      <p className="mr-pe-s">While it waits, this goal starts no new step. Steps already running finish.</p>
+      <${Msg} text=${err} />
+    </div>`;
+  }
+
+  function GoalTests(p) {
+    var React = R(), m = p.m, w = p.world, M = MC.missions, es = React.useState(null), err = es[0], setErr = es[1], os = React.useState(null), offer = os[0], setOffer = os[1];
+    var tests = M.testsOf(w, m), over = m.status === 'done' || m.status === 'stopped';
+    function show(kind) { var o = M.testOffer(w, m, kind); if (o.ok) { setErr(null); setOffer(o); } else { setOffer(null); setErr(o.error); } }
+    function create() {
+      var c = dispatchA('experiment/create', offer.payload);
+      if (!c.ok) { setErr(c.error || 'The test could not be created.'); return; }
+      var l = dispatchA('mission/test', { id: m.id, op: 'add', experimentId: c.created && c.created[0] });
+      if (l.ok) { setOffer(null); setErr(null); toast('Test added as a draft. Start it in Results, Experiments.'); } else setErr(l.error);
+    }
+    var X = MC.experiments;
+    return html`<div className="mr-ts" id="mr-tests">
+      ${tests.length ? html`<ul className="mr-ts-list" aria-label="Tests on this goal">${tests.map(function (ex) {
+        var rd = null; try { rd = X.readout(w, ex); } catch (e) { rd = null; }
+        return html`<li key=${ex.id} className="mr-ts-row"><span><b>${ex.kind === 'holdout' ? 'Holdout' : 'Test'}</b> ${DOT} ${ex.question}<br /><span className="mr-pe-s">${ex.status === 'draft' ? 'Draft. Not started.' : (rd && rd.text ? rd.text : 'Not enough data yet.')}</span></span>
+          <a href="#analytics" onClick=${function (e) { e.preventDefault(); MC.nav.go('analytics', { tab: 'experiments' }); }}>Open</a>
+          <${Sq} label=${'Take off this goal: ' + ex.question} onClick=${function () { dispatchA('mission/test', { id: m.id, op: 'remove', experimentId: ex.id }); }}>Remove<//></li>`; })}</ul>`
+        : html`<p className="hm-quiet">No test or holdout on this goal yet. The Experiment Lead sizes one from the goal’s campaign.</p>`}
+      ${over ? null : html`<div className="mr-pe-add"><${Sq} id="mr-ts-ab" className="mr-sq--wide" label="Test two versions of a message" onClick=${function () { show('variants'); }}>Test two versions<//>
+        <${Sq} id="mr-ts-hold" className="mr-sq--wide" label="Hold some people out from every message" onClick=${function () { show('holdout'); }}>Hold some people out<//></div>`}
+      ${offer ? html`<div className="mr-pe-prev" id="mr-ts-offer"><p className="mr-pe-lead"><b>${agentName('optimizer')}</b> would set it up: ${offer.sentence}</p>
+        <p className="mr-pe-rev">It is created as a draft and linked to this goal. Nothing changes who gets a message until you start it.</p>
+        <div className="mr-pe-act"><button type="button" className="mr-sq mr-sq--wide mr-sq--go" id="mr-ts-create" onClick=${create}>Create the draft</button><button type="button" className="mr-sq mr-sq--wide" onClick=${function () { setOffer(null); }}>Cancel</button></div></div>` : null}
+      <${Msg} text=${err} />
+    </div>`;
+  }
+
+  function GoalHistory(p) {
+    var h = MC.missions.history(p.world, p.m), now = p.world.meta.tick, shown = h.slice(0, 30);
+    return html`<ul className="act-list mr-hist" id="mr-history" aria-label="Goal history">${shown.map(function (x) { return html`<li key=${x.key} className="act-row"><span className="act-who">${x.by}<time>${ago(x.tick, now)}</time></span><span className="act-text">${x.text}</span></li>`; })}</ul>`;
+  }
+
+  function PostMortem(p) {
+    var pm = p.m.postmortem;
+    if (!pm) return (p.m.status === 'done' || p.m.status === 'stopped') ? html`<p className="hm-quiet">The Planner writes the post-mortem at the next daily check.</p>` : null;
+    return html`<section className="mr-pm" id="mr-postmortem" aria-labelledby="mr-pm-h">
+      <h2 id="mr-pm-h" className="mr-h">How it went <span className="mr-pe-s">${DOT} written by ${agentName('lead')}, ${ago(pm.tick, p.now)}</span></h2>
+      <ul className="act-list">${pm.lines.map(function (l, i) { return html`<li key=${i}>${l.route ? html`<a href=${'#' + (l.route.route || l.route)} onClick=${function (e) { e.preventDefault(); MC.nav.go(l.route.route || l.route, l.route.focus); }}>${l.text}</a>` : l.text}</li>`; })}</ul>
+    </section>`;
+  }
+
+  function GoalDepth(p) {
+    var D = MC.ui && MC.ui.Details, w = p.world, m = p.m;
+    if (!D) return null;
+    var n = (m.milestones || EMPTY).length, late = (m.milestones || EMPTY).filter(function (x) { return MC.missions.milestoneState(w, m, x) === 'late'; }).length;
+    return html`<div className="mr-depth">
+      <${PostMortem} m=${m} now=${w.meta.tick} />
+      <${D} summary="Edit the plan"><${PlanEditor} world=${w} m=${m} /><//>
+      <${D} summary=${'Milestones' + (n ? ' (' + n + (late ? ', ' + late + ' late' : '') + ')' : '')}><${Milestones} world=${w} m=${m} /><//>
+      <${D} summary="Sub-goals and waiting on other goals"><${GoalLinks} world=${w} m=${m} /><//>
+      <${D} summary=${'Tests and holdout' + ((m.testIds || EMPTY).length ? ' (' + m.testIds.length + ')' : '')}><${GoalTests} world=${w} m=${m} /><//>
+      <${D} summary="History"><${GoalHistory} world=${w} m=${m} /><//>
+    </div>`;
+  }
+  function PinButton(p) {
+    var HM = MC.home, on = HM && HM.isPinned(p.world, 'goal', p.m.id);
+    if (!HM) return null;
+    return html`<button type="button" className="mr-pin" id="mr-pin" aria-pressed=${on ? 'true' : 'false'} onClick=${function () { dispatchA('home/pin', { kind: 'goal', id: p.m.id, on: !on }); }}>${on ? 'Unpin from Home' : 'Pin to Home'}</button>`;
+  }
+  function HeldLine(p) {
+    var held = MC.missions.blockedBy ? MC.missions.blockedBy(p.world, p.m) : EMPTY, parent = p.m.parentId ? MC.missions.get(p.world, p.m.parentId) : null;
+    if (!held.length && !parent) return null;
+    return html`<p className="mr-held" id="mr-held">${held.length ? 'Waiting for “' + trunc(held[0].goalText, 60) + '” to finish' + (held.length > 1 ? ' and ' + (held.length - 1) + ' more' : '') + ' before the next step starts. ' : ''}${parent ? 'Part of “' + trunc(parent.goalText, 60) + '”.' : ''}</p>`;
+  }
+  function Templates() {
+    var D = MC.ui && MC.ui.Details, w = getWorld(), ts = MC.missions.goalTemplates ? MC.missions.goalTemplates(w) : EMPTY;
+    if (!D || !ts.length) return null;
+    function use(t) { try { MC.uiStore.set({ goalPrefill: t.sentence, drawer: 'goal' }); } catch (e) { /* shell not ready */ } }
+    return html`<${D} summary="Start from a template"><ul className="mr-tpl" id="mr-templates" aria-label="Goal templates">${ts.map(function (t) {
+      return html`<li key=${t.id} className="mr-tpl-row" data-template=${t.id}><span><b>${t.title}</b><br /><span className="mr-pe-s">${t.plan}</span><br /><span className="mr-tpl-s">${t.sentence}</span></span>
+        <button type="button" className="mr-sq mr-sq--wide" aria-label=${'Use the template: ' + t.title} onClick=${function () { use(t); }}>Use this</button></li>`; })}</ul><//>`;
+  }
+
   /* ======================= Goals list (#missions) ======================= */
   function openNewGoal() { try { MC.uiStore.set({ drawer: 'goal' }); } catch (e) { /* shell not ready */ } }
   function GoalsList(p) {
@@ -575,6 +756,7 @@
           <p className="mr-status">${live.length ? live.length + (live.length === 1 ? ' goal' : ' goals') + ' in progress' + (waiting ? ' · ' + waiting + (waiting === 1 ? ' decision needs you' : ' decisions need you') : '') + '.' : 'No goals in progress.'}</p></div>
         <div>${newBtn}</div>
       </header>
+      <${Templates} />
       ${p.missions.length && G ? html`
         ${live.length ? html`<${G.GoalRows} world=${w} goals=${live} />` : null}
         ${past.length ? html`<h2 className="mr-h mr-past-h">Finished and stopped</h2><${G.GoalRows} world=${w} goals=${past} />` : null}`
@@ -617,7 +799,7 @@
       ? { label: 'Review decision', run: function () { var el = document.getElementById('mr-ask-q'); if (el) { el.scrollIntoView({ block: 'center' }); } } }
       : (m.status === 'done' || m.status === 'stopped' ? null : { label: 'Steer this goal', run: function () { var el = document.getElementById('mr-steer-input'); if (el) el.focus(); } });
     return html`<section className="v-missions" aria-label="Goal">
-      <p className="mr-crumb"><a href="#missions" onClick=${function (e) { e.preventDefault(); MC.nav.go('missions'); }}>Goals</a></p>
+      <p className="mr-crumb"><a href="#missions" onClick=${function (e) { e.preventDefault(); MC.nav.go('missions'); }}>Goals</a><${PinButton} world=${w} m=${m} /></p>
       <div className="mr-main">
         <div className="mr-center">
           <header className="mr-goal">
@@ -625,6 +807,7 @@
             <${Verdict} world=${w} m=${m} progress=${pr} />
             <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : html`<${Live} key=${i} text=${x.b} />`; })}</p>
             ${primary ? (Btn ? html`<${Btn} kind="primary" onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
+            <${HeldLine} world=${w} m=${m} />
             <${Meta} world=${w} m=${m} progress=${pr} />
             <${MissionLinks} world=${w} m=${m} />
           </header>
@@ -639,6 +822,7 @@
             </div>
             <p className="mr-board-foot">${m.status === 'paused' ? 'Paused. Steer to resume.' : m.status === 'done' ? 'This goal is finished.' : m.status === 'stopped' ? 'This goal was stopped.' : ask ? 'Waiting on your decision. Steps that do not depend on it continue.' : anyWork ? 'Work in progress. Status updates as steps finish.' : m.phase === 'monitoring' ? 'The plan is in place. Insight Analyst checks results every morning.' : 'Next steps start as soon as their inputs are ready.'}</p>
           </section>
+          <${GoalDepth} world=${w} m=${m} />
           <${StepWhy} step=${whyStep} world=${w} m=${m} />
           <div className="mr-bay">
             <${Artifacts} world=${w} m=${m} camp=${camp} seg=${seg} flash=${flash} />

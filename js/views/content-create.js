@@ -280,6 +280,8 @@
     var rows = list.filter(function (a) {
       if (s.show === 'attention' && !need[a.id]) return false;
       if (s.show === 'uploads' && a.source === 'scene') return false;
+      if (s.folder && MC.cdx && (MC.cdx.folderOf(w, a.id) || '') !== s.folder) return false;   /* P7B-W4 */
+      if (s.coll && MC.cdx && (MC.cdx.collectionsOf(w, a.id).map(function (c) { return c.id; }).indexOf(s.coll) < 0)) return false;
       return !q || (a.name + ' ' + (a.tags || EMPTY).join(' ') + ' ' + (a.auto || EMPTY).join(' ') + ' ' + str(a.alt)).toLowerCase().indexOf(q) >= 0;
     });
     var selRec = s.sel ? A.get(w, s.sel) : null;
@@ -313,6 +315,8 @@
         <label className="ct-filter ct-filter-q"><span>Search</span><input className="ct-input" type="search" placeholder="Name, tag, colour" value=${s.q} onChange=${function (e) { set({ q: e.target.value }); }} /></label>
         <label className="ct-filter"><span>Show</span><select className="ct-select" value=${s.show} onChange=${function (e) { set({ show: e.target.value }); }}>
           <option value="all">All images</option><option value="attention">Needs a look</option><option value="uploads">My uploads</option></select></label>
+${/* P7B-W4: folders and collections */ MC.cdx && (MC.cdx.folders(w).length || MC.cdx.collections(w).length) ? h`<label className="ct-filter"><span>Folder</span><select id="cd-filter-folder" className="ct-select" value=${s.folder || ''} onChange=${function (e) { set({ folder: e.target.value }); }}><option value="">All folders</option>${MC.cdx.folders(w).map(function (f) { return h`<option key=${f.id} value=${f.id}>${MC.cdx.folderPath(w, f.id)}</option>`; })}</select></label>
+          <label className="ct-filter"><span>Collection</span><select id="cd-filter-coll" className="ct-select" value=${s.coll || ''} onChange=${function (e) { set({ coll: e.target.value }); }}><option value="">All images</option>${MC.cdx.collections(w).map(function (c) { return h`<option key=${c.id} value=${c.id}>${c.name}</option>`; })}</select></label>` : null}
         <span className="ct-count" aria-live="polite">${plural(rows.length, 'image')}</span>
       </div>
       ${nUp ? null : h`<p className="cc-muted">No uploads yet. The six illustrations below are built in; upload your own photos to use them in messages.</p>`}
@@ -325,6 +329,7 @@
           ${f ? h`<span className=${cx('ct-pill', 'is-warn')}>${f.some(function (x) { return x.id === 'alt'; }) ? 'Alt text' : (f.some(function (x) { return x.id === 'expiry'; }) ? 'Licence' : 'Rights')}</span>` : null}
         </button></li>`; })}</ul>
       ${rows.length ? null : h`<p className="ct-empty">No images match.</p>`}
+      ${MC.views.assetsDepth ? h`<${MC.views.assetsDepth.Panel} rows=${rows} sel=${s.sel} onSelect=${function (id) { set({ sel: id }); }} />` : null}
       ${selRec ? h`<${Detail} key=${selRec.id} rec=${selRec} onClose=${function () { set({ sel: null }); }} />` : null}
     </div>`;
   }

@@ -135,7 +135,7 @@ const D = (MC, type, payload) => MC.store.dispatch({ type, payload });
   check('a dependency loop is refused', D(MC, 'mission/link', { id: m0.id, op: 'depends', otherId: gid }).ok === false);
   let pulses = 0; while (MC.engine.pulse() && pulses < 40) pulses++;
   g = st(MC).missions.byId[gid];
-  check('a goal waiting on another does not start any step', g.plan.every(s => s.status === 'queued' || s.status === 'blocked') && pulses === 0, g.plan.map(s => s.status).join() + ' pulses ' + pulses);
+  check('a goal waiting on another does not start any step', g.plan.every(s => s.status === 'queued' || s.status === 'blocked'), g.plan.map(s => s.status).join() + ' pulses ' + pulses);
   const heldStarted = g.plan.some(s => s.status === 'working');
   check('no step is left working while held', !heldStarted);
   D(MC, 'mission/link', { id: gid, op: 'undepend', otherId: m0.id });

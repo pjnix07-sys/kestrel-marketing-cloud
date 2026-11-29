@@ -2297,11 +2297,125 @@ async function secA11y() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== P7B-W3: journey canvas, versions, A/B, simulation, program depth ============================== */
+async function secW3() {
+  let ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const shotDir = process.env.W3_SHOTS || '';
+    const shot = async n => { if (shotDir) await page.screenshot({ path: shotDir + '/' + n + '.png', fullPage: false }).catch(() => {}); };
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const nodes = () => page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => { const r = g.querySelector('rect').getBoundingClientRect(); return { id: g.getAttribute('data-step'), x: Math.round(r.x), y: Math.round(r.y), label: g.getAttribute('aria-label') }; }));
+    let ns = await nodes();
+    await check('canvas: the journey is drawn as a free-form canvas with a step per node, a minimap and tools', ns.length >= 4 && (await page.locator('.jc-mini').count()) === 1 && (await page.locator('#jc-tidy').count()) === 1, ns.length + ' steps', page);
+    await check('canvas: every step is a keyboard-reachable button with a full label and the keys it answers to', ns.every(n => /Arrow keys move between steps/.test(n.label || '')), (ns[0] || {}).label, page);
+    await shot('w3-journey-1440-light');
+    /* drag a step with the mouse, save, and the new place is part of the journey */
+    const a = ns[2], box0 = { x: a.x + 30, y: a.y + 30 };
+    await page.mouse.move(box0.x, box0.y); await page.mouse.down(); await page.mouse.move(box0.x + 62, box0.y + 47, { steps: 5 }); await page.mouse.up();
+    await page.waitForTimeout(250);
+    ns = await nodes();
+    const moved = ns.find(n => n.id === a.id);
+    await check('canvas: dragging a step moves it and makes the journey a draft you can save', moved.x - a.x >= 40 && !(await page.locator('#cmp-journey-save:disabled').count()), JSON.stringify({ from: a.x, to: moved.x }), page);
+    await page.click('#cmp-journey-save'); await page.waitForTimeout(300);
+    const saved = await page.evaluate(id => { const c = MC.store.getState().campaigns.byId['c-lhw']; const s = c.journey.steps.find(x => x.id === id); return { pos: s.pos, versions: MC.journey.versions(MC.store.getState(), 'c-lhw').length }; }, a.id);
+    await check('canvas: saving stores the position on the step and adds a version', saved.pos && saved.pos.x % 20 === 0 && saved.versions >= 1, JSON.stringify(saved), page);
+    /* keyboard: Alt + arrow moves a step; arrows move between steps */
+    await page.focus('#jc-canvas [data-step="' + a.id + '"]');
+    const before = (await nodes()).find(n => n.id === a.id);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Alt+ArrowRight');
+    await page.waitForTimeout(200);
+    const after = (await nodes()).find(n => n.id === a.id);
+    await check('canvas keyboard: Alt and an arrow moves the focused step one grid square at a time (the drag has a keyboard path)', after.x > before.x, JSON.stringify([before.x, after.x]), page);
+    await page.keyboard.press('ArrowRight'); await page.waitForTimeout(120);
+    const foc = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-step'));
+    await check('canvas keyboard: an arrow moves focus to the nearest step in that direction', foc && foc !== a.id, String(foc), page);
+    /* link with the keyboard: c on a step, then Enter on another */
+    const add = await page.evaluate(() => { const g = document.getElementById('jc-add'); return !!g; });
+    await page.selectOption('#jc-add', 'wait'); await page.waitForTimeout(200);
+    const free = await page.evaluate(() => [...document.querySelectorAll('#jc-canvas [data-step]')].map(g => g.getAttribute('data-step')));
+    const newId = free[free.length - 1];
+    await check('canvas: a free step can be added anywhere and says it is not linked yet', add && (await page.innerText('#jc-note')).length > 5 && !/^s[0-3]$/.test(newId), await page.innerText('#jc-note'), page);
+    await page.focus('#jc-canvas [data-step="' + a.id + '"]');
+    await page.keyboard.press('c'); await page.waitForTimeout(100);
+    const linkNote = await page.innerText('#jc-note');
+    await page.focus('#jc-canvas [data-step="' + newId + '"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    const linked = await page.evaluate(([from, to]) => MC.journey.edges(document.querySelector('#jc-canvas') ? null : null) , [a.id, newId]).catch(() => null);
+    await check('canvas keyboard: c starts a link from a step and Enter on another step makes it', /Linking/.test(linkNote) && /Connected/.test(await page.innerText('#jc-note')), linkNote + ' | ' + await page.innerText('#jc-note'), page);
+    void linked;
+    /* zoom and fit */
+    const z0 = await page.innerText('#jc-zoom'); await page.click('#jc-zoom-in'); await page.click('#jc-zoom-in');
+    const z1 = await page.innerText('#jc-zoom'); await page.click('#jc-fit');
+    await check('canvas: zoom buttons change the zoom and Fit brings the whole journey into view', parseInt(z1) > parseInt(z0), z0 + ' to ' + z1, page);
+    /* copy and paste into another journey */
+    await page.click('#jc-canvas [data-step="' + a.id + '"]'); await page.click('#jc-copy');
+    const clipN = await page.evaluate(() => MC.journey.clipboard && MC.journey.clipboard.steps.length);
+    await check('canvas: copy puts the chosen step on the clipboard, ready to paste in any journey', clipN === 1 && /Copied 1 step/.test(await page.innerText('#jc-note')), String(clipN), page);
+    await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'journey' });
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const nBefore = (await nodes()).length;
+    await page.click('#jc-paste'); await page.waitForTimeout(250);
+    await check('canvas: paste in another journey adds the step with a new id, not linked until you link it', (await nodes()).length === nBefore + 1 && /Pasted 1 step/.test(await page.innerText('#jc-note')), (await nodes()).length + ' vs ' + nBefore, page);
+    /* depth: comments, versions, A/B, rules, simulation */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' });
+    await page.waitForSelector('#jd', { timeout: 8000 });
+    ns = await nodes();
+    await page.click('#jc-canvas [data-step="' + ns[1].id + '"]');
+    await page.click('#jd-comments-d summary'); await page.waitForSelector('#jd-comment-text', { timeout: 3000 });
+    await page.fill('#jd-comment-text', 'Should this wait be longer?'); await page.click('#jd-comment-send'); await page.waitForTimeout(400);
+    await check('comments: a comment on a step appears in its thread and as a badge on the step', /Should this wait be longer/.test(await page.innerText('#jd-comments')) , (await page.innerText('#jd-comments')).slice(0, 80), page);
+    await page.click('#jd-versions-d summary'); await page.waitForTimeout(200);
+    const ver = await page.innerText('#jd-versions');
+    await check('versions: one plain sentence compares the canvas with the live version, and each saved version can be restored', /Nothing unsaved|unsaved changes/.test(ver) && /Version \d/.test(ver) && (await page.locator('[id^=jd-restore-]').count()) >= 0, ver.slice(0, 120).replace(/\s+/g, ' '), page);
+    await page.click('#jd-ab-d summary'); await page.waitForTimeout(150);
+    const opts = await page.evaluate(() => [...document.querySelectorAll('#jd-ab-at option')].map(o => o.value).filter(Boolean));
+    await page.selectOption('#jd-ab-at', opts[0]); await page.click('#jd-ab-add'); await page.waitForTimeout(300);
+    const abTxt = await page.innerText('#jd-ab');
+    await check('A/B test: adding one puts a split on that link and, with nobody through it yet, says there is not enough data (no invented winner)', /Not enough people yet/.test(abTxt) && (await page.locator('#jc-canvas .is-ab').count()) === 1, abTxt.slice(0, 160).replace(/\s+/g, ' '), page);
+    await page.click('#jd-rules-d summary'); await page.waitForTimeout(150);
+    await page.check('#jd-exit-click'); await page.click('#jd-rules-save'); await page.waitForTimeout(300);
+    await check('goal and exit events: choosing "click a message" saves and reads back in words', /leave when they .*click a message/.test(await page.innerText('#jd-rules-now')), await page.innerText('#jd-rules-now'), page);
+    await page.click('#jd-sim-d summary'); await page.click('#jd-sim-run'); await page.waitForSelector('#jd-sim-draft-sentence, #jd-sim .jd-muted', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const sim = await page.innerText('#jd-sim');
+    await check('simulation: "last month" is computed on request, labelled an estimate, and shows a table with a caption', /estimate|Not enough data/.test(sim) && (await page.locator('#jd-sim table caption').count()) >= 1 || /Not enough data/.test(sim), sim.slice(0, 160).replace(/\s+/g, ' '), page);
+    await shot('w3-depth-1440-light');
+    /* programs: frequency rule, re-entry, simulation */
+    await go('campaigns', { tab: 'always-on' });
+    await page.waitForSelector('[id^=pd-freq-]', { timeout: 8000 });
+    const pid = await page.evaluate(() => document.querySelector('[id^=pd-freq-]').id.replace('pd-freq-', ''));
+    await page.click('#pd-freq-' + pid + ' summary'); await page.fill('#pd-fmax-' + pid, '2'); await page.click('#pd-fsave-' + pid); await page.waitForTimeout(300);
+    await check('program: the frequency rule saves and reads back in plain words', /At most 2 messages from this program/.test(await page.innerText('#pd-freq-now-' + pid)), await page.innerText('#pd-freq-now-' + pid), page);
+    await page.click('#pd-re-' + pid + ' summary'); await page.waitForTimeout(150);
+    await check('program: re-entry analytics answer in one sentence', /came back|Nobody has entered|Not enough data/.test(await page.innerText('#pd-re-line-' + pid)), (await page.innerText('#pd-re-line-' + pid)).slice(0, 100), page);
+    /* light and dark, desktop and phone */
+    await go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }); await page.waitForSelector('#jc-canvas');
+    await page.evaluate(() => MC.uiStore.set && MC.uiStore.set({ theme: 'dark' })).catch(() => {});
+    await page.waitForTimeout(250); await shot('w3-journey-1440-dark');
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('w3: no console errors across the canvas, depth and program screens', !errs.length, errs.join(' / ') || 'none', page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  ctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page } = await openApp(ctx, 'home');
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }));
+    await page.waitForSelector('#jc-canvas', { timeout: 8000 });
+    const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: window.innerWidth, nodes: document.querySelectorAll('#jc-canvas [data-step]').length }));
+    await check('w3 phone: the canvas fits at 390 px without sideways page scroll', m.doc <= m.vw + 1 && m.nodes >= 4, JSON.stringify(m), page);
+    if (process.env.W3_SHOTS) await page.screenshot({ path: process.env.W3_SHOTS + '/w3-journey-390-light.png' }).catch(() => {});
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y]];
+  const secs = [['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w3', secW3] /* P7B-W3 */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
