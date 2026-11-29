@@ -61,7 +61,16 @@
     var canReview = H.canReview(who), canLegal = MC.catalog.can(who, 'legal');
     var blocked = it.legal && !canLegal;
     var setType = it.kind === 'message' ? 'message/setReview' : 'block/setReview';
-    function decide(state) {
+    /* AV2-A3: the Reviewer's verdict. A person is never blocked: approving over a finding takes a reason, which is recorded. */
+    var gv = MC.gates && MC.gates.forItem ? MC.gates.forItem(w, it.kind, it.id) : null;
+    var needsWhy = !!(gv && gv.verdict !== 'pass' && !gv.override);
+    function approveOver() {
+      var r0 = dispatch('gate/override', { key: gv.key, reason: note.trim() });
+      if (!r0.ok) { setMsg({ tone: 'crit', text: r0.error }); return; }
+      decide('approved', true);
+    }
+    function decide(state, skipWhy) {
+      if (state === 'approved' && needsWhy && !skipWhy) { setMode(mode === 'override' ? null : 'override'); setMsg(null); return; }
       var r = dispatch(setType, { id: it.id, review: state, note: note.trim() || undefined });
       if (!r.ok) setMsg({ tone: 'crit', text: r.error }); else { setMode(null); setNote(''); }
     }
@@ -77,6 +86,7 @@
       ${it.kind === 'message' && MC.content.message(w, it.id) ? h`<${Since} m=${MC.content.message(w, it.id)} w=${w} />` : null}
       ${it.note ? h`<p className="rv-last">“${it.note}”</p>` : null}
       ${it.legal ? h`<p className="rv-legal"><b>Needs Legal.</b> ${it.flags[0].text}${it.flags.length > 1 ? ' (and ' + (it.flags.length - 1) + ' more)' : ''}</p>` : null}
+      ${MC.gates && MC.gates.ItemVerdict ? h`<${MC.gates.ItemVerdict} w=${w} kind=${it.kind} id=${it.id} />` : null}
       ${last ? h`<p className="rv-last">Latest comment, ${H.who(last.by)}: “${last.text}”</p>` : null}
       <div className="rv-actions">
         ${Btn && canReview ? h`<${Btn} kind="primary" size="sm" disabled=${blocked} onClick=${function () { decide('approved'); }}>Approve<//>
@@ -87,6 +97,9 @@
       </div>
       ${blocked ? h`<p className="rv-hint">Only the Legal and brand approver can approve this. You can comment or request changes.</p>` : null}
       ${!canReview ? h`<p className="rv-hint">Your role can read this but not approve it.</p>` : null}
+      ${mode === 'override' && needsWhy ? h`<div className="rv-note gate-override"><label htmlFor=${'rv-o-' + it.id} className="rv-hint">Approve anyway: say why. The reason is kept with the review.</label>
+        <textarea id=${'rv-o-' + it.id} className="rv-input" value=${note} maxLength="240" onChange=${function (e) { setNote(e.target.value); }} />
+        <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!note.trim()} onClick=${approveOver}>Approve with this reason<//>` : null}</span></div>` : null}
       ${mode === 'changes' ? h`<div className="rv-note"><label htmlFor=${'rv-n-' + it.id} className="rv-hint">What needs to change? The writer sees this.</label>
         <textarea id=${'rv-n-' + it.id} className="rv-input" value=${note} maxLength="240" onChange=${function (e) { setNote(e.target.value); }} />
         <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!note.trim()} onClick=${function () { decide('changes'); }}>Send back<//>` : null}</span></div>` : null}

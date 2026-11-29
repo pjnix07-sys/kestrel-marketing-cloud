@@ -1,0 +1,48 @@
+/* Team board (Agents v2, lane A1). Flat, ruled, no tiles: each role is a ruled block of plain sentences. */
+.tb { display: grid; gap: 26px; min-width: 0; }
+.tb-lede { margin: 0; font-size: 16px; line-height: 1.45; max-width: 70ch; }
+.tb-sec { min-width: 0; }
+.tb-h { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-3, #53645A); letter-spacing: 0; }
+.tb-top { display: grid; gap: 26px 40px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .tb-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.tb-brief-t { margin: 0 0 6px; font-weight: 700; font-size: 16px; }
+.tb-list { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; }
+.tb-none { margin: 0; font-size: 14px; color: var(--ink-3, #53645A); }
+.tb-note { margin: 6px 0 0; font-size: 13px; color: var(--ink-3, #53645A); }
+.tb-link, .tb a { display: inline-block; padding: 4px 0; /* AV2: 24 px targets */ color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong, #B4C0B5); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.tb a:hover { text-decoration-color: var(--ink); }
+.tb-btn { font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 6px 12px; background: transparent; color: var(--ink); border: 1.5px solid var(--ink); border-radius: 2px; cursor: pointer; }
+.tb-btn:hover { background: var(--ink); color: var(--paper, #E7EBE3); }
+.tb-revs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tb-rev { padding: 10px 0 10px 12px; border-left: 4px solid var(--signal, #FF5A1F); display: grid; gap: 8px; }
+.tb-rev-t { margin: 0; font-size: 15px; font-weight: 600; max-width: 70ch; }
+.tb-rev-a { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.tb-hands { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+.tb-hand { display: grid; gap: 1px; min-width: 0; }
+.tb-hand-who { font-weight: 700; }
+.tb-hand-r { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tb-hand-t { font-size: 12.5px; color: var(--ink-3, #53645A); }
+.tb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.tb-grid { display: grid; gap: 0 40px; grid-template-columns: minmax(0, 1fr); border-top: 1.5px solid var(--ink); }
+@media (min-width: 1000px) { .tb-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.tb-card { display: grid; gap: 8px; padding: 18px 0 16px; border-bottom: 1px solid var(--line); min-width: 0; align-content: start; }
+.tb-card-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.tb-role { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+.tb-state { margin: 0; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; }
+.tb-chip { width: 9px; height: 9px; background: var(--moss, #1F5C46); display: inline-block; }
+.is-watch .tb-chip { background: transparent; border: 2px solid var(--ink); border-radius: 50%; width: 11px; height: 11px; }
+.is-need .tb-chip { background: var(--signal, #FF5A1F); }
+.is-off .tb-chip { background: transparent; border: 1.5px dashed var(--ink-3, #53645A); }
+.tb-job { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2, var(--ink)); max-width: 62ch; }
+.tb-owns, .tb-wait, .tb-auth { margin: 0; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.tb-k { font-weight: 700; color: var(--ink-3, #53645A); margin-right: 4px; font-size: 12.5px; }
+p.tb-k { margin: 0 0 3px; }
+.tb-duties { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 6px; }
+.tb-duty { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; font-size: 14px; line-height: 1.4; align-items: baseline; }
+.tb-duty-state { font-size: 12px; font-weight: 700; color: var(--ink-3, #53645A); }
+.tb-duty.is-need .tb-duty-state { color: var(--ink); box-shadow: inset 0 -6px 0 var(--signal, #FF5A1F); width: max-content; }
+.tb-duty-t { overflow-wrap: anywhere; min-width: 0; }
+.tb-more { display: grid; gap: 10px; font-size: 14px; line-height: 1.45; padding: 6px 0 2px; }
+.tb-more p { margin: 0; }
+@media (max-width: 520px) { .tb-duty { grid-template-columns: minmax(0, 1fr); gap: 0; } }

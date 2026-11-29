@@ -294,7 +294,7 @@
   }
 
   /* ---------------- decide ---------------- */
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var p = ctx.params, rng = ctx.rng, t = ctx.tick, world = ctx.world;
     var trace = [], proposals = [], rows = [];
     var brand = world.guardrails && world.guardrails.brand;
@@ -403,7 +403,99 @@
       ? 'Drafted ' + proposals.length + (proposals.length === 1 ? ' new proposal.' : ' new proposals.')
       : 'Every leader is still fresh or the test is still open, so no new copy this time.', rows: rows.slice(0, 40) });
     return { proposals: proposals, insights: [], trace: trace };
+  };
+
+  /* AV2-A5: Copy Drafter, personalisation fallbacks and translations. A merge token with no fallback shows as a blank or a raw token to
+     anyone missing that field, so the drafter writes a corrected copy of the block (with the standard fallback) into review; it never
+     edits copy a person wrote. Translations: it reports blocks in live messages that miss a language other blocks have. */
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
   }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  var TEXT_KINDS = { headline: 1, body: 1, cta: 1, claim: 1, signoff: 1 };
+  function tokenFixes(world) {
+    var K = MC.content, Pz = MC.personalise, out = [];
+    if (!K || !Pz || !Pz.withoutFallback) return out;
+    K.blocks(world).forEach(function (b) {
+      if (!TEXT_KINDS[b.kind] || typeof b.value !== 'string' || b.review === 'draft' || b.retired || b.archived) return;
+      if (!K.usedCount(world, b.id)) return;
+      var miss = Pz.withoutFallback(b.value).filter(function (t) {
+        var d = Pz.TOKENS.filter(function (x) { return x.name === t.name; })[0];
+        return d && d.fallback;
+      });
+      if (!miss.length) return;
+      var text = b.value;
+      miss.forEach(function (t) {
+        var d = Pz.TOKENS.filter(function (x) { return x.name === t.name; })[0];
+        text = text.split(t.raw).join(Pz.token(t.name, d.fallback));
+      });
+      if (text !== b.value && !K.valueError(b.kind, text)) out.push({ block: b, text: text, tokens: miss.map(function (t) { return t.raw; }) });
+    });
+    return out;
+  }
+  function translationGaps(world) {
+    var K = MC.content, locales = {}, gaps = [];
+    if (!K) return { locales: [], gaps: gaps };
+    K.blocks(world).forEach(function (b) { Object.keys(b.i18n || {}).forEach(function (l) { locales[l] = 1; }); });
+    var ls = Object.keys(locales).sort();
+    if (!ls.length) return { locales: ls, gaps: gaps };
+    K.blocks(world).forEach(function (b) {
+      if (!K.usedCount(world, b.id) || b.review === 'draft') return;
+      var miss = ls.filter(function (l) { return !(b.i18n && b.i18n[l] !== undefined); });
+      if (miss.length && (TEXT_KINDS[b.kind])) gaps.push({ block: b, missing: miss });
+    });
+    return { locales: ls, gaps: gaps };
+  }
+  function extraV2(world, obs, ctx) {
+    var out = { proposals: [], insights: [] }, fixes = tokenFixes(world), K = MC.content;
+    if (fixes.length) {
+      var f = fixes.slice(0, 3);
+      out.proposals.push({
+        kind: 'fix-fallbacks', risk: 'low', mustQueue: true, horizon: 0, target: { kind: 'library', id: 'fallbacks' },
+        title: 'Write the fallback into ' + f.length + (f.length === 1 ? ' block' : ' blocks') + ' that rely on the default',
+        rationale: 'These live blocks use a merge field with no fallback written: ' + f.map(function (x) { return '\u201c' + clipT(plainT(x.block.value), 40) + '\u201d'; }).join(', ') + '. Someone missing that field gets the built-in default today (for a first name, \u201cthere\u201d). Writing it into the block, like \u201cHi {first_name|there}\u201d, makes it visible and yours to change. The copies go to review; the live blocks are not touched.',
+        evidence: f.map(function (x) { return { label: K.KIND_LABEL[x.block.kind], value: x.tokens.join(', ') + ' relies on the default' }; }),
+        impact: null,
+        actions: f.map(function (x) { return { type: 'block/create', payload: { block: { kind: x.block.kind, value: x.text, tags: (x.block.tags || {}) }, forkOf: x.block.id, note: 'Fallback added by Copy Drafter' } }; }),
+        diff: f.map(function (x) { return { label: K.KIND_LABEL[x.block.kind], before: clipT(plainT(x.block.value), 70), after: clipT(plainT(x.text), 70) }; })
+      });
+    }
+    var tg = translationGaps(world);
+    if (tg.gaps.length) {
+      out.insights.push({ kind: 'insight', severity: 'info', key: 'i18n|' + Math.floor(T().dayOf(ctx.tick) / 7), title: tg.gaps.length + (tg.gaps.length === 1 ? ' live block has' : ' live blocks have') + ' no ' + tg.gaps[0].missing[0] + ' version',
+        body: 'Other blocks are translated, so people who read ' + tg.gaps[0].missing[0] + ' will see English here. Translations are written by a person; I flag the gaps.' });
+    }
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), ex = { proposals: [], insights: [] };
+    try { ex = extraV2(ctx.world, obs, ctx); } catch (e) { ex = { proposals: [], insights: [] }; }
+    if (!ex.proposals.length && !ex.insights.length) return res;
+    return { proposals: (res.proposals || []).concat(ex.proposals), insights: (res.insights || []).concat(ex.insights),
+      trace: (res.trace || []).concat([{ step: 'decide', text: 'Checked live copy for merge tokens without a fallback and for missing translations.' }]) };
+  };
+  duty('copy', { id: 'token-fallbacks', label: 'Personalisation fallbacks', check: function (world) {
+    var K = MC.content;
+    if (!K || !K.blocks(world).length) return { state: 'not set up', sentence: 'No copy blocks yet.', route: 'content' };
+    var fx = tokenFixes(world);
+    return fx.length ? { state: 'watch', sentence: fx.length + (fx.length === 1 ? ' live block relies' : ' live blocks rely') + ' on the built-in default when a merge field is missing, starting with \u201c' + clipT(plainT(fx[0].block.value), 40) + '\u201d. Writing the fallback in makes it visible.', route: 'content' }
+      : { state: 'ok', sentence: 'Every merge token in live copy has a fallback.', route: 'content' };
+  } });
+  duty('copy', { id: 'translations', label: 'Translations', check: function (world) {
+    var tg = translationGaps(world);
+    if (!tg.locales.length) return { state: 'ok', sentence: 'All copy is in one language; nothing is waiting for a translation.', route: 'content' };
+    return tg.gaps.length ? { state: 'watch', sentence: tg.gaps.length + (tg.gaps.length === 1 ? ' live block has' : ' live blocks have') + ' no ' + tg.gaps[0].missing.join('/') + ' version.', route: 'content' }
+      : { state: 'ok', sentence: 'Every live block has a version in ' + tg.locales.join(', ') + '.', route: 'content' };
+  } });
+  skill('copy', { id: 'check-fallbacks', label: 'Check personalisation fallbacks', match: function (t) { return /\b(fallback|merge|token|blank|first.?name)\b/i.test(String(t || '')) ? 0.7 : 0; }, run: function (world) {
+    var fx = tokenFixes(world);
+    return { kind: 'answer', text: fx.length ? fx.length + ' live ' + (fx.length === 1 ? 'block uses' : 'blocks use') + ' a merge field with no fallback written (the default applies): ' + fx.slice(0, 3).map(function (x) { return x.tokens.join(', ') + ' in \u201c' + clipT(plainT(x.block.value), 40) + '\u201d'; }).join('; ') + '. I will write corrected copies for review on my next run.' : 'Every merge token in live copy has a fallback.', evidence: [{ label: 'Content', route: 'content' }] };
+  } });
 
   MC.runtime.register({
     id: ID, name: 'Copy Drafter', short: 'Writes tagged blocks and composes messages from approved ones; everything goes to review.', icon: 'edit', order: 6,
@@ -423,6 +515,6 @@
     horizon: 96,
     observe: observe,
     decide: decide,
-    risk: function (draft) { return draft.kind === 'new-blocks' ? 'low' : 'medium'; }
+    risk: function (draft) { return draft.kind === 'new-blocks' || draft.kind === 'fix-fallbacks' ? 'low' : 'medium'; }
   });
 })();

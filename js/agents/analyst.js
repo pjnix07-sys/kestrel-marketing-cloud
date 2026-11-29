@@ -255,7 +255,7 @@
   }
 
   /* ---------------- decide ---------------- */
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var p = ctx.params, t = ctx.tick, world = ctx.world, today = obs.day, yday = today - 1;
     var insights = [], proposals = [], trace = [], rows = [];
     trace.push({ step: 'observe', text: 'Read the complete days for ' + obs.campaigns.length + (obs.campaigns.length === 1 ? ' running campaign' : ' running campaigns') +
@@ -365,7 +365,89 @@
     if (rvw.rows.length) trace.push({ step: 'decide', text: 'Wrote a review of each campaign that just finished.', rows: rvw.rows });
     if (!insights.length && !proposals.length) trace.push({ step: 'decide', text: 'Nothing unusual and every goal looks reachable.' });
     return { proposals: proposals, insights: insights, trace: trace };
+  };
+
+  /* AV2-A5: Insight Analyst duties. Saved dashboards kept current (broken, empty and out-of-date tiles are flagged, never edited),
+     one plain sentence reconciling credited orders with caused orders, and what the weekly best segment above says. Real
+     workspaces read real numbers only; "not enough data yet" is an answer. */
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
   }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  function dashHealth(world) {
+    var R = MC.reports, out = { dashboards: 0, tiles: 0, broken: [], empty: [], old: [] };
+    if (!R || !R.dashboards) return out;
+    R.dashboards(world).forEach(function (d) {
+      out.dashboards++;
+      (d.tiles || []).forEach(function (t) {
+        out.tiles++;
+        var rep = R.get(world, 'reports', t.reportId), label = d.name + ' / ' + (t.title || (rep ? R.reportTitle(world, rep) : 'a removed report'));
+        if (!rep) { out.broken.push({ d: d, label: label, why: 'its report was removed' }); return; }
+        var res = null;
+        try { res = R.run(world, R.tileSpec(rep, t, d)); } catch (e) { res = null; }
+        if (!res) { out.broken.push({ d: d, label: label, why: 'it can\u2019t be calculated' }); return; }
+        if (res.empty) out.empty.push({ d: d, label: label, why: res.empty });
+        var ch = []; try { ch = R.changedDefs(world, rep); } catch (e2) { ch = []; }
+        if (ch.length) out.old.push({ d: d, label: label, why: (ch[0].label || 'a metric') + ' changed its definition since this report was saved' });
+      });
+    });
+    return out;
+  }
+  function reconcileLine(world) {
+    var X = MC.experiments;
+    if (!X || !X.attribution || !X.incrementality) return null;
+    var today = Math.floor(world.meta.tick / 24), att, inc;
+    try { att = X.attribution(world, { from: today - 30, to: today - 1 }); inc = X.incrementality(world, att, (world.measure && world.measure.model) || 'last'); } catch (e) { return null; }
+    if (!inc || !(inc.credited > 0)) return null;
+    var read = inc.read.length, total = read + inc.pending.length, rc = 0, ri = 0;
+    inc.read.forEach(function (x) { rc += x.credited; ri += x.incremental; });
+    if (!read) return { text: 'Over the last 30 days messages are credited with ' + MC.fmt.money(inc.credited, { compact: true }) + '. No holdout read has finished yet, so how much of that they caused is not known.', read: 0, total: total, credited: inc.credited, caused: null };
+    return { text: 'Over the last 30 days messages are credited with ' + MC.fmt.money(inc.credited, { compact: true }) + '. Where a holdout read is done (' + read + ' of ' + total + (total === 1 ? ' campaign' : ' campaigns') + '), they were credited with ' + MC.fmt.money(rc, { compact: true }) + (ri > 0 ? ' and the holdout shows about ' + MC.fmt.money(ri, { compact: true }) + ' of it was caused.' : ' and the holdout shows no extra revenue from them so far.'),
+      read: read, total: total, credited: inc.credited, caused: ri };
+  }
+  function extraV2(world, obs, ctx) {
+    var out = { insights: [] }, h = dashHealth(world), day = T().dayOf(ctx.tick), week = Math.floor(day / 7);
+    var bad = h.broken.concat(h.empty, h.old);
+    if (bad.length) {
+      out.insights.push({ kind: 'insight', severity: h.broken.length ? 'warn' : 'info', key: 'dash|' + week,
+        title: bad.length + (bad.length === 1 ? ' dashboard tile needs a look' : ' dashboard tiles need a look'),
+        body: bad.slice(0, 3).map(function (x) { return x.label + ': ' + x.why; }).join('. ') + (bad.length > 3 ? '. And ' + (bad.length - 3) + ' more.' : '.') + ' I flag these and leave them for you to fix.' });
+    }
+    if (obs.dow === 1) {
+      var rc = reconcileLine(world);
+      if (rc) out.insights.push({ kind: 'insight', severity: 'info', key: 'recon|' + week, title: 'Credited against caused', body: rc.text });
+    }
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), ex = { insights: [] };
+    try { ex = extraV2(ctx.world, obs, ctx); } catch (e) { ex = { insights: [] }; }
+    if (!ex.insights.length) return res;
+    return { proposals: res.proposals, insights: (res.insights || []).concat(ex.insights),
+      trace: (res.trace || []).concat([{ step: 'decide', text: 'Checked saved dashboards and reconciled credited with caused orders.', rows: ex.insights.map(function (x) { return { insight: x.title }; }) }]) };
+  };
+  duty('analyst', { id: 'dashboards-current', label: 'Keep dashboards current', check: function (world) {
+    var h = dashHealth(world);
+    if (!h.dashboards) return { state: 'not set up', sentence: 'No saved dashboards yet. Save one from Results and I will check it every week.', route: 'analytics' };
+    var bad = h.broken.length + h.empty.length + h.old.length;
+    if (!bad) return { state: 'ok', sentence: h.tiles + (h.tiles === 1 ? ' tile' : ' tiles') + ' on ' + h.dashboards + (h.dashboards === 1 ? ' dashboard' : ' dashboards') + ' all calculate and use current definitions.', route: 'analytics' };
+    var first = h.broken.concat(h.empty, h.old)[0];
+    return { state: h.broken.length ? 'needs you' : 'watch', sentence: bad + (bad === 1 ? ' tile needs' : ' tiles need') + ' a look, starting with ' + first.label + ': ' + first.why + '.', route: 'analytics' };
+  } });
+  duty('analyst', { id: 'credited-vs-caused', label: 'Credited against caused', check: function (world) {
+    var rc = reconcileLine(world);
+    if (!rc) return { state: 'not set up', sentence: 'Not enough data yet to compare credited with caused orders.', route: 'analytics' };
+    return { state: rc.read ? 'ok' : 'watch', sentence: rc.text, route: 'analytics' };
+  } });
+  skill('analyst', { id: 'credited-vs-caused', label: 'Credited against caused', match: function (t) { return /\b(credit(ed)?|incremental|caused|attribut)/i.test(String(t || '')) ? 0.8 : 0; }, run: function (world) {
+    var rc = reconcileLine(world);
+    return rc ? { kind: 'answer', text: rc.text, evidence: [{ label: 'Results', route: 'analytics' }] } : { kind: 'answer', text: 'Not enough data yet to compare credited with caused orders.', evidence: [{ label: 'Results', route: 'analytics' }] };
+  } });
 
   // "Expected": the person confirms a flagged day was planned. Logged like Dismiss; it also removes the anomaly from the list.
   if (MC.catalog && MC.catalog.define && !MC.catalog.get('insight/expected')) MC.catalog.define('insight/expected', {

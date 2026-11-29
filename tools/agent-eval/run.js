@@ -70,7 +70,7 @@ async function capture() {
   const r = await AI.connect('sk-ant-api03-OFFLINEEVALKEY', { remember: false });
   if (!r.ok) throw new Error('connect failed ' + JSON.stringify(r));
   await sleep(30);
-  for (let i = 0; i < 6000 && Object.keys(jobs).length < 8; i++) { MC.engine.tickOnce(); await sleep(1); }
+  for (let i = 0; i < 6000 && Object.keys(jobs).length < 10; i++) { MC.engine.tickOnce(); await sleep(1); } /* AV2-A3: the roster grew (lifecycle, designer, steward...), so wait for more candidate-bearing jobs */
   FL.enqueue = orig;
 }
 
@@ -137,7 +137,7 @@ async function transport() {
     MC.store.dispatch({ type: 'agent/runNow', payload: { id: 'optimizer' } });
     MC.engine.tickOnce(); await sleep(120);
     while (!W().audit.entries.length) await sleep(10);
-    for (let i = 0; i < 40 && MC.runtime.awaiting(W()).length; i++) await sleep(25);
+    for (let i = 0; i < 240 && MC.runtime.awaiting(W()).length; i++) await sleep(25); /* AV2-A3: more agents run on the same tick now, so allow their retries to settle */
     const e = W().audit.entries.filter(a => a.agentId === 'optimizer')[0];
     if (VERBOSE) console.log('    ', m, JSON.stringify({ n: W().audit.entries.length - before, e: e && { a: e.agentId, t: e.tick, eng: e.engine, ai: e.ai, r: e.fallbackReason }, awaiting: MC.runtime.awaiting(W()).map(j => j.agentId), fl: FL.last, st: AI.state() }));
     const ok = W().audit.entries.length > before && e.agentId === 'optimizer' && e.engine === 'rules' && e.ai === 'fallback' && !!e.fallbackReason && !MC.runtime.awaiting(W()).length;

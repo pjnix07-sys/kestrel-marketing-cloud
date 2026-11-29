@@ -62,6 +62,7 @@
 
 /* activity facts */
 .act-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.act-list li { min-height: 26px; padding: 4px 0; } /* AV2: team brief links keep 24 px targets */
 .act-row { display: grid; gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; }
 .act-row:last-child { border-bottom: 0; }
 .act-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); font-weight: 600; }

@@ -301,7 +301,7 @@
     });
   }
   /* ---------------- decide ---------------- */
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var prm = ctx.params, rng = ctx.rng, t = ctx.tick, world = ctx.world;
     var proposals = [], trace = [], rows = [];
     var horizon = 72, horizonDays = horizon / 24;
@@ -447,7 +447,114 @@
       ? 'Drafted ' + proposals.length + (proposals.length === 1 ? ' change.' : ' changes.')
       : 'Current traffic splits are already close to the evidence; nothing to change.' });
     return { proposals: proposals, insights: [], trace: trace };
+  };
+
+  /* AV2-A5: Experiment Lead. Duties: propose a test where a live campaign has two or more versions and no test but enough traffic,
+     say when a running test has earned a winner (it never calls one itself: deciding is yours), and say when a holdout read is too
+     wide to answer and by how much to grow it. All numbers come from MC.experiments (power, readout, growHoldout); real workspaces
+     read real counts, and "not enough data yet" is an answer. */
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
   }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  function expState(world) {
+    var X = MC.experiments, list = X ? X.list(world) : [], running = [], winners = [], wide = [], drafts = 0;
+    list.forEach(function (x) {
+      if (x.status === 'draft') drafts++;
+      if (x.status !== 'running') return;
+      running.push(x);
+      var r = null;
+      try { r = X.readout(world, x); } catch (e) { r = null; }
+      if (!r) return;
+      if (r.state === 'winner' && x.kind === 'variants') winners.push({ x: x, r: r });
+      if (x.kind === 'holdout' && r.grow) wide.push({ x: x, r: r });
+    });
+    return { all: list, running: running, winners: winners, wide: wide, drafts: drafts };
+  }
+  // Best live channel without a test: two or more live versions, a baseline, and a sample the traffic can fill inside five weeks.
+  function testCandidate(world) {
+    var X = MC.experiments;
+    if (!X || !X.testable) return null;
+    var best = null;
+    X.testable(world).forEach(function (t) {
+      if (t.status !== 'live' || X.active(world, t.campaignId, t.channel)) return;
+      var c = world.campaigns.byId[t.campaignId];
+      if (c.channelPaused && c.channelPaused[t.channel]) return;
+      if (!t.variants.every(function (v) { return v.status === 'live'; })) return;
+      var card = null, ladder = [0.15, 0.25, 0.4];
+      for (var li = 0; li < ladder.length && !card; li++) {
+        var cd = null;
+        try { cd = X.cardFor(world, { campaignId: t.campaignId, channel: t.channel, primary: 'click_rate', mde: ladder[li] }); } catch (e) { cd = null; }
+        if (cd && cd.ok && cd.power && cd.power.ok && isNum(cd.power.days) && cd.power.days <= 35) card = cd;   // the smallest difference this traffic can find in five weeks
+      }
+      if (!card) return;
+      if (!best || card.power.days < best.card.power.days || (card.power.days === best.card.power.days && t.campaignId < best.t.campaignId)) best = { t: t, card: card, c: c };
+    });
+    return best;
+  }
+  function testProposalV2(world) {
+    var b = testCandidate(world);
+    if (!b) return null;
+    var t = b.t, pl = b.card.payload, pw = b.card.power, tmp = 'xp-' + t.campaignId + '-' + t.channel;
+    return {
+      kind: 'start-test', target: { kind: 'campaign', id: t.campaignId, channel: t.channel }, risk: 'medium', mustQueue: true, horizon: 0,
+      title: 'Start a test on ' + b.c.name + ' ' + chLower(t.channel) + ': ' + pl.question.replace(/^Which /, 'which '),
+      rationale: b.c.name + ' has ' + t.variants.length + ' live ' + chLower(t.channel) + ' versions and no test, so traffic is being split without an answer being kept. ' +
+        'At about ' + num(pw.dailySends) + ' sends a day, a fair test that can find a ' + pct(pl.mde, 0) + ' difference needs about ' + num(pw.perArm) + ' per version and finishes in about ' + pw.days + (pw.days === 1 ? ' day' : ' days') + '. ' +
+        'While it runs the split stays fixed, so I stop shifting traffic on this channel. It never calls a winner before the planned sample is in; you decide at the end.',
+      evidence: [{ label: 'Versions', value: String(t.variants.length) }, { label: 'Sends a day', value: num(pw.dailySends) }, { label: 'Sample per version', value: num(pw.perArm) }, { label: 'Runs about', value: pw.days + ' days' }],
+      impact: null,
+      actions: [{ type: 'experiment/create', payload: assign({ tmpId: tmp }, pl) }, { type: 'experiment/start', payload: { id: tmp } }],
+      diff: [{ label: 'Test', before: '\u2014', after: pl.question }, { label: 'Split', before: 'Traffic shifts to the leader', after: 'Fixed and even until the sample is in' }, { label: 'Smallest difference found', before: '\u2014', after: pct(pl.mde, 0) }]
+    };
+  }
+  function extraV2(world, obs, ctx) {
+    var out = { proposals: [], insights: [] }, st = expState(world), p = testProposalV2(world);
+    if (p) out.proposals.push(p);
+    st.winners.forEach(function (w) {
+      out.insights.push({ kind: 'insight', severity: 'info', key: 'xwin|' + w.x.id, title: 'A test has a winner: ' + w.x.question,
+        body: w.r.headline + ' The planned sample is in and the range clears zero, so this one is safe to call. Shipping it is your decision.', entity: { kind: 'campaign', id: w.x.target.campaignId } });
+    });
+    st.wide.forEach(function (w) {
+      out.insights.push({ kind: 'insight', severity: 'warn', key: 'xwide|' + w.x.id, title: 'A holdout read is too wide to answer: ' + w.x.question,
+        body: w.r.grow.text, entity: { kind: 'campaign', id: w.x.target.campaignId } });
+    });
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), ex = { proposals: [], insights: [] };
+    try { ex = extraV2(ctx.world, obs, ctx); } catch (e) { ex = { proposals: [], insights: [] }; }
+    if (!ex.proposals.length && !ex.insights.length) return res;
+    return { proposals: (res.proposals || []).concat(ex.proposals), insights: (res.insights || []).concat(ex.insights),
+      trace: (res.trace || []).concat([{ step: 'decide', text: 'Checked tests: ' + (ex.proposals.length ? 'one live channel could be tested properly. ' : '') + (ex.insights.length ? ex.insights.length + (ex.insights.length === 1 ? ' read needs attention.' : ' reads need attention.') : '') }]) };
+  };
+  duty('experiments', { id: 'test-coverage', label: 'Tests on live campaigns', check: function (world) {
+    var X = MC.experiments, st = expState(world), cand = X ? testCandidate(world) : null, testable = X ? X.testable(world).filter(function (t) { return t.status === 'live'; }) : [];
+    if (!testable.length) return { state: 'not set up', sentence: 'No live channel has two versions of a message yet, so there is nothing to test.', route: 'analytics' };
+    if (cand) return { state: 'watch', sentence: cand.c.name + ' (' + chLower(cand.t.channel) + ') has ' + cand.t.variants.length + ' live versions and no test; one would take about ' + cand.card.power.days + ' days.', route: 'analytics' };
+    var tested = testable.filter(function (t) { return X.active(world, t.campaignId, t.channel); }).length;
+    return { state: 'ok', sentence: tested + ' of ' + testable.length + ' live ' + (testable.length === 1 ? 'channel is' : 'channels are') + ' being tested; the rest are too small to test fairly in five weeks.', route: 'analytics' };
+  } });
+  duty('experiments', { id: 'test-readouts', label: 'Reading tests honestly', check: function (world) {
+    var st = expState(world);
+    if (!st.running.length) return { state: st.all.length ? 'ok' : 'not set up', sentence: st.all.length ? 'No test is running right now.' : 'No tests yet. Ask me a question like \u201cdoes urgency beat warmth?\u201d.', route: 'analytics' };
+    if (st.winners.length) return { state: 'needs you', sentence: st.winners.length + (st.winners.length === 1 ? ' test has' : ' tests have') + ' earned a winner; the call is yours.', route: 'analytics' };
+    if (st.wide.length) return { state: 'watch', sentence: st.wide.length + (st.wide.length === 1 ? ' holdout read is' : ' holdout reads are') + ' too wide to answer. Growing the holdout would narrow it.', route: 'analytics' };
+    return { state: 'ok', sentence: st.running.length + (st.running.length === 1 ? ' test is' : ' tests are') + ' running; none has its planned sample yet, so none is called.', route: 'analytics' };
+  } });
+  skill('experiments', { id: 'draft-test', label: 'Set up a test from a question', match: function (t) { return /\b(beat|better than|versus|vs|a\/b|ab test|hold ?out|incremental|run a test|test whether|does .* (work|add))\b/i.test(String(t || '')) ? 0.7 : 0; }, run: function (world, ctx) {
+    var X = MC.experiments, d = X.draftFromSentence(world, (ctx && ctx.text) || '');
+    if (!d.ok) return { kind: 'question', text: d.question || 'Which campaign and which result decide it?', options: (d.options || []).map(function (o) { return { label: o.label, text: ((ctx && ctx.text) || '') + ' ' + o.label }; }) };
+    var card = X.cardFor(world, { campaignId: d.reading.campaignId, channel: d.reading.channel, kind: d.reading.kind, primary: d.reading.metric, mde: d.reading.mde || undefined });
+    if (!card.ok) return { kind: 'answer', text: card.error, evidence: [{ label: 'Experiments', route: 'analytics' }] };
+    return { kind: 'draft', text: card.payload.question + (card.power && card.power.ok ? ' About ' + card.power.days + ' days at current traffic.' : ' ' + ((card.power && card.power.reason) || '')),
+      evidence: [{ label: 'Experiments', route: 'analytics' }], apply: { type: 'experiment/create', payload: card.payload } };
+  } });
 
   MC.runtime.register({
     id: ID, name: 'Variant Optimizer', short: 'Shifts traffic toward what is winning, and tests promising headline blocks in every channel at once.', icon: 'split', order: 1,
@@ -464,7 +571,7 @@
       maxVariants: { label: 'Most live variants', type: 'int', 'default': 4, min: 2, max: 6, step: 1, help: 'Stop adding tests once a channel has this many live variants.' },
       minSample: { label: 'Sends before pausing', type: 'int', 'default': 500, min: 100, max: 5000, step: 100, help: 'A variant needs at least this many sends before it can be paused.' }
     },
-    emits: ['campaign/setAlloc', 'variant/setStatus', 'message/create', 'message/publish'],
+    emits: ['campaign/setAlloc', 'variant/setStatus', 'message/create', 'message/publish', 'experiment/create', 'experiment/start'],
     guardrails: ['minSample', 'maxShift', 'keepOneLive', 'protectDrafts', 'targetFresh', 'holdout'],
     notifyDefault: 'changes',
     materiality: { metric: 'revenue', min: 0 },

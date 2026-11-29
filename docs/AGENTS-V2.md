@@ -1,4 +1,4 @@
-# The agent team, redesigned (decided Nov 29: role-based team of 11, built next, before Phase 7 wave 2)
+# The agent team, redesigned (decided Nov 29: role-based team of 11; built Nov 29)
 
 Question from the user: "What do the agents do in the app? I suspect it isn't enough… make sure the agents are meaningful and
 designed to reflect how an agent should help a marketer and a marketing team."
@@ -7,7 +7,7 @@ designed to reflect how an agent should help a marketer and a marketing team."
 | Agent | What it actually does | Area |
 |---|---|---|
 | **Lead** (orchestrator) | Turns a goal sentence into a plan, brief-back, re-plans on steering and drift, writes the activity log | Goals |
-| **Campaign Planner** | Drafts a campaign from a brief (audience, channels, budget, journey, content, forecast); drafts event campaigns; proposes the biggest lifecycle gap; suggests an offer | Campaigns |
+| **Campaign Manager** | Drafts a campaign from a brief (audience, channels, budget, journey, content, forecast); drafts event campaigns; proposes the biggest lifecycle gap; suggests an offer | Campaigns |
 | **Segment Scout** | Finds 1–2-condition rules whose members bought more; proposes new segments | Audiences |
 | **Copy Drafter** | Writes headline/body blocks in the winning angle when the leader tires; drafts landing pages | Content |
 | **Variant Optimizer** | Thompson sampling across variants; pauses losers; tests a headline block everywhere | Live campaigns |
@@ -55,7 +55,7 @@ designed to reflect how an agent should help a marketer and a marketing team."
 | Role (agent) | Owns | Standing duties | On request |
 |---|---|---|---|
 | **Lead** (team lead / strategist) | Goals, the quarter | Plans goals, re-plans on drift, writes the weekly **CMO brief**, arbitrates conflicts between agents | "Plan Q1", "what should we do next week?" |
-| **Campaign Planner** (campaign manager) | Campaigns, calendar | Drafts campaigns for goals and calendar gaps, runs launch checklists, staged rollouts, post-campaign review into the next brief | "Plan a gift guide for Dec 10" |
+| **Campaign Manager** (campaign manager) | Campaigns, calendar | Drafts campaigns for goals and calendar gaps, runs launch checklists, staged rollouts, post-campaign review into the next brief | "Plan a gift guide for Dec 10" |
 | **Lifecycle Manager** (NEW; absorbs Fatigue Guard + Send-Time Tuner as skills) | Programs, journeys, caps, quiet hours | Keeps lifecycle coverage complete, watches program health, resolves cap/priority collisions, protects people from over-messaging, tunes send times, guards journey publishes | "Build an abandoned-cart flow", "why didn't Sam get the welcome?" |
 | **Audience Strategist** (Segment Scout, expanded) | Audiences | Finds and maintains segments, predictive and lookalike audiences, overlap and audience health, suppression hygiene | "Find people likely to buy boots this month" |
 | **Copy Drafter** (copywriter) | Messages and blocks | Writes and refreshes copy in the brand voice, translations, personalisation fallbacks | "Three subject lines for this", "make it shorter" |
@@ -86,3 +86,16 @@ Phase 7 wave 1 (running) adds the autonomy dial, audit, comments and the palette
 **Agents v2** as its own phase before Phase 7 wave 2: roster and roles (3 new agents, 2 expanded), Ask-an-agent, team board,
 review gates, preference memory, briefs, scorecards, Claude-first reasoning — then Phase 7 wave 2 builds the remaining depth
 with each area's agent designed in from the start.
+
+## 7. Status (built Nov 29)
+- Built: MC.team (11 roles, duties, authority in words, scorecards, hand-offs, reversion cards), the Team board as the first Agents
+  tab, the daily brief on Home and the weekly brief (logged, Monday 7 am); new agents Lifecycle Manager, Data & Deliverability
+  Steward, Brand & Compliance Reviewer, Designer; review gates with one decision card for disagreements; Ask an agent anywhere
+  (palette and every object page, Claude-first with rules fallback, says which brain wrote it); preference memory (dismiss reasons
+  and draft edits become editable preferences, cited on cards); expanded duties and proposals for Audience Strategist, Experiment
+  Lead, Campaign Manager, Insight Analyst, Budget Pacer and Copy Drafter.
+- Naming: the goal-level lead keeps its established name "Planner"; the campaign role is "Campaign Manager" so the two never clash.
+- Not yet: brand-book edits do not create preferences automatically (banned words show as a read-only preference); the
+  Reviewer's "sent back" verdict is advisory (the Copy Drafter does not yet redraft on it); the reversion card uses all-time
+  counts (at least 3 changes, over 5% undone) rather than a strict 30-day window; Pacer, Campaign Manager and Experiment Lead
+  proposals rarely fire in the sample workspace because its traffic is small.

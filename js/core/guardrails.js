@@ -1,5 +1,5 @@
 /* Marketing Cloud - MC.guardrails: the rules every agent proposal is checked against before it
-   can apply, plus the campaign preflight used when a draft is scheduled and by the Campaign Planner.
+   can apply, plus the campaign preflight used when a draft is scheduled and by the Campaign Manager.
    Pure functions of (world, proposal, def); no clock, no randomness, no store access. */
 (function () {
   'use strict';

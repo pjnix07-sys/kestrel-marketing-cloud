@@ -55,7 +55,7 @@
 .dp-search { margin: 0 14px 8px; padding: 9px 12px; border-radius: 10px; background: rgba(128,128,128,.14); font-size: 14px; opacity: .7; flex: none; }
 .dp-scroll { position: relative; flex: 1; overflow: hidden; }
 .dp-av { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; background: #1F5C46; color: #fff; font-weight: 700; font-size: 15px; }
-.dp-av.is-n { background: #8A998F; }
+.dp-av.is-n { background: #5E6E64; }
 .dp-rows { display: flex; flex-direction: column; }
 .dp-row { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid rgba(128,128,128,.22); min-width: 0; }
 .dp-row > div { min-width: 0; flex: 1; font-size: 14px; line-height: 1.35; }
@@ -67,7 +67,7 @@
 
 /* email */
 .dp-em-head { padding: 28px 20px 10px; } .dp-em-head h2 { font-size: 22px; line-height: 27px; font-weight: 600; margin-bottom: 14px; }
-.dp-em-from { display: flex; gap: 10px; align-items: center; font-size: 13px; } .dp-em-from div { display: grid; } .dp-em-from span { opacity: .6; }
+.dp-em-from { display: flex; gap: 10px; align-items: center; font-size: 13px; } .dp-em-from div { display: grid; } .dp-em-from div span { color: #55605A; } /* AV2: was opacity .6, which also dimmed the avatar below 4.5:1 */
 .dp-em { background: var(--em-bg); color: var(--em-text); font-size: 16px; line-height: 24px; margin: 0 auto; }
 .dp-em-logo { height: 56px; display: flex; align-items: center; }
 .dp-logo { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; } .dp-logo.is-gone { color: #112019 !important; opacity: .9; }
@@ -168,3 +168,5 @@
 .dp-stamp { justify-self: end; width: 60px; height: 70px; border: 1.5px dashed #8A998F; display: grid; place-items: center; font-size: 11px; color: #53645A; }
 .dp-addr { display: grid; gap: 8px; } .dp-addr i { height: 2px; background: #8A998F; }
 @media (max-width: 760px) { .dp-compactwrap { flex-direction: column; } .dp-drawer .k-drawer-body { padding: 12px; } }
+.dp-phone.is-dark .dp-em-from div span, .dp-win.is-dark .dp-em-from div span { color: #A9B4AD; } /* AV2 */
+.dp-phone :is(h1,h2,h3,h4,p,b,strong), .dp-win :is(h1,h2,h3,h4,p,b,strong), .dp-card :is(h1,h2,h3,h4,p,b,strong) { color: inherit; } /* AV2: app dark-theme heading colour must not leak into a light device frame */

@@ -79,7 +79,7 @@
 
   /* ======================= people and agents ======================= */
   var AGENT_NAMES = { optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-    scout: 'Segment Scout', copy: 'Copy Drafter', analyst: 'Insight Analyst', planner: 'Campaign Planner' };
+    scout: 'Segment Scout', copy: 'Copy Drafter', analyst: 'Insight Analyst', planner: 'Campaign Manager' };
   var AGENT_ALIAS = { insight: 'analyst', drafter: 'copy', tuner: 'sendtime', fatigue: 'guard', segment: 'scout', budget: 'pacer', campaign: 'planner', variant: 'optimizer' };
   CB.agentName = function (id) { return AGENT_NAMES[id] || id; };
   CB.who = function (by) {

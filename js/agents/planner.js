@@ -1,4 +1,4 @@
-/* Marketing Cloud - Campaign Planner agent and MC.planner. Turns a brief into a full plan the
+/* Marketing Cloud - Campaign Manager agent and MC.planner. Turns a brief into a full plan the
    marketer can accept section by section: audience (ranked by expected value), channels and budget
    (equal-marginal split on response curves), journey, content, forecast and preflight checks. The
    same planner drafts an event campaign once a week when a holiday is coming up with nothing planned.
@@ -517,7 +517,7 @@
     var budget = Math.max(500, Math.min(6000, Math.floor(cap * 0.8 * days / 100) * 100));
     var brief = { name: spec.name, goal: { type: 'revenue', target: null }, productFocus: null, segmentId: null, budget: budget,
       startDay: startDay, endDay: endDay, channels: ['email', 'sms', 'push', 'social'], tone: spec.tone, offer: spec.offer,
-      notes: 'A short ' + e.label + ' push drafted by the Campaign Planner. Review the audience, offer and budget before scheduling.',
+      notes: 'A short ' + e.label + ' push drafted by the Campaign Manager. Review the audience, offer and budget before scheduling.',
       eventDay: e.day };
     var plan = PL.plan(world, brief, {}, { params: p });
     var aud = plan.sections.audience.options[plan.sections.audience.chosen];
@@ -580,13 +580,116 @@
       ]
     };
   }
-  function decide(obs, ctx) {
+  var decide = function (obs, ctx) {
     var res = decideEvents(obs, ctx), extra = null;
     try { extra = lifecycleProposal(ctx.world, ctx); } catch (e) { extra = null; }
     if (!extra) return res;
     var tr = (res.trace || []).concat([{ step: 'decide', text: 'Found a customer moment with no always-on program and drafted one for review.' }]);
     return { proposals: (res.proposals || []).concat([extra]), insights: res.insights || [], trace: tr };
+  };
+
+  /* AV2-A5: Campaign Manager duties. Calendar gaps from the Plan (your own key dates and shipping cutoffs, beside the holidays above),
+     the launch checklist for what starts soon, and what the last campaign's review says the next brief should do. */
+  function duty(role, def) {
+    if (MC.team && typeof MC.team.duty === 'function') MC.team.duty(role, def);
+    else { var q = MC._pendingDuties = MC._pendingDuties || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, check: def.check }); }
   }
+  function skill(role, def) {
+    if (MC.ask && typeof MC.ask.skill === 'function') MC.ask.skill(role, def);
+    else { var q = MC._pendingSkills = MC._pendingSkills || []; q.push({ roleId: role, def: def, id: def.id, label: def.label, match: def.match, run: def.run }); }
+  }
+  function planKeyGaps(world, tick, look) {
+    if (!(MC.plan && MC.plan.keyDates)) return [];
+    var today = T().dayOf(tick), out = [], seen = {};
+    MC.plan.keyDates(world, today, today + look).forEach(function (k) {
+      if ((k.kind !== 'key' && k.kind !== 'shipping') || k.day <= today || seen[k.day]) return;
+      var holiday = (T().EVENTS || []).some(function (e) { return e.day === k.day; });
+      if (holiday || coverage(world, k)) return;
+      seen[k.day] = true;
+      out.push({ day: k.day, label: k.label, coveredBy: null, startOk: T().tickOf(k.day - 1, 9) > tick, kind: k.kind });
+    });
+    return out;
+  }
+  function launchState(world) {
+    var K = MC.catalog, tick = world.meta.tick, soon = [], blocked = 0;
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid];
+      if (!c || c.program || (c.status !== 'draft' && c.status !== 'scheduled') || c.startTick < tick || c.startTick - tick > 24 * 7) return;
+      var miss = K && K.readyMissing ? K.readyMissing(c) : [];
+      soon.push({ c: c, missing: miss, hours: c.startTick - tick });
+      if (miss.length) blocked++;
+    });
+    return { soon: soon, blocked: blocked };
+  }
+  function carryForward(world, tick) {
+    var out = [];
+    if (!(MC.launch && typeof MC.launch.review === 'function')) return out;
+    (world.campaigns.order || []).forEach(function (cid) {
+      var c = world.campaigns.byId[cid];
+      if (!c || c.status !== 'completed' || c.program || tick - c.endTick > 24 * 14 || c.endTick > tick) return;
+      var rv = null; try { rv = MC.launch.review(world, cid); } catch (e) { rv = null; }
+      if (rv && rv.next && rv.next.length) out.push({ cid: cid, name: c.name, next: rv.next[0] });
+    });
+    return out;
+  }
+  function extraV2(world, obs, ctx) {
+    var out = { proposals: [], insights: [], trace: [] };
+    var gaps = planKeyGaps(world, ctx.tick, ctx.params.lookaheadDays).filter(function (e) { return e.startOk; });
+    if (gaps.length) {
+      var g = gaps[0], sub = decideEvents({ tick: ctx.tick, day: obs.day, lookaheadDays: obs.lookaheadDays, events: [g] }, ctx);
+      (sub.proposals || []).forEach(function (p) {
+        p.title = p.title.replace(/^Draft: [^]*? for /, 'Draft: ' + g.label + ' campaign for ');
+        p.rationale = p.rationale.replace(/^[^.]*? is /, g.label + ' (' + (g.kind === 'key' ? 'a key date on your Plan' : 'a shipping cutoff') + ') is ');
+        out.proposals.push(p);
+      });
+    }
+    launchState(world).soon.forEach(function (x) {
+      if (!x.missing.length || x.hours > 72) return;
+      out.insights.push({ kind: 'insight', severity: x.hours <= 24 ? 'crit' : 'warn', key: 'launch|' + x.c.id, entity: { kind: 'campaign', id: x.c.id },
+        title: x.c.name + ' starts in ' + Math.max(1, Math.round(x.hours / 24)) + (Math.round(x.hours / 24) <= 1 ? ' day' : ' days') + ' with ' + x.missing.length + ' checklist ' + (x.missing.length === 1 ? 'item' : 'items') + ' open',
+        body: 'Still to sign off: ' + x.missing.map(function (k) { return (MC.catalog.READY_LABEL || {})[k] || k; }).join(', ') + '. A campaign can\u2019t start until these are done.' });
+    });
+    carryForward(world, ctx.tick).slice(0, 1).forEach(function (x) {
+      out.insights.push({ kind: 'insight', severity: 'info', key: 'carry|' + x.cid, entity: { kind: 'campaign', id: x.cid },
+        title: 'For the next brief, from ' + x.name, body: x.next + ' I will start the next plan with this.' });
+    });
+    return out;
+  }
+  var decideV1 = decide;
+  decide = function (obs, ctx) {
+    var res = decideV1(obs, ctx), ex = { proposals: [], insights: [], trace: [] };
+    try { ex = extraV2(ctx.world, obs, ctx); } catch (e) { ex = { proposals: [], insights: [], trace: [] }; }
+    if (!ex.proposals.length && !ex.insights.length) return res;
+    var tr = (res.trace || []).slice();
+    if (ex.proposals.length) tr.push({ step: 'decide', text: 'Found a date on your Plan with nothing planned and drafted a campaign for it.' });
+    if (ex.insights.length) tr.push({ step: 'decide', text: 'Checked launch checklists and last campaign reviews.', rows: ex.insights.map(function (x) { return { note: x.title }; }) });
+    return { proposals: (res.proposals || []).concat(ex.proposals), insights: (res.insights || []).concat(ex.insights), trace: tr };
+  };
+  duty('planner', { id: 'calendar-gaps', label: 'Fill the calendar gaps', check: function (world) {
+    var tick = world.meta.tick, look = 21, ev = [];
+    (T().EVENTS || []).forEach(function (e) { var today = T().dayOf(tick); if (e.day > today && e.day <= today + look && !coverage(world, e)) ev.push(e.label); });
+    var key = planKeyGaps(world, tick, look).map(function (e) { return e.label; }), all = ev.concat(key);
+    if (!all.length) return { state: 'ok', sentence: 'Every holiday and key date in the next three weeks has a campaign, or nothing is due.', route: 'plan' };
+    return { state: 'watch', sentence: listJoin(all.slice(0, 3)) + (all.length > 3 ? ' and ' + (all.length - 3) + ' more' : '') + (all.length === 1 ? ' has' : ' have') + ' nothing planned in the next three weeks.', route: 'plan' };
+  } });
+  duty('planner', { id: 'launch-checklist', label: 'Launch checklists', check: function (world) {
+    var st = launchState(world);
+    if (!st.soon.length) return { state: 'ok', sentence: 'Nothing is due to start in the next week.', route: 'campaigns' };
+    if (!st.blocked) return { state: 'ok', sentence: plural(st.soon.length) + ' due to start this week, all signed off.', route: 'campaigns' };
+    var worst = st.soon.filter(function (x) { return x.missing.length; }).sort(function (a, b) { return a.hours - b.hours; })[0];
+    return { state: worst.hours <= 48 ? 'needs you' : 'watch', sentence: worst.c.name + ' starts in ' + Math.max(1, Math.round(worst.hours / 24)) + ' day' + (Math.round(worst.hours / 24) > 1 ? 's' : '') + ' with ' + worst.missing.length + ' of 5 checklist items open' + (st.blocked > 1 ? ' (and ' + (st.blocked - 1) + ' more campaigns)' : '') + '.', route: 'campaigns' };
+  } });
+  duty('planner', { id: 'review-to-brief', label: 'Carry reviews into the next brief', check: function (world) {
+    var cf = carryForward(world, world.meta.tick);
+    return cf.length ? { state: 'ok', sentence: 'From ' + cf[0].name + ': ' + cf[0].next, route: 'analytics' } : { state: 'ok', sentence: 'No campaign finished in the last two weeks.', route: 'analytics' };
+  } });
+  function plural(n) { return n + (n === 1 ? ' campaign is' : ' campaigns are'); }
+  skill('planner', { id: 'launch-status', label: 'What is ready to launch?', match: function (t) { return /\b(ready|checklist|launch(ing)?|sign.?off)\b/i.test(String(t || '')) ? 0.6 : 0; }, run: function (world) {
+    var st = launchState(world);
+    if (!st.soon.length) return { kind: 'answer', text: 'Nothing is due to start in the next week.', evidence: [{ label: 'Campaigns', route: 'campaigns' }] };
+    return { kind: 'answer', text: st.soon.map(function (x) { return x.c.name + ' starts ' + MC.fmt.stamp(x.c.startTick) + (x.missing.length ? ' with ' + x.missing.length + ' of 5 checklist items open' : ' and is signed off'); }).join('. ') + '.',
+      evidence: st.soon.map(function (x) { return { label: x.c.name, route: 'campaigns', focus: { id: x.c.id } }; }) };
+  } });
 
   // preview(input = {brief, regen, draftId?}, ctx) -> {proposals:[], trace, plan}
   function preview(input, ctx) {
@@ -596,7 +699,7 @@
   }
 
   MC.runtime.register({
-    id: ID, name: 'Campaign Planner', short: 'Turns a brief into a full plan you can edit section by section.', icon: 'flag', order: 8,
+    id: ID, name: 'Campaign Manager', short: 'Turns a brief into a full plan you can edit section by section.', icon: 'flag', order: 8,
     cadence: { 'default': 168, min: 24, max: 168, phase: 58 },
     autonomy: { 'default': 'suggest', allowed: ['off', 'suggest'] },
     autopilotMaxRisk: 'low',

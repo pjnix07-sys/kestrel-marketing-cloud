@@ -10,7 +10,7 @@
   var L = MC.launch = MC.launch || {};
   var assign = Object.assign;
 
-  var AGENT = 'agent:planner';          // who ticks the checks (shown as Campaign Planner)
+  var AGENT = 'agent:planner';          // who ticks the checks (shown as Campaign Manager)
   var CHECK_ITEMS = ['test', 'links', 'legal', 'consent', 'creative'];
   var LEGAL_IDS = { claims: 1, scarcity: 1, offer: 1, urgency: 1, optout: 1 };
   var STAGE_REALISED = 0.6;              // share of a person's eventual revenue that lands inside the first day of a stage

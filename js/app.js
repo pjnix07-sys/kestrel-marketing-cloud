@@ -795,7 +795,7 @@
       });
     }
     var seen = {};
-    try { (MC.runtime && MC.runtime.defs ? MC.runtime.defs() : []).forEach(function (d) { seen[d.id] = 1; add('agent', d.id, agentName(d.id), 'Agent', d.id + ' ' + (d.role || d.description || '')); }); } catch (e) { /* no runtime */ }
+    try { (MC.runtime && MC.runtime.defs ? MC.runtime.defs() : []).forEach(function (d) { seen[d.id] = 1; add('agent', d.id, agentName(d.id), 'Agent', d.id + ' ' + (d.name || '') + ' ' + (d.short || '') + ' ' + (d.role || d.description || '')); /* AV2: skill names (e.g. Fatigue Guard) still find their role */ }); } catch (e) { /* no runtime */ }
     if (!seen.lead) add('agent', 'lead', 'Lead', 'Agent', 'lead plans missions');
     return out;
   }
@@ -1262,6 +1262,7 @@
         <${MC.help.Panel} />
       <//>` : null}
       <${SearchDialog} />
+      ${/* AV2-A4 */ MC.ui && MC.ui.AskHost ? html`<${MC.ui.AskHost} />` : null}
       ${MC.ui && MC.ui.ChordHint ? html`<${MC.ui.ChordHint} />` : null}
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}

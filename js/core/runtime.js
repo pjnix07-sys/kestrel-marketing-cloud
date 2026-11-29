@@ -482,6 +482,7 @@
     var inDigest = U().digest(obs === undefined ? null : obs);
     if (!err) { try { out = typeof def.decide === 'function' ? def.decide(obs, ctx) : null; } catch (e2) { err = e2; } }
     out = out || {};
+    if (!err && out.records && MC.gates && typeof MC.gates.record === 'function') MC.gates.record(world, id, t, out.records);   /* AV2-A3: review verdicts and hand-offs the agent produced */
     var trace = cleanTrace(out.trace);
     if (err) { report(err); trace.push({ step: 'decide', text: 'This run stopped early: ' + (err && err.message ? err.message : String(err)) + '. Nothing was changed.' }); }
 
@@ -506,6 +507,13 @@
 
     R.drafts.forEach(function (draft) {
       if (!draft || typeof draft.kind !== 'string') return;
+      /* AV2-A4: preference memory first (before gates and the autonomy policy): what you told this role may drop or adjust the draft, and the card cites it. */
+      if (MC.prefs && typeof MC.prefs.apply === 'function') {
+        var pfv = null;
+        try { pfv = MC.prefs.apply(world, id, draft); } catch (ep) { report(ep); }
+        if (pfv && pfv.drop) { gRows.push({ proposal: draft.title || draft.kind, result: pfv.why || 'Dropped by something you told this role.' }); return; }
+        if (pfv && pfv.draft) draft = pfv.draft;
+      }
       var key = MC.catalog.cooldownKey(draft);
       var imp = draft.impact || {};
       if (minMat > 0 && !(Math.abs(isNum(imp.delta) ? imp.delta : 0) >= minMat)) {
@@ -535,6 +543,7 @@
         realized: null, horizon: isNum(draft.horizon) ? draft.horizon : def.horizon, mustQueue: !!draft.mustQueue,
         appliedTick: null, postVer: null
       };
+      if (draft.pref) p.pref = draft.pref;   /* AV2-A4: the preference this draft was adjusted for, cited on the card */
       if (draft.journeyDiff) p.journeyDiff = U().clone(draft.journeyDiff);   // lane J: readable journey changes (MC.journey.diff)
       if (ai) {
         p.ai = ai.mode;
@@ -544,6 +553,23 @@
       p.guardrails = evalGuards(world, p, def);
       var bf = firstBlocking(p.guardrails);
       gRows.push({ proposal: p.title, result: bf ? 'Blocked by ' + bf.label : 'All guardrails pass' });
+      /* AV2-A3: review gates (after preferences, before the autonomy policy). A hard Reviewer failure sends the draft back to the agent that
+         wrote it (a logged hand-off, never reaches the person); a disagreement is kept on the card as one decision with both positions. */
+      if (!bf && MC.gates && typeof MC.gates.route === 'function') {
+        var gv = null;
+        try { gv = MC.gates.route(world, p); } catch (eg) { report(eg); }
+        if (gv) {
+          p.gate = gv.gate;
+          if (gv.mustQueue) p.mustQueue = true;
+          if (gv.sendBack) {
+            gRows[gRows.length - 1].result = 'Sent back by ' + MC.gates.name(gv.sendBack.from) + ': ' + gv.sendBack.reason;
+            MC.gates.logHandoff(world, gv.sendBack.from, id, gv.sendBack.reason, { route: '/approvals', kind: 'proposal', id: pid }, now);
+            patchAgent(world, id, function (ag) { var cdn = assign({}, ag.cooldowns); cdn[key] = now + 48; return { cooldowns: cdn }; });
+            return;
+          }
+          gv.handoffs.forEach(function (hh) { MC.gates.logHandoff(world, hh.from, hh.to, hh.reason, { route: '/approvals', kind: 'proposal', id: pid }, now); });
+        }
+      }
       // Phase 7 N3: a class set to Off is not suggested at all; the run drops the draft and says why.
       var offGate = !bf && MC.guardrails.policyGate ? MC.guardrails.policyGate(world, p) : null;
       if (offGate && offGate.level === 'off') { gRows[gRows.length - 1].result = 'Dropped: ' + offGate.text; return; }

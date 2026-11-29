@@ -267,6 +267,7 @@ async function secShell() {
   ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'team');
+    await page.click('.tm-subnav-btn:has-text("Each agent")'); await page.waitForSelector('.tm-settings-wrap'); await page.waitForTimeout(300);   /* AV2-A1: the Team board is the first tab */
     const dets = () => page.$$eval('details.mc-details', els => els.map(e => e.open));
     const d0 = await dets();
     await check('settings: in Simple (the default) every advanced disclosure is closed', d0.length >= 9 && d0.every(o => o === false) && (await page.evaluate(() => MC.uiStore.getState().detail || 'simple')) === 'simple', `${d0.length} disclosures, open: ${d0.filter(Boolean).length}`, page);
@@ -624,12 +625,37 @@ async function secTeam() {
   const ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'team');
+    await page.waitForSelector('#team-board .tb-card');
+    /* AV2-A1: the Team board (first tab): 11 roles, a duty links to its area, the brief is on Home, the reversion rule is a decision card */
+    const board = await page.$$eval('#team-board .tb-card', els => els.map(e => ({ id: e.dataset.role, h: e.querySelector('.tb-role').textContent.trim(), duties: e.querySelectorAll('.tb-duty').length, auth: !!e.querySelector('.tb-auth'), more: !!e.querySelector('details.mc-details'), state: e.dataset.state })));
+    await check('team board: one card per role, 11 roles, each with duties, authority and a depth disclosure', board.length === 11 && board.every(b => b.duties >= 1 && b.auth && b.more) && ['lifecycle', 'steward', 'reviewer', 'designer', 'experiments'].every(r => board.some(b => b.id === r)), board.map(b => b.h + ':' + b.duties).join(' | '), page);
+    await check('team board: roles show plain job titles, not agent ids', board.some(b => b.h === 'Lifecycle Manager') && board.some(b => b.h === 'Audience Strategist') && !board.some(b => /Fatigue Guard|Segment Scout/.test(b.h)), board.map(b => b.h).join(', '), page);
+    await check('team board: the weekly brief and hand-offs strip are on the board', (await page.locator('#team-board [data-brief]').count()) + (await page.locator('#team-board .tb-none').count()) >= 1 && (await page.locator('#tb-hand-h').count()) === 1, 'brief + hand-offs', page);
+    await page.evaluate(() => { MC.engine.setSpeed('pause'); MC.engine.step(24 * 9); }); await page.waitForTimeout(400);
+    await check('team board: the Planner has written a weekly brief (logged action, after a Monday)', (await page.locator('#team-board [data-brief] li').count()) >= 2, await page.locator('#team-board [data-brief]').first().innerText().catch(() => 'none'), page);
+    const duty = page.locator('#tb-lifecycle .tb-duty a').first(), href = await duty.getAttribute('href');
+    await duty.click(); await page.waitForTimeout(500);
+    const dest = await page.evaluate(() => MC.uiStore.getState().route);
+    await check('team board: a duty links to the area it is about', /^#(campaigns|programs|audiences|content|plan|analytics)/.test(href || '') && dest !== 'agents', href + ' -> ' + dest, page);
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#home-team-brief', { timeout: 8000 });
+    const hb = await page.locator('#home-team-brief').innerText();
+    await check('home: "What the team did and needs from you" shows plain sentences with links', /What the team did and needs from you/.test(hb) && (await page.locator('#home-team-brief a[href]').count()) >= 2, hb.replace(/\s+/g, ' ').slice(0, 140), page);
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('#team-board .tb-card');
+    await page.evaluate(() => {
+      const w = MC.store.getState(), P = w.proposals, by = Object.assign({}, P.byId), ord = P.order.slice();
+      for (let i = 0; i < 4; i++) { const id = 'p-rev' + i; by[id] = { id, agentId: 'guard', status: i < 2 ? 'undone' : 'auto', title: 'Rested people', appliedTick: w.meta.tick - 3, decidedTick: w.meta.tick - 3, autonomy: { level: 'tell', classes: ['send'] }, kind: 'fatigue-suppress', target: null }; ord.push(id); }
+      w.proposals = Object.assign({}, P, { byId: by, order: ord }); MC.store.notify && MC.store.notify();
+    });
+    await page.evaluate(() => MC.nav.go('home')); await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForTimeout(500);
+    const revc = page.locator('[data-reversion="guard"]');
+    await check('team board: when over 5% of an agent\'s changes were undone, a decision card proposes lowering its autonomy', (await revc.count()) === 1 && /Lifecycle Manager/.test(await revc.innerText()) && /Suggest/.test(await revc.innerText()), (await revc.first().innerText().catch(() => 'none')).replace(/\s+/g, ' ').slice(0, 160), page);
+    await page.click('.tm-subnav-btn:has-text("Each agent")');
     await page.waitForSelector('.tm-row');
     const h1 = (await page.innerText('h1#page-title')).trim();
     const rows = await page.$$eval('.tm-row', els => els.map(e => ({ id: e.id.replace('agents-row-', ''), name: e.querySelector('.tm-h').textContent.trim(), now: e.querySelector('.tm-now-text').textContent.trim(), state: e.querySelector('.tm-state').textContent.trim(),
       toggle: !!e.querySelector('.tm-settings-wrap details.mc-details > summary'), link: !!e.querySelector('.tm-on a[href^="#missions/"]') })));
-    await check('team: nine agents listed on the Agents page', h1 === 'Agents' && rows.length === 9 && new Set(rows.map(r => r.id)).size === 9, rows.map(r => r.name).join(', '), page);
-    await check('team: the Planner is the plan-maker\'s name in copy (no "Lead")', rows.some(r => r.name === 'Planner') && !rows.some(r => /\bLead\b/.test(r.name)), rows.map(r => r.name).join(', '), page);
+    await check('team: every agent listed under Each agent (the original nine plus the new ones)', h1 === 'Agents' && rows.length >= 9 && new Set(rows.map(r => r.id)).size === rows.length && ['lead', 'planner', 'scout', 'copy', 'guard', 'sendtime', 'pacer', 'optimizer', 'analyst'].every(i => rows.some(r => r.id === i)), rows.map(r => r.name).join(', '), page);
+    await check('team: the Planner is the plan-maker\'s name in copy (no "Lead")', rows.some(r => r.name === 'Planner') && !rows.some(r => /\bLead\b/.test(r.name.replace('Experiment Lead', ''))), rows.map(r => r.name).join(', '), page);
     await check('team: each agent shows what it is doing right now', rows.every(r => r.now.length > 3 && r.state.length > 1), rows.map(r => r.id + ': ' + r.now.slice(0, 28)).join(' | '), page);
     await check('team: working agents link to their goal', rows.some(r => r.link), rows.filter(r => r.link).map(r => r.id).join(','), page);
     await check('team: every agent has a settings disclosure', rows.every(r => r.toggle), rows.filter(r => !r.toggle).map(r => r.id).join(',') || 'all nine', page);

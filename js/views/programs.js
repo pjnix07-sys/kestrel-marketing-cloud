@@ -86,6 +86,7 @@
     var tOpts = PR.TRIGGER_ORDER.map(function (k) { return { value: k, label: PR.TRIGGERS[k].label }; });
     var hr = def.unit === 'hours';
     return h`<div className="pg-editor">
+      ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'campaign', id: c.id }} label="Ask about this program" />` : null}
       ${/* Phase 7 N5 (F13): entry, re-entry, exit and goal in one plain panel, with a labelled estimate of recent matches */ MC.views.EntryPanel ? h`<${MC.views.EntryPanel} campaign=${c} />` : null}
       <div className="pg-grid">
         <${Field} id=${'pg-t-' + c.id} label="Starts when">

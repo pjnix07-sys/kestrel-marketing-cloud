@@ -14,13 +14,13 @@
 
   var AGENT_NAMES = {
     optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Planner', lead: 'Lead'
+    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Manager', lead: 'Lead'
   };
   var AGENT_ORDER = ['optimizer', 'sendtime', 'pacer', 'guard', 'analyst', 'copy', 'scout', 'planner'];
   var KIND_LABEL = {
     'traffic-shift': 'Traffic shift', 'pause-variant': 'Pause variant', 'send-time': 'Send time', 'adaptive-send': 'Adaptive send time',
     'budget-shift': 'Budget shift', 'fatigue-suppress': 'Fatigue rest', 'pause-channel': 'Pause channel', 'extend-campaign': 'Extend campaign', 'release-rollout': 'Release rollout',
-    'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks'
+    'journey-pacing': 'Journey change', 'new-variant': 'New variant', 'new-segment': 'New segment', 'retarget': 'Add audience', 'campaign-draft': 'Campaign draft', 'program-priority': 'Program priority', 'journey-timeout': 'Journey change', 'throttle-email': 'Email cap' /* AV2-A2 */, 'start-test': 'Start a test', 'plan-shift': 'Budget move' /* AV2-A5 */, 'fix-fallbacks': 'Write merge fallbacks', 'retire-block': 'Retire a tired block', 'block-test': 'Test a headline across channels', 'block-verdict': 'Move traffic off a losing headline', 'new-blocks': 'New content blocks', 'design-fix': 'Design fix', 'landing-draft': 'Landing page draft' /* AV2-A3 */
   };
   var RISK = {
     low: { label: 'Low risk', bg: 'var(--good-soft)', fg: 'var(--good)' },
@@ -34,6 +34,7 @@
   function agentName(id) {
     if (!id) return '';
     if (id === 'user') return 'You';
+    if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1 */
     var d = agentDef(id);
     return (d && d.name) || AGENT_NAMES[id] || String(id);
   }
@@ -402,6 +403,7 @@
     }, undoInfoEq);
     var ms = React.useState(false), menuOpen = ms[0], setMenu = ms[1];
     var es = React.useState(null), err = es[0], setErr = es[1];
+    var whySt = React.useState(''), why = whySt[0], setWhy = whySt[1];   /* AV2-A4: a reason you give becomes a preference */
     var cardRef = React.useRef(null);
     var titleId = 'proposal-' + String(id).replace(/[^a-zA-Z0-9_-]/g, '-') + '-title';
 
@@ -443,7 +445,16 @@
       if (ok) { announce(said + ': ' + (pr.title || 'proposal')); settleFocus(); }
     }
     function approve() { decide('proposal/approve', { id: id }, "Couldn't approve this change. Reload and try again.", 'Approved'); }
-    function reject(reason) { setMenu(false); decide('proposal/reject', { id: id, reason: reason }, "Couldn't dismiss this proposal.", 'Dismissed'); }
+    function reject(reason) {
+      setMenu(false);
+      var ok = act('proposal/reject', { id: id, reason: reason }, "Couldn't dismiss this proposal.");
+      if (ok) {
+        announce('Dismissed: ' + (pr.title || 'proposal')); settleFocus();
+        var f = MC.prefs && why.trim() ? MC.prefs.fromDismiss(MC.store.getState(), pr, why) : null;
+        if (f) { var pr2 = MC.store.dispatch({ type: 'pref/add', payload: { roleId: f.roleId, text: f.text, rule: f.rule || undefined, source: 'dismissed', from: f.from } }); if (pr2 && pr2.ok) { try { MC.uiStore.addToast({ text: (MC.ask ? MC.ask.roleName(f.roleId) : 'The team') + ' will remember: ' + f.text, tone: 'good', actions: [] }); } catch (e) { /* toast is a courtesy */ } } }
+        setWhy('');
+      }
+    }
     function undo() { decide('proposal/undo', { id: id }, "Couldn't undo this change.", 'Undone'); }
     function closeMenu(restore) {
       setMenu(false);
@@ -512,6 +523,8 @@
 
     var menu = menuOpen && pending ? html`<div role="group" data-ag-menu="true" aria-label="Why dismiss this proposal?" onKeyDown=${onMenuKey}
         style=${{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: 8, borderRadius: 6, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+      <input type="text" aria-label="Why? Optional. It is remembered as a preference." placeholder="Why? (remembered, optional)" value=${why} maxLength="160" onChange=${function (e) { setWhy(e.target.value); }}
+        style=${{ flex: '1 1 100%', minHeight: 36, padding: '4px 8px', font: 'inherit', fontSize: 13, border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--surface)', color: 'var(--ink)' }} />
       <span style=${{ fontSize: 12, color: 'var(--ink-2)', alignSelf: 'center', marginRight: 4 }}>Reason:</span>
       <${Btn} raw=${true} kind="secondary" onClick=${function () { reject('not-now'); }}>Not now<//>
       <${Btn} raw=${true} kind="secondary" onClick=${function () { reject('wrong'); }}>Not a good idea<//>
@@ -531,6 +544,7 @@
       <h3 id=${titleId} style=${{ margin: 0, fontSize: compact ? 14 : 15, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>${pr.title}</h3>
       ${targetLine}
       ${reasonLine}
+      ${MC.gates && MC.gates.Panel && pr.gate ? html`<${MC.gates.Panel} p=${pr} />` : null}${/* AV2-A3: who checked this, and where agents disagree */ null}
       ${MC.ui && MC.ui.ProposalPreview ? html`<${MC.ui.ProposalPreview} proposal=${pr} />` : null}
       ${compact ? html`<div>${impact}</div>` : html`<div style=${{ display: 'grid', gap: 8 }}>
         <div style=${SEC}><p style=${SEC_LABEL}>Why</p>
@@ -785,11 +799,12 @@
     guard: '<path d="M8 1.8 13.3 4v4c0 3-2.3 5-5.3 6.2C5 13 2.7 11 2.7 8V4z"/>',
     optimizer: '<path d="M2.5 2.5h4.5v11H2.5zM9 2.5h4.5v11H9z"/>',
     pacer: '<path d="M8 2a6 6 0 1 0 6 6H8z"/>',
-    sendtime: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.6 1.8"/>'
+    sendtime: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.6 1.8"/>',
+    reviewer: '<path d="M3 8.5 6.5 12 13 4.5"/>', designer: '<path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 8v5.5"/>'   /* AV2-A3 */
   };
   var AGENT_COLOR = {
     lead: '#112019', planner: '#4B58A6', analyst: '#3F7A2C', scout: '#17667F', copy: '#9A3F7A',
-    guard: '#8C6410', optimizer: '#B0443F', pacer: '#1F5C46', sendtime: '#2E6FA3'
+    guard: '#8C6410', optimizer: '#B0443F', pacer: '#1F5C46', sendtime: '#2E6FA3', reviewer: '#6B4A9E', designer: '#A0521E'   /* AV2-A3 */
   };
   function agentColor(id) { return AGENT_COLOR[id] || '#53645A'; }
   // AgentMark: the agent's glyph, optionally in a filled square badge. props: id, size (px, default 16), badge (bool), title

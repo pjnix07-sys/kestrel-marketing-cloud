@@ -238,10 +238,11 @@
 
   var AGENT_NAMES = {
     optimizer: 'Variant Optimizer', sendtime: 'Send-Time Tuner', pacer: 'Budget Pacer', guard: 'Fatigue Guard',
-    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Planner'
+    analyst: 'Insight Analyst', copy: 'Copy Drafter', scout: 'Segment Scout', planner: 'Campaign Manager'
   };
   function agentName(id) {
     if (!id) return '';
+    if (MC.team && MC.team.name && MC.team.name(id)) return MC.team.name(id);   /* AV2-A1 */
     try {
       var d = MC.runtime && typeof MC.runtime.def === 'function' ? MC.runtime.def(id) : null;
       if (d && d.name) return d.name;
