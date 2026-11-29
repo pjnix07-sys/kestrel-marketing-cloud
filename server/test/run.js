@@ -386,6 +386,40 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
         await P('PATCH', '/api/workspace', { settings: { sendMode: 'test' } });
         assert.equal((await G('/api/workspace')).json.settings.sendMode, 'test');
       });
+      await t('real: live email carries RFC 8058 one-click unsubscribe headers and a body link; the link works once, only for that person', async () => {
+        await P('PATCH', '/api/workspace', { settings: { sendMode: 'live' } });
+        const bob = await idOf('bob.real@example.com'), ann = await idOf('ann.real@example.com'); demo.sent.length = 0;
+        const r = await P('POST', '/api/send', { channel: 'email', messageRef: 'unsub-1', recipients: [bob, ann], content: { subject: 'S', body: 'Hello', html: '<html><body><p>Hi</p></body></html>' } });
+        assert.equal(r.json.counts.sent, 2, JSON.stringify(r.json));
+        const m = demo.sent.find(x => x.to === 'bob.real@example.com');
+        const rx = new RegExp('^<https://[^>/]+/u/' + R.ws + '/' + bob + '/email/[A-Za-z0-9_-]{43}>$');
+        assert.match(m.headers['List-Unsubscribe'], rx); assert.equal(m.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+        const link = m.headers['List-Unsubscribe'].slice(1, -1), path = new URL(link).pathname;
+        assert.ok(m.body.includes(link), 'plain body link'); assert.ok(m.html.includes(link), 'html body link');
+        const other = demo.sent.find(x => x.to === 'ann.real@example.com');
+        assert.notEqual(other.headers['List-Unsubscribe'], m.headers['List-Unsubscribe']);
+        // GET only shows a page; it never changes anything
+        let g = await c2('GET', path); assert.equal(g.status, 200); assert.match(g.headers['content-type'], /text\/html/); assert.match(g.text, /Unsubscribe from everything/);
+        assert.equal((await pool.query("SELECT count(*)::int n FROM suppressions WHERE workspace_id=$1 AND address='bob.real@example.com'", [R.ws])).rows[0].n, 0);
+        // a link signed for another person, or tampered with, is refused
+        assert.equal((await c2('GET', '/u/' + R.ws + '/' + ann + '/email/' + path.split('/').pop())).status, 404);
+        assert.equal((await c2('POST', path.slice(0, -2) + 'xx', { body: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 404);
+        // the one-click POST a mailbox provider sends
+        const p1 = await c2('POST', path, { body: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+        assert.equal(p1.status, 200);
+        const cl = (await pool.query("SELECT status,source,proof FROM consent_log WHERE workspace_id=$1 AND profile_id=$2 ORDER BY id DESC LIMIT 1", [R.ws, bob])).rows[0];
+        assert.equal(cl.status, 'unsubscribed'); assert.equal(cl.source, 'one_click'); assert.equal(cl.proof.method, 'RFC 8058 one-click');
+        assert.equal((await pool.query("SELECT count(*)::int n FROM suppressions WHERE workspace_id=$1 AND address='bob.real@example.com'", [R.ws])).rows[0].n, 1);
+        assert.equal((await c2('POST', path, { body: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 200); // idempotent
+        demo.sent.length = 0;
+        const r2 = await P('POST', '/api/send', { channel: 'email', messageRef: 'unsub-2', recipients: [bob, ann], content: { body: 'Hello again' } });
+        assert.equal(r2.json.counts.sent, 1); assert.equal(r2.json.counts.unsubscribed + r2.json.counts.suppressed, 1);
+        assert.deepEqual(demo.sent.map(x => x.to), ['ann.real@example.com']);
+        // test mode adds no per-person link: seed copies are not real recipients
+        await P('PATCH', '/api/workspace', { settings: { sendMode: 'test' } }); demo.sent.length = 0;
+        await P('POST', '/api/send', { channel: 'email', messageRef: 'unsub-3', recipients: [ann], content: { body: 'Hi' } });
+        assert.ok(demo.sent.length === 1 && !demo.sent[0].headers);
+      });
       await t('real: snapshot is columnar, paginates, and never contains a raw email or phone', async () => {
         const ann = await idOf('ann.real@example.com');
         await P('POST', '/api/events', { type: 'viewed_product', profile_id: ann, props: { sku: 'S1' } });
@@ -459,6 +493,7 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
     }
     await require('./offers')({ t, c2, pool, connectors: require('../src/connectors'), makeCtx: require('../src/ctx').makeCtx, assert }); // Phase 4 lane B: offer codes
     await require('./assets')({ t, c2, pool, app, assert }); // Phase 5 lane I: image uploads
+    await require('./devplatform')({ t, c2, pool, app, assert }); // Phase 7 lane N3: API keys, webhooks, audit export
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }

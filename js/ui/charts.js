@@ -572,9 +572,12 @@
           </g>`;
         })}
         ${hasRail ? html`<line x1=${x0} x2=${x1} y1=${railY} y2=${railY} strokeWidth="6" strokeLinecap="round" style=${{ stroke: 'var(--agent-soft)' }} />` : null}
-        ${markers.filter(function (m) { return m.kind === 'agent'; }).map(function (m, k) {
+        ${(function () { var placed = []; return markers.filter(function (m) { return m.kind === 'agent'; }).map(function (m, k) {
           if (m.x < xd0 || m.x > xd1) return null;
           var x = sx(m.x), act = typeof m.onClick === 'function';
+          // Phase 7 N4 (WCAG 2.4.11): markers that land on the same day sit side by side so none is hidden behind another
+          while (placed.some(function (q) { return Math.abs(q - x) < 12; })) x += 12;
+          placed.push(x);
           function fire(e) { if (act) m.onClick(m, e); }
           return html`<g key=${'ag-' + (m.id || m.proposalId || (m.x + '-' + k))} className="ch-agent-marker"
               role=${act ? 'button' : null} tabIndex=${act ? 0 : null} aria-label=${m.label || 'Agent action'}
@@ -584,7 +587,7 @@
             <circle cx=${x} cy=${railY} r="5" strokeWidth="2" style=${{ fill: 'var(--agent)', stroke: 'var(--surface)' }} />
             <title>${m.label || 'Agent action'}</title>
           </g>`;
-        })}
+        }); })()}
         ${showHover ? html`<g pointerEvents="none">
             <line x1=${hpx} x2=${hpx} y1=${y0} y2=${y1} strokeWidth="1" style=${{ stroke: 'var(--ink-3)' }} />
             ${series.map(function (s, si) {

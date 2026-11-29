@@ -119,7 +119,7 @@
     if (!person) return { ok: false, reason: 'Pick a person to test with.', rows: [] };
     var K = MC.sim.CONST, g = world.guardrails || {}, quiet = g.quiet || { start: 21, end: 8, channels: ['sms', 'push'] };
     var freqCap = g.freqCap || { email: 4, sms: 2, push: 5 };
-    var ctx = person.idx >= 0 ? GR().capContext(world, c) : { limit: GR().capLimit(world, c), cls: GR().messageClass(c), clsOf: [] };
+    var ctx = person.idx >= 0 ? GR().capContext(world, c) : { limit: GR().capLimit(world, c), cls: GR().messageClass(c), clsOf: [], rules: [] };
     var P = world.profiles, sendHour = c.sendHour || {}, beh = opts.behaviour || W.DEFAULT_BEHAVIOUR;
     var exitOnOrder = opts.exitOnOrder !== undefined ? !!opts.exitOnOrder : !!(c.journey && c.journey.exitOnOrder);
     var byId = J().byId(steps), start = isNum(opts.startTick) ? opts.startTick : world.meta.tick;
@@ -142,6 +142,14 @@
     function nextOk(from, ch) {
       for (var j = 0; j <= 72; j++) if (hourOk(T().hourOf(from + j), ch)) return from + j;
       return from + 24;
+    }
+    // Phase 7 N5: has this person reached a cap (7-day channel limit, daily cap or a rolling-window rule) for a send on `ch` at tick `at`?
+    function capReached(ch, at) {
+      if (person.sent7[ch] + walkSent[ch] >= (freqCap[ch] || 99)) return true;
+      if (person.idx < 0) return false;
+      var day0 = T().dayOf(at);
+      if (ctx.limit > 0 && GR().sentToday(ctx, P, person.idx, day0) + (dayCount[day0] || 0) >= ctx.limit) return true;
+      return !!(ctx.rules && ctx.rules.length && GR().ruleHit(ctx, ctx.rules, P, person.idx, at, MC.CH.IDX[ch]));
     }
     function addEvent(type, at) {
       events.push({ type: type, t: at });
@@ -255,13 +263,14 @@
         finish('Leaves the journey.', 'exit');
         break;
       } else if (s.type === 'send') {
-        var ch = s.channel, shifts = [], status = 'sent', why2 = '', msg = null, sendAt = t;
+        var ch = s.channel, shifts = [], status = 'sent', why2 = '', msg = null, sendAt = t, capDrop = false;
         var label2 = (CH_WORD[ch] || ch);
         if (OWNED.indexOf(ch) < 0 || (c.channels || []).indexOf(ch) < 0 || (c.channelPaused && c.channelPaused[ch])) { status = 'skipped'; why2 = 'This ' + (c.program ? 'program' : 'campaign') + ' is not using ' + label2 + ' (or it is paused), so the step is skipped.'; }
         else if (person.idx >= 0 && MC.sim.inUniversalHoldout && MC.sim.inUniversalHoldout(world, person.idx)) { status = 'skipped'; why2 = 'They are in the small group that never gets owned-channel messages, so we can measure what messaging does.'; }
         else if (ctl) { status = 'skipped'; why2 = 'They are in the held-out group for this ' + (c.program ? 'program' : 'campaign') + ', so nothing is sent to them.'; }
         else if (!variantFor(world, c.id, ch)) { status = 'skipped'; why2 = 'No ' + label2 + ' is written yet, so there is nothing to send.'; }
         else if (!person.can[ch]) { status = 'skipped'; why2 = person.asked[ch] ? (person.name || 'They') + ' unsubscribed from ' + label2 + '.' : (person.name || 'They') + ' never agreed to ' + label2 + '.'; }
+        else if (GR().onCapOf(s) !== 'wait' && capReached(ch, t)) { status = 'skipped'; capDrop = GR().onCapOf(s) === 'drop'; why2 = 'Skipped (cap): they have hit a cap on ' + label2 + ', and this step is set to ' + (capDrop ? 'leave the journey' : 'skip the message and carry on') + '.'; }
         else {
           var day = T().dayOf(t);
           if (person.sup[ch] > t) { shifts.push('Resting from ' + label2 + ' until ' + whenText(person.sup[ch]) + '.'); t = person.sup[ch]; }
@@ -296,6 +305,7 @@
         }
         row(s, { what: status === 'sent' ? 'Sends ' + (ch === 'email' ? 'an email' : ch === 'sms' ? 'an SMS' : 'a push message') + '.' : 'Does not send ' + (ch === 'email' ? 'the email' : ch === 'sms' ? 'the SMS' : 'the push message') + '.',
           status: status === 'sent' ? (shifts.length ? 'shifted' : 'ok') : 'skipped', why: why2, shifts: shifts, message: msg, at: sendAt, hours: sendAt - start, when: whenText(sendAt) });
+        if (capDrop) { finish('Leaves the journey because a cap held the message back.', 'exit'); break; }
         next = s.next;
       } else { row(s, { what: 'Unknown step.' }); break; }
       if (end) break;

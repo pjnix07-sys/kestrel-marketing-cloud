@@ -155,6 +155,17 @@
     try { return def.describe(world, action.payload || {}); } catch (e) { return action.type; }
   };
 
+  function A_DIFF(payload, inverse) {
+    var out = [], inv = inverse && inverse[0] && inverse[0].payload;
+    if (!isObj(payload) || !isObj(inv)) return out;
+    sortedKeys(payload).forEach(function (k) {
+      var a = payload[k], b = inv[k];
+      if (out.length >= 4 || a === b || k === 'id' || k === 'note' || (typeof a === 'object' && a !== null) || (typeof b === 'object' && b !== null)) return;
+      if (b === undefined && a === undefined) return;
+      out.push({ k: k, before: b === undefined ? null : String(b).slice(0, 80), after: a === undefined ? null : String(a).slice(0, 80) });
+    });
+    return out;
+  }
   // User path: origin 'user', tick = world.meta.tick; appends the log entry and a 'user' feed item.
   C.dispatchUser = function (world, action) {
     if (!world || !action || typeof action.type !== 'string') return { ok: false, error: 'Malformed action.' };
@@ -191,6 +202,9 @@
     var r = C.apply(world, { type: action.type, payload: payload }, { origin: 'user', tick: tick, by: by, note: note });
     if (!r.ok) return { ok: false, error: r.error };
     var entry = { seq: (world.log || []).length + 1, tick: tick, type: action.type, payload: payload };
+    // Phase 7 N3: the audit log shows before/after for each change. Compared with the action's own inverse, scalars only, short.
+    var df = A_DIFF(payload, r.inverse);
+    if (df.length) entry.diff = df;
     if (by) entry.by = by;
     if (note) entry.note = note;
     world.log = (world.log || []).concat([entry]);
@@ -723,6 +737,7 @@
     validate: function (world, p, ctx) {
       var e = campErr(world, p.id, ctx); if (e) return e;
       if (p.exitOnOrder !== undefined && typeof p.exitOnOrder !== 'boolean') return 'Exit on order is on or off.';
+      if (p.moveRemoved !== undefined && typeof p.moveRemoved !== 'boolean') return 'Moving people is on or off.';
       return stepsErr(p.steps);
     },
     reduce: function (world, p, ctx) {
@@ -737,6 +752,10 @@
           var s = en.step[i];
           if (s < 0) continue;
           var ni = old[s] ? idx[old[s].id] : undefined;
+          if (ni === undefined && p.moveRemoved === true && old[s]) {   // Phase 7 N5: move people on a removed step to where it led, instead of exiting them
+            var onward = MC.journey.refs(old[s]).filter(function (t) { return idx[t] !== undefined; })[0];
+            if (onward !== undefined) { ni = idx[onward]; if (en.due) en.due[i] = ctx.tick; if (en.since) en.since[i] = ctx.tick; }
+          }
           if (ni === undefined) {
             en.step[i] = -2; en.exited = (en.exited || 0) + 1;
             if (MC.ledger) MC.ledger.exited(world, i, MC.ledger.campIdx(world, p.id), ctx.tick, 'other');   // Phase 6 M1: per-person history
@@ -2129,6 +2148,8 @@
       if (ctx.by && x && x.risk === 'high' && (x.signoffs || []).some(function (s) { return s.by === ctx.by; })) {
         return 'You already signed this off. A second approver has to be someone else. (Switching “Viewing as” to another person demonstrates the two-person rule; it isn’t real sign-in.)';
       }
+      // Phase 7 N2: the approval rules (action x channel x threshold -> who approves) bind people, not agents (js/core/collab.js).
+      if (ctx.user && ctx.by && MC.collab && MC.collab.approveGate) { var ge = MC.collab.approveGate(world, p.id, ctx.by); if (ge) return ge; }
       return approveCheck(world, p.id);
     },
     reduce: function (world, p, ctx) {
@@ -2155,6 +2176,7 @@
   function manyOk(world, id, ctx) {
     var x = prop(world, id);
     if (ctx.by && x && x.risk === 'high') return false;   // high-risk changes are approved one at a time, by two people
+    if (ctx.by && MC.collab && MC.collab.approveGate && MC.collab.approveGate(world, id, ctx.by)) return false;   // Phase 7 N2: approval rules
     return !approveCheck(world, id);
   }
   C.define('proposal/approveMany', {
@@ -2605,7 +2627,13 @@
       var P = world.policy || { workspace: {}, goals: {} };
       var ws = p.scope === 'workspace';
       var cur = assign({}, ws ? P.workspace : (P.goals || {})[p.scope]);
-      if (p.value === null) delete cur[p.key]; else cur[p.key] = p.value;
+      if (p.value === null) { delete cur[p.key]; delete cur[p.key + 'Level']; }
+      else {
+        cur[p.key] = p.value;
+        // Phase 7 N3: the old toggle and the autonomy dial are one state. Keep an explicit level only while it still agrees with the value.
+        var lv = cur[p.key + 'Level'], on = typeof p.value === 'boolean' ? p.value : p.value > 0;
+        if (lv && (lv === 'off' ? on : (GR().LEVEL_RANK[lv] >= 2) !== on)) delete cur[p.key + 'Level'];
+      }
       var goals = assign({}, P.goals);
       if (!ws) { if (Object.keys(cur).length) goals[p.scope] = cur; else delete goals[p.scope]; }
       world.policy = { workspace: ws ? cur : assign({}, P.workspace), goals: goals, ver: (P.ver || 0) + 1, updatedBy: ctx.origin, updatedTick: ctx.tick };
@@ -2668,13 +2696,14 @@
         var k = ks[i];
         if (k === 'marketing' || k === 'lifecycle') { e = rng(k === 'marketing' ? 'Marketing daily cap' : 'Lifecycle daily cap', d[k], 0, 10, true); if (e) return e; }
         else if (k === 'tz') { if (d.tz !== 'recipient' && d.tz !== 'workspace') return 'Quiet hours follow the recipient’s time zone or the workspace’s.'; }
+        else if (k === 'rules') { e = GR().capRulesErr(d.rules); if (e) return e; }   // Phase 7 N5: rolling-window rules by channel and message type
         else return 'Unknown cap setting ' + k + '.';
       }
       return null;
     },
     reduce: function (world, p, ctx) {
       var g = world.guardrails, ng = assign({}, g);
-      ng.caps = assign({}, g.caps, p.patch);
+      ng.caps = assign({}, g.caps, U().clone(p.patch));
       ng.ver = (g.ver || 0) + 1; ng.updatedBy = ctx.origin; ng.updatedTick = ctx.tick;
       world.guardrails = ng;
     },
@@ -2688,6 +2717,7 @@
       if (d.marketing !== undefined) bits.push(d.marketing ? 'marketing: ' + d.marketing + ' a day' : 'no marketing daily cap');
       if (d.lifecycle !== undefined) bits.push(d.lifecycle ? 'lifecycle: ' + d.lifecycle + ' a day' : 'no lifecycle daily cap');
       if (d.tz !== undefined) bits.push('quiet hours in ' + (d.tz === 'recipient' ? 'each person’s time zone' : 'the workspace time zone'));
+      if (d.rules !== undefined) bits.push(d.rules.length ? d.rules.length + ' cap rule' + (d.rules.length === 1 ? '' : 's') : 'no cap rules');
       return 'You updated message caps' + (bits.length ? ' (' + bits.join(', ') + ')' : '');
     }
   });
@@ -2700,6 +2730,7 @@
       var e = campErr(world, p.id, ctx); if (e) return e;
       if (p.cap === null) return null;
       if (!isObj(p.cap)) return 'Say how many messages a day, or exempt the campaign.';
+      if (p.cap.transactional !== undefined) return p.cap.transactional === true ? null : 'Transactional must be on.';   // Phase 7 N5: an order or shipping message, explicitly never held back
       if (p.cap.exempt !== undefined) return p.cap.exempt === true ? null : 'Exempt must be on.';
       return rng('Daily cap', p.cap.perDay, 0, 10, true);
     },
@@ -2715,7 +2746,7 @@
       return c ? [{ type: 'campaign/setCap', payload: { id: p.id, cap: c.cap ? U().clone(c.cap) : null } }] : [];
     },
     describe: function (world, p) {
-      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
     }
   });
 

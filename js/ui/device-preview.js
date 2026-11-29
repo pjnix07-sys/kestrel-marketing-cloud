@@ -760,7 +760,7 @@
     var vs = React.useState(memo.view), view = vs[0], setView = vs[1];
     var ss = React.useState(memo.surface), surface = ss[0], setSurface = ss[1];
     var fs = React.useState(memo.fit), fit = fs[0], setFit = fs[1];
-    var sl = React.useState({}), sel = sl[0], setSel = sl[1];
+    var sl = React.useState(p.initialDevices ? (function () { var o = {}; o[startCh] = p.initialDevices; return o; })() : {}), sel = sl[0], setSel = sl[1];
     var lc = React.useState(''), loc = lc[0], setLoc = lc[1];   // Phase 5 lane L: language of the preview ('' = English)
     var ref = React.useRef(null), width = MC.hooks.useWidth(ref) || 960;
     var devs = P.devices(ch), chosen = (sel[ch] || (detail === 'detailed' ? devs.map(function (d) { return d.id; }) : P.SIMPLE[ch] || [devs[0].id])).filter(function (id) { return P.device(ch, id); });

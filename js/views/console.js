@@ -972,6 +972,7 @@
         })}</ul>
       <//>` : null}
       ${msg ? html`<p className=${msg.tone === 'crit' ? 'cn-error' : 'cn-ok'} role="status">${msg.text}</p>` : null}
+      ${/* Phase 7 N5: rolling-window rules, one list of every limit, program priority */ MC.views && MC.views.CapRules ? html`<${MC.views.CapRules} />` : null}
     </section>`;
   }
 

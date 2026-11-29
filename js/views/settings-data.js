@@ -249,6 +249,7 @@
     return html`<div className="sd" data-section="connections">
       <${Head} id="sd-connections-h" title="Connections" lead=${lead} />
       ${sample ? html`<${SampleNote} />` : null}
+      ${MC.ui && MC.ui.ConnectionHealth ? html`<${MC.ui.ConnectionHealth} workspace=${ws} api=${api} />` : null}   ${/* Phase 7 N3: status word, reason, freshness, schema drift */''}
       ${!sample && (provs.loading || conns.loading) ? html`<${Wake} api=${api} />` : null}
       <${Err} text=${provs.error || conns.error} />
       ${!sample && !live && !conns.loading && !conns.error ? html`<p className="sd-agent">Start with your store: agents find your customers and products there, then ask you only for decisions.</p>` : null}
@@ -809,6 +810,7 @@
       <${Err} text=${cons.error || sup.error} />
       <${Block} id="sd-mode-h" title="Sending mode"><${SendingMode} api=${api} sample=${sample} wsId=${ws.id} /><//>
       <${Block} id="sd-cs-h" title="Consent by channel"><${ConsentSummary} rows=${rows} /><//>
+      ${MC.views && MC.views.ConsentLedger ? html`<${Block} id="sd-ledger-h" title="Consent ledger and preferences" lead="Who agreed, where it came from, and the proof."><${MC.views.ConsentLedger} /><//>` : null}
       <${Block} id="sd-ch-h" title="Consent history" lead="Look up when and how one person gave or withdrew consent."><${ConsentLog} api=${api} disabled=${sample} /><//>
       <${Block} id="sd-sup-h" title="Suppressions" lead="Addresses agents will never message. STOP replies, bounces and complaints land here on their own."><${Suppressions} api=${api} sample=${sample} wsId=${ws.id} onChange=${refresh} /><//>
       <${Block} id="sd-legal-h" title="Legal footer and address"><${Legal} workspace=${ws} api=${api} sample=${sample} /><//>

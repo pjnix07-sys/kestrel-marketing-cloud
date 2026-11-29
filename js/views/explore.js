@@ -104,7 +104,7 @@
       ${f.steps.map(function (s, k) {
         var w = Math.max(s.count > 0 ? 1 : 0, Math.round(s.count / first * 100));
         return h`<li key=${s.id} className=${cx('ex-step', k === f.steps.length - 1 && 'is-last')}>
-          <button type="button" className="ex-step-main" onClick=${function (e) { p.onStep(k, 'reached', e.currentTarget); }} aria-label=${'See the ' + num(s.count) + ' behind ' + s.label}>
+          <button type="button" className="ex-step-main" onClick=${function (e) { p.onStep(k, 'reached', e.currentTarget); }} aria-label=${s.label + ' ' + num(s.count) + '. See the people behind this step'}>
             <span className="ex-step-label">${s.label}</span>
             <span className="ex-track" aria-hidden="true"><span className="ex-bar" style=${{ width: w + '%' }}></span></span>
             <span className="ex-step-n num">${num(s.count)}</span>

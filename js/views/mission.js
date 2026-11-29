@@ -629,6 +629,8 @@
             <${MissionLinks} world=${w} m=${m} />
           </header>
           ${MC.ui && MC.ui.PolicyStrip ? html`<${MC.ui.PolicyStrip} goalId=${m.id} />` : null}
+          ${/* Phase 7 N2 (D15): comments and "why" questions on this goal */ ''}
+          ${MC.views && MC.views.Comments ? html`<${MC.views.Comments} kind="mission" id=${m.id} />` : null}
           ${ask ? html`<${AskCard} ask=${ask} m=${m} count=${asks.length} busy=${busy} error=${error} onAnswer=${answer} />` : null}
           <section className="mr-board" aria-labelledby="mr-plan-h">
             <h2 id="mr-plan-h" className="mr-h">Plan</h2>

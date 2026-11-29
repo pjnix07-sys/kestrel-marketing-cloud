@@ -1,0 +1,25 @@
+/* Deliverability (js/views/deliverability.js). Flat, tokens only; status is words and a shape, never colour alone. */
+.dl { display: flex; flex-direction: column; gap: var(--space-4); }
+.dl-verdict { padding: var(--space-4); border: 1px solid var(--line-strong); background: var(--surface); border-left: 0; }
+.dl-verdict.is-warn { border-color: var(--warn); } .dl-verdict.is-crit { border-color: var(--crit); } .dl-verdict.is-good { border-color: var(--good); }
+.dl-word { margin: 0; font-family: var(--font-display); font-size: 24px; color: var(--ink); display: flex; align-items: center; gap: var(--space-2); }
+.dl-dot { width: 12px; height: 12px; background: var(--good); display: inline-block; }
+.is-warn .dl-dot { background: var(--warn); transform: rotate(45deg); } .is-crit .dl-dot { background: var(--crit); border-radius: 50%; }
+.dl-reason { margin: var(--space-1) 0; color: var(--ink); } .dl-next { margin: 0; color: var(--ink-2); }
+.dl-propose { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.dl-propose p { margin: 0; }
+.dl-muted { margin: 0 0 var(--space-2); color: var(--ink-3); font-size: var(--text-sm); }
+.dl-h3 { margin: 0 0 var(--space-1); font-family: var(--font-display); font-size: 16px; color: var(--ink); }
+.dl-table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
+.dl-table caption { text-align: left; padding-bottom: var(--space-1); }
+.dl-table th, .dl-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.dl-table td.num { white-space: nowrap; }
+.dl-chip { display: inline-block; padding: 1px 8px; border: 1px solid var(--line-strong); font-size: 12px; color: var(--ink-2); }
+.dl-chip.is-good { border-color: var(--good); } .dl-chip.is-warn { border-color: var(--warn); color: var(--ink); } .dl-chip.is-crit { border-color: var(--crit); color: var(--crit); }
+.dl-row { display: flex; gap: var(--space-3); align-items: flex-end; flex-wrap: wrap; }
+.dl-label { display: block; margin-bottom: var(--space-1); font-size: var(--text-sm); color: var(--ink-2); font-weight: 600; }
+.dl-input { font: inherit; padding: 6px 10px; min-height: 36px; width: 140px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-md); }
+.dl-msg { margin: 0; font-size: var(--text-sm); } .dl-msg.is-good { color: var(--good); } .dl-msg.is-crit { color: var(--crit); }
+.dl-records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.dl-val { overflow-wrap: anywhere; }
+.dl-now { margin: 0; color: var(--ink-2); }

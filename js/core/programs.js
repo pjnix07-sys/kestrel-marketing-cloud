@@ -90,7 +90,7 @@
       reentry: { mode: mode, days: mode === 'days' ? (isNum(re.days) ? re.days : 90) : 0 },
       priority: isNum(p.priority) ? p.priority : 5,
       onConflict: p.onConflict === 'skip' ? 'skip' : 'wait',
-      exit: { onOrder: !(p.exit && p.exit.onOrder === false) },
+      exit: { onOrder: !(p.exit && p.exit.onOrder === false), onUnmatch: !!(p.exit && p.exit.onUnmatch) },   // onUnmatch: Phase 7 N5, leave when no longer in the audience
       template: typeof p.template === 'string' ? p.template : undefined
     };
   };
@@ -149,7 +149,7 @@
     return {
       trigger: t, short: d.label,
       reentry: re.mode === 'never' ? 'Never again' : (re.mode === 'always' ? 'Every time it happens' : 'Again after ' + plural(re.days, 'day', 'days')),
-      exit: p.exit.onOrder ? 'Leaves when they order' : 'Leaves when the journey ends',
+      exit: (p.exit.onOrder ? 'Leaves when they order' : 'Leaves when the journey ends') + (p.exit.onUnmatch ? ', or when they no longer match the audience' : ''),
       priority: 'Priority ' + p.priority + (p.onConflict === 'skip' ? ', skips if a stronger program has them' : ', waits for a stronger program to finish')
     };
   };
@@ -500,5 +500,57 @@
     var payload = { campaign: campaign, variants: variants };
     if (!seg.id) payload.segment = seg.segment;
     return payload;
+  };
+  /* ================= Phase 7 (lane N5): the entry panel, the publish guard and the priority list ================= */
+  // Everything the one plain entry panel shows for a program: who enters and when, how they come back, when they leave, the goal, and an
+  // estimate of recent matches (labelled as one: it replays the last 30 days of the ledger against today's rules).
+  PR.entryPanel = function (world, c) {
+    var p = PR.norm(c.program), d = PR.describe(c.program), seg = c.segmentId && world.segments.byId[c.segmentId];
+    var est = PR.preview(world, { program: c.program, segmentId: c.segmentId, include: c.include, suppress: c.suppress, channels: c.channels }, 30);
+    var out = {
+      trigger: d.trigger, filter: seg ? 'People in “' + seg.name + '”' : 'Everyone who triggers it',
+      reentry: d.reentry, exit: p.exit.onOrder ? 'Leaves when they order' : 'Leaves when the journey ends',
+      exitUnmatch: p.exit.onUnmatch ? 'Also leaves when they no longer match the audience' : 'Stays in even if they stop matching the audience',
+      goal: 'They place an order', estimate: est,
+      estimateText: 'About ' + num(est.entered) + (est.entered === 1 ? ' person' : ' people') + ' would have entered in the last 30 days (' + num(est.reachable) + ' you can message), about ' + num(est.perWeek) + ' a week. This is an estimate from past activity, not a promise.'
+    };
+    out.sentence = d.trigger + (seg ? ', and they are in “' + seg.name + '”' : '') + '. ' + d.reentry + '. ' + out.exit + (p.exit.onUnmatch ? ' or when they stop matching' : '') + '.';
+    return out;
+  };
+  // Live programs (other than c) that share people with c's audience: [{ id, name, people }].
+  PR.overlapsOf = function (world, c) {
+    var out = [];
+    if (!c.segmentId || !MC.segments || !MC.segments.members) return out;
+    var mine = MC.segments.members(world, c.segmentId);
+    if (!mine) return out;
+    PR.list(world).forEach(function (o) {
+      if (o.id === c.id || o.status !== 'live' || !o.segmentId) return;
+      var theirs = MC.segments.members(world, o.segmentId), n = 0;
+      if (!theirs) return;
+      for (var i = 0; i < mine.length; i++) if (mine[i] && theirs[i]) n++;
+      if (n) out.push({ id: o.id, name: o.name, people: n });
+    });
+    return out;
+  };
+  // The guard's facts for campaign c with a (possibly unsaved) list of steps.
+  PR.guardContext = function (world, c) {
+    var vs = world.variants && world.variants.byId || {}, noUnsub = false, aud = null;
+    Object.keys(vs).forEach(function (id) {
+      var v = vs[id];
+      if (v && v.campaignId === c.id && v.channel === 'email' && v.footer && v.footer.unsubscribe === false) noUnsub = true;
+    });
+    if (MC.segments && MC.segments.audienceOf) { try { var b = MC.segments.audienceOf(world, c), n = 0; for (var i = 0; i < b.length; i++) n += b[i]; aud = n; } catch (e) { aud = null; } }
+    return { hasUnsubscribe: function () { return !noUnsub; }, audienceCount: aud, overlaps: PR.overlapsOf(world, c) };
+  };
+  PR.publishGuard = function (world, c, steps) { return MC.journey.guard(steps || (c.journey && c.journey.steps) || [], PR.guardContext(world, c)); };
+  // What saving `steps` would do to the people inside right now.
+  PR.midFlow = function (world, c, steps, opts) {
+    var rows = (MC.select && MC.select.journeyStats ? MC.select.journeyStats(world, c.id) : null) || {};
+    return MC.journey.midFlow((c.journey && c.journey.steps) || [], steps, rows, opts);
+  };
+  // Programs in the order they win when one person qualifies for two: the strongest first. [{ id, name, priority, onConflict, status }]
+  PR.priorityList = function (world) {
+    return PR.list(world).map(function (c) { var p = PR.norm(c.program); return { id: c.id, name: c.name, priority: p.priority, onConflict: p.onConflict, status: c.status, cap: c.cap || null }; })
+      .sort(function (a, b) { return (b.priority - a.priority) || (a.name < b.name ? -1 : 1); });
   };
 })();

@@ -48,12 +48,12 @@ const provider = {
   },
   async sync() { return { counts: {} }; },
   async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
-  async sendTest(ctx, creds, config, { to, subject, body, html }) {
+  async sendTest(ctx, creds, config, { to, subject, body, html, headers }) {
     if (!creds.fromAddress) return { ok: false, error: 'Add a from address first' };
     let r;
     try {
       r = await http(provider, 'https://api.sendgrid.com/v3/mail/send', { method: 'POST', headers: H(creds), body: JSON.stringify({
-        personalizations: [{ to: [{ email: to }] }], from: { email: creds.fromAddress }, subject: subject || 'Test email from Marketing Cloud',
+        personalizations: [{ to: [{ email: to }] }], from: { email: creds.fromAddress }, subject: subject || 'Test email from Marketing Cloud', ...(headers ? { headers } : {}),
         content: [{ type: 'text/plain', value: body || 'This is a test email.' }].concat(html ? [{ type: 'text/html', value: html }] : []) }) });
     } catch (e) { return { ok: false, error: e.message }; }
     if (r.status !== 202 && !r.ok) return { ok: false, error: (r.json && r.json.errors && r.json.errors[0] && r.json.errors[0].message) || 'SendGrid returned ' + r.status };

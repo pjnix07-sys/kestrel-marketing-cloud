@@ -259,6 +259,8 @@
     var p = prop(world, pid);
     if (!p) return { ok: false, reason: 'That change no longer exists.' };
     if (p.status !== 'applied' && p.status !== 'auto') return { ok: false, reason: 'Only applied changes can be undone.' };
+    // Phase 7 N3: changes agents made on their own can be undone until undoUntil; after that they are permanent.
+    if (isNum(p.undoUntil) && world.meta.tick > p.undoUntil) return { ok: false, expired: true, reason: 'Permanent since ' + MC.fmt.time(p.undoUntil) + '. The undo window has ended.' };
     var pv = p.postVer || {}, ks = sortedKeys(pv);
     for (var i = 0; i < ks.length; i++) {
       var e = entityById(world, ks[i]);
@@ -267,7 +269,7 @@
         var by = e.updatedBy || 'user', who;
         if (by === 'user') who = 'You';
         else if (by.indexOf('agent:') === 0) { var d = registry[by.slice(6)]; who = d ? d.name : 'An agent'; }
-        else who = 'The simulation';
+        else who = 'The system';   // Phase 7 N4: product voice never says "simulation" (shown in the audit log undo column)
         var at = isNum(e.updatedTick) ? MC.fmt.time(e.updatedTick) : 'a later time';
         return { ok: false, by: by, tick: e.updatedTick,
           reason: 'Can’t undo: ' + who + ' changed this ' + kindOf(world, ks[i]) + ' again at ' + at + '. Open the campaign to adjust.' };
@@ -542,6 +544,9 @@
       p.guardrails = evalGuards(world, p, def);
       var bf = firstBlocking(p.guardrails);
       gRows.push({ proposal: p.title, result: bf ? 'Blocked by ' + bf.label : 'All guardrails pass' });
+      // Phase 7 N3: a class set to Off is not suggested at all; the run drops the draft and says why.
+      var offGate = !bf && MC.guardrails.policyGate ? MC.guardrails.policyGate(world, p) : null;
+      if (offGate && offGate.level === 'off') { gRows[gRows.length - 1].result = 'Dropped: ' + offGate.text; return; }
       var P = world.proposals;
       world.proposals = assign({}, P, { order: [pid].concat(P.order) });
       put(world, 'proposals', p);
@@ -553,9 +558,13 @@
       if (isHeld || gate) autoOk = false;
       var applied = false;
       if (autoOk) {
+        // Phase 7 N3: record how it was allowed to run and until when Undo works (a time, shown as a time). Read before it applies.
+        var run = MC.guardrails.policyRunLevel ? MC.guardrails.policyRunLevel(world, p) : { level: 'tell', classes: [] };
+        var rv = MC.catalog.reversibility ? MC.catalog.reversibility(world, p) : { level: 'undo' };
         var r = applyProposal(world, pid, 'agent:' + id, true);
         if (r.ok) {
-          close(world, prop(world, pid), { status: 'auto', reason: 'Applied on Autopilot', decidedTick: now });
+          close(world, prop(world, pid), { status: 'auto', reason: 'Applied on Autopilot', decidedTick: now,
+            autonomy: { level: run.level, classes: run.classes, goal: run.goal }, undoUntil: now + (rv.level === 'undo' ? 72 : 24) });
           autoIds.push(pid); applied = true;
           aRows.push({ proposal: p.title, result: 'Applied on Autopilot' });
         } else aRows.push({ proposal: p.title, result: 'Couldn’t apply: ' + r.error });
@@ -627,7 +636,8 @@
       else if (autoIds.length) text = name + ' applied ' + autoIds.length + (autoIds.length === 1 ? ' change' : ' changes') + (q ? ' and has ' + q + ' for you' : '');
       else text = q + ' suggestions for you';
       if (ai && ai.mode === 'haiku' && ai.summary) text = ai.summary;
-      addFeed(world, { tick: now, kind: autoIds.length ? 'agent-applied' : 'agent-proposed', agentId: id, proposalId: first.id,
+      var allQuiet = autoIds.length > 0 && autoIds.every(function (x) { var a = prop(world, x); return a && a.autonomy && a.autonomy.level === 'quiet'; });
+      addFeed(world, { tick: now, kind: autoIds.length ? (allQuiet ? 'agent-quiet' : 'agent-applied') : 'agent-proposed', agentId: id, proposalId: first.id,
         entity: targetEnt(first), text: text, tone: 'agent' });
     }
     return entry;

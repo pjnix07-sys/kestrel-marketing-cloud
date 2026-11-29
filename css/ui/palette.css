@@ -1,0 +1,17 @@
+/* Command palette (Phase 7 N1). Builds on the .app-search styles in app.css. No blur, no gradients, no side stripes. */
+.pal { width: min(680px, 100%); }
+.pal-list { min-height: 0; }
+.pal-head { padding: 8px 8px 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+.pal-opt { grid-template-columns: 78px minmax(0, 1fr) auto; grid-template-areas: "k t x" "k s s"; min-height: 44px; }
+.pal-opt .pal-keys { grid-area: x; align-self: start; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.pal-opt.is-cur { background: var(--surface-2); box-shadow: none; outline: 2px solid var(--ink); outline-offset: -2px; }
+.pal-opt.is-off .app-search-t { color: var(--ink-3); }
+.pal-pinned { font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.pal-kbd { margin: 0 1px; }
+.pal-then { font-size: 11px; }
+.pal-foot { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.pal-help { margin-left: auto; color: var(--ink-2); }
+.pal-chord { position: fixed; left: 16px; bottom: 16px; z-index: 60; margin: 0; padding: 8px 12px; background: var(--surface); color: var(--ink); border: 1.5px solid var(--ink); border-radius: var(--radius-sm); font-size: 12px; max-width: min(560px, calc(100vw - 32px)); }
+@media (max-width: 520px) { .pal-opt { grid-template-columns: 62px minmax(0, 1fr) auto; } .pal-foot { display: none; } }
+/* kbd chips are shown on phones too inside the palette (app.css hides .app-kbd under 1400px) */
+.pal .app-kbd, .hp .app-kbd { display: inline-flex; }

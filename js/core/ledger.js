@@ -23,12 +23,14 @@
   var MC = window.MC = window.MC || {};
   var L = MC.ledger = MC.ledger || {};
 
-  var K_MSG = 1, K_IN = 2, K_OUT = 3;
+  var K_MSG = 1, K_IN = 2, K_OUT = 3, K_SKIP = 4;   // K_SKIP: Phase 7 N5, a message that was not sent (x = reason code)
   var F_DELIV = 1, F_OPEN = 2, F_CLICK = 4, F_ORDER = 8;
   var MAX_VT = 30000, MAX_H = 65535;
   // Why a person left a journey (x on an exit record); text for the customer view.
-  L.EXIT = { goal: 1, dead: 2, end: 3, rule: 4, other: 0 };
-  L.EXIT_TEXT = { 0: 'Left the journey', 1: 'Left the journey after ordering', 2: 'Left the journey (no next step)', 3: 'Finished the journey', 4: 'Left the journey by a rule' };
+  L.EXIT = { goal: 1, dead: 2, end: 3, rule: 4, cap: 5, other: 0 };
+  L.SKIP = { cap: 1 };
+  L.SKIP_TEXT = { 1: 'Skipped (cap): a message was held back by a cap and not sent' };
+  L.EXIT_TEXT = { 0: 'Left the journey', 1: 'Left the journey after ordering', 2: 'Left the journey (no next step)', 3: 'Finished the journey', 4: 'Left the journey by a rule', 5: 'Left the journey (capped)' };
 
   function sortedKeys(o) { return Object.keys(o || {}).sort(); }
   function isNum(x) { return typeof x === 'number' && isFinite(x); }
@@ -126,6 +128,14 @@
     lg.x[k] = step >= 0 ? step : 0;
     bump(w);
   };
+  // A message that was skipped (not sent) for a person, with the reason ('cap').
+  L.skipped = function (w, i, allIdx, t, why) {
+    var lg = L.ensure(w);
+    if (!lg || !(allIdx >= 0)) return;
+    var k = take(lg, i, K_SKIP, allIdx, t);
+    lg.x[k] = L.SKIP[why] !== undefined ? L.SKIP[why] : 1;
+    bump(w);
+  };
   L.exited = function (w, i, allIdx, t, why) {
     var lg = L.ensure(w);
     if (!lg || !(allIdx >= 0)) return;
@@ -177,11 +187,13 @@
         if (m.ordered) ev.push({ id: 'r' + k, t: m.orderTick, type: 'ordered', channel: m.channel, campaignId: cid, campaignName: m.campaignName, variant: m.variant, revenue: m.revenue, recordId: k });
       } else if (lg.k[k] === K_IN) {
         ev.push({ id: 'e' + k, t: lg.t[k], type: 'enrolled', campaignId: cid, campaignName: camp ? camp.name : null, program: !!(camp && camp.program), recordId: k });
+      } else if (lg.k[k] === K_SKIP) {
+        ev.push({ id: 's' + k, t: lg.t[k], type: 'skipped', why: 'cap', text: L.SKIP_TEXT[lg.x[k]] || 'Skipped', campaignId: cid, campaignName: camp ? camp.name : null, recordId: k });
       } else if (lg.k[k] === K_OUT) {
         ev.push({ id: 'x' + k, t: lg.t[k], type: 'exited', campaignId: cid, campaignName: camp ? camp.name : null, program: !!(camp && camp.program), why: lg.x[k], text: L.EXIT_TEXT[lg.x[k]] || L.EXIT_TEXT[0], recordId: k });
       }
     });
-    var ORD = { delivered: 0, enrolled: 0, exited: 1, opened: 2, clicked: 3, ordered: 4 };
+    var ORD = { delivered: 0, enrolled: 0, skipped: 0, exited: 1, opened: 2, clicked: 3, ordered: 4 };
     ev.sort(function (a, b) { return (b.t - a.t) || (ORD[b.type] - ORD[a.type]) || (a.id < b.id ? -1 : 1); });
     var tot = lg.total[i];
     return { ok: true, n: ks.length, total: tot, truncated: tot > lg.S, since: lg.since, slots: lg.S, messages: msgs.reverse(), events: ev };
@@ -223,6 +235,7 @@
         if (!kk || (ai >= 0 && lg.c[k] !== ai)) continue;
         if (kind === 'enrolled') { hit = kk === K_IN && lg.t[k] >= lo && lg.t[k] <= hi; continue; }
         if (kind === 'exited') { hit = kk === K_OUT && lg.t[k] >= lo && lg.t[k] <= hi; continue; }
+        if (kind === 'skipped') { hit = kk === K_SKIP && lg.t[k] >= lo && lg.t[k] <= hi; continue; }
         if (kk !== K_MSG || !(lg.f[k] & want) || (ci >= 0 && lg.ch[k] !== ci)) continue;
         var te = kind === 'opened' ? lg.t[k] + lg.a[k] : kind === 'clicked' ? lg.t[k] + lg.b[k] : kind === 'ordered' ? lg.t[k] + lg.o[k] : lg.t[k];
         if (te < lo || te > hi) continue;

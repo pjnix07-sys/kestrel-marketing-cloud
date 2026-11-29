@@ -3,6 +3,7 @@
 // GET /api/snapshot, GET/POST /api/actions, POST /api/send, GET /api/outcomes. Registered inside the authenticated scope.
 const C = require('./crypto');
 const { normEmail, normPhone, uuid } = require('./ctx');
+const U = require('./unsub');
 
 const SNAPSHOT_CAP = 50000, SNAPSHOT_PAGE = 5000, SNAPSHOT_PAGE_MAX = 20000;
 const ACTIONS_PER_POST = 500, ACTION_BYTES = 256 * 1024, ACTIONS_PAGE = 1000, ACTIONS_PAGE_MAX = 5000;
@@ -45,7 +46,7 @@ const regionOf = a => { a = a || {}; const r = a.region || a.state || a.province
 const day = d => (d instanceof Date ? d : new Date(d)).toISOString().slice(0, 10);
 
 function mount(api, d) {
-  const { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr } = d;
+  const { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey } = d;
 
   const wsSettings = async ws => {
     const r = await pool.query('SELECT settings FROM workspaces WHERE id=$1', [ws]);
@@ -208,6 +209,7 @@ function mount(api, d) {
     }
   });
 
+  const publicBase = req => (process.env.PUBLIC_URL || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host))).replace(/\/$/, '');
   async function doSend({ ws, req, channel, messageRef, content, ids, mode, seeds, sender }) {
     const { c, p } = sender, creds = credsOf(c), cfg = c.config || {};
     const send = p.send || p.sendTest;
@@ -248,7 +250,13 @@ function mount(api, d) {
     const worker = async () => {
       while (n < targets.length) {
         const i = n++, t = targets[i];
-        let r; try { r = await send(ctx, creds, cfg, { to: t.to, subject, body: content.body, html: content.html }); } catch (e) { r = { ok: false, error: shortErr(e) }; }
+        // Phase 7 N5 (F16): every live marketing email carries its own one-click unsubscribe (RFC 8058 headers) and a link in the body.
+        let m = { to: t.to, subject, body: content.body, html: content.html };
+        if (channel === 'email' && t.id && unsubKey) {
+          const link = U.urlFor(publicBase(req), unsubKey, ws, t.id, 'email'), c2 = U.withBodyLink({ body: content.body, html: content.html }, link);
+          m = { to: t.to, subject, body: c2.body, html: c2.html, headers: U.headersFor(link) };
+        }
+        let r; try { r = await send(ctx, creds, cfg, m); } catch (e) { r = { ok: false, error: shortErr(e) }; }
         results[i] = r || { ok: false, error: 'No result' };
       }
     };

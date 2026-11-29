@@ -86,6 +86,7 @@
     var tOpts = PR.TRIGGER_ORDER.map(function (k) { return { value: k, label: PR.TRIGGERS[k].label }; });
     var hr = def.unit === 'hours';
     return h`<div className="pg-editor">
+      ${/* Phase 7 N5 (F13): entry, re-entry, exit and goal in one plain panel, with a labelled estimate of recent matches */ MC.views.EntryPanel ? h`<${MC.views.EntryPanel} campaign=${c} />` : null}
       <div className="pg-grid">
         <${Field} id=${'pg-t-' + c.id} label="Starts when">
           <${Select} id=${'pg-t-' + c.id} value=${d.type} options=${tOpts} onChange=${function (v) { var o = Object.assign({}, d, { type: v }); o.hours = PR.TRIGGERS[v].unit === 'hours' ? PR.TRIGGERS[v].def : o.hours; o.days = PR.TRIGGERS[v].unit === 'days' ? PR.TRIGGERS[v].def : o.days; setD(o); setMsg(null); }} />
@@ -120,6 +121,7 @@
             <${NumberInput} id=${'pg-h-' + c.id} value=${d.holdout} min=${0} max=${50} onChange=${function (v) { set('holdout', v == null ? 0 : v); }} /><//>
         </div>
       <//>
+      ${MC.views.PublishGuard ? h`<${MC.ui.Details} id=${'pg-guard-' + c.id} summary="Before it goes live: checks on the journey"><${MC.views.PublishGuard} campaign=${c} /><//>` : null}
       <p className="pg-preview" id=${'pg-pv-' + c.id}>In the last 30 days this would have taken in <strong className="num">${num(pv.entered)}</strong> ${pv.entered === 1 ? 'person' : 'people'}, <span className="num">${num(pv.reachable)}</span> they can message, about <span className="num">${num(pv.perWeek)}</span> a week.</p>
       ${/* Phase 4b (lane E): who would be sent this program's messages (js/views/eligibility.js) */ ''}
       ${MC.eligibility ? h`<${MC.ui.Details} id=${'pg-elig-' + c.id} summary="Who can get these messages"><${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ programId: c.id }} /><//>` : null}
@@ -136,7 +138,8 @@
     </div>`;
   }
 
-  function HistoryMount(p) { return MC.views.History ? h`<${MC.views.History} kind="campaign" id=${p.id} label="Version history" />` : null; }
+  // Phase 7 N2: comments sit with the version history on a program.
+  function HistoryMount(p) { return h`<div>${MC.views.Comments ? h`<${MC.views.Comments} kind="campaign" id=${p.id} />` : null}${MC.views.History ? h`<${MC.views.History} kind="campaign" id=${p.id} label="Version history" />` : null}</div>`; }
 
   function ProgramRow(p) {
     var c = p.c, PR = MC.programs, w = world(), st = PR.stats(w, c), dsc = PR.describe(c.program), open = R().useState(!!p.open), isOpen = open[0], setOpen = open[1];
@@ -151,9 +154,10 @@
     var ends = c.endTick - c.startTick < 300 * 24 ? 'Runs until ' + MC.fmt.date(c.endTick) : null;
     return h`<li className=${cx('pg-row', 'is-' + c.status)} id=${'pg-prog-' + c.id}>
       <div className="pg-row-head">
+        ${p.pick ? h`<${MC.ui.BulkPick} checked=${p.pick.has(c.id)} label=${'Select ' + c.name} onChange=${function (on) { p.pick.toggle(c.id, on); }} />` : null}
         <div className="pg-row-main">
           <h3 className="pg-row-name"><button type="button" className="pg-link" aria-expanded=${isOpen} onClick=${function () { setOpen(!isOpen); }}>${c.name}</button></h3>
-          <p className="pg-row-when">${dsc.trigger}</p>
+          <p className="pg-row-when">${dsc.trigger}${p.tags && p.tags.length ? h` <${MC.ui.BulkTags} tags=${p.tags} />` : null}</p>
           <p className="pg-row-meta num">${STATUS[c.status] || c.status}${c.status === 'draft' ? '' : ' · ' + plural(st.week, 'person', 'people') + ' this week · ' + plural(st.active, 'person', 'people') + ' in it now' + (st.rate != null ? ' · ' + pct(st.rate) + ' ordered' : '')}${ends ? ' · ' + ends : ''}</p>
         </div>
         <div className="pg-row-act">
@@ -194,10 +198,12 @@
     var camps = MC.hooks.useSelect(function (w) { return w && w.campaigns; });
     var lib = R().useState(false), showLib = lib[0], setLib = lib[1];
     var ms = R().useState(null), msg = ms[0], setMsg = ms[1];
+    var BK = MC.bulk, bsel = BK ? BK.useSelection('program') : null, bshow = BK ? BK.useShowArchived('program') : [false, function () {}];
     var w = world();
     if (!w || !MC.programs) return null;
     var cov = R().useMemo(function () { return MC.programs.coverage(world()); }, [Math.floor(tick / 6), camps]);
-    var progs = MC.programs.list(w);
+    /* Phase 7 N4 bulk: pick several programs, pause / resume / archive / tag them, one undo for the batch (js/core/bulk.js) */
+    var progs = MC.programs.list(w).filter(function (c) { return !BK || BK.visible(w, 'campaign', c.id, bshow[0]); });
     function create(id) {
       var pl = MC.programs.draft(world(), id);
       var r = dispatch('campaign/create', pl);
@@ -221,7 +227,9 @@
       ${showLib ? h`<${Library} onCreate=${create} />` : null}
       <section className="pg-progs" aria-labelledby="pg-progs-title">
         <h2 className="pg-h2" id="pg-progs-title">Programs <span className="pg-count num">${progs.length}</span></h2>
-        ${progs.length ? h`<ul className="pg-rows">${progs.map(function (c) { return h`<${ProgramRow} key=${c.id} c=${c} />`; })}</ul>`
+        ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="pg-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived</label>
+          <${MC.ui.BulkBar} kind="program" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
+        ${progs.length ? h`<ul className="pg-rows">${progs.map(function (c) { return h`<${ProgramRow} key=${c.id} c=${c} pick=${bsel} tags=${BK ? BK.labelsOf(w, 'campaign', c.id) : null} />`; })}</ul>`
           : h`<p className="pg-muted">None yet. Pick a template to start.</p>`}
       </section>
     </div>`;

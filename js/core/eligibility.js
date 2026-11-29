@@ -83,7 +83,7 @@
     return {
       world: world, c: c, subject: subject, ch: ch, owned: owned, bit: MC.CH.BIT[ch], ci: MC.CH.IDX[ch], inc: inc, exc: exc,
       tick: tick, day: d, quiet: quiet, quietOn: owned && (quiet.channels || []).indexOf(ch) >= 0, tz: G.tzOffsets(world),
-      capCtx: c ? G.capContext(world, c) : { limit: G.caps(world).marketing, cls: 'marketing', clsOf: [] },
+      capCtx: c ? G.capContext(world, c) : { limit: G.caps(world).marketing, cls: 'marketing', clsOf: [], rules: G.rulesFor(G.capRules(world), 'marketing'), bypass: [] },
       freq: ((g.freqCap || { email: 4, sms: 2, push: 5 })[ch]) || 99, sendHour: sh, hold: holdoutPct(world, c), uh: universalHold(world),
       holds: c ? planHolds(world, cls, d) : []
     };
@@ -104,7 +104,7 @@
     if (!(P.consent[i] & x.bit)) { r.stop = 'reach'; return r; }
     if (P.unsub[i] & x.bit) { r.stop = 'consent'; return r; }
     if (x.exc[i] || (x.owned && P.supUntil[i * 3 + x.ci] > x.tick)) { r.stop = 'suppress'; return r; }
-    if (x.owned && x.capCtx.limit > 0 && GR().capHit(x.capCtx, P, i, x.day)) { r.stop = 'caps'; return r; }
+    if (x.owned && ((x.capCtx.limit > 0 && GR().capHit(x.capCtx, P, i, x.day)) || (x.capCtx.rules.length && GR().ruleHit(x.capCtx, x.capCtx.rules, P, i, x.tick, x.ci)))) { r.stop = 'caps'; return r; }   // N5: rolling-window rules count too
     if (x.quietOn) {
       var h = hourFor(x, i);
       if (GR().inQuietFor(h, x.tz[i], x.quiet)) { r.shift = true; r.hour = GR().clampHour(h, x.tz[i], x.quiet); }

@@ -648,7 +648,7 @@
       if (k === 'spend') {
         var days = c ? Math.max(1, (c.endTick - c.startTick) / 24) : 1, daily = c ? Math.round(c.budget.total / days) : 0;
         if (c && daily > eff.spend) hit = { key: k, line: 'This goal is set to ask before spending more than ' + (eff.spend > 0 ? money(eff.spend) : '$0') + ' a day. This would run about ' + money(daily) + ' a day.' };
-      } else if (!eff[k]) hit = { key: k, line: 'This goal is set to ask before ' + POLICY_PHRASE[k] + '.' };
+      } else if (!eff[k]) hit = { key: k, line: eff.level && eff.level[k] === 'off' ? 'This goal is set to Off for ' + POLICY_PHRASE[k] + ', so agents don’t do it on their own.' : 'This goal is set to ask before ' + POLICY_PHRASE[k] + '.' };   // Phase 7 N3: Off reads as Off
     }
     if (!hit) return null;
     var label = lowerFirst(st.title), ag = L().agentName(st.agentId), fc = (m.data || {}).planForecast || {};
