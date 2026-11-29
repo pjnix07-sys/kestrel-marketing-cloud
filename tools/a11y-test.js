@@ -41,7 +41,8 @@ const ROUTES = [
   ['results-reports', 'analytics', "(function(){var b=document.getElementById('analytics-tabs-reports');if(b)b.click();})()"],
   ['results-explore', 'analytics', "(function(){var b=document.getElementById('analytics-tabs-explore');if(b)b.click();})()"],
   ['asks-drawer', 'home', "(function(){MC.uiStore.set({drawer:'approvals'});})()"],
-  ['goal-drawer', 'home', "(function(){MC.uiStore.set({drawer:'goal'});})()"]
+  ['goal-drawer', 'home', "(function(){MC.uiStore.set({drawer:'goal'});})()"],
+  ['help-drawer', 'home', "(function(){MC.uiStore.set({drawer:'help',helpTab:'shortcuts',helpTerm:null});})()"]
 ];
 
 /* ------------------------------------------------------------------ the in-page scanner ------------------------------------------------------------------ */

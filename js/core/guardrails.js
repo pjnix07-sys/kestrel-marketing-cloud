@@ -463,6 +463,14 @@
     if (!isNum(c.startTick) || !isNum(c.endTick) || c.endTick <= c.startTick) item('start', 'Dates', 'fail', 'The end must come after the start.');
     else if (c.startTick < now + 1) item('start', 'Dates', 'fail', 'The start time has passed. Pick a time after ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(now) : 'now') + '.');
     else item('start', 'Dates', 'pass', 'Starts ' + (MC.fmt && MC.fmt.stamp ? MC.fmt.stamp(c.startTick) : 'later') + ', runs ' + Math.round(days) + (Math.round(days) === 1 ? ' day.' : ' days.'));
+
+    // 9. Phase 7 N5: the journey publish guard (missing unsubscribe, an empty branch, no way out, an empty audience, overlap with a live program)
+    if (c.journey && c.journey.steps && MC.journey && MC.journey.guard && MC.programs && MC.programs.guardContext) {
+      var gf = MC.journey.guard(c.journey.steps, MC.programs.guardContext(world, c)), gb = gf.filter(function (f) { return f.severity === 'block'; }), gw = gf.filter(function (f) { return f.severity === 'warn'; });
+      if (gb.length) item('journey', 'Journey', 'fail', gb[0].text + (gb.length > 1 ? ' (and ' + (gb.length - 1) + ' more)' : ''));
+      else if (gw.length) item('journey', 'Journey', 'warn', gw[0].text + (gw.length > 1 ? ' (and ' + (gw.length - 1) + ' more)' : ''));
+      else item('journey', 'Journey', 'pass', 'No missing unsubscribe, empty branch or dead end.');
+    }
     return out;
   };
 

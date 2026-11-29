@@ -122,3 +122,6 @@ html[data-contrast="more"]:not([data-theme="dark"]) :is(.v-audiences, .v-analyti
 /* links that stand alone on a line are 24 px tall (2.5.8) */
 a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-asks-sec li > a[href^="#"] { display: inline-block; padding-block: 4px; }
 .app-asks-msub a { display: inline-block; padding-block: 5px; }
+/* the goal page's SMS preview sits on a white card in every theme; its bubble stays light */
+.mr-ver-sms span { background: #CFE2E8; color: #112019; }
+.gl-title a { display: inline-block; padding-block: 4px; }
