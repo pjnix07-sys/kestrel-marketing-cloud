@@ -372,7 +372,7 @@
       else if (e.key === 'Enter' && sel === i.id && delta) { e.preventDefault(); commit(); }
       else if (e.key === 'Escape' && delta) { setDelta(0); }
     }
-    var style = { gridTemplateColumns: 'var(--cpd-label, 9rem) repeat(' + n + ', minmax(' + (scale === 'quarter' ? 10 : (scale === 'week' ? 70 : 26)) + 'px, 1fr))' };
+    var style = { gridTemplateColumns: 'var(--cpd-label, 9rem) repeat(' + n + ', ' + (scale === 'quarter' ? 14 : (scale === 'week' ? 120 : 34)) + 'px)' };
     var moved = {}; if (item && prev && prev.ok) moved = { start: Math.floor(prev.newStart / 24), end: Math.floor((prev.newEnd - 1) / 24) };
     return h`<div className="cd cpd-cal" id="cpd-cal">
       <p className="cpd-lede">${dayShort(cal.fromDay)} to ${dayShort(cal.toDay)}. Select a bar to open or move it; with a bar focused, the arrow keys move it a day (Shift for a week) and Enter confirms after you see what it would collide with.</p>
