@@ -2460,7 +2460,7 @@ async function secW1() {
     await page.goto(BASE + '#missions'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForTimeout(400);
     await page.locator('summary', { hasText: 'Start from a template' }).click();
     await check(nm + 'Goals offers five templates', (await page.locator('#mr-templates .mr-tpl-row').count()) === 5, 'templates', page);
-    await page.locator('[data-template=winback] button').click(); await page.waitForTimeout(500);
+    await page.locator('[data-template=winback] button.mr-sq').click(); await page.waitForTimeout(500);
     const prefill = await page.evaluate(() => (document.querySelector('#gi-text') || {}).value || '');
     await check(nm + 'Using a template opens New goal with the sentence filled in', /Win back/.test(prefill), prefill, page);
     await page.keyboard.press('Escape');

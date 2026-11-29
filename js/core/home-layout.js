@@ -49,9 +49,9 @@
     return { role: role, order: order, hidden: hidden, pins: (s.pins || EMPTY).slice(), custom: !!(s.order || s.hidden) };
   };
   H.visible = function (w) { var l = H.layout(w); return l.order.filter(function (id) { return l.hidden.indexOf(id) < 0; }); };
-  // Moving a section one place among the visible ones (the keyboard path for drag). Returns the new full order, or null at the edge.
+  // Moving a section one place among the visible main sections ('waiting' always stays in the side column) (the keyboard path for drag). Returns the new full order, or null at the edge.
   H.move = function (w, id, dir) {
-    var l = H.layout(w), vis = l.order.filter(function (x) { return l.hidden.indexOf(x) < 0; }), i = vis.indexOf(id), j = dir === 'up' ? i - 1 : i + 1;
+    var l = H.layout(w), vis = l.order.filter(function (x) { return l.hidden.indexOf(x) < 0 && x !== 'waiting'; }), i = vis.indexOf(id), j = dir === 'up' ? i - 1 : i + 1;
     if (i < 0 || j < 0 || j >= vis.length) return null;
     var a = l.order.indexOf(vis[i]), b = l.order.indexOf(vis[j]), o = l.order.slice(), t = o[a];
     o[a] = o[b]; o[b] = t;

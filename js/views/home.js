@@ -244,7 +244,7 @@
       var route = typeof r === 'string' ? r : r.route, m = /^missions\/(.+)$/.exec(route);
       return html`<a href=${'#' + (route === 'agents' ? 'team' : route)} onClick=${function (e) { e.preventDefault(); if (m) go('missions', decodeURIComponent(m[1])); else go(route, typeof r === 'object' ? r.focus : undefined); }}>${text}</a>`;
     }
-    return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief">
+    return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief" data-section="team">
       <h2 id="hm-team-h" className="hm-h">What the team did and needs from you <a className="hm-all" href="#team" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
       ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`}
       ${d.need.length ? html`<ul className="act-list" aria-label="Needs you">${d.need.map(function (x, i) { return html`<li key=${'n' + i}><strong>Needs you:</strong> ${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">Nothing needs you from the team.</p>`}
@@ -295,7 +295,7 @@
       var o = HM.move(w, id, dir);
       if (o && run('home/layout', { order: o }).ok !== false) say(HM.sectionLabel(id) + ' moved ' + dir + '.');
     }
-    var vis = l.order.filter(function (id) { return l.hidden.indexOf(id) < 0; }), Btn = ui('Button');
+    var vis = l.order.filter(function (id) { return l.hidden.indexOf(id) < 0 && id !== 'waiting'; }), Btn = ui('Button');
     return html`<section className="hm-arr" id="home-arrange" aria-label="Arrange Home">
       <p className="hm-arr-lead">Pick a starting layout, then hide or move sections. Your choices are saved for this workspace.</p>
       <div className="hm-arr-roles" role="group" aria-label="Starting layout">${HM.ROLES.map(function (r) {

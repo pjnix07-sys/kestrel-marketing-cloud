@@ -55,6 +55,12 @@
       return { w: x1 + 80, h: y1 + 80 };
     }, [steps, pos]);
     function announce(t) { setNote(t); }
+    var fitted = React.useRef(false);
+    React.useEffect(function () {   // a journey wider than the stage opens zoomed to fit, once
+      if (fitted.current || !steps.length) return;
+      fitted.current = true;
+      if (bounds.w > W - 24) setView({ k: clamp((W - 24) / bounds.w, MINZ, 1), x: 12, y: 12 });
+    }, [W, steps.length]);
     function toWorld(ev) {
       var r = ref.current.getBoundingClientRect();
       return { x: (ev.clientX - r.left - view.x) / view.k, y: (ev.clientY - r.top - view.y) / view.k };
