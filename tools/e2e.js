@@ -2156,8 +2156,9 @@ async function secA11y() {
       await check('a11y: Escape cancels the keyboard move', after === start, after, page);
     }
     await page.goto(BASE + '#campaigns'); await page.waitForFunction(READY, null, { timeout: 60000 });
-    await page.evaluate(() => { const w = MC.store.getState(); MC.uiStore.setFocus('campaigns', { mode: 'detail', id: w.campaigns.order[0], tab: 'journey' }); });
-    await page.waitForTimeout(800);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }));
+    await page.waitForSelector('.cm-journey', { timeout: 8000 }).catch(() => {});
+    await page.selectOption('#cmp-journey-add', 'update').catch(() => {}); await page.waitForTimeout(300);
     const jr = await page.evaluate(() => ({ up: !!document.getElementById('cmp-step-up'), down: !!document.getElementById('cmp-step-down') }));
     if (jr.up) await check('a11y: the journey editor has Move earlier and Move later buttons (no drag needed)', jr.up && jr.down, JSON.stringify(jr), page);
     else await warn('a11y: journey editor buttons', 'the first campaign has no journey tab in the sample', page);
@@ -2171,15 +2172,15 @@ async function secA11y() {
     const noScroll = async n => { const m = await page.evaluate(() => ({ d: document.documentElement.scrollWidth, v: innerWidth })); await check('a11y phone: ' + n + ' has no sideways scroll at 360 px', m.d <= m.v + 1, JSON.stringify(m), page); };
     await noScroll('Home');
     // approvals: tap 1 = Approvals in the bottom bar, tap 2 = Approve on the first card
-    const before = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+    const before = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
     await page.click('#bbar-approvals'); await page.waitForSelector('.app-approvals-page', { timeout: 10000 });
     await noScroll('Approvals');
     const ap = page.locator('.app-prop-list button:has-text("Approve")').first();
     const hit = await ap.boundingBox();
     await check('a11y phone: the Approve button is at least 44 px tall', hit && hit.height >= 43.5, JSON.stringify(hit), page);
     await ap.click(); await page.waitForTimeout(500);
-    const after = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
-    await check('a11y phone: approve a decision in two taps from Home (bottom bar, then Approve)', after < before, before + ' -> ' + after, page);
+    const after = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
+    await check('a11y phone: approve a decision in two taps from Home (bottom bar, then Approve)', after > before, before + ' -> ' + after, page);
     // goal status and steering: tap 1 Goals, tap 2 the goal; status, steering box and a message preview are on that page
     await page.click('#bbar-missions'); await page.waitForSelector('#page-title', { timeout: 10000 });
     await noScroll('Goals');
@@ -2253,11 +2254,11 @@ async function secA11y() {
     const pk = page.locator('.app-prop-list input[type=checkbox][aria-label^="Select"]');
     const np = await pk.count();
     if (np >= 2) {
-      const open0 = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+      const open0 = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
       await pk.nth(0).check(); await pk.nth(1).check();
       await page.click('#bk-approval-approve'); await page.waitForTimeout(600);
-      const open1 = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
-      await check('bulk: Approve selected approves several asks at once', open1 <= open0 - 2 + 0, open0 + ' -> ' + open1, page);
+      const open1 = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
+      await check('bulk: Approve selected approves several asks at once', open1 >= open0 + 2, open0 + ' -> ' + open1, page);
       await page.click('#bk-approval-undo'); await page.waitForTimeout(500);
       await check('bulk: one Undo reverses the approved batch', /Put back/.test(await page.innerText('#bk-msg-approval')), (await page.innerText('#bk-msg-approval')).slice(0, 80), page);
     } else await warn('bulk: approvals', 'fewer than two pickable asks', page);
