@@ -418,6 +418,58 @@
       if (!hits.length) out.push(item({ id: verb + ':none', title: (verb === 'pause' ? 'Pause ' : 'Resume ') + '\u201c' + m[2] + '\u201d', score: 90, disabled: 'No campaign matches \u201c' + m[2] + '\u201d.', sub: 'No campaign matches \u201c' + m[2] + '\u201d. Try part of its name.', run: null }));
     }
 
+    /* AV2-A4: a bare verb offers the matching actions with the likely objects, ahead of the Planner fallback; archive and restore take a name too */
+    if ((m = /^(pause|stop|hold|resume|restart|unpause|continue|archive|restore|preview)$/.exec(t))) {
+      var bv = m[1], camps = campaignsOf(w), B = MC.bulk, isArch = function (c) { return !!(B && B.isArchived && B.isArchived(w, 'campaign', c.id)); };
+      if (/^(pause|stop|hold)$/.test(bv)) {
+        camps.filter(function (c) { return c.status === 'live' && !isArch(c); }).slice(0, 3).forEach(function (c, i) {
+          out.push(item({ id: 'pause:' + c.id, title: 'Pause ' + c.name, score: 112 - i, subject: c.id, sub: 'Live now. Sends stop at once and nobody is dropped. Resume restarts them.', reversible: true, undoWindow: 'Undo any time with Resume',
+            run: { dispatch: { type: 'campaign/setStatus', payload: { id: c.id, status: 'paused' } }, then: { go: { route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'overview' } } }, say: 'Paused ' + c.name + '.' } }));
+        });
+        out.push(item({ id: 'pause:pick', title: 'Pause a campaign\u2026', score: 100, sub: 'Type part of its name.', run: { palette: 'pause ' } }));
+        if (bv === 'stop' && !frozen) out.push(item({ id: 'freeze-on', title: 'Stop everything', score: 98, sub: 'Sends stop and agent changes are held. Resume puts them back; nothing missed is replayed.', reversible: true, run: { dispatch: { type: 'workspace/freeze', payload: { on: true, reason: 'Stopped from the palette' } }, then: { go: { route: 'home' } }, say: 'Everything is stopped.' } }));
+      } else if (/^(resume|restart|unpause|continue)$/.test(bv)) {
+        if (frozen) out.push(item({ id: 'freeze-off', title: 'Resume everything', score: 114, sub: 'Sends and goal steps carry on from now. Held changes return to Approvals.', reversible: true, run: { dispatch: { type: 'workspace/freeze', payload: { on: false } }, say: 'Everything is running again.' } }));
+        camps.filter(function (c) { return c.status === 'paused' && !isArch(c); }).slice(0, 3).forEach(function (c, i) {
+          out.push(item({ id: 'resume:' + c.id, title: 'Resume ' + c.name, score: 112 - i, subject: c.id, sub: 'Paused now. Sends restart from now; missed sends are not replayed.', reversible: true, undoWindow: 'Undo any time with Pause',
+            run: { dispatch: { type: 'campaign/setStatus', payload: { id: c.id, status: 'live' } }, then: { go: { route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'overview' } } }, say: 'Resumed ' + c.name + '.' } }));
+        });
+        out.push(item({ id: 'resume:pick', title: 'Resume a campaign\u2026', score: 100, sub: 'Type part of its name.', run: { palette: 'resume ' } }));
+      } else if (bv === 'archive' || bv === 'restore') {
+        var want = bv === 'archive' ? function (c) { return !isArch(c) && c.status !== 'live'; } : isArch;
+        camps.filter(want).slice(0, 3).forEach(function (c, i) {
+          out.push(item({ id: bv + ':' + c.id, title: (bv === 'archive' ? 'Archive ' : 'Restore ') + c.name, score: 112 - i, subject: c.id, sub: bv === 'archive' ? 'Hidden from lists. Nothing is deleted; Show archived brings it back.' : 'Back in the lists.', reversible: true, undoWindow: 'Undo any time',
+            run: { dispatch: { type: 'bulk/apply', payload: { kind: 'campaign', op: bv, ids: [c.id] } }, say: (bv === 'archive' ? 'Archived ' : 'Restored ') + c.name + '.' } }));
+        });
+        out.push(item({ id: bv + ':pick', title: (bv === 'archive' ? 'Archive' : 'Restore') + ' a campaign\u2026', score: 100, sub: 'Type part of its name.', run: { palette: bv + ' ' } }));
+      } else if (bv === 'preview') {
+        camps.filter(function (c) { return !isArch(c); }).slice(0, 3).forEach(function (c, i) {
+          var pv = K.parse(w, 'preview ' + c.name + ' on phone', ctx).filter(function (x) { return /^preview:/.test(x.id) && !x.disabled; })[0];
+          if (pv) { pv.score = 112 - i; out.push(pv); }
+        });
+        out.push(item({ id: 'preview:pick', title: 'Preview a message\u2026', score: 100, sub: 'Type part of its name; it opens on a phone unless you add a device.', run: { palette: 'preview ' } }));
+      }
+    } else if ((m = /^(archive|restore)\s+(.+)$/.exec(t))) {
+      var av = m[1], B2 = MC.bulk, ah = matchNamed(campaignsOf(w), m[2], function (c) { return c.name; });
+      ah.slice(0, 3).forEach(function (c, i) {
+        var arch = !!(B2 && B2.isArchived && B2.isArchived(w, 'campaign', c.id)), why = av === 'archive' ? (arch ? c.name + ' is already archived.' : (c.status === 'live' ? c.name + ' is live. Pause it first.' : null)) : (arch ? null : c.name + ' is not archived.');
+        out.push(item({ id: av + ':' + c.id, title: (av === 'archive' ? 'Archive ' : 'Restore ') + c.name, score: 110 - i, subject: c.id, disabled: why, sub: why || (av === 'archive' ? 'Hidden from lists. Nothing is deleted; Show archived brings it back.' : 'Back in the lists.'), reversible: true, undoWindow: 'Undo any time',
+          run: { dispatch: { type: 'bulk/apply', payload: { kind: 'campaign', op: av, ids: [c.id] } }, say: (av === 'archive' ? 'Archived ' : 'Restored ') + c.name + '.' } }));
+      });
+      if (!ah.length) out.push(item({ id: av + ':none', title: (av === 'archive' ? 'Archive ' : 'Restore ') + '\u201c' + m[2] + '\u201d', score: 90, disabled: 'No campaign matches \u201c' + m[2] + '\u201d.', sub: 'No campaign matches \u201c' + m[2] + '\u201d. Try part of its name.', run: null }));
+    }
+
+    /* AV2-A4: ask a role ("ask copy for three subject lines", "ask the analyst why Tuesday dropped") offers the Ask panel with the role chosen or routed */
+    if ((m = /^ask\s+(?:the\s+)?(?:(lead|planner|lifecycle(?:\s+manager)?|audience(?:\s+strategist)?|copy(?:\s+drafter)?|designer|reviewer|experiment(?:s|\s+lead)?|pacer|budget\s+pacer|analyst|steward)\s+)?(?:for\s+|to\s+|about\s+)?(.*)$/.exec(t)) || (K.isQuestion(t) && t.length >= 8 && (m = [t, null, t]))) {
+      var who = m[1] ? m[1].replace(/\s.*$/, '').replace(/^experiments?$/, 'experiments').replace(/^budget$/, 'pacer') : null, rest2 = (m[2] || '').trim();
+      if (MC.ask && MC.ask.route && (rest2.length >= 3 || who)) {
+        var rtq = MC.ask.route(w, rest2 || t, who ? { roleId: who === 'audience' ? 'audience' : who } : {});
+        var rl = rtq.best ? rtq.best.roleId : (who || null);
+        if (rl) out.push(item({ id: 'ask:' + rl + ':' + rest2, kind: 'ask', group: 'Ask', title: 'Ask ' + MC.ask.roleName(rl) + (rest2 ? ': ' + rest2 : ''), score: rtq.best ? 100 + Math.round(rtq.best.score * 10) : 96,
+          sub: rtq.best ? String(rtq.best.skill.label).replace(/[?.\u2026]+$/, '') + '. You review the result before anything changes.' : 'Opens Ask so you can say what you want.', run: { ask: { text: rest2, roleId: rl } } }));
+      }
+    }
+
     /* new audience of <people described in words> */
     if ((m = /^(?:(?:new|create|make|build|add)\s+(?:an?\s+)?)?(?:audience|segment)s?\s*(?:of|for|with|who|that|:)?\s*(.*)$/i.exec(text)) && (/^(new|create|make|build|add)\b/.test(t) || /^(audience|segment)s?\s+(of|for|with|who|that|:)/.test(t))) {
       var desc = m[1].trim();
@@ -441,7 +493,9 @@
     }
 
     /* preview <message or campaign> on <device> */
-    if ((m = /^(?:preview|show|see|view|check)\s+(.+?)\s+(?:on|in|for)\s+(?:an?\s+|the\s+)?(phone|mobile|iphone|android|ios|tablet|ipad|desktop|laptop|computer)\b/.exec(t))) {
+    var tPrev = t;   /* AV2-A4: "preview welcome" without a device means the phone */
+    if (/^preview\s+\S/.test(t) && !/\b(?:on|in|for)\s+(?:an?\s+|the\s+)?(?:phone|mobile|iphone|android|ios|tablet|ipad|desktop|laptop|computer)\b/.test(t)) tPrev = t + ' on phone';
+    if ((m = /^(?:preview|show|see|view|check)\s+(.+?)\s+(?:on|in|for)\s+(?:an?\s+|the\s+)?(phone|mobile|iphone|android|ios|tablet|ipad|desktop|laptop|computer)\b/.exec(tPrev))) {
       var K2 = MC.content, msgs = K2 && w && w.content && w.content.messages ? K2.messages(w) : [];
       var chm = null, nameWords = m[1].split(' ').filter(function (x) { if (CH_WORDS[x]) { chm = CH_WORDS[x]; return false; } return true; }).join(' ');
       var devName = (m[2] === 'iphone' || m[2] === 'ipad') ? m[2] : (DEVICE_WORDS[m[2]] === 'ios' ? 'phone' : DEVICE_WORDS[m[2]] || m[2]);
@@ -585,6 +639,7 @@
     if (desc.preview) { env.preview && env.preview(desc.preview); return res; }
     if (desc.palette !== undefined) { env.setQuery && env.setQuery(desc.palette); return assign(res, { stay: true }); }
     if (desc.copyLink) { env.copyLink && env.copyLink(); return res; }
+    if (desc.ask) { env.openAsk && env.openAsk(desc.ask); return res; }   /* AV2-A4 */
     return { ok: false, message: 'Unknown command.' };
   };
   // Undo = run the catalog's own inverse, as logged actions.

@@ -838,7 +838,7 @@
       <header className="ct-header">
         <div><h1 id="page-title" tabIndex="-1" className="ct-title">Content</h1>
         <p className="ct-sub" id="ct-sentence">${sentence}</p></div>
-        <div className="ct-actions"><${Btn} kind="primary" id="ct-new-message" onClick=${function () { setCreating(creating === 'message' ? null : 'message'); }}>New message<//>
+        <div className="ct-actions">${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}<${Btn} kind="primary" id="ct-new-message" onClick=${function () { setCreating(creating === 'message' ? null : 'message'); }}>New message<//>
           <${Btn} kind="secondary" id="ct-new-block" onClick=${function () { setCreating(creating === 'block' ? null : 'block'); }}>New block<//></div>
         <div className="ct-tabs" role="tablist" aria-label="Content sections">${TABS.map(function (t, i) {
           return h`<button key=${t[0]} id=${'ct-tab-' + t[0]} type="button" role="tab" aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="ct-panel" tabIndex=${tab === t[0] ? 0 : -1}

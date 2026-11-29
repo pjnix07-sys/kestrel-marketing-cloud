@@ -105,20 +105,24 @@ const approve = (MC, id) => MC.store.dispatch({ type: 'proposal/approve', payloa
 
   /* ---- Budget Pacer ---- */
   {
-    const live = w.campaigns.order.map(id => w.campaigns.byId[id]).filter(c => c.status === 'live' && c.channels.indexOf('email') >= 0 && c.budget.byChannel.email > 400);
-    const A = live[0], B = live[1];
+    const C = w.campaigns.byId['c-lhw'], O = w.campaigns.byId['c-wll'];
     const real = MC.plan.pacingRead;
-    MC.plan.pacingRead = () => ({ alerts: [{ text: 'Email is spending 130% of plan so far this month.' }], lines: ['Email is over.'], roas: { email: 3 }, proposal: {
-      amount: 100, toChannel: 'email', headline: 'Move $100 from ' + A.name + ' to ' + B.name, why: 'Test move.', diff: [{ campaign: A.name, channel: 'email', before: A.budget.byChannel.email, after: A.budget.byChannel.email - 100 }, { campaign: B.name, channel: 'email', before: B.budget.byChannel.email, after: B.budget.byChannel.email + 100 }],
-      actions: [{ type: 'campaign/setBudget', payload: { id: A.id, byChannel: { email: A.budget.byChannel.email - 100 } } }, { type: 'campaign/setBudget', payload: { id: B.id, byChannel: { email: B.budget.byChannel.email + 100 } } }] } });
+    const mk = (A, ch1, B, ch2) => ({ alerts: [{ text: 'Email is spending 130% of plan so far this month.' }], lines: ['Email is over.'], roas: { email: 3 }, proposal: {
+      id: 'p-' + A.id + B.id, amount: 100, toChannel: 'email', headline: 'Move $100 from ' + A.name + ' to ' + B.name, why: 'Test move.',
+      diff: [{ campaign: A.name, channel: ch1, before: A.budget.byChannel[ch1], after: A.budget.byChannel[ch1] - 100 }, { campaign: B.name, channel: ch2, before: B.budget.byChannel[ch2], after: B.budget.byChannel[ch2] + 100 }],
+      actions: [{ type: 'campaign/setBudget', payload: { id: A.id, byChannel: { [ch1]: A.budget.byChannel[ch1] - 100 } } }, { type: 'campaign/setBudget', payload: { id: B.id, byChannel: { [ch2]: B.budget.byChannel[ch2] + 100 } } }] } });
+    MC.plan.pacingRead = () => mk(C, 'social', C, 'email');
     MC.store.dispatch({ type: 'agent/setAutonomy', payload: { id: 'pacer', autonomy: 'autopilot' } });
     run(MC, 'pacer'); w = MC.store.getState();
     const ps = Object.values(w.proposals.byId).filter(p => p.agentId === 'pacer' && p.kind === 'plan-shift')[0];
-    check('pacer drafts a move between two campaigns from the Plan read', !!ps && ps.actions.length === 2 && ps.risk === 'medium', ps && ps.title);
+    check('pacer drafts a move between two channels of one campaign from the Plan read', !!ps && ps.actions.length === 1 && ps.risk === 'medium' && ps.impact && ps.impact.unit === '$', ps && ps.title);
     check('a medium-risk budget move waits for you even on Autopilot', ps && ps.status === 'pending', ps && ps.status);
     const dp = MC.team.duties(w, 'pacer').filter(x => x.id === 'plan-pacing')[0];
     check('the pacing duty says a move is ready', dp.state === 'needs you' && /move ready/.test(dp.sentence), dp.sentence);
-    if (ps) { const r = approve(MC, ps.id); check('approving applies both budget changes', r.ok, JSON.stringify(r)); }
+    if (ps) { const r = approve(MC, ps.id); check('approving applies the budget change and keeps the total', r.ok && MC.store.getState().campaigns.byId['c-lhw'].budget.total === C.budget.total, JSON.stringify(r)); }
+    MC.plan.pacingRead = () => mk(C, 'email', O, 'email');
+    run(MC, 'pacer'); w = MC.store.getState();
+    check('a move between two campaigns is left on the Plan, as an insight, not a proposal', w.insights.some(i => i.agentId === 'pacer' && /on the Plan/.test(i.title)) && !pend(w, 'pacer', p => p.kind === 'plan-shift').length);
     MC.plan.pacingRead = real;
     MC.store.dispatch({ type: 'offer/setSettings', payload: { patch: { marginFloorPct: 90 } } });
     w = MC.store.getState();

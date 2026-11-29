@@ -20,7 +20,7 @@
   function world() { return MC.store && MC.store.getState ? MC.store.getState() : null; }
   function persona() { var s = MC.uiStore.getState(); return s.persona || 'admin'; }
   function Icon(p) { var I = ui('Icon'); return I ? html`<${I} name=${p.name} size=${p.size || 16} />` : null; }
-  var KIND = { action: 'Do', page: 'Go to', help: 'Help', object: '', planner: 'Planner', pin: '', recent: '' };
+  var KIND = { ask: 'Ask', action: 'Do', page: 'Go to', help: 'Help', object: '', planner: 'Planner', pin: '', recent: '' };
 
   /* ---------------- where an object lives (for favourites and recents) ---------------- */
   function objectNav(kind, id) {
@@ -159,7 +159,8 @@
     function close() { setUi({ drawer: null }); }
     function env() {
       return { go: function (r, f, s) { goTo(r, f, s); }, openGoal: function (text) { setUi({ drawer: 'goal', goalPrefill: text || null }); }, openHelp: openHelp,
-        preview: function (req) { MC.ui.openPreview(req); }, toast: toast, setQuery: function (t) { setQ(t); }, copyLink: copyLink };
+        preview: function (req) { MC.ui.openPreview(req); }, toast: toast, setQuery: function (t) { setQ(t); }, copyLink: copyLink,
+        openAsk: function (a) { if (MC.ui.openAsk) MC.ui.openAsk({ text: a.text, roleId: a.roleId, object: null }); } /* AV2-A4 */ };
     }
     function remember(it, text) {
       if (it.kind === 'planner' || !it.title) return;
@@ -192,7 +193,7 @@
       remember(it, q.trim());
       if (res && (res.ok || it.run.dispatch)) close();
       else if (res && !res.ok) { /* the toast says why; stay open */ }
-      if (it.run.go || it.run.goal !== undefined || it.run.help || it.run.preview || it.run.copyLink) close();
+      if (it.run.go || it.run.goal !== undefined || it.run.help || it.run.preview || it.run.copyLink || it.run.ask) close();
     }
     function pinToggle(it) {
       var p = pinOf(it); if (!p) return;

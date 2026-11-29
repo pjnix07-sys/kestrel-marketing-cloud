@@ -1262,6 +1262,7 @@
         <${MC.help.Panel} />
       <//>` : null}
       <${SearchDialog} />
+      ${/* AV2-A4 */ MC.ui && MC.ui.AskHost ? html`<${MC.ui.AskHost} />` : null}
       ${MC.ui && MC.ui.ChordHint ? html`<${MC.ui.ChordHint} />` : null}
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}

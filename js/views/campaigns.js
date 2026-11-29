@@ -1024,6 +1024,7 @@
     } else {
       actions.push(h`<${Btn} key="dup" kind="secondary" id="cmp-duplicate" onClick=${function () { duplicateBrief(c); }}>Duplicate brief<//>`);
     }
+    if (MC.ui && MC.ui.AskButton) actions.push(h`<${MC.ui.AskButton} key="ask" object=${{ kind: 'campaign', id: c.id }} label="Ask" />`);   /* AV2-A4 */
     return h`<header className="cm-detail-head">
       <${Link} className="cm-back" id="cmp-back" onClick=${function () { setFocus({ mode: p.backMode || 'board', id: null }); }}>${LARR} Campaigns<//>
       <div className="cm-detail-titlerow">

@@ -403,6 +403,7 @@
     }, undoInfoEq);
     var ms = React.useState(false), menuOpen = ms[0], setMenu = ms[1];
     var es = React.useState(null), err = es[0], setErr = es[1];
+    var whySt = React.useState(''), why = whySt[0], setWhy = whySt[1];   /* AV2-A4: a reason you give becomes a preference */
     var cardRef = React.useRef(null);
     var titleId = 'proposal-' + String(id).replace(/[^a-zA-Z0-9_-]/g, '-') + '-title';
 
@@ -444,7 +445,16 @@
       if (ok) { announce(said + ': ' + (pr.title || 'proposal')); settleFocus(); }
     }
     function approve() { decide('proposal/approve', { id: id }, "Couldn't approve this change. Reload and try again.", 'Approved'); }
-    function reject(reason) { setMenu(false); decide('proposal/reject', { id: id, reason: reason }, "Couldn't dismiss this proposal.", 'Dismissed'); }
+    function reject(reason) {
+      setMenu(false);
+      var ok = act('proposal/reject', { id: id, reason: reason }, "Couldn't dismiss this proposal.");
+      if (ok) {
+        announce('Dismissed: ' + (pr.title || 'proposal')); settleFocus();
+        var f = MC.prefs && why.trim() ? MC.prefs.fromDismiss(MC.store.getState(), pr, why) : null;
+        if (f) { var pr2 = MC.store.dispatch({ type: 'pref/add', payload: { roleId: f.roleId, text: f.text, rule: f.rule || undefined, source: 'dismissed', from: f.from } }); if (pr2 && pr2.ok) { try { MC.uiStore.addToast({ text: (MC.ask ? MC.ask.roleName(f.roleId) : 'The team') + ' will remember: ' + f.text, tone: 'good', actions: [] }); } catch (e) { /* toast is a courtesy */ } } }
+        setWhy('');
+      }
+    }
     function undo() { decide('proposal/undo', { id: id }, "Couldn't undo this change.", 'Undone'); }
     function closeMenu(restore) {
       setMenu(false);
@@ -513,6 +523,8 @@
 
     var menu = menuOpen && pending ? html`<div role="group" data-ag-menu="true" aria-label="Why dismiss this proposal?" onKeyDown=${onMenuKey}
         style=${{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: 8, borderRadius: 6, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+      <input type="text" aria-label="Why? Optional. It is remembered as a preference." placeholder="Why? (remembered, optional)" value=${why} maxLength="160" onChange=${function (e) { setWhy(e.target.value); }}
+        style=${{ flex: '1 1 100%', minHeight: 36, padding: '4px 8px', font: 'inherit', fontSize: 13, border: '1px solid var(--line-strong)', borderRadius: 4, background: 'var(--surface)', color: 'var(--ink)' }} />
       <span style=${{ fontSize: 12, color: 'var(--ink-2)', alignSelf: 'center', marginRight: 4 }}>Reason:</span>
       <${Btn} raw=${true} kind="secondary" onClick=${function () { reject('not-now'); }}>Not now<//>
       <${Btn} raw=${true} kind="secondary" onClick=${function () { reject('wrong'); }}>Not a good idea<//>

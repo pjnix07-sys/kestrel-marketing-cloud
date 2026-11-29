@@ -1553,6 +1553,7 @@
           <h1 id="page-title" tabIndex="-1" className="aud-title">Audiences</h1>
           <p className="aud-sub" id="aud-sentence">${sentence}</p>
         </div>
+        ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}
         ${pending ? h`<button type="button" className="aud-scout-flag" onClick=${function () { jumpTab('segments'); }}>
           ${plural(pending, 'segment suggestion', 'segment suggestions')} from Segment Scout</button>` : null}
       </header>

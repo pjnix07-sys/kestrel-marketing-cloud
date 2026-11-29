@@ -194,7 +194,9 @@
       out.push({ rule: r.id, level: r.status === 'fail' ? 'fail' : 'note', text: r.detail });
     });
     if (c.claim) out.push({ rule: 'claim', level: 'note', text: 'This is a new claim. Legal approves claims before they can be used.' });
-    return out;
+    // one line per rule and quoted word: "cheap" in the subject, the body and the title is one finding, not four
+    var seen = {};
+    return out.filter(function (r) { var q = /\u201c([^\u201d]+)\u201d/.exec(r.text), k = r.rule + '|' + (q ? q[1].toLowerCase() : r.text); if (seen[k]) return false; seen[k] = 1; return true; });
   };
 
   var DATA_RE = /\b(best|#1|number one|most popular|top[- ]rated|fastest|biggest|leading)\b|\d+(?:\.\d+)?\s*%/gi;
@@ -356,9 +358,9 @@
   G.Panel = function GatePanel(props) {
     var p = props.p, React = window.React;
     if (!p || !p.gate || !MC.html || !React) return null;
-    var h = MC.html, lines = G.lines(p), cf = p.gate.conflict;
+    var h = MC.html, cf = p.gate.conflict, lines = G.lines(p).filter(function (l) { return !cf || l.verdict === 'ok'; });
     return h`<div className="gate-panel" data-gate="1">
-      <ul className="gate-lines">${lines.map(function (l, i) { return h`<li key=${i} className=${'gate-line is-' + l.verdict}>${l.text}</li>`; })}</ul>
+      ${lines.length ? h`<ul className="gate-lines">${lines.map(function (l, i) { return h`<li key=${i} className=${'gate-line is-' + l.verdict}>${l.text}</li>`; })}</ul>` : null}
       ${cf ? h`<section className="gate-conflict" aria-label="Agents disagree">
         <h4 className="gate-h">Your team disagrees. You decide.</h4>
         <ul className="gate-pos">${cf.positions.map(function (x, i) {

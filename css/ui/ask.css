@@ -1,0 +1,42 @@
+/* Ask the team and What I've learned (AV2-A4). Flat, tokens only: no blur, no gradients, no side stripes. */
+.ask { display: flex; flex-direction: column; gap: var(--space-3); }
+.ask-label, .pf-label { display: block; margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); }
+.ask-row { display: flex; gap: var(--space-2); align-items: center; }
+.ask-input, .pf-input, .ask-opt-text { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 8px 12px; font: inherit; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: var(--radius-sm); }
+.ask-input:focus-visible, .pf-input:focus-visible, .ask-opt-text:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ask-roles { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.ask-card { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); display: flex; flex-direction: column; gap: var(--space-2); }
+.ask-who { margin: 0; font-weight: 700; color: var(--ink); display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.ask-brain { font-weight: 600; font-size: 12px; padding: 1px 8px; border: 1px solid var(--line-strong); color: var(--ink-2); background: var(--surface-2); }
+.ask-brain[data-brain="claude"] { border-color: var(--ink); color: var(--ink); }
+.ask-said { margin: 0; font-size: var(--text-sm); color: var(--ink-3); }
+.ask-text { margin: 0; color: var(--ink); }
+.ask-small { margin: 0; font-size: var(--text-sm); color: var(--ink-3); }
+.ask-opts { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.ask-legend { padding: 0; margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--ink-3); }
+.ask-opt { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.ask-opt input[type="radio"] { width: 20px; height: 20px; accent-color: var(--ink); flex: none; }
+.ask-opt.is-on .ask-opt-text { border-color: var(--ink); }
+.ask-opt-note { font-size: 12px; color: var(--ink-3); }
+.ask-answers, .ask-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ask-diff { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.ask-diff th, .ask-diff td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ask-diff thead th { font-size: 12px; color: var(--ink-3); }
+.ask-after { font-weight: 600; color: var(--ink); }
+.ask-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ask-ev { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.ask-state { font-size: var(--text-sm); color: var(--ink-2); }
+.ask-examples, .ask-older { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.ask-ex { min-height: 44px; padding: 6px 0; text-align: left; font: inherit; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; width: 100%; }
+.ask-older .ask-ex { width: auto; border: 0; text-decoration: underline; }
+.ask-ex:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.pf { display: flex; flex-direction: column; gap: var(--space-2); }
+.pf-h { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.pf-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.pf-item { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--line); }
+.pf-text { flex: 1 1 220px; color: var(--ink); }
+.pf-meta { font-size: 12px; color: var(--ink-3); }
+.pf-empty, .pf-err { margin: 0; font-size: var(--text-sm); color: var(--ink-3); }
+.pf-err { color: var(--crit); }
+.pal-opt[data-kind="ask"] .app-search-kind { color: var(--ink); font-weight: 700; }
+@media (max-width: 520px) { .ask-row { flex-direction: column; align-items: stretch; } }

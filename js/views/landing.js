@@ -119,7 +119,7 @@
     function move(i, d) { var n = blocks.slice(), j = i + d; if (j < 0 || j >= n.length) return; var t = n[i]; n[i] = n[j]; n[j] = t; setBlocks(n); }
     var camp = pg.campaignId && w.campaigns.byId[pg.campaignId];
     return h`<section className="lp-editor" aria-label=${'Page ' + pg.title}>
-      <header className="lp-ed-head"><div><h3 className="lp-h3">${pg.title}</h3>
+      <header className="lp-ed-head"><div><h3 className="lp-h3">${pg.title}</h3>${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'landing', id: pg.id }} label="Ask" />` : null}
         <p className="lp-meta">${camp ? 'For ' + camp.name : 'Not tied to a campaign'}${pg.author && String(pg.author).indexOf('agent:') === 0 ? ' ' + DOT + ' drafted by Copy Drafter' : ''}</p></div>
         <${Pill} tone=${live ? (changed ? 'warn' : 'good') : 'neutral'}>${live ? (changed ? 'Live, with unpublished changes' : 'Published') : 'Draft'}<//></header>
       <div className="lp-cols">

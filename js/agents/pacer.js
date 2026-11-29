@@ -208,14 +208,22 @@
   function extraV2(world, obs, ctx) {
     var out = { proposals: [], insights: [] }, read = planRead(world), day = T().dayOf(ctx.tick);
     if (read && read.proposal) {
-      var pr = read.proposal;
-      out.proposals.push({
-        kind: 'plan-shift', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: pr.actions[1].payload.id },
-        title: pr.headline, rationale: pr.why + ' The total across both campaigns stays the same.',
-        evidence: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase(), value: money(d.before) + ' to ' + money(d.after) }; }),
-        impact: planImpact(read, pr), actions: fullBudgets(world, pr.actions),
-        diff: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase() + ' budget', before: money(d.before), after: money(d.after) }; })
-      });
+      var pr = read.proposal, a0 = pr.actions[0], a1 = pr.actions[1];
+      if (a0 && a1 && a0.payload.id === a1.payload.id) {
+        // Both channels sit in one campaign, so its total stays the same and an agent may propose the move.
+        var one = fullBudgets(world, [{ type: 'campaign/setBudget', payload: { id: a0.payload.id, byChannel: Object.assign({}, a0.payload.byChannel, a1.payload.byChannel) } }]);
+        out.proposals.push({
+          kind: 'plan-shift', risk: 'medium', horizon: 0, target: { kind: 'campaign', id: a0.payload.id },
+          title: pr.headline, rationale: pr.why + ' The campaign total stays the same.',
+          evidence: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase(), value: money(d.before) + ' to ' + money(d.after) }; }),
+          impact: planImpact(read, pr), actions: one,
+          diff: pr.diff.map(function (d) { return { label: d.campaign + ' ' + chName(d.channel).toLowerCase() + ' budget', before: money(d.before), after: money(d.after) }; })
+        });
+      } else if (pr) {
+        // Moving money between two campaigns changes both totals, which an agent may not do on its own: say it, and leave the move on the Plan.
+        out.insights.push({ kind: 'pacing', severity: 'info', key: 'planmove|' + pr.id, entity: { kind: 'campaign', id: a0.payload.id },
+          title: pr.headline + ' (on the Plan)', body: pr.why + ' This changes two campaigns\u2019 totals, so I leave it for you: open the Plan to apply it together and undo it later if you want.' });
+      }
     }
     marginIssues(world).slice(0, 2).forEach(function (x) {
       out.insights.push({ kind: 'insight', severity: x.c.status === 'live' ? 'crit' : 'warn', key: 'margin|' + x.c.id + '|' + Math.floor(day / 7), entity: { kind: 'campaign', id: x.c.id },
@@ -237,7 +245,8 @@
     if (!read) return { state: 'not set up', sentence: 'The Plan has no spend to pace yet.', route: 'plan' };
     var al = read.alerts || [];
     if (!al.length) return { state: 'ok', sentence: 'Every paid channel is within its pacing range this month.', route: 'plan' };
-    return { state: read.proposal ? 'needs you' : 'watch', sentence: al[0].text + (al.length > 1 ? ' (' + (al.length - 1) + ' more channels are off pace.)' : '') + (read.proposal ? ' I have a move ready.' : ''), route: 'plan' };
+    var pa = read.proposal, one = pa && pa.actions[0] && pa.actions[1] && pa.actions[0].payload.id === pa.actions[1].payload.id;
+    return { state: one ? 'needs you' : 'watch', sentence: al[0].text + (al.length > 1 ? ' (' + (al.length - 1) + ' more channels are off pace.)' : '') + (one ? ' I have a move ready.' : (pa ? ' A move between two campaigns is on the Plan for you to apply.' : '')), route: 'plan' };
   } });
   duty('pacer', { id: 'margin-floor', label: 'Guard the margin floor', check: function (world) {
     var live = (world.campaigns.order || []).filter(function (id) { var c = world.campaigns.byId[id]; return c && (c.status === 'live' || c.status === 'scheduled') && offerOf(world, c); });
