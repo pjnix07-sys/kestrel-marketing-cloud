@@ -387,7 +387,7 @@
     var ms = liveMissions(world);
     if (ms.length) lines.push({ text: plural(ms.length, 'goal') + ' in progress.', route: 'missions' });
     var hs = TM.handoffs(world, t - 168).length;
-    if (hs) lines.push({ text: plural(hs, 'hand-off') + ' between teammates.', route: { route: 'agents', focus: { tab: 'board' } } });
+    if (hs) lines.push({ text: plural(hs, 'hand-off') + ' between agents.', route: { route: 'agents', focus: { tab: 'board' } } });
     var rev = TM.allReversions(world);
     rev.forEach(function (x) { lines.push({ text: x.text, route: { route: 'agents', focus: { tab: 'board' } } }); });
     var n = asks ? asks.count : 0;

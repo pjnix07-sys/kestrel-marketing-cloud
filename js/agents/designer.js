@@ -49,7 +49,10 @@
       },
       describe: function (world, p) { var d = world.content && world.content.designs && world.content.designs.byId[p.id]; return 'The Designer fixed “' + ((d && d.name) || 'a design') + '”'; }
     });
-    if (C.UNDO_TABLE) C.UNDO_TABLE['design/fix'] = ['content', 'puts the previous version of the design back'];
+    if (C.UNDO_TABLE) {
+      C.UNDO_TABLE['design/fix'] = ['content', 'puts the previous version of the design back'];
+      if (!C.UNDO_TABLE['landing/create']) C.UNDO_TABLE['landing/create'] = ['create', 'removes the draft page'];   // the Designer proposes landing pages
+    }
   })();
 
   /* ---------------- pure helpers shared with the skills ---------------- */

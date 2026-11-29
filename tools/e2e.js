@@ -655,7 +655,7 @@ async function secTeam() {
     const rows = await page.$$eval('.tm-row', els => els.map(e => ({ id: e.id.replace('agents-row-', ''), name: e.querySelector('.tm-h').textContent.trim(), now: e.querySelector('.tm-now-text').textContent.trim(), state: e.querySelector('.tm-state').textContent.trim(),
       toggle: !!e.querySelector('.tm-settings-wrap details.mc-details > summary'), link: !!e.querySelector('.tm-on a[href^="#missions/"]') })));
     await check('team: every agent listed under Each agent (the original nine plus the new ones)', h1 === 'Agents' && rows.length >= 9 && new Set(rows.map(r => r.id)).size === rows.length && ['lead', 'planner', 'scout', 'copy', 'guard', 'sendtime', 'pacer', 'optimizer', 'analyst'].every(i => rows.some(r => r.id === i)), rows.map(r => r.name).join(', '), page);
-    await check('team: the Planner is the plan-maker\'s name in copy (no "Lead")', rows.some(r => r.name === 'Planner') && !rows.some(r => /\bLead\b/.test(r.name)), rows.map(r => r.name).join(', '), page);
+    await check('team: the Planner is the plan-maker\'s name in copy (no "Lead")', rows.some(r => r.name === 'Planner') && !rows.some(r => /\bLead\b/.test(r.name.replace('Experiment Lead', ''))), rows.map(r => r.name).join(', '), page);
     await check('team: each agent shows what it is doing right now', rows.every(r => r.now.length > 3 && r.state.length > 1), rows.map(r => r.id + ': ' + r.now.slice(0, 28)).join(' | '), page);
     await check('team: working agents link to their goal', rows.some(r => r.link), rows.filter(r => r.link).map(r => r.id).join(','), page);
     await check('team: every agent has a settings disclosure', rows.every(r => r.toggle), rows.filter(r => !r.toggle).map(r => r.id).join(',') || 'all nine', page);

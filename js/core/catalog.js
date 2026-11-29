@@ -3066,6 +3066,7 @@
     inverse: function () { return [{ type: 'segment/remove', payload: { id: '$created:0' } }]; },
     describe: function (world, p) { return 'You saved the list “' + (p && p.name) + '”'; }
   });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['segment/createStatic'] = ['create', 'removes the new list'];   /* AV2-A5: the Audience Strategist saves lookalike lists */
 
   /* ================= Phase 4 lane A: plan (quarter budget, goal envelopes, holds and blackouts, moving dates) =================
      world.plan = { ver, quarterBudget, envelopes: {goalOrCampaignId: dollars}, holds: [{id, kind, label, fromDay, toDay, channels}] }.
