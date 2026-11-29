@@ -514,6 +514,18 @@
         if (pfv && pfv.drop) { gRows.push({ proposal: draft.title || draft.kind, result: pfv.why || 'Dropped by something you told this role.' }); return; }
         if (pfv && pfv.draft) draft = pfv.draft;
       }
+      /* P7B-W5: your instructions for this role (drop, adjust, always ask) and sandbox mode (propose only, scored later) */
+      if (MC.agentCfg && typeof MC.agentCfg.screen === 'function') {
+        var acv = null;
+        try { acv = MC.agentCfg.screen(world, id, draft, now); } catch (eac) { report(eac); }
+        if (acv && acv.drop) { gRows.push({ proposal: draft.title || draft.kind, result: acv.why }); return; }
+        if (acv && acv.draft) draft = acv.draft;
+        if (acv && acv.sandbox) {
+          try { MC.agentCfg.recordSandbox(world, id, draft, now); } catch (eas) { report(eas); }
+          gRows.push({ proposal: draft.title || draft.kind, result: 'Sandbox: noted and scored later, not proposed' });
+          return;
+        }
+      }
       var key = MC.catalog.cooldownKey(draft);
       var imp = draft.impact || {};
       if (minMat > 0 && !(Math.abs(isNum(imp.delta) ? imp.delta : 0) >= minMat)) {
@@ -673,7 +685,7 @@
   // Whether a run goes through the fleet. Reads only logged world facts (world.ai.on via ai/setEnabled,
   // agent.aiMode 'auto'|'rules' via agent/setAiMode; default auto), so live and replay take the same branch.
   function aiActive(world, a) {
-    return !!(world.ai && world.ai.on && a && a.aiMode !== 'rules');
+    return !!(world.ai && world.ai.on && a && a.aiMode !== 'rules' && !(MC.agentCfg && !MC.agentCfg.aiAllowed(world, a.id)));   /* P7B-W5: model choice and spend cap */
   }
   RT.aiActive = function (world, id) { return aiActive(world, agentOf(world, id)); };
 
@@ -827,7 +839,10 @@
       if (!a) return;
       if (a.aiAwait) return;      // a run is waiting on its verdict (AI fleet only)
       if (a.runRequested) { RT.runAgent(world, def.id, t, 'runNow'); ran.push(def.id); return; }
-      if (a.status === 'active' && a.autonomy !== 'off' && isDue(world, def.id, t)) { RT.runAgent(world, def.id, t, 'schedule'); ran.push(def.id); }
+      if (a.status === 'active' && a.autonomy !== 'off' && isDue(world, def.id, t)) {
+        /* P7B-W5: quiet periods and the role's schedule window skip scheduled runs (a run you ask for still goes) */
+        if (MC.agentCfg && MC.agentCfg.blocked(world, def.id, t)) { var acr = MC.team && MC.team.roleOf(def.id); if (acr) MC.agentCfg.noteSkip(world, acr, t); return; }
+        RT.runAgent(world, def.id, t, 'schedule'); ran.push(def.id); }
     });
     return ran;
   };

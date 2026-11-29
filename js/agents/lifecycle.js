@@ -290,4 +290,55 @@
       var failed = ex && ex.ok ? ex.reasons.filter(function (r) { return r.pass === false; }).map(function (r) { return r.label + ': ' + r.text; }) : [];
       return { kind: 'answer', text: lines.join(' '), evidence: [{ label: c.name, route: 'campaigns' }].concat(failed.map(function (f) { return { label: f, route: 'campaigns' }; })) };
     } });
+
+  /* ---------------- P7B-W3: the journey canvas ---------------- */
+  // Journeys with an A/B test whose result can be read, and open comments on steps. Pure functions of the world.
+  function canvasFacts(world) {
+    var out = { ready: [], testing: [], comments: 0, versions: 0 };
+    if (!world || !world.campaigns || !MC.journey) return out;
+    world.campaigns.order.forEach(function (id) {
+      var c = world.campaigns.byId[id];
+      if (!c || !c.journey || !(c.status === 'live' || c.status === 'paused' || c.status === 'scheduled')) return;
+      var steps = c.journey.steps || [], tests = steps.filter(MC.journey.isAb);
+      if (tests.length) {
+        var stats = null; try { stats = MC.select && MC.select.journeyStats ? MC.select.journeyStats(world, id) : null; } catch (e) { stats = null; }
+        tests.forEach(function (t) {
+          var rd = MC.journey.abReadout(steps, t.id, stats || {});
+          (rd.enough && rd.leader ? out.ready : out.testing).push({ cid: id, name: c.name, stepId: t.id, text: rd.text });
+        });
+      }
+      out.versions += MC.journey.versions(world, id).length;
+    });
+    if (MC.collab) world.campaigns.order.forEach(function (id) {
+      MC.collab.thread(world, MC.collab.ref('campaign', id)).forEach(function (cm) { if (!cm.parent && !cm.resolved && cm.anchor && String(cm.anchor).indexOf('step:') === 0) out.comments++; });
+    });
+    return out;
+  }
+  MC.lifecycleCanvasFacts = canvasFacts;
+  duty(ROLE, { id: 'canvas', label: 'Journey changes and tests', check: function (world) {
+    var f = canvasFacts(world);
+    if (f.ready.length) return { state: 'needs you', sentence: f.ready[0].name + ': ' + f.ready[0].text, route: 'campaigns' };
+    if (f.comments) return { state: 'watch', sentence: plural(f.comments, 'comment on a journey step is', 'comments on journey steps are') + ' still open.', route: 'campaigns' };
+    if (f.testing.length) return { state: 'ok', sentence: plural(f.testing.length, 'journey A/B test is', 'journey A/B tests are') + ' collecting people; no result is shown before it is fair to read one.', route: 'campaigns' };
+    return { state: 'ok', sentence: 'Every journey save is reviewed by the journey check and kept as a version.', route: 'campaigns' };
+  } });
+
+  function campaignFor(world, text, ctx) {
+    var o = ctx && ctx.object, C = world.campaigns, t = String(text || '').toLowerCase();
+    if (o && (o.kind === 'campaign' || o.kind === 'program') && C.byId[o.id]) return C.byId[o.id];
+    var hit = null;
+    C.order.forEach(function (id) { var c = C.byId[id]; if (c && c.name && t.indexOf(c.name.toLowerCase()) >= 0 && (!hit || c.name.length > hit.name.length)) hit = c; });
+    if (hit) return hit;
+    var ps = PR().list(world).filter(function (c) { return c.status === 'live'; });
+    return ps.length === 1 ? ps[0] : null;
+  }
+  skill(ROLE, { id: 'simulate-journey', label: 'Simulate a journey on last month',
+    match: function (text) { var t = String(text || '').toLowerCase(); return /\b(simulate|simulation|would have happened|what if|replay)\b/.test(t) && /\b(last month|last 30|past month|journey|program|flow|campaign)\b/.test(t) ? 0.92 : 0; },
+    run: function (world, ctx) {
+      var c = campaignFor(world, ctx && ctx.text, ctx);
+      if (!c) return { kind: 'question', text: 'Which journey or program should I simulate? Open it and ask from there, or name it.', options: [] };
+      var sim = PR().simulate(world, c, c.journey.steps, {});
+      var rows = (sim.ok ? sim.rows.filter(function (r) { return r.type === 'send'; }) : []).slice(0, 4).map(function (r) { return { label: r.title, route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'journey' } }; });
+      return { kind: 'answer', text: '“' + c.name + '”: ' + PR().simulateSentence(sim), evidence: [{ label: 'Open the journey', route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'journey' } }].concat(rows) };
+    } });
 })();

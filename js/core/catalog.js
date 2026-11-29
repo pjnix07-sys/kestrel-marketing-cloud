@@ -215,7 +215,7 @@
       } catch (e) { /* no ui */ }
     }
     var silent = action.type.indexOf('proposal/') === 0 || action.type.indexOf('mission/') === 0 || action.type === 'insight/dismiss' ||
-      action.type === 'agent/aiRun' || action.type.indexOf('ai/') === 0;
+      action.type === 'agent/aiRun' || action.type.indexOf('ai/') === 0 || action.type === 'home/visit' /* P7B-W1 */;
     if (!silent) {
       var ent = def.entity ? def.entity(payload, r.created) : null;
       addFeed(world, { tick: tick, kind: 'user', entity: ent || undefined, text: text || action.type, tone: 'neutral', by: by || undefined });
@@ -738,6 +738,7 @@
       var e = campErr(world, p.id, ctx); if (e) return e;
       if (p.exitOnOrder !== undefined && typeof p.exitOnOrder !== 'boolean') return 'Exit on order is on or off.';
       if (p.moveRemoved !== undefined && typeof p.moveRemoved !== 'boolean') return 'Moving people is on or off.';
+      var je = MC.journey.rulesErr(p); if (je) return je;   /* P7B-W3: goal and exit events */
       return stepsErr(p.steps);
     },
     reduce: function (world, p, ctx) {
@@ -767,11 +768,15 @@
       var j = U().clone(c.journey || {});
       j.steps = steps;
       if (p.exitOnOrder !== undefined) { if (p.exitOnOrder) j.exitOnOrder = true; else delete j.exitOnOrder; }
+      /* P7B-W3: goal and exit events, and a version for every save */
+      if (p.goal !== undefined) { if (p.goal && p.goal.event !== 'order') j.goal = { event: p.goal.event }; else delete j.goal; }
+      if (p.exitOn !== undefined) { if (p.exitOn.length) j.exitOn = p.exitOn.slice().sort(); else delete j.exitOn; }
+      MC.journey.recordVersion(world, p.id, j, ctx);
       putCampaign(world, stamp(c, ctx, { journey: j }));
     },
     inverse: function (world, p) {
       var c = camp(world, p.id);
-      return c ? [{ type: 'campaign/setJourney', payload: { id: p.id, steps: U().clone(c.journey.steps), exitOnOrder: !!c.journey.exitOnOrder } }] : [];
+      return c ? [{ type: 'campaign/setJourney', payload: { id: p.id, steps: U().clone(c.journey.steps), exitOnOrder: !!c.journey.exitOnOrder, goal: c.journey.goal || null, exitOn: (c.journey.exitOn || []).slice() } }] : [];   /* P7B-W3 */
     },
     describe: function (world, p) { return 'You saved the journey for “' + cname(world, p.id) + '”'; }
   });
@@ -2603,6 +2608,12 @@
   missionAction('setStatus', 'Change mission status', ['user', 'mission'], function (world, p) { return 'You changed a mission to ' + p.status; });
   // The work pulse (docs/AGENTIC.md "Execution"): one step of mission work, logged so replay reproduces it exactly. Payload is empty;
   // the tick is the log stamp. It does not move the world clock.
+  /* P7B-W1: goals with depth. Plan editing (Lead re-checks), milestones, sub-goal and dependency links, goal-level tests, the post-mortem. */
+  missionAction('plan', 'Edit a goal’s plan', ['user'], function (world, p) { return 'You edited a goal’s plan (' + p.op + ')'; });
+  missionAction('milestone', 'Change a goal’s milestones', ['user'], function () { return 'You changed a goal’s milestones'; });
+  missionAction('link', 'Link goals', ['user'], function () { return 'You changed how goals link'; });
+  missionAction('test', 'Add a test to a goal', ['user'], function () { return 'You changed a goal’s tests'; });
+  missionAction('postmortem', 'Write a goal post-mortem', ['user', 'mission'], function () { return 'The Planner wrote a post-mortem'; });
   missionAction('work', 'Run mission work', ['user'], function () { return 'Missions did a round of work'; });
   /* ================= Phase 1 lane B: autonomy policy and Stop everything =================
      policy/set {scope: 'workspace' | goalId, key, value}: what agents may do without asking (see MC.guardrails.POLICY_KEYS).
@@ -2981,10 +2992,10 @@
       var c = camp(world, p.id), pt = p.patch;
       if (!c.program) return 'This campaign is not an always-on program.';
       if (!isObj(pt) || !sortedKeys(pt).length) return 'Nothing to change.';
-      var ks = sortedKeys(pt), allowed = ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'segmentId', 'holdoutPct', 'capPerDay', 'startNow'];
+      var ks = sortedKeys(pt), allowed = ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'freq' /* P7B-W3 */, 'segmentId', 'holdoutPct', 'capPerDay', 'startNow'];
       for (var i = 0; i < ks.length; i++) if (allowed.indexOf(ks[i]) < 0) return 'Field ' + ks[i] + ' can’t be edited here.';
       var merged = assign({}, MC.programs.norm(c.program));
-      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) merged[k] = pt[k]; });
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'freq'].forEach(function (k) { if (pt[k] !== undefined) merged[k] = pt[k]; });
       e = MC.programs.programErr(merged); if (e) return e;
       if (pt.segmentId !== undefined && !segment(world, pt.segmentId)) return 'Pick an audience segment that exists.';
       if (pt.holdoutPct !== undefined && !(isInt(pt.holdoutPct) && pt.holdoutPct >= 0 && pt.holdoutPct <= 50)) return 'The holdout is 0 to 50 percent.';
@@ -2994,7 +3005,7 @@
     },
     reduce: function (world, p, ctx) {
       var c = camp(world, p.id), pt = p.patch, prog = assign({}, MC.programs.norm(c.program)), patch = {};
-      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) prog[k] = U().clone(pt[k]); });
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'freq'].forEach(function (k) { if (pt[k] !== undefined) prog[k] = U().clone(pt[k]); });
       patch.program = MC.programs.norm(prog);
       if (c.program && c.program.template) patch.program.template = c.program.template;
       if (pt.segmentId !== undefined) patch.segmentId = pt.segmentId;
@@ -3008,7 +3019,7 @@
       var c = camp(world, p.id), pt = p.patch;
       if (!c || !isObj(pt)) return [];
       var prior = {}, prog = MC.programs.norm(c.program);
-      ['trigger', 'reentry', 'priority', 'onConflict', 'exit'].forEach(function (k) { if (pt[k] !== undefined) prior[k] = U().clone(prog[k]); });
+      ['trigger', 'reentry', 'priority', 'onConflict', 'exit', 'freq'].forEach(function (k) { if (pt[k] !== undefined) prior[k] = U().clone(prog[k]); });
       if (pt.segmentId !== undefined && c.segmentId) prior.segmentId = c.segmentId;
       if (pt.holdoutPct !== undefined) prior.holdoutPct = c.holdoutPct;
       if (pt.capPerDay !== undefined) prior.capPerDay = c.cap && isNum(c.cap.perDay) ? c.cap.perDay : null;
@@ -3022,6 +3033,7 @@
       if (pt.reentry) bits.push('re-entry');
       if (pt.priority !== undefined || pt.onConflict) bits.push('priority');
       if (pt.exit) bits.push('when people leave');
+      if (pt.freq !== undefined) bits.push('the frequency rule');   /* P7B-W3 */
       if (pt.segmentId) bits.push('who can enter');
       if (pt.holdoutPct !== undefined) bits.push('the holdout');
       if (pt.capPerDay !== undefined) bits.push('the daily cap');
@@ -3409,7 +3421,7 @@
   }
   function offerOf(world, id) { return offerSlice(world).byId[id] || null; }
   function oname(world, id) { var o = offerOf(world, id); return o ? o.name : id; }
-  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status'];
+  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status', 'channels', 'budgetCap', 'priority', 'stackable', 'exclusive' /* P7B-W2 */];
 
   C.define('offer/create', {
     by: ['user', 'agent:planner'],
@@ -3608,6 +3620,7 @@
       nb.ver = (cur.ver || 0) + 1; nb.updatedBy = ctx.origin; nb.updatedTick = ctx.tick;
       if (d.confirmed === true) { nb.confirmedBy = ctx.origin; nb.confirmedTick = ctx.tick; }
       world.brandBook = nb;
+      if (MC.cdx && MC.cdx.syncBrandPrefs) MC.cdx.syncBrandPrefs(world, ctx);   /* P7B-W4: brand-book edits become the Copy Drafter's preferences */
       // The copy checks read approved claims from the guardrails, so the live (not expired) ones go there.
       if (d.claims) {
         var live = d.claims.filter(function (c) { return MC.brand.claimState(c, world).state !== 'expired'; }).map(function (c) {

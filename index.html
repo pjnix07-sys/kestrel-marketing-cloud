@@ -31,15 +31,18 @@
 <!-- Phase 7 lane N2: collaboration and approvals -->
 <link rel="stylesheet" href="css/views/collab.css?v=2026.11.29-1">
 <link rel="stylesheet" href="css/views/team.css?v=2026.11.29-1"><!-- AV2-A1 -->
+<link rel="stylesheet" href="css/views/agent-config.css?v=2026.11.29-1"><!-- P7B-W5 -->
 <link rel="stylesheet" href="css/views/agents-admin.css?v=2026.11.29-1"><!-- Phase 7 N3: autonomy, audit, developers -->
 <link rel="stylesheet" href="css/views/inbox.css?v=2026.11.29-1">
 <!-- Phase 5 lane J: brand book -->
 <link rel="stylesheet" href="css/views/brand.css?v=2026.11.29-1">
+<link rel="stylesheet" href="css/views/content-depth.css?v=2026.11.29-1"><!-- P7B-W4 -->
 <!-- Phase 5b lane S1: content studio -->
 <link rel="stylesheet" href="css/studio/studio.css?v=2026.11.29-1">
 <!-- Phase 7 lane N5: query editor, lifecycle depth, consent and deliverability -->
 <link rel="stylesheet" href="css/views/query.css?v=2026.11.29-1">
 <link rel="stylesheet" href="css/views/lifecycle.css?v=2026.11.29-1">
+<link rel="stylesheet" href="css/views/journey-canvas.css?v=2026.11.29-1"><!-- P7B-W3 -->
 <link rel="stylesheet" href="css/views/deliverability.css?v=2026.11.29-1">
 <!-- Phase 7 lane N4: accessibility layer (focus, targets, high contrast, larger text, bulk bar); keep last so it can raise what views set -->
 <link rel="stylesheet" href="css/a11y.css?v=2026.11.29-1">
@@ -87,6 +90,8 @@
 <script src="js/core/personalise.js?v=2026.11.29-1"></script>
 <!-- Phase 5 lane J: brand book and brand scoring (MC.brand) -->
 <script src="js/core/brand.js?v=2026.11.29-1"></script>
+<!-- P7B-W4: content, brand and asset depth (MC.cdx; cx/* actions) -->
+<script src="js/core/content-depth.js?v=2026.11.29-1"></script>
 <script src="js/core/select.js?v=2026.11.29-1"></script>
 <script src="js/core/metrics.js?v=2026.11.29-1"></script>
 <script src="js/core/dictionary.js?v=2026.11.29-1"></script>
@@ -106,6 +111,7 @@
 <script src="js/core/autonomy.js?v=2026.11.29-1"></script>
 <script src="js/core/gates.js?v=2026.11.29-1"></script><!-- AV2-A3 -->
 <script src="js/core/team.js?v=2026.11.29-1"></script><!-- AV2-A1: MC.team, the team of 11 roles -->
+<script src="js/core/home-layout.js?v=2026.11.29-1"></script><!-- P7B-W1: Home layout, pins, digest -->
 <script src="js/core/runtime.js?v=2026.11.29-1"></script>
 <script src="js/core/engine.js?v=2026.11.29-1"></script>
 <!-- Phase 6 lane M2: report builder, dashboards and digests (MC.reports; report/*, dashboard/*, digest/* actions) -->
@@ -115,6 +121,7 @@
 <!-- Phase 7 lane N2: comments, mentions, inbox, approval rules and cover (MC.collab; collab/* actions) -->
 <script src="js/core/collab.js?v=2026.11.29-1"></script>
 <script src="js/core/prefs.js?v=2026.11.29-1"></script><!-- AV2-A4: preference memory -->
+<script src="js/core/agent-config.js?v=2026.11.29-1"></script><!-- P7B-W5: per-role instructions, sandbox, schedules, cost -->
 <script src="js/core/ask.js?v=2026.11.29-1"></script><!-- AV2-A4: ask a role anywhere -->
 <script src="js/core/replay.js?v=2026.11.29-1"></script>
 <script src="js/config.js?v=2026.11.29-1"></script>
@@ -146,8 +153,10 @@
 <!-- Phase 7 lane N5: query editor, lifecycle depth, consent, deliverability views -->
 <script src="js/views/query.js?v=2026.11.29-1"></script>
 <script src="js/views/lifecycle.js?v=2026.11.29-1"></script>
+<script src="js/views/journey-canvas.js?v=2026.11.29-1"></script><!-- P7B-W3: journey canvas and depth -->
 <script src="js/views/consent.js?v=2026.11.29-1"></script>
 <script src="js/views/deliverability.js?v=2026.11.29-1"></script>
+<script src="js/views/agent-config.js?v=2026.11.29-1"></script><!-- P7B-W5 -->
 <script src="js/views/team.js?v=2026.11.29-1"></script><!-- AV2-A1: Team board -->
 <script src="js/views/agents-admin.js?v=2026.11.29-1"></script><!-- Phase 7 N3: MC.ui.AutonomyDial, DoneByAgents, AuditLog, ConnectionHealth -->
 <script src="js/views/settings-dev.js?v=2026.11.29-1"></script><!-- Phase 7 N3: Settings → Developers -->
@@ -157,6 +166,10 @@
 <script src="js/views/inbox.js?v=2026.11.29-1"></script>
 <!-- Phase 5 lane J: brand book, brand score and variant compare (MC.views.brandBook, MC.ui.BrandScore, MC.ui.VariantCompare) -->
 <script src="js/views/brand.js?v=2026.11.29-1"></script>
+<!-- P7B-W4: calendar, kits, snippets, feeds, find and replace; brands, evidence, compliance; folders, usage, replace -->
+<script src="js/views/content-depth.js?v=2026.11.29-1"></script>
+<script src="js/views/brand-depth.js?v=2026.11.29-1"></script>
+<script src="js/views/assets-depth.js?v=2026.11.29-1"></script>
 <script src="js/agents/optimizer.js?v=2026.11.29-1"></script>
 <script src="js/agents/sendtime.js?v=2026.11.29-1"></script>
 <script src="js/agents/pacer.js?v=2026.11.29-1"></script>
@@ -165,6 +178,7 @@
 <script src="js/agents/copy.js?v=2026.11.29-1"></script>
 <script src="js/agents/reviewer.js?v=2026.11.29-1"></script><!-- AV2-A3 -->
 <script src="js/agents/designer.js?v=2026.11.29-1"></script><!-- AV2-A3 -->
+<script src="js/agents/content-depth.js?v=2026.11.29-1"></script><!-- P7B-W4 -->
 <script src="js/agents/analyst.js?v=2026.11.29-1"></script>
 <script src="js/agents/planner.js?v=2026.11.29-1"></script>
 <script src="js/agents/lifecycle.js?v=2026.11.29-1"></script><!-- AV2-A2 -->

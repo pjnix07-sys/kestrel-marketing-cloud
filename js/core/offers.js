@@ -70,6 +70,10 @@
       caps: { perPerson: isNum(caps.perPerson) ? caps.perPerson : 1, total: isNum(caps.total) ? caps.total : null },
       stock: typeof s.stock === 'string' ? s.stock.trim().slice(0, 140) : '',
       status: O.STATUSES.indexOf(s.status) >= 0 ? s.status : 'draft',
+      /* P7B-W2: where it may be used, how much discount it may give away, who wins when two apply */
+      channels: Array.isArray(s.channels) && s.channels.length ? s.channels.filter(function (c) { return MC.CH && MC.CH.ALL.indexOf(c) >= 0; }).sort() : null,
+      budgetCap: isNum(s.budgetCap) && s.budgetCap > 0 ? s.budgetCap : null, priority: isNum(s.priority) && s.priority >= 1 && s.priority <= 9 ? Math.round(s.priority) : 5,
+      stackable: s.stackable === true, exclusive: s.exclusive === true,
       codes: { mode: mode, shared: typeof codes.shared === 'string' ? codes.shared : null, prefix: typeof codes.prefix === 'string' ? codes.prefix : null,
         count: isNum(codes.count) ? codes.count : null, where: codes.where === 'shopify' || codes.where === 'server' ? codes.where : 'sample', tick: isNum(codes.tick) ? codes.tick : null,
         note: typeof codes.note === 'string' ? codes.note.slice(0, 200) : '' }
@@ -110,6 +114,9 @@
     if (n.startTick !== null && n.endTick !== null && n.endTick <= n.startTick) return 'The end must come after the start.';
     if (!(n.caps.perPerson >= 1 && n.caps.perPerson <= 20 && Math.floor(n.caps.perPerson) === n.caps.perPerson)) return 'Per-person use is 1 to 20.';
     if (n.caps.total !== null && !(n.caps.total >= 1 && Math.floor(n.caps.total) === n.caps.total)) return 'The total cap is a whole number of 1 or more.';
+    if (n.channels && (!Array.isArray(s.channels) || n.channels.length !== s.channels.length)) return 'Pick channels from email, SMS, push, social and web.';   /* P7B-W2 */
+    if (s.budgetCap !== undefined && s.budgetCap !== null && !(isNum(s.budgetCap) && s.budgetCap >= 1 && s.budgetCap <= 10000000)) return 'The discount budget is $1 to $10,000,000, or empty for no cap.';
+    if (s.priority !== undefined && !(isNum(s.priority) && s.priority >= 1 && s.priority <= 9)) return 'Priority is 1 (first) to 9.';
     if (ctx && ctx.agent) {
       var g = O.guardrail(world, n);
       if (!g.ok) return 'Agents can’t make an offer that takes the margin below your floor (' + g.afterPct + '% against ' + g.floorPct + '%).';

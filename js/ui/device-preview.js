@@ -478,6 +478,15 @@
       return h`<span key=${i}>${s.t}</span>`;
     });
   }
+  // P7B-W4: body text with "- item", "1. item" and "| a | b |" lines, as paragraphs, lists and a table.
+  function richBody(text) {
+    return h`<div className="dp-em-rich">${MC.cdx.rich.parse(text).map(function (n, i) {
+      if (n.t === 'ul') return h`<ul key=${i}>${n.items.map(function (x, j) { return h`<li key=${j}>${x}</li>`; })}</ul>`;
+      if (n.t === 'ol') return h`<ol key=${i}>${n.items.map(function (x, j) { return h`<li key=${j}>${x}</li>`; })}</ol>`;
+      if (n.t === 'table') return h`<table key=${i} className="dp-em-table"><tbody>${n.rows.map(function (r, j) { return h`<tr key=${j}>${r.map(function (c, k) { var Tg = n.header && j === 0 ? 'th' : 'td'; return h`<${Tg} key=${k}>${c}<//>`; })}</tr>`; })}</tbody></table>`;
+      return h`<p key=${i} className="dp-em-p">${n.text}</p>`;
+    })}</div>`;
+  }
   function tx(m, k) { return m.text[k] ? m.text[k].text : ''; }
   // An image (or its stand-in with images off: the alt text in a box, or a warning when there is none).
   function pic(m, o, ratioH, round) {
@@ -521,7 +530,7 @@
       ${m.image && lay.imgH ? h`<div className=${cx('dp-em-img', m.layoutSpec && m.layoutSpec.hero === 'inset' && 'is-inset')} style=${m.layoutSpec && m.layoutSpec.hero === 'inset' ? { padding: '0 ' + lay.pad + 'px' } : null}>${pic(m, o, lay.imgH)}</div>` : null}
       <div className="dp-em-in" style=${{ padding: '24px ' + lay.pad + 'px 20px' }}>
         <h3 className="dp-em-h" style=${{ fontSize: phone ? 24 : 28 }}>${T(m.text.headline)}</h3>
-        <p className="dp-em-p">${T(m.text.body)}</p>
+        ${/* P7B-W4: lists and tables in a body */ MC.cdx && m.text.body && MC.cdx.rich.has(m.text.body.text) ? richBody(m.text.body.text) : h`<p className="dp-em-p">${T(m.text.body)}</p>`}
         ${m.fields.cta ? h`<span className=${cx('dp-em-cta', phone && 'is-block')}>${T(m.text.cta)}</span>` : null}
       </div>
       <div className="dp-em-foot" style=${{ padding: '16px ' + lay.pad + 'px' }}>

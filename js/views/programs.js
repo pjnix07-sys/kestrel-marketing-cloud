@@ -122,6 +122,7 @@
             <${NumberInput} id=${'pg-h-' + c.id} value=${d.holdout} min=${0} max=${50} onChange=${function (v) { set('holdout', v == null ? 0 : v); }} /><//>
         </div>
       <//>
+      ${/* P7B-W3: frequency rule, who comes back, simulation on last month */ MC.ui.ProgramDepth ? h`<${MC.ui.ProgramDepth} campaign=${c} />` : null}
       ${MC.views.PublishGuard ? h`<${MC.ui.Details} id=${'pg-guard-' + c.id} summary="Before it goes live: checks on the journey"><${MC.views.PublishGuard} campaign=${c} /><//>` : null}
       <p className="pg-preview" id=${'pg-pv-' + c.id}>In the last 30 days this would have taken in <strong className="num">${num(pv.entered)}</strong> ${pv.entered === 1 ? 'person' : 'people'}, <span className="num">${num(pv.reachable)}</span> they can message, about <span className="num">${num(pv.perWeek)}</span> a week.</p>
       ${/* Phase 4b (lane E): who would be sent this program's messages (js/views/eligibility.js) */ ''}

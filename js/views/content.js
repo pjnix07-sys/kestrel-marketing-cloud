@@ -746,7 +746,7 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['brand', 'Brand'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['calendar', 'Calendar'] /* P7B-W4 */, ['kits', 'Kits'] /* P7B-W4 */, ['brand', 'Brand'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
 
   // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
   var landingLoad = null;

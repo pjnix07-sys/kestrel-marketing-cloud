@@ -461,4 +461,175 @@
     out.sentence = bits.length ? bits.join('; ') + '.' : 'Nobody inside the journey right now is affected.';
     return out;
   };
+
+  /* ================= P7B-W3: the free-form canvas model (positions, connect, copy/paste, A/B, goal and exit events, versions) =================
+     A step may carry pos {x, y} (canvas pixels, a multiple of GRID). Steps with no pos are placed by auto-layout, so every older journey still opens.
+     All functions are pure and return new step lists. */
+  J.GRID = 20; J.NODE_W = 176; J.NODE_H = 64; J.COL = 240; J.ROW = 112;
+  function snap(v) { return Math.max(0, Math.round(v / J.GRID) * J.GRID); }
+  // Layered auto-layout from the entry step: { id: {x, y} }. Unreachable steps go in a last column.
+  J.autoLayout = function (steps) {
+    var m = byId(steps), entry = steps.filter(function (s) { return s.type === 'entry'; })[0] || steps[0], layer = {}, cols = [], q = [];
+    if (!entry) return {};
+    layer[entry.id] = 0; q.push(entry.id);
+    while (q.length) {
+      var id = q.shift(), L = layer[id];
+      (cols[L] = cols[L] || []).push(id);
+      J.refs(m[id]).forEach(function (t) { if (m[t] && layer[t] === undefined) { layer[t] = L + 1; q.push(t); } });
+    }
+    var orph = steps.filter(function (s) { return layer[s.id] === undefined; }).map(function (s) { return s.id; });
+    if (orph.length) cols.push(orph);
+    var out = {};
+    cols.forEach(function (ids, ci) { ids.forEach(function (id, ri) { out[id] = { x: snap(40 + ci * J.COL), y: snap(40 + ri * J.ROW) }; }); });
+    return out;
+  };
+  // Where every step is drawn: its own pos, else the auto-layout slot.
+  J.positions = function (steps) {
+    var auto = null, out = {};
+    steps.forEach(function (s) {
+      if (s.pos && isFinite(s.pos.x) && isFinite(s.pos.y)) out[s.id] = { x: s.pos.x, y: s.pos.y };
+      else { auto = auto || J.autoLayout(steps); out[s.id] = auto[s.id] || { x: 40, y: 40 }; }
+    });
+    return out;
+  };
+  J.setPos = function (steps, id, x, y) {
+    var p = J.positions(steps);
+    return steps.map(function (s) {
+      if (s.id === id) return Object.assign({}, s, { pos: { x: snap(x), y: snap(y) } });
+      return s.pos ? s : Object.assign({}, s, { pos: p[s.id] });
+    });
+  };
+  J.tidy = function (steps) { var a = J.autoLayout(steps); return steps.map(function (s) { return Object.assign({}, s, { pos: a[s.id] || s.pos }); }); };
+  // Free-form: a step of `type` at a spot, not linked to anything yet (so it shows a "can't be reached" note until connected).
+  J.addLoose = function (steps, type, x, y, opts) {
+    var id = J.nextId(steps), s = J.newStep(type, id, undefined, opts || {});
+    J.edges(s).forEach(function (e) { s = J.setEdge(s, e.key, ''); });
+    if (s.type === 'waitUntil') delete s.timeout;
+    s.pos = { x: snap(x), y: snap(y) };
+    return { steps: steps.concat([s]), id: id };
+  };
+  // Connect the link `key` of step `from` to step `to` ('' disconnects). Nothing may link into the entry step.
+  J.connect = function (steps, from, key, to) {
+    var m = byId(steps);
+    if (!m[from] || (to && !m[to])) return steps;
+    if (to && m[to].type === 'entry') return steps;
+    if (to === from) return steps;
+    return steps.map(function (s) { return s.id === from ? J.setEdge(s, key, to || '') : s; });
+  };
+  // The next link of `from` that has no target (so keyboard users can "connect" without choosing which handle): the key, or null.
+  J.openKey = function (s) { var e = J.edges(s).filter(function (x) { return !x.to; })[0]; return e ? e.key : null; };
+
+  /* ---- copy and paste between journeys ---- */
+  // A clip holds the chosen steps, links between them kept and links to anything else dropped. Entry steps are never copied.
+  J.copySteps = function (steps, ids) {
+    var set = {}; ids.forEach(function (i) { set[i] = true; });
+    var picked = steps.filter(function (s) { return set[s.id] && s.type !== 'entry'; }), keep = {};
+    picked.forEach(function (s) { keep[s.id] = true; });
+    var pos = J.positions(steps), minX = Infinity, minY = Infinity;
+    picked.forEach(function (s) { minX = Math.min(minX, pos[s.id].x); minY = Math.min(minY, pos[s.id].y); });
+    return { kind: 'journey-steps', steps: picked.map(function (s) {
+      var n = J.mapRefs(clone(s), function (t) { return keep[t] ? t : ''; });
+      n.pos = { x: pos[s.id].x - minX, y: pos[s.id].y - minY };
+      return n;
+    }) };
+  };
+  // Paste a clip at (x, y). New ids, so nothing collides; returns { steps, ids }.
+  J.pasteSteps = function (steps, clip, x, y) {
+    if (!clip || !clip.steps || !clip.steps.length) return { steps: steps, ids: [] };
+    var used = byId(steps), map = {}, n = steps.length + 1, out = steps.slice(), ids = [];
+    clip.steps.forEach(function (s) { while (used['s' + n]) n++; map[s.id] = 's' + n; used['s' + n] = true; n++; });
+    clip.steps.forEach(function (s) {
+      var c = J.mapRefs(clone(s), function (t) { return map[t] || ''; });
+      c.id = map[s.id];
+      c.pos = { x: snap(x + (s.pos ? s.pos.x : 0)), y: snap(y + (s.pos ? s.pos.y : 0)) };
+      if (c.type === 'split' && c.split) c.split.forEach(function (b, i) { b.id = b.id || 'p' + (i + 1); });
+      out.push(c); ids.push(c.id);
+    });
+    return { steps: out, ids: ids };
+  };
+  J.clipboard = null;   // in memory only: copy in one journey, open another, paste
+
+  /* ---- A/B test at any step ----
+     An A/B test is a random split step with ab = { metric, name }. Each path leads to its own first step, so people on each path are counted
+     by the ordinary per-step stats, and the readout is an honest two-proportion comparison (never a winner before enough people). */
+  J.AB_MIN = 200;   // people per path before a result may be read
+  J.isAb = function (s) { return !!(s && s.type === 'split' && s.ab); };
+  // Put an A/B test on the link (fromId, key). Path B starts as a copy of the next send step (so there is something different to change).
+  J.abInsert = function (steps, fromId, key, name) {
+    var m = byId(steps), src = m[fromId], edge = src && J.edges(src).filter(function (e) { return e.key === key; })[0], old = edge ? edge.to : null;
+    if (!src) return { steps: steps, id: null };
+    var sid = J.nextId(steps), split = J.newStep('split', sid, old), out;
+    split.label = name || 'A/B test'; split.ab = { metric: 'order', name: split.label };
+    split.split[0].label = 'A: as now'; split.split[1].label = 'B: the change'; split.split[0].id = 'a'; split.split[1].id = 'b';
+    out = J.insertOn(steps, fromId, key, split);
+    var tgt = old && byId(out)[old];
+    if (tgt && tgt.type === 'send') {
+      var bid = J.nextId(out), copy = clone(tgt); copy.id = bid; copy.label = (tgt.label || 'Send') + ' (B)'; delete copy.pos;
+      out = out.map(function (s) { return s.id === sid ? Object.assign({}, s, { split: s.split.map(function (b) { return b.id === 'b' ? Object.assign({}, b, { next: bid }) : b; }) }) : s; });
+      out.push(copy);
+    }
+    return { steps: out, id: sid };
+  };
+  // Readout from per-step stats (rows by step id: entered, converted). Returns { ok, paths:[{id,label,n,conv,rate}], leader, text }.
+  J.abReadout = function (steps, stepId, stats) {
+    var s = byId(steps)[stepId];
+    if (!J.isAb(s)) return { ok: false, paths: [], text: 'This step is not an A/B test.' };
+    var paths = s.split.map(function (b) {
+      var row = b.next && stats && stats[b.next] ? stats[b.next] : null;
+      return { id: b.id, label: b.label || b.id, pct: b.pct, to: b.next || null, n: row ? (row.entered || 0) : 0, conv: row ? (row.converted || 0) : 0 };
+    });
+    paths.forEach(function (p) { p.rate = p.n > 0 ? p.conv / p.n : null; });
+    var distinct = paths.every(function (p) { return p.to; }) && paths.map(function (p) { return p.to; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).length === paths.length;
+    if (!distinct) return { ok: false, paths: paths, text: 'Each path needs its own first step, so people on each path can be counted.' };
+    var enough = paths.every(function (p) { return p.n >= J.AB_MIN; });
+    if (!enough) return { ok: true, enough: false, paths: paths, leader: null, text: 'Not enough people yet. Each path needs about ' + J.AB_MIN + ' people before a result can be read (now ' + paths.map(function (p) { return p.n; }).join(' and ') + ').' };
+    var a = paths[0], best = paths.slice().sort(function (x, y) { return y.rate - x.rate; })[0], rest = paths.filter(function (p) { return p !== best; }).sort(function (x, y) { return y.rate - x.rate; })[0];
+    var p1 = best.rate, p2 = rest.rate, pp = (best.conv + rest.conv) / (best.n + rest.n), se = Math.sqrt(pp * (1 - pp) * (1 / best.n + 1 / rest.n)), z = se > 0 ? (p1 - p2) / se : 0;
+    var sure = Math.abs(z) >= 1.96;
+    void a;
+    return { ok: true, enough: true, paths: paths, z: z, leader: sure ? best.id : null,
+      text: sure ? best.label + ' is ahead: ' + (p1 * 100).toFixed(1) + '% ordered against ' + (p2 * 100).toFixed(1) + '%. That gap is unlikely to be chance.' : 'No clear winner yet: ' + (p1 * 100).toFixed(1) + '% against ' + (p2 * 100).toFixed(1) + '% is within what chance can produce.' };
+  };
+
+  /* ---- goal and exit events ---- */
+  J.GOAL_EVENTS = [{ id: 'order', label: 'They place an order' }, { id: 'click', label: 'They click a message' }, { id: 'open', label: 'They open a message' }];
+  J.goalOf = function (j) { return j && j.goal && J.EVENTS[j.goal.event] ? j.goal.event : 'order'; };
+  J.exitOnOf = function (j) { var x = (j && j.exitOn) || []; return J.GOAL_EVENTS.map(function (g) { return g.id; }).filter(function (e) { return x.indexOf(e) >= 0 || (e === 'order' && j && j.exitOnOrder); }); };
+  J.rulesErr = function (p) {
+    if (p.goal !== undefined && p.goal !== null && !(isObj(p.goal) && J.EVENTS[p.goal.event])) return 'The goal is an order, a click or an open.';
+    if (p.exitOn !== undefined && !(Array.isArray(p.exitOn) && p.exitOn.every(function (e) { return e === 'click' || e === 'open'; }))) return 'People can leave when they click or open.';
+    return null;
+  };
+  J.rulesText = function (j) {
+    var g = J.goalOf(j), ex = J.exitOnOf(j);
+    return 'Goal: ' + J.GOAL_EVENTS.filter(function (x) { return x.id === g; })[0].label.toLowerCase() + '. ' +
+      (ex.length ? 'People leave when they ' + ex.map(function (e) { return J.EVENTS[e].replace(/^places an /, 'place an ').replace(/s a message$/, ' a message').replace(/^opens/, 'open').replace(/^clicks/, 'click'); }).join(' or ') + '.' : 'People stay until the journey ends.');
+  };
+
+  /* ---- versions: every save is a version; the live one is the latest ---- */
+  // world.jver = { byCampaign: { id: [{ n, tick, by, steps, exitOnOrder, goal, exitOn, note }] } }, newest last, 30 kept.
+  J.VERSION_KEEP = 30;
+  J.versions = function (w, cid) { return (w && w.jver && w.jver.byCampaign && w.jver.byCampaign[cid]) || []; };
+  J.recordVersion = function (world, cid, journey, ctx) {
+    var cur = world.jver || { byCampaign: {} }, by = Object.assign({}, cur.byCampaign), list = (by[cid] || []).slice();
+    var n = list.length ? list[list.length - 1].n + 1 : 1;
+    var snapStr = JSON.stringify(journey.steps);
+    if (list.length && JSON.stringify(list[list.length - 1].steps) === snapStr && JSON.stringify(list[list.length - 1].rules) === JSON.stringify(rulesOf(journey))) return;
+    list.push({ n: n, tick: ctx.tick, by: ctx.by || 'user', steps: clone(journey.steps), rules: rulesOf(journey) });
+    by[cid] = list.slice(-J.VERSION_KEEP);
+    world.jver = { byCampaign: by };
+  };
+  function rulesOf(j) { return { exitOnOrder: !!j.exitOnOrder, goal: j.goal || null, exitOn: (j.exitOn || []).slice() }; }
+  J.rulesOf = rulesOf;
+  // What changed between two versions' steps, as the same plain lines the Approvals diff uses.
+  J.versionDiff = function (a, b) { return J.diff(a || [], b || []); };
+  // Plain words for a diff, grouped: "2 added, 1 changed".
+  J.diffSummary = function (lines) {
+    if (!lines.length) return 'Same as the live version';
+    var c = { add: 0, remove: 0, change: 0 };
+    lines.forEach(function (l) { c[l.op]++; });
+    return [c.add ? c.add + ' added' : '', c.remove ? c.remove + ' removed' : '', c.change ? c.change + ' changed' : ''].filter(Boolean).join(', ');
+  };
+  // Does a clone of the layout survive a save? (pos is ignored by diffs and stats)
+  J.stripPos = function (steps) { return steps.map(function (s) { var n = Object.assign({}, s); delete n.pos; return n; }); };
 })();

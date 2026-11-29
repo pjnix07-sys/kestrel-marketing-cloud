@@ -1525,11 +1525,15 @@
         </ul>` : null}
         <div className="cm-journey-grid">
           <div className="cm-journey-flow">
-            ${FD ? h`<${FD} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
+            ${/* P7B-W3: the free-form canvas replaces the fixed diagram while editing; the diagram stays for ended campaigns and as a fallback */ MC.ui.JourneyCanvas && !readOnly ? h`<${MC.ui.JourneyCanvas} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} readOnly=${readOnly}
+                comments=${MC.ui.journeyComments ? MC.ui.journeyComments(getWorld(), c.id) : null} onSelect=${function (id) { setSel(id); }} onChange=${function (ns) { setSteps(function () { return ns; }); }} />`
+              : FD ? h`<${FD} steps=${draft.value} stats=${stats} tags=${tags} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
                 ariaLabel=${'Journey for ' + c.name} />` : h`<p className="cm-muted">The journey diagram appears once the chart library has loaded.</p>`}
           </div>
           <div className="cm-inspector" aria-live="off">${inspector()}</div>
         </div>
+        ${/* P7B-W3: comments, versions, A/B test, goal and exit events, simulation */ MC.ui.JourneyDepth ? h`<${MC.ui.JourneyDepth} campaign=${c} steps=${draft.value} stats=${stats} selectedId=${selId} onSelect=${function (id) { setSel(id); }}
+          onChange=${function (ns) { setSteps(function () { return ns; }); }} onRestore=${function (ns) { if (draft.reset) draft.reset(); }} />` : null}
         ${summary.entered > 0 ? h`<${MC.ui.Details} id="cmp-journey-why" summary="Why people left this journey">
           ${Object.keys(summary.why || EMPTY_OBJ).length ? h`<ul className="cm-facts">${Object.keys(summary.why).sort().map(function (k) { return h`<li key=${k}><span className="num">${num(summary.why[k])}</span> ${JW[k] || k}</li>`; })}</ul>`
             : h`<p className="cm-muted cm-small">Nobody has left yet.</p>`}

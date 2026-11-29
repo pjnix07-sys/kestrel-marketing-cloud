@@ -235,7 +235,7 @@
       if (!AI.isOn()) { fail('off'); return; }
       checkExpiry();
       var a = auth;
-      var body = { model: MODEL, max_tokens: opts.maxTokens || (opts.kind === 'agent' ? 4000 : 2000),
+      var body = { model: (typeof opts.model === 'string' && /^claude-(haiku|sonnet)-[\w-]+$/.test(opts.model)) ? opts.model : MODEL /* P7B-W5: per-role model choice */, max_tokens: opts.maxTokens || (opts.kind === 'agent' ? 4000 : 2000),
         output_config: { effort: opts.effort || 'low' } };
       if (opts.schema) body.output_config.format = { type: 'json_schema', schema: opts.schema };
       var sys = cleanSystem(opts.system);
