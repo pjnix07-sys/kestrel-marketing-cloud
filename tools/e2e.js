@@ -3438,71 +3438,71 @@ async function secP8E() {
     const has = sel => page.locator(sel).count().then(n => n > 0);
     const text = sel => page.innerText(sel).catch(() => '');
     const goSites = x => page.evaluate(y => MC.nav.go('content', Object.assign({ tab: 'sites', n: Date.now() }, y || {})), x);
-    await goSites({ siteId: 'st-1' }); await page.waitForSelector('#st-sentence', { timeout: 20000 });
-    const sentence = await text('#st-sentence');
+    await goSites({ siteId: 'st-1' }); await page.waitForSelector('#sx-sentence', { timeout: 20000 });
+    const sentence = await text('#sx-sentence');
     await check('p8e: Sites opens on one plain sentence that says what is live and the visits', /Fernway Outfitters/.test(sentence) && /visits in 30 days/.test(sentence), sentence, page);
-    await check('p8e: one primary action, New site (no Sites rail item)', (await page.locator('.st > .st-actions .k-btn--primary').count()) === 1 && /New site/.test(await text('.st > .st-actions .k-btn--primary')) && !(await has('#rail-sites')), '', page);
-    await check('p8e: five tabs: Pages, Shared, Collections, Publish, Results', JSON.stringify(await page.$$eval('.st-site > .st-tabs [role=tab]', e => e.map(x => x.innerText.trim()))) === JSON.stringify(['Pages', 'Shared', 'Collections', 'Publish', 'Results']), '', page);
+    await check('p8e: one primary action, New site (no Sites rail item)', (await page.locator('.sx > .sx-actions .k-btn--primary').count()) === 1 && /New site/.test(await text('.sx > .sx-actions .k-btn--primary')) && !(await has('#rail-sites')), '', page);
+    await check('p8e: five tabs: Pages, Shared, Collections, Publish, Results', JSON.stringify(await page.$$eval('.sx-site > .sx-tabs [role=tab]', e => e.map(x => x.innerText.trim()))) === JSON.stringify(['Pages', 'Shared', 'Collections', 'Publish', 'Results']), '', page);
     /* the page tree */
-    const rows = await page.$$eval('.st-trow .st-tt', e => e.map(x => x.innerText));
+    const rows = await page.$$eval('.sx-trow .sx-tt', e => e.map(x => x.innerText));
     await check('p8e: the tree lists the five pages with the child under its parent', rows.length === 5 && rows[3] === 'About' && rows[4] === 'Returns and shipping', rows.join('|'), page);
-    await page.click('#st-sel-pg2'); await page.waitForSelector('.st-page');
-    const blocks0 = await page.locator('.st-blk').count();
+    await page.click('#sx-sel-pg2'); await page.waitForSelector('.sx-page');
+    const blocks0 = await page.locator('.sx-blk').count();
     await check('p8e: opening a page shows its sections beside a live preview', blocks0 >= 2 && (await has('.pv')), String(blocks0), page);
     /* keyboard reorder of a page, focus stays on the row */
-    await page.click('#st-sel-pg2'); // close
-    const before = await page.$$eval('.st-trow .st-tt', e => e.map(x => x.innerText));
+    await page.click('#sx-sel-pg2'); // close
+    const before = await page.$$eval('.sx-trow .sx-tt', e => e.map(x => x.innerText));
     await page.focus('button[aria-label="Move About up"]'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);
-    const after = await page.$$eval('.st-trow .st-tt', e => e.map(x => x.innerText));
+    const after = await page.$$eval('.sx-trow .sx-tt', e => e.map(x => x.innerText));
     await check('p8e: a page moves with its Up button (keyboard) and the order changes', after.indexOf('About') === before.indexOf('About') - 1 && before.length === after.length, after.join('|'), page);
     await check('p8e: moving a page is a logged action that Undo reverses', await page.evaluate(() => { const a = MC.sites.site(MC.store.getState(), 'st-1'), pg = MC.sites.page(a, 'pg3'), t = MC.sites.tree(a).map(e => e.page.id).join(','); const pl = { id: 'st-1', pageId: 'pg3', parent: null, index: 0 }, inv = MC.catalog.get('site/pageMove').inverse(MC.store.getState(), pl, {}), r = MC.store.dispatch({ type: 'site/pageMove', payload: pl }); const mid = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); MC.commands.undo(inv); const t2 = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); return r.ok && mid !== t && t2 === t; }), '', page);
     /* sections: edit, save, shared header */
-    await page.click('#st-sel-pg1'); await page.waitForSelector('.st-blk');
-    await page.fill('.st-blk input.st-in >> nth=0', 'Gear for every long way round'); await page.click('text=Save the sections'); await page.waitForTimeout(250);
+    await page.click('#sx-sel-pg1'); await page.waitForSelector('.sx-blk');
+    await page.fill('.sx-blk input.sx-in >> nth=0', 'Gear for every long way round'); await page.click('text=Save the sections'); await page.waitForTimeout(250);
     await check('p8e: editing a headline and saving changes the page and the preview', (await page.evaluate(() => MC.sites.page(MC.sites.site(MC.store.getState(), 'st-1'), 'pg1').blocks[0].headline)) === 'Gear for every long way round' && /every long way round/.test(await text('.pv h1')), '', page);
     /* search preview */
-    await page.click('.st-page [role=tab]:has-text("Search and sharing")'); await page.waitForSelector('.st-serp');
-    await check('p8e: the search result and the share card preview show the title and description', (await has('.st-card')) && /Fernway/.test(await text('.st-serp-t')) && (await text('.st-serp-d')).length > 40, await text('.st-serp'), page);
-    await page.fill('input[aria-label], .st-f:has-text("Address under") input', 'our-story').catch(() => {});
-    await page.click('#st-sel-pg1').catch(() => {}); await page.click('#st-sel-pg4'); await page.click('.st-page [role=tab]:has-text("Search and sharing")');
-    await page.fill('.st-f:has-text("Address under") input', 'our-story'); await page.keyboard.press('Tab'); await page.waitForTimeout(300);
+    await page.click('.sx-page [role=tab]:has-text("Search and sharing")'); await page.waitForSelector('.sx-serp');
+    await check('p8e: the search result and the share card preview show the title and description', (await has('.sx-card')) && /Fernway/.test(await text('.sx-serp-t')) && (await text('.sx-serp-d')).length > 40, await text('.sx-serp'), page);
+    await page.fill('input[aria-label], .sx-f:has-text("Address under") input', 'our-story').catch(() => {});
+    await page.click('#sx-sel-pg1').catch(() => {}); await page.click('#sx-sel-pg4'); await page.click('.sx-page [role=tab]:has-text("Search and sharing")');
+    await page.fill('.sx-f:has-text("Address under") input', 'our-story'); await page.keyboard.press('Tab'); await page.waitForTimeout(300);
     await check('p8e: changing the address of a live page leaves a redirect from the old one', await page.evaluate(() => MC.sites.site(MC.store.getState(), 'st-1').redirects.some(r => r.from === '/about' && r.to === '/our-story' && r.auto)), '', page);
     /* phone layout */
-    await page.click('.st-page [role=tab]:has-text("Phone and tablet")'); await page.click('.st-seg >> text=Phone');
-    await check('p8e: the phone preview is narrow and offers changes for the phone only', (await page.evaluate(() => document.querySelector('.pv').getBoundingClientRect().width)) <= 330 && /Changes for phone only/.test(await text('.st-fs')), '', page);
+    await page.click('.sx-page [role=tab]:has-text("Phone and tablet")'); await page.click('.sx-seg >> text=Phone');
+    await check('p8e: the phone preview is narrow and offers changes for the phone only', (await page.evaluate(() => document.querySelector('.pv').getBoundingClientRect().width)) <= 330 && /Changes for phone only/.test(await text('.sx-fs')), '', page);
     /* shared, collections */
-    await page.click('#st-tab-shared'); await page.waitForSelector('.st-fs');
-    await check('p8e: Shared shows the header, footer and a component with its variants and where it is used', /Header/.test(await text('#st-panel')) && /Sign-up banner/.test(await text('#st-panel')) && /used on 1 page/.test(await text('#st-panel')), '', page);
-    await page.click('#st-tab-collections'); await page.waitForSelector('.st-coll');
-    await check('p8e: the catalogue collection lists real products and flags a new one as a draft to approve', /Approve/.test(await text('.st-coll')) && /from your catalogue/.test(await text('.st-coll')), await text('.st-coll'), page);
+    await page.click('#sx-tab-shared'); await page.waitForSelector('.sx-fs');
+    await check('p8e: Shared shows the header, footer and a component with its variants and where it is used', /Header/.test(await text('#sx-panel')) && /Sign-up banner/.test(await text('#sx-panel')) && /used on 1 page/.test(await text('#sx-panel')), '', page);
+    await page.click('#sx-tab-collections'); await page.waitForSelector('.sx-coll');
+    await check('p8e: the catalogue collection lists real products and flags a new one as a draft to approve', /Approve/.test(await text('.sx-coll')) && /from your catalogue/.test(await text('.sx-coll')), await text('.sx-coll'), page);
     /* publish */
-    await page.click('#st-tab-publish'); await page.waitForSelector('#st-pub-sentence');
-    await check('p8e: Publish says where the site stands in one sentence and lists the numbered steps', /Live as version 2/.test(await text('#st-pub-sentence')) && (await page.locator('.st-steps > li').count()) === 4, await text('#st-pub-sentence'), page);
-    await check('p8e: publishing is off until the Reviewer has passed this version', await page.locator('#st-publish').isDisabled(), '', page);
+    await page.click('#sx-tab-publish'); await page.waitForSelector('#sx-pub-sentence');
+    await check('p8e: Publish says where the site stands in one sentence and lists the numbered steps', /Live as version 2/.test(await text('#sx-pub-sentence')) && (await page.locator('.sx-steps > li').count()) === 4, await text('#sx-pub-sentence'), page);
+    await check('p8e: publishing is off until the Reviewer has passed this version', await page.locator('#sx-publish').isDisabled(), '', page);
     await page.click('text=Ask the Reviewer to check'); await page.waitForTimeout(300);
-    await check('p8e: the Reviewer passes it and publishing opens', !(await page.locator('#st-publish').isDisabled()), await text('.st-steps'), page);
+    await check('p8e: the Reviewer passes it and publishing opens', !(await page.locator('#sx-publish').isDisabled()), await text('.sx-steps'), page);
     await page.click('text=Make a preview link'); await page.waitForTimeout(250);
     const pl = await page.inputValue('input[aria-label="Preview link"]');
     await check('p8e: a preview link is made and carries a code', /_preview\/pv[0-9a-f]{16}/.test(pl), pl, page);
-    await page.fill('.st-f:has-text("What changed") input', 'Our story page and a new headline'); await page.click('#st-publish'); await page.waitForTimeout(300);
-    await check('p8e: publishing makes version 3 and the history names what changed', (await page.evaluate(() => MC.sites.site(MC.store.getState(), 'st-1').published.ver)) === 3 && /Version 3/.test(await text('.st-vers')) && /Our story page/.test(await text('.st-vers')), await text('.st-vers'), page);
+    await page.fill('.sx-f:has-text("What changed") input', 'Our story page and a new headline'); await page.click('#sx-publish'); await page.waitForTimeout(300);
+    await check('p8e: publishing makes version 3 and the history names what changed', (await page.evaluate(() => MC.sites.site(MC.store.getState(), 'st-1').published.ver)) === 3 && /Version 3/.test(await text('.sx-vers')) && /Our story page/.test(await text('.sx-vers')), await text('.sx-vers'), page);
     page.once('dialog', d => d.accept());
     await page.click('button[aria-label="Restore version 1"]'); await page.waitForTimeout(300);
     await check('p8e: restoring version 1 makes a new version, it does not rewrite history', (await page.evaluate(() => MC.sites.site(MC.store.getState(), 'st-1').versions.length)) >= 4, '', page);
-    await page.click('#st-domain summary, summary:has-text("Your own web address")');
-    await check('p8e: the custom domain setting says plainly it is not available yet', /not available yet/.test(await text('#st-panel')) && /not connected/.test(await text('#st-panel')), '', page);
+    await page.click('#sx-domain summary, summary:has-text("Your own web address")');
+    await check('p8e: the custom domain setting says plainly it is not available yet', /not available yet/.test(await text('#sx-panel')) && /not connected/.test(await text('#sx-panel')), '', page);
     /* results */
-    await page.click('#st-tab-results'); await page.waitForSelector('#st-res-sentence');
-    await check('p8e: Results has a chart with a table of the numbers and says the numbers are sample data', (await has('.st-chart svg')) && (await has('.st-table')) && /sample/.test(await text('#st-panel')), '', page);
-    await check('p8e: the page test says "Not enough data yet" with the visitors it needs, and the decide button is off', /Not enough data yet/.test(await text('.st-test')) && /\d,\d{3}/.test(await text('.st-test')), await text('.st-test'), page);
+    await page.click('#sx-tab-results'); await page.waitForSelector('#sx-res-sentence');
+    await check('p8e: Results has a chart with a table of the numbers and says the numbers are sample data', (await has('.sx-chart svg')) && (await has('.sx-table')) && /sample/.test(await text('#sx-panel')), '', page);
+    await check('p8e: the page test says "Not enough data yet" with the visitors it needs, and the decide button is off', /Not enough data yet/.test(await text('.sx-test')) && /\d,\d{3}/.test(await text('.sx-test')), await text('.sx-test'), page);
     /* agents */
     const ag = await page.evaluate(() => ['designer:site-draft', 'copy:site-seo-text', 'reviewer:site-check', 'experiments:site-test-start', 'analyst:site-performance'].every(k => MC.ask.has(k.split(':')[0], k.split(':')[1])));
     await check('p8e: Designer, Copy Drafter, Reviewer, Experiment Lead and Analyst have their site skills', ag, '', page);
     /* New site from a sentence */
-    await goSites({ new: true }); await page.waitForSelector('#st-brief');
-    await page.fill('#st-brief', 'a site for the spring sale with a trail guide sign-up'); await page.click('text=Draft it'); await page.waitForSelector('.st-draft');
-    await check('p8e: the Designer drafts a site from a sentence and shows its pages before anything is created', /Designer/.test(await text('.st-draft')) && /Sale/.test(await text('.st-draft')), await text('.st-draft'), page);
-    await page.click('text=Use this draft'); await page.waitForSelector('.st-site');
+    await goSites({ new: true }); await page.waitForSelector('#sx-brief');
+    await page.fill('#sx-brief', 'a site for the spring sale with a trail guide sign-up'); await page.click('text=Draft it'); await page.waitForSelector('.sx-draft');
+    await check('p8e: the Designer drafts a site from a sentence and shows its pages before anything is created', /Designer/.test(await text('.sx-draft')) && /Sale/.test(await text('.sx-draft')), await text('.sx-draft'), page);
+    await page.click('text=Use this draft'); await page.waitForSelector('.sx-site');
     await check('p8e: the draft becomes a site that is not live', await page.evaluate(() => { const l = MC.sites.sites(MC.store.getState()); return l.length === 2 && !MC.sites.isLive(MC.store.getState(), l[1]); }), '', page);
     /* Library lists it */
     await page.click('#ct-back'); await page.waitForTimeout(600);
@@ -3514,8 +3514,8 @@ async function secP8E() {
         await page.setViewportSize(vp);
         for (const tab of ['pages', 'shared', 'collections', 'publish', 'results']) {
           await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(150); await page.evaluate(() => { MC.nav.go('content', { tab: 'sites', siteId: 'st-1', n: Date.now() }); });
-          await page.waitForSelector('.st-site'); await page.click('#st-tab-' + tab); await page.waitForTimeout(200);
-          const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.st button, .st select, .st input:not([type=checkbox]):not([readonly])')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24) && !e.closest('.sr, .st-sr'); }).length }));
+          await page.waitForSelector('.sx-site'); await page.click('#sx-tab-' + tab); await page.waitForTimeout(200);
+          const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.sx button, .sx select, .sx input:not([type=checkbox]):not([readonly])')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24) && !e.closest('.sr, .sx-sr'); }).length }));
           await check('p8e ' + theme + ' ' + vp.width + ' ' + tab + ': fits and targets are at least 24 px', m.over <= 2 && m.small === 0, JSON.stringify(m), page);
         }
       }

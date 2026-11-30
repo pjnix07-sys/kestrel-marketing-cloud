@@ -228,7 +228,7 @@
 .v-content .ch-gallery { display: flex; flex-direction: column; gap: 14px; }
 .v-content .ch-gal-h { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
 .v-content .ch-field { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.v-content .ch-field .st-in { max-width: 460px; }
+.v-content .ch-field .sx-in { max-width: 460px; }
 .v-content .ch-ta { resize: vertical; width: 100%; }
 .v-content .ch-adapt { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .v-content .ch-adapt-list { display: flex; flex-direction: column; gap: 8px; }
