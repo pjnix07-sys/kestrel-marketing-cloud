@@ -15,7 +15,13 @@
   function cap(s) { s = str(s).trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
   function clip(s, n) { s = str(s).replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; return s.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[ ,.;:-]+$/, '') + '…'; }
   function brand(w) { return (MC.channels && MC.channels.brandName) ? MC.channels.brandName(w) : 'Your brand'; }
-  D.siteLink = function (w) { var d = MC.links && MC.links.domain ? MC.links.domain(w) : null; return 'https://' + (d || 'fernway.co') + '/'; };
+  // The address a draft links to: a live landing page (one-page site) when the workspace has one, else the store address. Never example.com.
+  D.siteLink = function (w, opts) {
+    try { var SSx = MC.sites, live = SSx && SSx.landingSites(w).filter(function (x) { return SSx.isLive(w, x); })[0]; if (live) return SSx.publicUrl(w, live); } catch (e) { /* fall through */ }
+    var d = MC.links && MC.links.domain ? MC.links.domain(w) : null; return 'https://' + (d || 'fernway.co') + '/';
+  };
+  // draftFromBrief(world, kind, brief) -> a design, or null when the brief lacks the one thing it needs; the question is then in MC.studio.draftQuestion.
+  S.draftFromBrief = function (w, kind, brief) { var r = draft(w, kind, brief, {}); S.draftQuestion = r.question || null; return r.design || null; };
 
   var OFFER = /(\d{1,2}\s?%\s*off|\$\s?\d+(?:\.\d\d)?\s*off|free\s+(?:shipping|returns|delivery|gift)|buy\s+(?:one|1)\s+get\s+(?:one|1)(?:\s+free)?|two\s+for\s+one)/i;
   var ENDS = /\b(?:ends?|until|through|by)\s+(tonight|tomorrow|midnight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})/i;

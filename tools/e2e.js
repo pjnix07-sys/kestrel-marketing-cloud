@@ -3155,14 +3155,14 @@ async function secP9B() {
     await page.click('#ct-new'); await page.waitForSelector('#ch-drawer');
     const y1 = await page.evaluate(() => document.querySelector('#ct-count').getBoundingClientRect().top);
     await check('p9b: New opens as a drawer and does not push the list', Math.abs(y1 - y0) < 2 && (await page.getAttribute('#ch-drawer', 'role')) === 'dialog', y0 + ' ' + y1, page);
-    await page.click('#ch-new-sms'); await page.waitForSelector('#ch-tpl-sms-blank');
+    await page.click('#ct-new-sms'); await page.waitForSelector('#ch-tpl-sms-blank');
     await check('p9b: the gallery shows thumbnails of the templates', (await page.$$eval('#ch-new .ch-tile-pv', e => e.length)) >= 3, '', page);
     await shot('drawer');
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
     await check('p9b: Esc closes the drawer and focus returns to New', !(await has('#ch-drawer')) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'ct-new', '', page);
     /* landing page = one-page site, one question when the brief is thin */
     const sites0 = await page.evaluate(() => MC.sites.sites(MC.store.getState()).length);
-    await page.click('#ct-new'); await page.waitForSelector('#ch-new-page'); await page.click('#ch-new-page'); await page.waitForSelector('#ch-page-brief');
+    await page.click('#ct-new'); await page.waitForSelector('#ct-new-page'); await page.click('#ct-new-page'); await page.waitForSelector('#ch-page-brief');
     await page.fill('#ch-page-brief', 'Our new spring colours are here'); await page.click('#ch-page-go');
     await check('p9b: a brief that does not say what a visitor does gets one question', (await has('#ch-ask-q')) && (await page.$$eval('[id^=ch-ask-]', e => e.length)) >= 4, '', page);
     await page.click('#ch-ask-shop'); await page.waitForSelector('.sx-site', { timeout: 8000 });
@@ -3220,7 +3220,7 @@ async function secP8B() {
     await page.click('#ct-new'); await page.waitForSelector('#ch-new');
     const tiles = await page.$$eval('#ch-new .ch-tile', els => els.map(e => e.querySelector('b').textContent));
     await check('p8b: New offers a tile for every type', ['Email', 'SMS', 'Push', 'In-app', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Block'].every(x => tiles.includes(x)), tiles.join());
-    await page.click('#ch-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
+    await page.click('#ct-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
     const base = await page.innerText('#ch-sms-count');
         await check('p8b: the SMS studio shows the counter, a phone preview and no problems for the template', /1 segment/.test(base) && (await has('#ch-sms-bubble')) && /No problems/.test(await page.innerText('#st-issues')), base, page);
     const t = await page.inputValue('#ch-sms-text');
@@ -4002,7 +4002,7 @@ async function secP9E() {
     await check('p9e AGT-5: the Activity agent filter lists each role once (no "Lifecycle Manager (tune send times)")', opts.filter(o => /^Lifecycle Manager/.test(o)).length === 1 && !opts.some(o => /\(/.test(o)), opts.join(' | '), page);
     const types = await page.$$eval('.cn-feed-type', e => [...new Set(e.map(x => x.innerText.trim()))]);
     await check('p9e AGT-1: every activity entry is typed (Did, Asked, Found, Hit a problem)', (await page.locator('.cn-feed-item').count()) > 0 && (await page.locator('.cn-feed-item').count()) === (await page.locator('.cn-feed-type').count()) && types.every(t => ['Did', 'Asked', 'Found', 'Hit a problem'].indexOf(t) >= 0), types.join(), page);
-    await page.evaluate(() => MC.nav.go('agents', { tab: 'roster', n: Date.now() })); await page.waitForTimeout(500);
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board', n: Date.now() })); await page.waitForTimeout(600);
     const hs = await page.$$eval('#tb-handoffs .tb-hand-state', e => e.map(x => x.innerText.trim()));
     if (hs.length) await check('p9e AGT-4: each hand-off says whether it is still open or resolved', hs.every(t => /^(Open|Resolved)/.test(t)), hs.join(' | '), page);
     else await warn('p9e AGT-4: hand-offs', 'no hand-offs in the sample this run', page);

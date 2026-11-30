@@ -754,7 +754,7 @@
     var every = c ? c.scheduleHours : 1, lastAgo = c ? c.lastSyncHoursAgo : 1, broken = c && c.status === 'error';
     for (var i = 0; i < 6; i++) {
       var at = tick - lastAgo - i * every;
-      if (at < 0) break;
+      if (at < -720) break;   // P9-E: the sample has a month of history before tick 0, so a fresh workspace already shows runs
       var base = Math.max(1, Math.round((c ? c.rows : 100) / 40)), failed = broken && i === 0 ? false : false;
       var read = base + hashN(sourceId + ':' + at, Math.max(2, Math.round(base / 3))), rej = hashN(sourceId + '|' + at, 9) === 0 ? 1 + hashN(sourceId + at, 3) : 0;
       out.push({ id: 'r-' + sourceId + '-' + at, source: sourceId, trigger: 'schedule', tick: at, durationSec: 4 + hashN(String(at), 20), read: read, created: Math.round(read * 0.2), updated: Math.round(read * 0.7), skipped: read - Math.round(read * 0.2) - Math.round(read * 0.7) - rej, rejected: rej,

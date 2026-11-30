@@ -58,6 +58,9 @@ const check = (name, ok, d) => { n++; if (!ok) { fails++; console.log('FAIL', na
   check('an empty brief asks what it should say', !S.draft(w, 'sms', 'hi').design);
   const sms = S.draft(w, 'sms', '20% off winter layers, ends Sunday'); check('SMS is not the sentence echoed and has no example.com', sms.design && !/example\.com/.test(JSON.stringify(sms.design.fields)) && /ends sunday/i.test(sms.design.fields.text), JSON.stringify(sms.design && sms.design.fields));
   check('channels.draftFromBrief uses the same drafter', MC.channels.draftFromBrief(w, 'push', '20% off winter layers, ends Sunday').fields.title.indexOf('20% off') === 0);
+  const sms2 = MC.channels.draftFromBrief(w, 'sms', 'new winter jackets just landed in store');
+  check('a palette-style SMS has no example.com and a real link', sms2 && !/example\.com/i.test(JSON.stringify(sms2.fields)) && /^https:\/\//.test(sms2.fields.link), JSON.stringify(sms2 && sms2.fields));
+  check('draftFromBrief gives a design or null with the question', S.draftFromBrief(w, 'email', '20% off winter layers, ends Sunday') && S.draftFromBrief(w, 'sms', 'a big winter sale') === null && /offer/i.test(S.draftQuestion));
   /* ---- proposals */
   const email = S.starter ? null : null; void email;
   const pr = S.proposals(dr.design, w); const withNo = M.update(dr.design, null, { settings: { preheader: '' } });

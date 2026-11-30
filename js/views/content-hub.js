@@ -69,7 +69,7 @@
     var BK = MC.bulk, bsel = BK ? BK.useSelection('content') : null, bshow = BK ? BK.useShowArchived('content') : [false, function () {}];
     var VS = MC.savedViews;
     function set(patch) { Object.assign(memo, patch); bump(function (n) { return n + 1; }); }
-    React.useEffect(function () { if (p.type && p.type !== memo.type) set({ type: p.type, view: p.type === 'block' || p.type === 'image' ? 'parts' : 'ship' }); }, [p.type, p.typeKey]);
+    React.useEffect(function () { if (p.type && p.type !== memo.type && !(p.type === 'all' && memo.view === 'parts')) set({ type: p.type, view: p.type === 'block' || p.type === 'image' ? 'parts' : 'ship' }); }, [p.type, p.typeKey]);
     if (!w || !w.content) return h`<p className="ct-empty">Loading the library${ELL}</p>`;
     var LBr = MC.library, view = memo.view === 'parts' ? 'parts' : 'ship', layout = memo.layout === 'list' ? 'list' : 'groups';
     var every = LBr.items(w), shipAll = LBr.fold(every.filter(function (it) { return !LBr.isPart(it); })), partsAll = every.filter(LBr.isPart);
@@ -268,10 +268,12 @@
     return h`<section className="ch-new" id="ch-new" aria-label="Make something new">
       <div className="ch-new-head"><h2 className="ct-h">${step === 'type' ? 'What do you want to make?' : (entry ? 'New ' + entry.label.toLowerCase() : 'New')}</h2>
         <span>${step === 'gallery' ? h`<button type="button" className="ct-link" id="ch-new-back" onClick=${function () { setStep('type'); setErr(null); }}>All types</button>` : null} <button type="button" className="ct-link" id="ch-new-close" onClick=${p.onClose}>Close</button></span></div>
-      ${step === 'type' ? h`<ul className="ch-tiles">${PICK.map(function (e) {
+      ${step === 'type' ? (MC.ui.CreatePicker && MC.create ? h`<div className="ch-shared-pick"><${MC.ui.CreatePicker} idp="ct" onPick=${function (t) { var e = PICK.filter(function (x) { return x.id === t.id; })[0]; if (e && t.group === 'Content') choose(e); else { p.onClose(); MC.create.open(t.id); } }} />
+        <h3 className="ch-gal-h">More channels</h3><ul className="ch-tiles">${PICK.filter(function (e) { return !MC.create.typeOf(e.id); }).map(function (e) { return h`<li key=${e.id}><button type="button" id=${'ch-new-' + e.id} className="ch-tile" disabled=${!rl.edit} onClick=${function () { choose(e); }}><b>${e.label}</b><span>${e.note}</span></button></li>`; })}</ul></div>`
+      : h`<ul className="ch-tiles">${PICK.map(function (e) {
         var reg = e.flow === 'registered', t = reg && MC.contentTypes && MC.contentTypes.get(e.id), off = reg && !(t && typeof t.create === 'function');
         return h`<li key=${e.id}><button type="button" id=${e.idp || ('ch-new-' + e.id)} className="ch-tile" disabled=${off || !rl.edit} onClick=${function () { choose(e); }}><b>${e.label}</b><span>${off ? 'Not set up in this workspace yet.' : e.note}</span></button></li>`;
-      })}</ul>` : null}
+      })}</ul>`) : null}
       ${step === 'gallery' && entry && entry.flow === 'page' ? h`<div className="ch-gallery" id="ch-page-flow">
         <div className="ch-field"><label htmlFor="ch-page-brief">What is the page for?</label><textarea id="ch-page-brief" className="sx-in ch-ta" rows="3" value=${brief} placeholder="e.g. Sign-ups for the free trail guide" onChange=${function (e) { setBrief(e.target.value); setAsk(null); }}></textarea>
           ${ask ? h`<div className="ch-ask" role="group" aria-labelledby="ch-ask-q"><p id="ch-ask-q"><b>${ask.text}</b></p><p className="ct-actions">${ask.choices.map(function (c) { return h`<${Btn} key=${c.id} size="sm" id=${'ch-ask-' + c.id} onClick=${function () { newLanding(c.id); }}>${c.label}<//>`; })}</p></div>`

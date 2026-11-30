@@ -342,15 +342,16 @@
   };
 
   // draftFromBrief(world, kind, brief) -> a design whose words come from the brief by rules (a model can improve them when connected).
+  CH.linkFor = function (w) { return MC.studio && MC.studio.draft && MC.studio.draft.siteLink ? MC.studio.draft.siteLink(w) : 'https://' + ((MC.links && MC.links.domain && MC.links.domain(w)) || 'fernway.co') + '/'; };   /* P9-C: never example.com */
   CH.draftFromBrief = function (w, kind, brief) {
     /* P9-C (G-1): the studio drafter uses the brief's offer, end date and topic and never ships filler; when the brief lacks the one thing it needs, it asks (CH.lastQuestion) instead of guessing. */
     if (MC.studio && MC.studio.draft) { var r9 = MC.studio.draft(w, kind, brief); CH.lastQuestion = r9 && r9.question || null; if (r9 && r9.design) return r9.design; if (r9 && r9.question) return null; }
     var b = str(brief).replace(/\s+/g, ' ').trim(), name = fit(b, 40) || 'New design', brand = CH.brandName(w);
     var first = b.split(/(?<=[.!?])\s+/)[0] || b, f = {};
-    if (kind === 'sms') f = { text: fit(brand + ': ' + first.replace(/[.!?]+$/, '') + '. {link}', 140), link: 'https://example.com/' };
-    else if (kind === 'push') f = { title: fit(first, 38), body: fit(b === first ? 'Tap to see more.' : b.slice(first.length).trim(), 110), deepLink: 'https://example.com/' };
+    if (kind === 'sms') f = { text: fit(brand + ': ' + first.replace(/[.!?]+$/, '') + '. {link}', 140), link: CH.linkFor(w) };
+    else if (kind === 'push') f = { title: fit(first, 38), body: fit(b === first ? 'Tap to see more.' : b.slice(first.length).trim(), 110), deepLink: CH.linkFor(w) };
     else if (kind === 'social') f = { network: 'instagram', text: fit(b, 220), ratio: '4:5' };
-    else if (kind === 'ad-search') f = CH.rsaDraft(brand, fit(first, 22), fit(first, 22), 'https://example.com/');
+    else if (kind === 'ad-search') f = CH.rsaDraft(brand, fit(first, 22), fit(first, 22), CH.linkFor(w));
     else if (kind === 'ad-display') f = { placement: 'feed', primaryText: fit(b, 120), headline: fit(first, 38), description: '', cta: 'Shop now', ratio: '4:5', overlay: { text: '', y0: 14, y1: 40 } };
     else return null;
     return CH.create(kind, w, f, name);
