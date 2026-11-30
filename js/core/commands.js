@@ -543,6 +543,16 @@
         run: { go: { route: 'plan', scroll: 'pl-scenarios' } } }));
     }
 
+    /* P9-A (G-11): "new sms 20% off winter layers", "design an email ...", "new form", "publish site": a filled draft, shown before anything is saved */
+    var cr = MC.create && MC.create.parse ? MC.create.parse(text) : null;
+    if (!cr && /^publish\s+(?:the\s+|my\s+)?(?:site|website)\b/i.test(text)) cr = { type: 'site', brief: '' };
+    if (cr) {
+      var ct = MC.create.typeOf(cr.type);
+      out.push(item({ id: 'create:' + cr.type, title: cr.brief ? 'Draft: ' + ct.label + ' ' + cr.brief : 'New ' + ct.label.toLowerCase(), score: 113, reversible: true, undoWindow: 'Nothing is saved until you save it',
+        sub: cr.brief ? (ct.kind ? 'The Designer drafts it from your sentence and opens it in the studio. Nothing is saved or sent until you say so.' : 'Opens the ' + ct.label.toLowerCase() + ' creator with your sentence.') : ct.note + '. Add what it is for to get a filled draft.',
+        run: { create: { type: cr.type, brief: cr.brief } } }));
+    }
+
     /* new goal <words> */
     if ((m = /^(?:new goal|set a goal|start a goal|goal)(?:\s*:\s*|\s+|$)(.*)$/i.exec(text))) {
       var gt = m[1].trim();
@@ -680,6 +690,7 @@
       if (env.toast) env.toast({ text: res.message, tone: 'good', actions: undo.length ? [{ label: 'Undo', kind: 'run', run: function () { return K.undo(undo, env); } }] : [] });
       return res;
     }
+    if (desc.create) { env.create ? env.create(desc.create) : (MC.create && MC.create.open(desc.create.type, desc.create.brief)); return res; }   /* P9-A */
     if (desc.go) { env.go && env.go(desc.go.route, desc.go.focus || null, desc.go.scroll); return res; }
     if (desc.goal !== undefined) { env.openGoal && env.openGoal(desc.goal || ''); return res; }
     if (desc.help) { env.openHelp && env.openHelp(desc.help); return res; }

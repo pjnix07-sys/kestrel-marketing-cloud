@@ -56,6 +56,9 @@
     var b = SS.slugify(base), s = b, n = 2;
     for (;;) { var hit = SS.bySlug(w, s); if (!hit || hit.id === exceptId) return s; var suf = '-' + (n++); s = b.slice(0, 60 - suf.length).replace(/-+$/g, '') + suf; }
   };
+  /* P9-C: a landing page is a one-page site. */
+  SS.isLanding = function (site) { return !!site && !!site.pages && site.pages.order.length === 1; };
+  SS.landingSites = function (w) { return SS.sites(w).filter(SS.isLanding); };
   SS.page = function (site, id) { return site && site.pages && site.pages.byId[id] || null; };
   SS.pages = function (site) { return site && site.pages ? site.pages.order.map(function (id) { return site.pages.byId[id]; }).filter(Boolean) : []; };
   SS.children = function (site, parent) { return SS.pages(site).filter(function (p) { return (p.parent || null) === (parent || null); }); };
@@ -845,9 +848,38 @@
       inverse: function (w, p) { var s = st(w, p.id); return s ? [{ type: 'site/update', payload: { id: p.id, patch: { tests: clone(s.tests || []) } } }].concat(p.winner === 'b' ? [{ type: 'site/pageUpdate', payload: { id: p.id, pageId: (s.tests.filter(function (x) { return x.id === p.testId; })[0] || {}).pageId, patch: { blocks: clone(SS.page(s, (s.tests.filter(function (x) { return x.id === p.testId; })[0] || {}).pageId).blocks) } } }] : []).reverse() : []; },
       describe: function (w, p) { return 'You decided a page test on the site “' + name(w, p.id) + '”'; }
     });
+    /* P9-C: a landing page is a one-page Site (Framer model). landing/migrate turns old landing pages (world.content.pages) into one-page sites,
+       logged and replay-safe: the old record stays (read-only history) and the site remembers it in site.landing = {legacyId, messageId, campaignId}.
+       landing/migrate {id?}: one page by id, or every page that has not been moved yet. Undo removes the sites it made. */
+    function legacyPages(w, only) {
+      var L = MC.landing, done = {}; SS.sites(w).forEach(function (x) { if (x.landing && x.landing.legacyId) done[x.landing.legacyId] = 1; });
+      return ((L && L.pages(w)) || []).filter(function (p) { return !done[p.id] && (!only || p.id === only); });
+    }
+    SS.legacyLanding = function (w) { return legacyPages(w, null); };
+    Cat.define('landing/migrate', {
+      by: ['user', 'agent:*'], label: 'Move landing pages into Sites',
+      validate: function (w, p, ctx) {
+        var e = roleErr(ctx, 'copy', 'make sites'); if (e) return e;
+        if (p && p.id !== undefined && p.id !== null && !legacyPages(w, p.id).length) return 'That landing page is already a site, or no longer exists.';
+        return legacyPages(w, p && p.id).length ? null : 'No landing pages are left to move.';
+      },
+      reduce: function (w, p, ctx) {
+        legacyPages(w, p && p.id).forEach(function (lp) {
+          var id = nextSiteId(w); ctx.created.push(id);
+          var title = clean(lp.title, SS.LIMITS.name) || 'Landing page', blocks = (lp.blocks || []).map(clone);
+          var s = SS.cleanSite({ name: title, pages: { byId: { pg1: { id: 'pg1', title: title, slug: 'home', parent: null, blocks: blocks, seo: { title: title, description: '' } } }, order: ['pg1'] }, homeId: 'pg1',
+            parts: { header: { brand: title, links: [], sticky: true }, footer: { text: '', links: [] } } });
+          s.slug = SS.uniqueSlug(w, lp.slug || title, id); s.id = id; s.ver = 1; s.review = null; s.published = null; s.versions = []; s.stage = null; s.schedule = null; s.pubCount = 0; s.createdTick = ctx.tick; s.author = actorOf(ctx);
+          s.landing = { legacyId: lp.id, messageId: lp.messageId || null, campaignId: lp.campaignId || null, wasLive: !!lp.published };
+          putSite(w, stamp(s, ctx, {}));
+        });
+      },
+      inverse: function (w, p) { var n = legacyPages(w, p && p.id).length, out = []; for (var i = 0; i < n; i++) out.push({ type: 'site/remove', payload: { id: '$created:' + i } }); return out; },
+      describe: function (w, p) { var n = legacyPages(w, p && p.id).length; return 'You moved ' + n + (n === 1 ? ' landing page' : ' landing pages') + ' into Sites as one-page sites'; }
+    });
     if (Cat.UNDO_TABLE) {
       var U = Cat.UNDO_TABLE;
-      U['site/create'] = ['create', 'removes the new site']; U['site/update'] = ['content', 'puts the site settings back the way they were'];
+      U['landing/migrate'] = ['create', 'removes the one-page sites it made']; U['site/create'] = ['create', 'removes the new site']; U['site/update'] = ['content', 'puts the site settings back the way they were'];
       U['site/pageAdd'] = ['create', 'removes the new page']; U['site/pageUpdate'] = ['content', 'puts the page back the way it was']; U['site/pageMove'] = ['content', 'puts the page back where it was'];
       U['site/pageRemove'] = ['create', 'brings the page back']; U['site/seoFill'] = ['content', 'puts the search text back the way it was'];
       U['site/review'] = ['check', 'the check stays on record; change the site and check again']; U['site/stage'] = ['content', 'the preview link stays; the next preview replaces it'];

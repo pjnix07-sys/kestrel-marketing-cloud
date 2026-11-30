@@ -343,6 +343,8 @@
 
   // draftFromBrief(world, kind, brief) -> a design whose words come from the brief by rules (a model can improve them when connected).
   CH.draftFromBrief = function (w, kind, brief) {
+    /* P9-C (G-1): the studio drafter uses the brief's offer, end date and topic and never ships filler; when the brief lacks the one thing it needs, it asks (CH.lastQuestion) instead of guessing. */
+    if (MC.studio && MC.studio.draft) { var r9 = MC.studio.draft(w, kind, brief); CH.lastQuestion = r9 && r9.question || null; if (r9 && r9.design) return r9.design; if (r9 && r9.question) return null; }
     var b = str(brief).replace(/\s+/g, ' ').trim(), name = fit(b, 40) || 'New design', brand = CH.brandName(w);
     var first = b.split(/(?<=[.!?])\s+/)[0] || b, f = {};
     if (kind === 'sms') f = { text: fit(brand + ': ' + first.replace(/[.!?]+$/, '') + '. {link}', 140), link: 'https://example.com/' };

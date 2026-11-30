@@ -94,9 +94,13 @@
   function PublishGuard(p) {
     usePaint();
     var w = world(), c = w.campaigns.byId[p.campaign.id] || p.campaign, steps = p.steps || (c.journey && c.journey.steps) || [];
-    var findings = MC.programs.publishGuard(w, c, steps), blocks = findings.filter(function (f) { return f.severity === 'block'; });
+    var all = MC.programs.publishGuard(w, c, steps), findings = all.filter(function (f) { return f.rule !== 'overlap'; }), ovl = all.filter(function (f) { return f.rule === 'overlap'; });
+    /* P9-D (N-10): every overlap with a live program is one line with a count, not one notice each */
+    var ovlText = ovl.length ? (ovl.length === 1 ? ovl[0].text : 'This journey shares people with ' + ovl.length + ' live programs. The stronger program goes first and the other waits or skips.') : '';
+    var blocks = findings.filter(function (f) { return f.severity === 'block'; });
     var live = c.status === 'live' || c.status === 'paused', mf = live && p.dirty ? MC.programs.midFlow(w, c, steps, { moveRemoved: !!p.moveRemoved }) : null;
     return h`<section className="lc-guard" id="lc-guard" aria-label="Before you go live">
+      ${ovl.length ? h`<p className="lc-finding is-warn" id="lc-overlap"><span className="lc-tag is-warn">Worth a look</span> <span>${ovlText}</span> <button type="button" className="lc-link" id="lc-set-priorities" onClick=${function () { try { MC.nav.go('agents', { tab: 'guardrails' }); } catch (e) { /* no nav */ } }}>Set priorities</button></p>` : null}
       ${findings.length ? h`<ul className="lc-findings" id="lc-findings">${findings.map(function (f) {
         return h`<li key=${f.id} className=${cx('lc-finding', 'is-' + f.severity)}><span className=${cx('lc-tag', f.severity === 'block' ? 'is-block' : 'is-warn')}>${f.severity === 'block' ? 'Fix before going live' : 'Worth a look'}</span>
           <span>${f.text}${f.fix ? ' ' + f.fix : ''}</span>${f.stepId && p.onShow ? h` <button type="button" className="lc-link" onClick=${function () { p.onShow(f.stepId); }}>Show</button>` : null}</li>`; })}</ul>`

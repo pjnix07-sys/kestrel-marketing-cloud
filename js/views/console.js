@@ -1449,15 +1449,13 @@
         <p className="cn-sr" role="status" aria-live="polite">${roster.filter(function (r) { return r.awaiting; }).map(function (r) { return displayName(r) + ' is thinking' + ELL; }).join(' ')}</p>
         <p className="tm-sub num">${sub}</p>
         ${StopBtn ? html`<div className="tm-stop"><${StopBtn} id="agents-stop" size="sm" /></div>` : null}
-        <nav className="tm-subnav" aria-label="Agents sections">
-          ${SUBNAV.map(function (s) {
-            var on = s.id === tab || (s.id === 'activity' && tab === 'history') || (s.id === 'board' && tab === 'team');
-            return html`<button key=${s.id} type="button" className=${cx('tm-subnav-btn', on && 'is-on')} aria-current=${on ? 'page' : null}
-              onClick=${function () { setFocus({ tab: s.id, agentId: null, auditId: null }); }}>${s.label}</button>`;
-          })}
-        </nav>
+        ${/* P9-A (N-11): real tabs (role=tab, arrow keys) from the shared Tabs component */ ''}
+        ${(function () {
+          var TabsC = kit('Tabs'), cur = tab === 'history' ? 'activity' : (tab === 'team' ? 'board' : tab);
+          return TabsC ? html`<${TabsC} id="tm-tabs" className="tm-subnav" label="Agents sections" tabs=${SUBNAV} value=${cur} panelId="agents-panel" onChange=${function (v) { setFocus({ tab: v, agentId: null, auditId: null }); }} />` : null;
+        })()}
       </header>
-      <div id="agents-panel" className="cn-panel">${body}</div>
+      <div id="agents-panel" className="cn-panel" role="tabpanel" aria-labelledby=${'tm-tabs-' + (tab === 'history' ? 'activity' : (tab === 'team' ? 'board' : tab))}>${body}</div>
     </section>`;
   }
 

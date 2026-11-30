@@ -232,6 +232,7 @@
   /* ---------------- brief helpers (planner) ---------------- */
   function todayOf(w) { return w && w.meta ? dayOf(w.meta.tick) : 0; }
   function defaultBrief(w) {
+    if (MC.cbrief && has(MC.cbrief, 'defaults')) return MC.cbrief.defaults(w);   /* P9-D: send kind, holdout and rollout are part of every brief */
     var t = todayOf(w);
     return {
       name: '', goal: { type: 'revenue', target: 20000 }, productFocus: null, segmentId: null, budget: 5000,
@@ -240,9 +241,9 @@
   }
   // Starting points for a blank planner: each fills the whole brief so the marketer only has to check it.
   var BRIEF_EXAMPLES = [
-    { label: 'Win back lapsed customers', patch: { name: 'Win-back, free shipping', goal: { type: 'reactivation', target: 400 }, budget: 4000, channels: ['email', 'push'], offer: 'freeship', notes: 'Customers who have not ordered in 90 days.' } },
-    { label: 'Weekend sale', patch: { name: 'Weekend sale', goal: { type: 'revenue', target: 25000 }, budget: 6000, channels: ['email', 'sms', 'social'], notes: 'Two-day sale across the catalog.' } },
-    { label: 'Launch a new product', patch: { name: 'New product launch', goal: { type: 'launch', target: 600 }, budget: 8000, channels: ['email', 'social', 'push'], notes: 'Announce to loyal customers first, then everyone.' } }
+    { label: 'Win back lapsed customers', say: 'Win back lapsed customers with free shipping by email and push, $4k', patch: { name: 'Win-back, free shipping', goal: { type: 'reactivation', target: 400 }, budget: 4000, channels: ['email', 'push'], offer: 'freeship', notes: 'Customers who have not ordered in 90 days.' } },
+    { label: 'Weekend sale', say: 'Weekend sale by email, text and social, $6k', patch: { name: 'Weekend sale', goal: { type: 'revenue', target: 25000 }, budget: 6000, channels: ['email', 'sms', 'social'], notes: 'Two-day sale across the catalog.' } },
+    { label: 'Launch a new product', say: 'Launch the new product to loyal customers by email, social and push, $8k', patch: { name: 'New product launch', goal: { type: 'launch', target: 600 }, budget: 8000, channels: ['email', 'social', 'push'], notes: 'Announce to loyal customers first, then everyone.' } }
   ];
   function briefFromCampaign(c, copyName) {
     var b = c.brief && typeof c.brief === 'object' ? clone(c.brief) : null;
@@ -252,6 +253,10 @@
       startDay: dayOf(c.startTick), endDay: dayOf(c.endTick), channels: (c.channels || EMPTY).slice(),
       tone: c.tone || 'practical', offer: c.offer || 'none', notes: typeof c.brief === 'string' ? c.brief : ''
     };
+    base.sendKind = (MC.chx && has(MC.chx, 'sendKindOf')) ? MC.chx.sendKindOf(c) : 'oneoff';   /* P9-D */
+    base.holdoutPct = fin(c.holdoutPct) ? c.holdoutPct : (MC.cbrief ? MC.cbrief.defaults(getWorld()).holdoutPct : 5);
+    base.holdoutReason = c.holdoutReason || '';
+    base.rollout = c.rollout && c.rollout.pct ? { pct: c.rollout.pct, hours: c.rollout.hours } : null;
     var out = b ? Object.assign(base, b, { goal: Object.assign({}, base.goal, b.goal || {}) }) : base;
     if (copyName) out.name = (out.name + ' (copy)').slice(0, 80);
     return out;
@@ -264,6 +269,7 @@
     if (!(fin(b.budget) && b.budget >= 0)) e.budget = 'Set a budget of zero or more.';
     if (!fin(b.startDay) || !fin(b.endDay) || b.endDay <= b.startDay) e.dates = 'The end date must come after the start date.';
     if (!b.channels || !b.channels.length) e.channels = 'Pick at least one channel.';
+    if (b.sendKind !== 'transactional' && b.sendKind !== 'event' && fin(b.holdoutPct) && Math.round(b.holdoutPct) === 0 && String(b.holdoutReason || '').trim().length < 5) e.holdout = 'No holdout means nothing can show what it added. Say why.';   /* P9-D (CMP-2) */
     return e;
   }
 
@@ -662,9 +668,9 @@
     var rs = readyState(c);
     var locked = c.status !== 'draft';
     var pend = info ? info.pending.length : 0;
-    R().useEffect(function () {
-      if (c.status === 'draft' && pend) { var r = dispatch('launch/runChecks', { id: c.id }); if (!r.ok) setErr(r.error); }
-    }, [c.id, c.ver, pend]);
+    /* P9-D (N-15): a new draft is not checked just because someone looked at it. It says "Ready to run" and the agents run the checks when
+       you ask for them here or when you ask to schedule it (the schedule panel runs them first). */
+    function runNow() { var r = dispatch('launch/runChecks', { id: c.id }); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
     function run(payload) { var r = dispatch('campaign/setReadiness', Object.assign({ id: c.id }, payload)); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
     function act(type, payload) { var r = dispatch(type, payload); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
     function approveAll(ids) { ids.forEach(function (id) { var r = dispatch('variant/setReview', { id: id, review: 'approved' }); if (!r.ok) setErr(r.error); }); }
@@ -674,13 +680,14 @@
     var byAgents = rs.items.filter(function (k) { var st = rs.r[k] || EMPTY_OBJ; return st.done && agentIdOf(st.by); }).length;
     var sum = rs.all ? 'Every check is done. This campaign is ready to schedule.'
       : exc ? plural(exc, 'check needs', 'checks need') + ' you. ' + (byAgents ? 'Agents have done ' + byAgents + ' of ' + rs.total + '.' : '')
-      : 'Agents are running the checks.';
+      : pend && !locked ? plural(pend, 'check is', 'checks are') + ' ready to run. The Campaign Manager runs them when you schedule, or now.' : 'Nothing is waiting on the agents.';
     return h`<div className="cm-ready">
       <p className="cm-ready-sum" id="cmp-ready-sum"><strong>${rs.done} of ${rs.total}</strong> checks done. ${sum}</p>
+      ${pend && !locked ? h`<div className="cm-row"><${Btn} kind="primary" id="cmp-ready-run" onClick=${runNow}>Run the checks<//></div>` : null}
       <${Msg} text=${err} tone="crit" />
       <ul className="cm-ready-list">${rs.items.map(function (k) {
         var st = rs.r[k] || EMPTY_OBJ, x = byItem[k] || null, ok = canDo(who, READY_PERM[k]);
-        var state = st.done ? 'done' : (x && x.status === 'exception') ? 'exception' : (x && x.status === 'waiting') ? 'waiting' : (x && x.status === 'manual') ? 'manual' : 'checking';
+        var state = st.done ? 'done' : (x && x.status === 'exception') ? 'exception' : (x && x.status === 'waiting') ? 'waiting' : (x && x.status === 'manual') ? 'manual' : (x && x.status === 'pass' && !locked) ? 'ready' : 'checking';
         var fix = x && x.fix;
         var evidence = st.done ? (st.evidence || (k === 'test' && st.note) || st.note || '') : '';
         return h`<li key=${k} className=${cx('cm-ready-row', 'is-' + state)} id=${'cmp-ready-row-' + k}>
@@ -690,7 +697,8 @@
             ${st.done ? h`<p className="cm-small">${evidence ? evidence + ' ' : ''}<span className="cm-muted">${checkWho(st, tick)}.</span></p>`
               : state === 'exception' || state === 'waiting' ? h`<p className="cm-small cm-ready-exc" role="status">${x.detail}</p>`
               : state === 'manual' ? h`<p className="cm-muted cm-small">${x.detail}</p>`
-              : h`<p className="cm-muted cm-small">Checking.</p>`}
+              : state === 'ready' ? h`<p className="cm-small" id=${'cmp-ready-state-' + k}>Ready to run.</p>`
+              : h`<p className="cm-muted cm-small">Not checked.</p>`}
             ${state === 'waiting' ? h`<p className="cm-muted cm-small">Sent to Legal ${rel(fix.tick, tick)}. It is ticked when they approve.</p>` : null}
           </div>
           <div className="cm-ready-act">
@@ -912,7 +920,11 @@
     var rs = readyState(c);
     var who = usePersona();
     var canSchedule = canDo(who, 'schedule');
+    var info = useChecks(c);
+    var pending = info ? info.pending.filter(function (x) { return x.to === 'done'; }) : EMPTY;
+    var wouldPass = rs.all || (pending.length > 0 && rs.items.every(function (k) { return (rs.r[k] && rs.r[k].done) || pending.some(function (x) { return x.item === k; }); }));
     function schedule() {
+      if (!rs.all && pending.length) { var rc = dispatch('launch/runChecks', { id: c.id }); if (!rc.ok) { setErr(rc.error || 'The checks could not run.'); return; } }   /* P9-D: the checks run on the request to schedule */
       var r = dispatch('campaign/setStatus', { id: c.id, status: 'scheduled' });
       if (r.ok) { setErr(null); p.onClose(); } else setErr(r.error || 'Couldn’t schedule this campaign.');
     }
@@ -924,10 +936,10 @@
       ${checks && GL ? h`<${GL} items=${checks.map(function (x) { return { id: x.id, label: x.label, status: x.status, detail: x.detail, blocking: x.status === 'fail' }; })} ariaLabel="Preflight checks" />`
         : h`<p className="cm-muted">Preflight checks are unavailable right now.</p>`}
       <p className="cm-small num" id="cmp-schedule-ready">${rs.all ? 'Launch checklist done (' + rs.total + ' of ' + rs.total + ').'
-        : 'Launch checklist: ' + rs.done + ' of ' + rs.total + ' done.'} ${rs.all ? null : h`<${Link} onClick=${function () { setFocus({ tab: 'readiness' }); p.onClose(); }}>Open readiness<//>`}</p>
+        : (wouldPass ? 'Launch checklist: ' + rs.done + ' of ' + rs.total + ' done. The rest run when you schedule.' : 'Launch checklist: ' + rs.done + ' of ' + rs.total + ' done.')} ${rs.all ? null : h`<${Link} onClick=${function () { setFocus({ tab: 'readiness' }); p.onClose(); }}>Open readiness<//>`}</p>
       <${Msg} text=${err} tone="crit" />
       <div className="cm-row cm-gap-top">
-        <${Btn} kind="primary" id="cmp-schedule-confirm" disabled=${!checks || fails > 0 || !rs.all || !canSchedule} onClick=${schedule}>Schedule campaign<//>
+        <${Btn} kind="primary" id="cmp-schedule-confirm" disabled=${!checks || fails > 0 || !wouldPass || !canSchedule} onClick=${schedule}>Schedule campaign<//>
         <${Btn} kind="ghost" onClick=${p.onClose}>Not yet<//>
         ${fails ? h`<span className="cm-muted cm-small">${plural(fails, 'check needs', 'checks need')} fixing first.</span>` : null}
         ${!canSchedule ? h`<span className="cm-muted cm-small">Your role can’t schedule campaigns.</span>` : null}
@@ -2075,36 +2087,59 @@
     var TI = ui('TextInput'), NI = ui('NumberInput'), Sel = ui('Select'), TA = ui('TextArea'), Field = ui('Field'), Seg = MC.ui && MC.ui.Segmented, CT = MC.ui && MC.ui.ChipToggle;
     var segOpts = [{ value: '', label: 'Let the planner suggest' }].concat(p.segments.map(function (s) { return { value: s.id, label: s.name + ' (' + num(s.count) + ')' }; }));
     function patch(k, v) { var n = Object.assign({}, b); n[k] = v; set(n); }
-    var aiOn = !!(MC.ai && has(MC.ai, 'isOn') && MC.ai.isOn() && MC.ai.tasks && has(MC.ai.tasks, 'briefFromText'));
+    /* P9-D (M-5, G-6): the brief starts from one sentence and one question, "What kind of send is this?"; the Campaign Manager fills in
+       what the sentence said, asks the one thing it could not know, and shows holdout and rollout in the first screen. */
     var ws = R().useState(''), line = ws[0], setLine = ws[1];
-    var bs = R().useState(false), busy = bs[0], setBusy = bs[1];
-    var ms = R().useState(null), wmsg = ms[0], setWmsg = ms[1];
-    function writeBrief() {
-      if (!line.trim() || busy) return;
-      setBusy(true); setWmsg(null);
-      MC.ai.tasks.briefFromText(line.trim()).then(function (nb) {
-        setBusy(false);
-        if (!nb) { setWmsg('Couldn’t write a brief from that. Try adding a goal, a channel and dates.'); return; }
-        var n = Object.assign({}, b, {
-          name: nb.name || b.name, goal: { type: (nb.goal && nb.goal.type) || b.goal.type, target: (nb.goal && nb.goal.target > 0) ? nb.goal.target : b.goal.target },
-          productFocus: nb.productFocus !== undefined ? nb.productFocus : b.productFocus, segmentId: nb.segmentId !== undefined ? nb.segmentId : b.segmentId,
-          budget: fin(nb.budget) ? nb.budget : b.budget, startDay: fin(nb.startDay) ? nb.startDay : b.startDay, endDay: fin(nb.endDay) ? nb.endDay : b.endDay,
-          channels: Array.isArray(nb.channels) && nb.channels.length ? nb.channels : b.channels, tone: nb.tone || b.tone, offer: nb.offer || b.offer,
-          notes: nb.notes || b.notes || ''
-        });
-        set(n);
-        setWmsg('Filled in the brief below. Check it and change anything.');
-      }, function () { setBusy(false); setWmsg('Couldn’t write a brief right now. You can fill it in by hand.'); });
+    var ms = R().useState(null), heard = ms[0], setHeard = ms[1];
+    var kind = b.sendKind || 'oneoff', CB = MC.cbrief, shows = (MC.chx && has(MC.chx, 'sendKindShows')) ? MC.chx.sendKindShows(kind) : { audienceSize: true, offer: true, schedule: true, holdout: true, trigger: false };
+    var kinds = (MC.chx && MC.chx.SEND_KINDS) || [{ id: 'oneoff', label: 'One-off' }, { id: 'recurring', label: 'Recurring' }, { id: 'event', label: 'Triggered by an event' }, { id: 'transactional', label: 'Transactional' }];
+    var hasOwned = (b.channels || EMPTY).some(isOwned);
+    function setKind(k) {
+      var n = Object.assign({}, b, { sendKind: k });
+      if (k === 'transactional') n.offer = 'none';
+      if (k === 'transactional' || k === 'event') n.rollout = null;
+      set(n);
     }
+    function understand(text) {
+      if (!CB || !text.trim()) return;
+      var r = CB.parse(text, getWorld()), pt = r.patch || {}, n = Object.assign({}, b);
+      Object.keys(pt).forEach(function (k) { n[k] = pt[k]; });
+      if (pt.goal) n.goal = { type: pt.goal.type, target: pt.goal.target };
+      if (n.sendKind === 'transactional') n.offer = 'none';
+      if (pt.holdoutPct === 0 && !n.holdoutReason) n.holdoutReason = '';
+      set(n);
+      setHeard(r);
+    }
+    var ROLL = [{ value: '', label: 'Send to everyone at once' }, { value: '10:24', label: 'Start with 10%, read after 24 hours, then release the rest' }, { value: '10:72', label: 'Start with 10%, read after 3 days' }, { value: '25:24', label: 'Start with 25%, read after 24 hours' }, { value: '50:24', label: 'Start with 50%, read after 24 hours' }];
+    var rollVal = b.rollout ? b.rollout.pct + ':' + b.rollout.hours : '';
+    if (rollVal && !ROLL.some(function (o) { return o.value === rollVal; })) ROLL.push({ value: rollVal, label: 'Start with ' + b.rollout.pct + '%, read after ' + b.rollout.hours + ' hours' });
     return h`<div className="cm-brief" id="cmp-brief">
-      ${aiOn ? h`<div className="cm-writebrief">
-        <label className="cm-label" htmlFor="brief-describe">Write the brief for me</label>
+      <div className="cm-writebrief" id="cmp-sentence">
+        <label className="cm-label" htmlFor="brief-describe">Tell the Campaign Manager about it</label>
         <div className="cm-writebrief-row">
-          <input id="brief-describe" className="k-input" type="text" maxLength="300" value=${line} placeholder="e.g. Win back lapsed customers with free shipping, email and push, two weeks, $4k"
-            onChange=${function (e) { setLine(e.target.value); }} onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); writeBrief(); } }} />
-          <${Btn} kind="secondary" id="brief-describe-go" disabled=${!line.trim() || busy} onClick=${writeBrief}>${busy ? 'Writing' + ELL : 'Write brief'}<//>
+          <input id="brief-describe" className="k-input" type="text" maxLength="300" value=${line} placeholder="e.g. A weekend sale by email and text, $4k"
+            onChange=${function (e) { setLine(e.target.value); }} onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); understand(line); } }} />
+          <${Btn} kind="secondary" id="brief-describe-go" disabled=${!line.trim()} onClick=${function () { understand(line); }}>Fill in the brief<//>
         </div>
-        <p className="cm-muted cm-small" role="status" aria-live="polite">${busy ? 'Writing the brief…' : (wmsg || '')}</p>
+        <p className="cm-muted cm-small" role="status" aria-live="polite" id="brief-heard">${heard ? (heard.any ? 'Understood: ' + heard.said.join('; ') + '. Check it below.' : 'I could not pick anything out of that. Try a kind of send, channels, a budget and when.') : ''}</p>
+        ${heard && heard.question ? h`<p className="cm-ask" id="brief-ask"><strong>Campaign Manager asks:</strong> ${heard.question}</p>` : null}
+      </div>
+      <div className="cm-field-plain" id="cmp-kind">
+        <span className="cm-label" id="brief-kind-label">What kind of send is this?</span>
+        ${Seg ? h`<${Seg} id="brief-kind" label="What kind of send is this?" size="sm" value=${kind} onChange=${setKind}
+            options=${kinds.map(function (k) { return { value: k.id, label: k.label }; })} />` : null}
+        <p className="cm-muted cm-small" id="brief-kind-says">${CB ? CB.kindsText(kind) : ''}</p>
+      </div>
+      ${shows.holdout ? h`<div className="cm-form-grid" id="cmp-measure">
+        <${Field} id="brief-hold" label="Held out, never messaged (%)" hint="Default 5 to 10. It is how we show what this send added." error=${p.showErrors ? errs.holdout : null}>
+          <${NI} id="brief-hold" value=${fin(b.holdoutPct) ? b.holdoutPct : 5} min=${0} max=${30} step=${1} onChange=${function (v) { patch('holdoutPct', fin(v) ? v : 0); }} />
+        <//>
+        ${fin(b.holdoutPct) && Math.round(b.holdoutPct) === 0 ? h`<${Field} id="brief-hold-why" label="Why no holdout?" hint="It is recorded in Activity.">
+          <${TI} id="brief-hold-why" value=${b.holdoutReason || ''} maxLength=${200} onChange=${function (v) { patch('holdoutReason', v); }} />
+        <//>` : null}
+        ${hasOwned && kind !== 'event' ? h`<${Field} id="brief-rollout" label="Rollout" hint="A small first group, then the rest if it holds up. The team asks you before releasing.">
+          <${Sel} id="brief-rollout" value=${rollVal} options=${ROLL} onChange=${function (v) { patch('rollout', v ? { pct: +v.split(':')[0], hours: +v.split(':')[1] } : null); }} />
+        <//>` : null}
       </div>` : null}
       <${Field} id="brief-name" label="Campaign name" error=${p.showErrors ? errs.name : null}>
         <${TI} id="brief-name" value=${b.name} maxLength=${80} placeholder="e.g. Cyber Monday follow-up" onChange=${function (v) { patch('name', v); }} />
@@ -2154,9 +2189,9 @@
               options=${TONES.map(function (t) { return { value: t, label: toneLabel(t) }; })} />`
             : h`<${Sel} id="brief-tone" value=${b.tone} options=${TONES.map(function (t) { return { value: t, label: toneLabel(t) }; })} onChange=${function (v) { patch('tone', v); }} />`}
       </div>
-      <${Field} id="brief-offer" label="Offer">
+      ${shows.offer ? h`<${Field} id="brief-offer" label="Offer">
         <${Sel} id="brief-offer" value=${b.offer} options=${OFFERS.map(function (o) { return { value: o, label: offerLabel(o) }; })} onChange=${function (v) { patch('offer', v); }} />
-      <//>
+      <//>`: null}
       <${LearnField} brief=${b} set=${set} />
       <${Field} id="brief-notes" label="Notes for the planner" hint="Optional. Anything the plan should keep in mind.">
         <${TA} id="brief-notes" value=${b.notes || ''} rows=${2} maxLength=${400} onChange=${function (v) { patch('notes', v); }} />
@@ -2346,6 +2381,8 @@
       else r = dispatch('campaign/create', pay);
       if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the plan.' }); return; }
       var id = draftId || (r.created ? r.created[pay.segment ? 1 : 0] : null);
+      /* P9-D: the send kind, holdout and rollout asked for on the first screen are logged actions on the new draft (each with its own Undo) */
+      if (id && MC.cbrief) MC.cbrief.extras(brief, id, getWorld()).forEach(function (x) { dispatch(x.type, x.payload); });
       reset();
       if (id) setFocus({ mode: 'detail', id: id, tab: 'overview' }); else setFocus({ mode: 'board', id: null });
     }
@@ -2383,7 +2420,7 @@
         <p className="cm-label" id="plan-examples-label">Or start from an example</p>
         <div className="cm-examples" role="group" aria-labelledby="plan-examples-label">
           ${BRIEF_EXAMPLES.map(function (ex) {
-            return h`<button key=${ex.label} type="button" className="cm-example" onClick=${function () { setBrief(Object.assign(defaultBrief(w0), ex.patch)); setShowErrors(false); setLiveMsg('Filled in the brief from the example “' + ex.label + '”.'); }}>${ex.label}</button>`;
+            return h`<button key=${ex.label} type="button" className="cm-example" onClick=${function () { var pt = MC.cbrief ? MC.cbrief.parse(ex.say, getWorld()).patch : {}; setBrief(Object.assign(defaultBrief(w0), ex.patch, pt, { name: ex.patch.name || pt.name, goal: ex.patch.goal || pt.goal || defaultBrief(w0).goal })); setShowErrors(false); setLiveMsg('Filled in the brief from the example “' + ex.label + '”.'); }}>${ex.label}</button>`;
           })}
         </div>
       </div>`;

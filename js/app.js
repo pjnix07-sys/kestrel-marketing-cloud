@@ -433,31 +433,8 @@
       if (b) { window.clearInterval(t); b.click(); } else if (++n > (tries || 30)) window.clearInterval(t);
     }, 100);
   }
-  var NEW_TYPES = [
-    { id: 'goal', label: 'Goal', note: 'Say the outcome; the agents plan it', icon: 'goals', run: function () { openGoal(); } },
-    { id: 'campaign', label: 'Campaign', note: 'Plan a send or an always-on program', icon: 'campaigns', run: function () { go('campaigns', { mode: 'planner', id: null }); } },
-    { id: 'message', label: 'Message', note: 'Email, SMS, push and more', icon: 'email', run: function () { go('content', { tab: 'library', create: 'message' }); clickSoon('#ct-new-message'); } },
-    { id: 'page', label: 'Landing page', note: 'A page to send people to', icon: 'web', run: function () { go('content', { tab: 'landing', create: 'page' }); } },
-    { id: 'form', label: 'Form', note: 'Collect sign-ups and leads', icon: 'inbox', ready: function () { return !!(MC.forms || MC.newTypes.form); }, run: function () { go('content', { tab: 'library', create: 'form' }); } },
-    { id: 'audience', label: 'Audience', note: 'Who should hear from you', icon: 'audiences', run: function () { go('audiences', { tab: 'builder', segmentId: null }); } },
-    { id: 'report', label: 'Report', note: 'A saved question about results', icon: 'analytics', run: function () { go('analytics', { tab: 'reports' }); } }
-  ];
-  function newTypeReady(t) { return typeof MC.newTypes[t.id] === 'function' || !t.ready || t.ready(); }
-  function runNewType(t) {
-    var f = MC.newTypes[t.id];
-    try { if (typeof f === 'function') f(); else t.run(); } catch (e) { report(e); }
-  }
-  function NewList(p) {   // the picker's rows, used by the rail popover and the phone menu
-    return html`<div className="app-menu app-new" role="group" aria-label="Create something new">
-      <h2 className="app-menu-heading">New</h2>
-      ${NEW_TYPES.map(function (t) {
-        var ok = newTypeReady(t);
-        return html`<button key=${t.id} type="button" className=${cx('app-menu-item', 'app-new-item', t.id === 'goal' && 'is-default')} id=${t.id === 'goal' ? (p.idp || 'app') + '-new-goal' : (p.idp || 'app') + '-new-' + t.id}
-            disabled=${!ok} aria-describedby=${ok ? null : (p.idp || 'app') + '-new-' + t.id + '-n'} onClick=${function () { p.onDone(); runNewType(t); }}>
-          <${Icon} name=${t.icon} size=${18} /><span className="app-new-t"><span>${t.label}${t.id === 'goal' ? ' (default)' : ''}</span><span className="app-new-n" id=${(p.idp || 'app') + '-new-' + t.id + '-n'}>${ok ? t.note : 'Not available yet'}</span></span></button>`;
-      })}
-    </div>`;
-  }
+  /* P9-A (N-2): the picker is the one shared component in js/ui/create.js (MC.create, MC.ui.CreatePicker); the rail and the phone sheet render it. */
+  function NewList(p) { var P = ui('CreatePicker'); return P ? html`<${P} idp=${p.idp} onDone=${p.onDone} />` : null; }
   var SETTINGS_ITEM = { route: 'settings', label: 'Settings', icon: 'settings' };
   var DETAILS = [{ value: 'simple', label: 'Simple' }, { value: 'detailed', label: 'Detailed' }];
   function selDetailLevel(s) { return s.detail || 'simple'; }
@@ -611,10 +588,7 @@
     var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? ', and agents have ' + plural1(sg, 'suggestion', 'suggestions') + '. ' : '. ') + 'Agents hold that work until you answer; everything else keeps running.'
       : (sg ? 'No decision is blocking anything. Agents have ' + plural1(sg, 'suggestion', 'suggestions') + ' you can take or leave.' : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.');
     return html`<section className="app-page app-approvals-page">
-      <header className="app-page-head">
-        <h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1>
-        <p className="app-page-lede">${lede}</p>
-      </header>
+      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Approvals" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1><p className="app-page-lede">${lede}</p></header>`}
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
   }
@@ -652,10 +626,52 @@
     </article>`;
   }
 
+  /* ---------------- P9-A (N-1): one-line suggestion rows that expand; the card body appears once ---------------- */
+  function agentGroups(list) {
+    var by = {}, order = [];
+    list.forEach(function (x) { var k = agentName(x.agentId); if (!by[k]) { by[k] = { id: x.agentId, items: [] }; order.push(k); } by[k].items.push(x); });   /* one group per role name (two skills of one role are one group) */
+    return order.map(function (id) { return by[id]; });
+  }
+  function impactWords(pr) {
+    var im = pr && pr.impact, IB = MC.ui && MC.ui.impactText;
+    if (!im || !fin(im.delta)) return '';
+    return IB ? IB(im) : '';
+  }
+  function SuggestionRow(p) {
+    var x = p.p, Btn = ui('Button'), PC = ui('ProposalCard'), Details = ui('Details'), bsel = p.bsel;
+    var os = useState(false), open = os[0], setOpen = os[1];
+    var es = useState(null), err = es[0], setErr = es[1];
+    var now = useSel(function (w) { return w.meta.tick; });
+    var bodyId = 'ap-body-' + String(x.id).replace(/[^a-zA-Z0-9_-]/g, '-');
+    function approve() {
+      var r = MC.store.dispatch({ type: 'proposal/approve', payload: { id: x.id } });
+      if (!r || !r.ok) { setErr((r && r.error) || "Couldn't approve this change."); return; }
+      try { MC.uiStore.addToast({ text: 'Approved: ' + x.title, tone: 'good', actions: [{ label: 'Undo', kind: 'dispatch', action: { type: 'proposal/undo', payload: { id: x.id } } }] }); } catch (e2) { /* shell not ready */ }
+    }
+    var impact = impactWords(x), when = MC.fmt && MC.fmt.rel && fin(x.tick) ? MC.fmt.rel(x.tick, now) : '';
+    return html`<article className=${cx('ap-row', open && 'is-open')} data-risk=${x.risk} aria-label=${x.title}>
+      <div className="ap-line">
+        ${p.canApprove && bsel && x.risk !== 'high' && ui('BulkPick') ? html`<${ui('BulkPick')} checked=${bsel.has(x.id)} label=${'Select: ' + x.title} onChange=${function (on) { bsel.toggle(x.id, on); }} />` : null}
+        <button type="button" className="ap-main" aria-expanded=${open ? 'true' : 'false'} aria-controls=${bodyId} onClick=${function () { setOpen(!open); }}>
+          <span className="ap-title">${x.title}</span>
+          <span className="ap-meta"><span className=${'ap-risk is-' + x.risk}>${(x.risk || 'low') + ' risk'}</span>${impact ? html`<span>${impact}</span>` : null}${when ? html`<span>${when}</span>` : null}</span>
+        </button>
+        ${p.canApprove && Btn ? html`<${Btn} kind=${x.risk === 'low' ? 'primary' : 'secondary'} size="sm" className="ap-approve" onClick=${approve}>Approve<//>` : null}
+      </div>
+      ${err ? html`<p className="app-msg app-msg--crit" role="alert">${err}</p>` : null}
+      ${open ? html`<div className="ap-body" id=${bodyId}>
+        ${PC ? html`<${PC} id=${x.id} showTarget=${true} flat=${true} />` : html`<${ProposalFallback} p=${x} />`}
+        <${DecisionNote} id=${x.id} risk=${x.risk} signoffs=${x.signoffs} />
+        ${Details && MC.ui.DecisionFacts ? html`<${Details} summary="Who did what, cost and undo"><${MC.ui.DecisionFacts} dkey=${'p:' + x.id} noBecause=${!!x.rationale} /><//>` : null}
+      </div>` : null}
+    </article>`;
+  }
+
   function ApprovalsPanel(pp) {
     var props = useSel(selProposals);
     var hideIds = (pp && pp.hideIds) || null;
-    var tabSt = useState('needs'), tab = tabSt[0], setTab = tabSt[1];
+    var only = (pp && pp.only) || 'needs';   /* P9-A (N-1): 'needs' = suggestion rows grouped by agent; 'past' = Applied by agents and History */
+    var tabSt = useState(only === 'past' ? 'applied' : 'needs'), tab = tabSt[0], setTab = tabSt[1];
     var agSt = useState(''), agentF = agSt[0], setAgentF = agSt[1];
     var rkSt = useState(''), riskF = rkSt[0], setRiskF = rkSt[1];
     var hsSt = useState(''), histF = hsSt[0], setHistF = hsSt[1];
@@ -692,15 +708,19 @@
       else setMsg({ tone: 'crit', text: (r && r.error) || "Couldn't approve these changes." });
     }
 
-    var tabs = [
-      { id: 'needs', label: 'Needs you', count: lists.needs.length, countTone: lists.needs.length ? 'agent' : null },
+    function approveIds(ids, who2) {   /* P9-A (G-9): one decision for a whole group of low-risk, reversible changes; one Undo */
+      var r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids.slice() } });
+      if (r && r.ok) setMsg({ tone: 'good', text: 'Approved ' + plural1(ids.length, 'low-risk change', 'low-risk changes') + (who2 ? ' from ' + who2 : '') + '. Each can be undone from Applied by agents.' });
+      else setMsg({ tone: 'crit', text: (r && r.error) || "Couldn't approve these changes." });
+    }
+    var tabs = only === 'past' ? [
       { id: 'applied', label: 'Applied by agents', count: lists.applied.length },
       { id: 'history', label: 'History' }
-    ];
+    ] : null;
     var e = EMPTY_TEXT[tab];
     return html`<div className="app-approvals">
-      ${Tabs ? html`<${Tabs} id="approvals-tabs" label="Approvals" tabs=${tabs} value=${tab} onChange=${switchTab} panelId="approvals-panel" />` : null}
-      <div id="approvals-panel" role="tabpanel" aria-labelledby=${'approvals-tabs-' + tab} className="app-approvals-panel">
+      ${Tabs && tabs ? html`<${Tabs} id="approvals-tabs" label="Past agent changes" tabs=${tabs} value=${tab} onChange=${switchTab} panelId="approvals-panel" />` : null}
+      <div id="approvals-panel" role=${tabs ? 'tabpanel' : null} aria-labelledby=${tabs ? 'approvals-tabs-' + tab : null} className="app-approvals-panel">
         ${tab === 'history' && base.length ? html`<div className="app-filters" role="group" aria-label="Filter decisions">
           <label className="k-sr" htmlFor="approvals-status">Decision</label>
           <span className="k-select-wrap k-select-wrap--sm"><select id="approvals-status" className="k-select" value=${histF}
@@ -731,18 +751,26 @@
         ${frozen.pending > 0 && NewPill ? html`<div className="app-newpill"><${NewPill} count=${frozen.pending} onClick=${frozen.reveal}
             label=${frozen.pending + (frozen.pending === 1 ? ' new proposal' : ' new proposals')} /></div>` : null}
         ${tab === 'needs' && canApprove && bsel && ui('BulkBar') ? html`<${ui('BulkBar')} kind="approval" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
-        ${shown.length ? html`<ul className="app-prop-list" onMouseEnter=${function () { setHold(true); }} onMouseLeave=${function () { setHold(false); }}
+        ${shown.length && tab === 'needs' ? html`<div className="ap-groups" onMouseEnter=${function () { setHold(true); }} onMouseLeave=${function () { setHold(false); }}
             onFocus=${function () { setHold(true); }} onBlur=${function (ev) { if (!ev.currentTarget.contains(ev.relatedTarget)) setHold(false); }}>
+          ${agentGroups(shown).map(function (g) {
+            var low = canApprove ? g.items.filter(function (x) { return x.risk === 'low'; }) : [];
+            return html`<section key=${g.id} className="ap-group" aria-label=${agentName(g.id) + ', ' + plural1(g.items.length, 'suggestion', 'suggestions')}>
+              <h4 className="ap-group-h"><span>${agentName(g.id)}</span><span className="ap-group-n">${plural1(g.items.length, 'suggestion', 'suggestions')}</span>
+                ${low.length > 1 && Btn ? html`<${Btn} kind="ghost" size="sm" className="ap-group-bulk" onClick=${function () { approveIds(low.map(function (x) { return x.id; }), agentName(g.id)); }}>${'Approve ' + low.length + ' low-risk'}<//>` : null}</h4>
+              <ul className="app-prop-list">${g.items.map(function (x) {
+                return html`<li key=${x.id}><${SuggestionRow} p=${x} canApprove=${canApprove} bsel=${bsel} /></li>`;
+              })}</ul>
+            </section>`;
+          })}
+        </div>` : (shown.length ? html`<ul className="app-prop-list">
           ${shown.map(function (x) {
             return html`<li key=${x.id}>
-              ${tab === 'needs' && canApprove && bsel && x.risk !== 'high' && ui('BulkPick') ? html`<${ui('BulkPick')} checked=${bsel.has(x.id)} label=${'Select: ' + x.title} onChange=${function (on) { bsel.toggle(x.id, on); }} />` : null}
-              ${tab === 'needs' ? html`<${DecisionNote} id=${x.id} risk=${x.risk} signoffs=${x.signoffs} />` : null}
               ${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}
-              ${tab === 'needs' && MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'p:' + x.id} />` : null}
               ${tab === 'history' ? html`<${DecisionMeta} p=${x} />` : null}</li>`;
           })}
         </ul>` : (Empty ? html`<${Empty} icon=${tab === 'needs' ? 'check-circle' : 'inbox'}
-            title=${base.length ? 'No proposals match these filters.' : e.title} body=${base.length ? 'Clear a filter to see more.' : e.body} />` : null)}
+            title=${base.length ? 'No proposals match these filters.' : e.title} body=${base.length ? 'Clear a filter to see more.' : e.body} />` : null))}
         ${frozen.items.length > limit && Btn ? html`<div className="app-more-row"><${Btn} kind="ghost" size="sm" id="approvals-more"
             onClick=${function () { setLimit(limit + 30); }}>${'Show more (' + (frozen.items.length - limit) + ')'}<//></div>` : null}
       </div>
@@ -765,15 +793,12 @@
       else if (undoInfo) { try { MC.uiStore.addToast({ text: 'Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
     var imp = a.impact || {};
-    var undoInfo = null, UndoNote = MC.ui && MC.ui.UndoNote;   // reversible or not, before the answer (MC.catalog.askReversibility)
+    var AskDetails = ui('Details'), undoInfo = null, UndoNote = MC.ui && MC.ui.UndoNote;   // reversible or not, before the answer (MC.catalog.askReversibility)
     try { undoInfo = MC.catalog.askReversibility(MC.store.getState(), m, a); } catch (e) { undoInfo = null; }
     return html`<article className="app-ask" aria-label=${'Ask from ' + leadName(a.agentId)}>
       <p className="app-ask-from">${leadName(a.agentId)}<span className="app-ask-sep"> ${DOT} </span>${missionGoal(m)}</p>
       <h3 className="app-ask-q">${a.question}</h3>
-      ${a.why ? html`<p className="app-ask-why">${a.why}</p>` : null}
       ${(imp.lo || imp.hi) ? html`<p className="app-ask-impact">Impact <b>${nfmt(imp.lo) + ' to ' + nfmt(imp.hi)}</b>${imp.metric ? ' ' + imp.metric : ''}</p>` : null}
-      ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
-      ${MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'a:' + m.id + ':' + a.id} />` : null}
       <div className="app-ask-opts" role="group" aria-label="Your answer">
         ${(a.options || []).map(function (o) {
           var def = o === a.default;
@@ -782,6 +807,12 @@
       </div>
       ${can ? null : html`<p className="app-ask-note">Your role can read this but not answer it.</p>`}
       ${msg ? html`<p className="app-ask-note" role="alert">${msg}</p>` : null}
+      ${/* P9-A (N-1): the decision and its buttons come first; the reasons and the audit trail sit behind one disclosure, once */ null}
+      ${AskDetails ? html`<${AskDetails} summary="Why, what it affects and undo">
+        ${a.why ? html`<p className="app-ask-why">${a.why}</p>` : null}
+        ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
+        ${MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'a:' + m.id + ':' + a.id} noBecause=${!!a.why} />` : null}
+      <//>` : html`${a.why ? html`<p className="app-ask-why">${a.why}</p>` : null}`}
       <button type="button" className="app-ask-open" onClick=${function () { setUi({ drawer: null }); go('missions', m.id); }}>Open goal</button>
     </article>`;
   }
@@ -808,11 +839,11 @@
         var x = props.byId[id];
         if (!x || x.status !== 'pending' || x.supersededBy || !w) return;
         var m = missionOfProposal(w, x);
-        if (m && byM[m.id]) { byM[m.id].props.push(x); loose[x.id] = 1; }
+        /* P9-A (N-1): suggestions are rows grouped by agent below; a goal section holds only that goal's decisions */
       });
-      return { list: out.filter(function (g) { return g.asks.length || g.props.length; }), taken: loose };
+      return { list: out.filter(function (g) { return g.asks.length; }), taken: loose };
     }, [slice, props]);
-    var PC = ui('ProposalCard');
+    var PC = ui('ProposalCard'), Details = ui('Details'), nSug = useSel(selSuggestCount) || 0;   /* N-6: one selector for the suggestion count */
     // Phase 7 N2: the approvals desk's filter, sort and saved view (js/views/inbox.js) narrow and order these lists.
     var dctx = MC.ui.DeskCtx ? window.React.useContext(MC.ui.DeskCtx) : null, hiddenByDesk = {};
     if (dctx && (dctx.filtered || dctx.sorted)) {
@@ -833,15 +864,16 @@
           <h3 id=${'asks-m-' + g.m.id} className="app-asks-sub app-asks-msub"><a href=${'#missions/' + encodeURIComponent(g.m.id)} onClick=${function (e) { e.preventDefault(); setUi({ drawer: null }); go('missions', g.m.id); }}>${missionGoal(g.m)}</a>
             <span className="app-asks-n">${(g.asks.length + g.props.length) + ' waiting'}</span></h3>
           ${g.asks.length ? html`<ul className="app-ask-list">${g.asks.map(function (a) { return html`<li key=${g.m.id + ':' + a.id}><${AskCard} m=${g.m} a=${a} /></li>`; })}</ul>` : null}
-          ${g.props.length ? html`<ul className="app-prop-list">${g.props.map(function (x) { return html`<li key=${x.id}>${PC ? html`<${PC} id=${x.id} showTarget=${true} />` : html`<${ProposalFallback} p=${x} />`}${MC.ui.DecisionFacts ? html`<${MC.ui.DecisionFacts} dkey=${'p:' + x.id} />` : null}</li>`; })}</ul>` : null}
         </section>`;
       }) : html`<section aria-labelledby="asks-h" className="app-asks-sec"><h3 id="asks-h" className="app-asks-sub">From your goals</h3><p className="app-asks-none">No goal needs a decision from you.</p></section>`}
       ${/* Phase 5 lane K: content waiting for review sits in the same queue */ null}
       ${MC.views && MC.views.ReviewQueue ? html`<section className="app-asks-sec"><${MC.views.ReviewQueue} /></section>` : null}
       <section aria-labelledby="props-h" className="app-asks-sec">
-        <h3 id="props-h" className="app-asks-sub">${groups.list.some(function (g) { return g.props.length; }) ? 'Other agent proposals' : 'Agent proposals'}</h3>
-        <${ApprovalsPanel} hideIds=${Object.keys(hiddenByDesk).length ? Object.assign({}, groups.taken, hiddenByDesk) : groups.taken} />
+        <h3 id="props-h" className="app-asks-sub">${'Suggestions' + (nSug ? ' (' + nSug + ')' : '')}</h3>
+        <p className="ap-hint">Agents suggest these. Nothing waits on them; approve what you want, in one click or a group at a time.</p>
+        <${ApprovalsPanel} only="needs" hideIds=${Object.keys(hiddenByDesk).length ? hiddenByDesk : null} />
       </section>
+      <${Details} id="ap-past" summary="Applied by agents and history"><${ApprovalsPanel} only="past" /><//>
     </div>`;
   }
 

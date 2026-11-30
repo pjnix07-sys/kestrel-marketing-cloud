@@ -380,7 +380,10 @@
         baseline: [{ name: 'order_total', usedBy: ['Revenue', 'Average order value'] }, { name: 'email' }, { name: 'sku' }],
         current: [{ name: 'total_price', usedBy: [] }, { name: 'email' }, { name: 'sku' }] },
       { id: 'sample-email', provider: 'Email service', status: 'connected', lastSyncHoursAgo: 9, scheduleHours: 2, rows: 5120, baseline: [{ name: 'opened' }], current: [{ name: 'opened' }] },
-      { id: 'sample-sms', provider: 'SMS service', status: 'error', lastSyncHoursAgo: 30, scheduleHours: 6, error: 'The provider rejected the key (401). Paste a new key to continue.', baseline: [], current: [] }
+      { id: 'sample-sms', provider: 'SMS service', status: 'error', lastSyncHoursAgo: 30, scheduleHours: 6, error: 'The provider rejected the key (401). Paste a new key to continue.', baseline: [], current: [] },
+      /* P9-E (M-8): a JSON product feed over HTTPS, discovered by the backend; healthy, so the first thing you see on Sources is a source that works */
+      { id: 'sample-feed', provider: 'Product feed (HTTP)', status: 'connected', lastSyncHoursAgo: 2, scheduleHours: 6, rows: 24,
+        baseline: [{ name: 'sku' }, { name: 'title' }, { name: 'price' }, { name: 'updated_at' }], current: [{ name: 'sku' }, { name: 'title' }, { name: 'price' }, { name: 'updated_at' }] }
     ];
   };
 

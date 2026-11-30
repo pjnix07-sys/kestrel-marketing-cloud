@@ -37,3 +37,31 @@
 .rl-verdict.is-yes { background: var(--good-soft); }
 .rl-verdict.is-no { background: var(--warn-soft); }
 @media (max-width: 560px) { .dc-facts > div { grid-template-columns: 1fr; gap: 0; } }
+
+/* P9-A (N-1): one-line suggestion rows that expand, grouped by agent; decisions first */
+.ap-hint { margin: 0; font-size: 13px; color: var(--ink-2); }
+.ap-groups { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.ap-group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.ap-group-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.ap-group-n { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.ap-group-bulk { margin-left: auto; }
+.ap-row { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.ap-row.is-open { border-color: var(--line-strong); }
+.ap-line { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; min-width: 0; }
+.ap-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 8px; min-height: 40px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.ap-main::before { content: ''; flex: none; align-self: center; width: 6px; height: 6px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform .12s; }
+.ap-row.is-open .ap-main::before { transform: rotate(45deg); }
+.ap-main:hover { background: var(--surface-2); }
+.ap-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; flex: 1 1 260px; min-width: 0; }
+.ap-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--ink-2); }
+.ap-risk.is-medium { color: var(--warn); font-weight: 600; }
+.ap-risk.is-high { color: var(--crit); font-weight: 600; }
+.ap-approve { flex: none; }
+.ap-body { padding: 4px 12px 12px; display: grid; gap: 10px; border-top: 1px solid var(--line); min-width: 0; }
+.app-ask .mc-details { margin-top: 8px; }
+@media (max-width: 759.98px) {
+  .ap-approve, .ap-main { min-height: 44px; }
+  .ap-line { flex-wrap: wrap; }
+  .ap-approve { margin-left: 28px; }
+  .app-ask-btn { min-height: 44px; }
+}

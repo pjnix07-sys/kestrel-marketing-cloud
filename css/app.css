@@ -817,3 +817,14 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 }
 @media (max-width: 759.98px) { .k-tabs, .ct-tabs { scrollbar-width: auto; } }
 .k-tabs > .k-tab, .k-tabs > button { flex: 0 0 auto; }   /* P8-A: tabs scroll, they never squeeze into each other */
+
+/* P9-A (N-11): one page title size on every page (28 px), one header layout (kit PageHeader) */
+.app-main h1#page-title { font-size: 28px; line-height: 1.2; letter-spacing: var(--track-display); }
+.pg-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.pg-text { min-width: 0; flex: 1 1 320px; display: flex; flex-direction: column; gap: 6px; }
+.pg-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pg-crumbs ol { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; margin: 0 0 4px; padding: 0; font-size: 13px; color: var(--ink-2); }
+.pg-crumbs li + li::before { content: '/'; margin-right: 6px; color: var(--ink-3); }
+.pg-crumbs a { color: var(--ink-2); }
+.app-new-gh { margin: 6px 12px 2px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.app-new-grp { display: flex; flex-direction: column; gap: 2px; }

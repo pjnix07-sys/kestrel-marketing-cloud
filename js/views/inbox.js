@@ -60,7 +60,7 @@
       ${since ? h`<p className="dc-since" role="group" aria-label="Changed since you last looked"><b>Changed since you last looked:</b> ${since.changed.join(', ')}.
         ${Btn ? h` <${Btn} kind="ghost" size="sm" onClick=${gotIt}>Got it<//>` : null}</p>` : null}
       <dl className="dc-facts">
-        <div><dt>Because</dt><dd>${d.because || 'No reason was given.'}</dd></div>
+        ${p.noBecause ? null : h`<div><dt>Because</dt><dd>${d.because || 'No reason was given.'}</dd></div>`}
         ${d.diff && d.diff.length ? h`<div><dt>Change</dt><dd>${d.diff.slice(0, 4).map(function (x, i) { return h`<span key=${i} className="hx-change"><span className="hx-ck">${x.label}</span><span className="hx-before">${x.before}</span><span className="hx-arrow" aria-hidden="true">→</span><span className="hx-after">${x.after}</span></span>`; })}</dd></div>`
           : (d.steps && d.steps.length ? h`<div><dt>Steps</dt><dd><ol className="dc-steps">${d.steps.slice(0, 5).map(function (s, i) { return h`<li key=${i}>${s}</li>`; })}</ol></dd></div>` : null)}
         <div><dt>Affects</dt><dd>${d.affected.text}</dd></div>
@@ -310,7 +310,7 @@
             <span className="desk-sort"><label htmlFor="desk-sort" className="rv-hint">Sort</label>
               <${Sel} id="desk-sort" size="sm" value=${sort} options=${[{ value: '', label: 'Oldest first' }, { value: 'tick:desc', label: 'Newest first' }, { value: 'affects:desc', label: 'Most people affected' }, { value: 'spend:desc', label: 'Biggest spend change' }, { value: 'name:asc', label: 'Name' }]} onChange=${setSort} /></span></div>` : null;
     // P8-A: on a phone the filters sit behind one line so the first decision is on screen without scrolling past them
-    var barOut = barEl && compact && Det ? h`<${Det} id="desk-filter-d" summary="Filter and sort" open=${filtered ? true : undefined}>${barEl}<//>` : barEl;
+    var barOut = barEl && Det ? h`<${Det} id="desk-filter-d" summary="Filter and sort" open=${filtered ? true : undefined}>${barEl}<//>` : barEl;
     return h`<div className="desk">
       ${Tabs ? h`<${Tabs} id="desk-tabs" label="Approvals" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
       <div id="desk-panel" role="tabpanel" aria-labelledby=${'desk-tabs-' + tab}>

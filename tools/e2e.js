@@ -1586,6 +1586,8 @@ async function secDepth() {
     await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'readiness' });
     await page.waitForSelector('#cmp-ready-sum', { timeout: 8000 });
     await page.waitForTimeout(500);
+    await page.click('#cmp-ready-run').catch(() => {});   /* P9-D (N-15): the checks run when asked, not on view */
+    await page.waitForTimeout(500);
     const rd = await page.evaluate(() => { const c = MC.store.getState().campaigns.byId['c-hgg'], r = c.readiness || {}; return { byAgents: Object.keys(r).filter(k => r[k].done && /^agent:/.test(r[k].by)).length, sum: document.getElementById('cmp-ready-sum').innerText, exc: document.querySelectorAll('.cm-ready-row.is-exception').length, rows: document.querySelectorAll('.cm-ready-row').length, withButtons: [...document.querySelectorAll('.cm-ready-row.is-done')].filter(e => e.querySelector('[id^=cmp-ready-reopen-]')).length, done: document.querySelectorAll('.cm-ready-row.is-done').length }; });
     await check('readiness: agents ticked the checks they can prove; only the real exception is asked of you', rd.byAgents >= 3 && rd.exc === 1 && rd.done === rd.rows - 1 && /checks? needs? you/.test(rd.sum), JSON.stringify(rd), page);
     await page.click('#cmp-schedule-open').catch(() => {});
@@ -2949,7 +2951,7 @@ async function secP8A() {
     await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
     /* --- one Agents --- */
     await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });
-    const atabs = await page.$$eval('.tm-subnav-btn', els => els.map(e => e.innerText.trim()));
+    const atabs = await page.$$eval('#tm-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
     await check('p8a agents: three tabs (Team, Activity, Guardrails); Approvals is not a tab', JSON.stringify(atabs) === JSON.stringify(['Team', 'Activity', 'Guardrails']), atabs.join(), page);
     const cards = await page.$$eval('#team-board .tb-card h3', els => els.map(e => e.innerText.trim()));
     const nRoles = await page.evaluate(() => MC.team.roles().length);

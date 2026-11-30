@@ -127,3 +127,12 @@ a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-ask
 .gl-title a { display: inline-block; padding-block: 4px; }
 .dec-from a, a.act-goal { padding-block: 4px; }
 .st-n--spacer:focus-within .st-spacer-tag, .st-n--spacer:focus .st-spacer-tag { opacity: 1; }
+
+/* P9-A (N-12): on a phone every button, tab, select, field and disclosure is a 44 px target (inline text links keep their line height) */
+@media (max-width: 759.98px) {
+  .app-main button:not(.ct-link):not(.hm-link):not(.rail-item), .app-main [role="tab"], .app-main select, .app-main summary,
+  .app-main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app-main .k-btn, .app-main .k-select { min-height: 44px; }
+  .app-main input[type="checkbox"], .app-main input[type="radio"] { width: 24px; height: 24px; }
+  .app-main .k-tab { padding-block: 10px; }
+  .app-main .mc-details-sum { display: flex; align-items: center; }
+}
