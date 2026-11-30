@@ -257,7 +257,7 @@
   };
 
   /* ======================= deep links: the focus of the open page <-> the address ======================= */
-  var SKIP_KEYS = { n: 1, shareSpec: 1, schedule: 1, profileIdx: 1, dashId: 1 };   // transient, or already carried by the path
+  var SKIP_KEYS = { n: 1, shareSpec: 1, schedule: 1, profileIdx: 1, dashId: 1, home: 1 };   /* P8: home = the rail's 'back to the area's start', never part of a link */   // transient, or already carried by the path
   var DEFAULT_FOCUS = null;
   function defaultFocus() {
     if (DEFAULT_FOCUS) return DEFAULT_FOCUS;

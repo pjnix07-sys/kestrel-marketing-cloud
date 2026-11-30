@@ -333,6 +333,11 @@
       navTo('audiences', f2, pi !== null ? 'audiences/profile/' + pi : 'audiences');
       return;
     }
+    if (route === 'content' && focus && focus.home) {   // P8: the rail's Content starts at the Library: replace (not merge) the focus
+      MC.uiStore.set(function (s) { var f = Object.assign({}, s.focus); f.content = { home: (s.focus.content && s.focus.content.home || 0) + 1 }; return { route: 'content', focus: f }; });
+      try { if (window.location.hash !== '#content') window.location.hash = '#content'; } catch (e) { /* no location */ }
+      return;
+    }
     storeGo(route, focus);
   };
   function applyHash() {
@@ -467,7 +472,7 @@
     var label = p.item.label + (count ? ', ' + count + ' waiting' : '');
     return html`<a href=${'#' + hashFor(p.item.route)} id=${'rail-' + p.item.route}
         className=${cx('rail-item', on && 'is-on')} aria-label=${label} aria-current=${on ? 'page' : null}
-        onClick=${function (e) { e.preventDefault(); go(p.item.route, p.item.route === 'content' ? { tab: 'library' } : undefined); /* P8: the rail returns Content to its Library, not the last site or form opened */ }}>
+        onClick=${function (e) { e.preventDefault(); go(p.item.route, p.item.route === 'content' ? { home: 1 } : undefined); /* P8: the rail returns Content to its Library, not the last site or form opened */ }}>
       <${Icon} name=${p.item.icon} size=${20} />
       ${count ? html`<span className="rail-badge num" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : null}
       <${RailTip}>${p.item.label}${count ? ' (' + count + ')' : ''}<//>

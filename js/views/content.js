@@ -806,13 +806,13 @@
     var ds = React.useState(null), libType = ds[0], setLibType = ds[1];
     var dm = React.useState(null), detailsOpen = dm[0], setDetailsOpen = dm[1];   // 'calendar' | 'kits' opened by an old link
     var wide = MC.hooks.useMedia ? MC.hooks.useMedia('(min-width: 720px)') : true;
-    var fkey = [focus.messageId, focus.variantId, focus.tab, focus.blockId, focus.n, focus.create, focus.type].join('|');
+    var fkey = [focus.messageId, focus.variantId, focus.tab, focus.blockId, focus.n, focus.create, focus.type, focus.home].join('|');   /* P8: home = the rail's reset */
     var kk = React.useState(0), kick = kk[0], setKick = kk[1];
     var seen = React.useRef('');
     function setSub(v) { memo.sub = v; setSub0(v); }
     // Links from the rest of the app arrive as focus: a message, a channel version (variant), a tab, a block, or "create".
     React.useEffect(function () {
-      if (!ready || seen.current === fkey || (!focus.messageId && !focus.variantId && !focus.tab && !focus.blockId && !focus.create && !focus.type)) return;
+      if (!ready || seen.current === fkey || (!focus.messageId && !focus.variantId && !focus.tab && !focus.blockId && !focus.create && !focus.type && !focus.home)) return;
       seen.current = fkey;
       var w = world(), id = focus.messageId;
       if (!id && focus.variantId && w && w.variants.byId[focus.variantId]) id = w.variants.byId[focus.variantId].messageId || null;
@@ -824,6 +824,7 @@
         else setPicker(c === 'picker' || c === 'message' ? {} : { start: c });
         return;
       }
+      if (focus.home && Object.keys(focus).every(function (k) { return k === 'home' || focus[k] == null; })) { memo.tab = 'library'; setTab0('library'); setSub(null); return; }   /* P8: the rail brings Content back to its Library */
       if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('all'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
       else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); }
       else if (focus.tab === 'sites' || (focus.siteId && !focus.tab)) { memo.tab = 'library'; setTab0('library'); setSub('site'); }   /* P8-E: a site opens from the Library (MC.views.sites) */
