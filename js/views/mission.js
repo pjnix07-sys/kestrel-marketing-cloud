@@ -283,7 +283,7 @@
     var s = p.step, pos = p.pos, st = s.status;
     var label = st === 'done' ? 'done' : st === 'working' ? 'working' : st === 'blocked' ? 'needs your decision' : st === 'skipped' ? 'skipped' : 'queued';
     var dec = s.decision && (s.decision.options || s.decision.why) ? s.decision : null;
-    function pickMe(e) { if (p.onSelect) p.onSelect(s.id); }
+    function pickMe(e) { if (p.onSelect) p.onSelect(s.id, e && e.type !== 'focus'); }   /* P8-G: a click or Enter is a deliberate pick (it goes in the address); plain focus only moves the panel */
     return html`<div className=${cx('mr-blk', 's-' + st, dec && 'has-why', p.selected && 'is-picked')} role="listitem" title=${dec ? decisionLine(dec) : (s.note || s.title)}
         aria-label=${agentName(s.agentId) + ': ' + s.title + ', ' + label + (dec ? '. Weighed ' + (dec.options || EMPTY).length + ' options' + (dec.chose ? ', chose ' + dec.chose : '') : '')}
         tabIndex="0" aria-current=${p.selected ? 'true' : undefined} data-step=${s.id} onClick=${pickMe} onFocus=${pickMe}
@@ -791,7 +791,9 @@
   /* ======================= Goal page (#missions/<id>) ======================= */
   function GoalPage(p) {
     var React = R(), w = p.world, m = p.m, useState = React.useState;
-    var ss = useState(null), selStep = ss[0], setSelStep = ss[1];
+    /* P8-G: the selected step is an agent session (evidence, typed activity, reviewer, undo); its id lives in the address (?session=g.<goal>.<step>) so a reload or a shared link restores it */
+    var ss = useState(function () { var f = MC.uiStore && MC.uiStore.getState().focus.missions, ps = f && f.session && MC.sessions ? MC.sessions.parse(f.session) : null; return ps && ps.kind === 'step' && ps.mission === m.id ? ps.step : null; }), selStep = ss[0], setSelStep = ss[1];
+    function pickStep(id, persist) { setSelStep(id); if (persist && MC.views.openSession && MC.sessions) MC.views.openSession('missions', MC.sessions.idOf.step(m.id, id)); }
     var es = useState(null), error = es[0], setError = es[1];
     var fs = useState(0), focusTick = fs[0], setFocusTick = fs[1];
     var bs = useState(false), busy = bs[0], setBusy = bs[1];
@@ -842,12 +844,13 @@
           <section className="mr-board" aria-labelledby="mr-plan-h">
             <h2 id="mr-plan-h" className="mr-h">Plan</h2>
             <div className="mr-board-lanes">
-              <${Board} m=${m} world=${w} lay=${lay} flash=${flash} selId=${whyStep ? whyStep.id : selStep} onSelect=${setSelStep} />
+              <${Board} m=${m} world=${w} lay=${lay} flash=${flash} selId=${selStep || (whyStep ? whyStep.id : null)} onSelect=${pickStep} />
             </div>
             <p className="mr-board-foot">${m.status === 'paused' ? 'Paused. Steer to resume.' : m.status === 'done' ? 'This goal is finished.' : m.status === 'stopped' ? 'This goal was stopped.' : ask ? 'Waiting on your decision. Steps that do not depend on it continue.' : anyWork ? 'Work in progress. Status updates as steps finish.' : m.phase === 'monitoring' ? 'The plan is in place. Insight Analyst checks results every morning.' : 'Next steps start as soon as their inputs are ready.'}</p>
           </section>
           <${GoalDepth} world=${w} m=${m} />
           <${StepWhy} step=${whyStep} world=${w} m=${m} />
+          ${MC.views.AgentSession && MC.sessions && (function () { var sid = selStep || (whyStep && whyStep.id); return sid && (m.plan || EMPTY).some(function (x) { return x.id === sid; }) ? html`<div className="mr-sess" id="mr-session"><h2 className="mr-h">Evidence for this step</h2><${MC.views.AgentSession} id=${MC.sessions.idOf.step(m.id, sid)} world=${w} /></div>` : null; })()}
           <div className="mr-bay">
             <${Artifacts} world=${w} m=${m} camp=${camp} seg=${seg} flash=${flash} />
             <${Counters} tot=${tot} camp=${camp} />

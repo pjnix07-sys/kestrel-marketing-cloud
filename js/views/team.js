@@ -32,7 +32,7 @@
   }
   function Details(p) { var D = ui('Details'); return D ? html`<${D} id=${p.id} summary=${p.summary}>${p.children}<//>` : html`<div>${p.children}</div>`; }
   function ago(tick, now) { try { return MC.time.relative(tick, now) || ''; } catch (e) { return ''; } }
-  var STATE_WORD = { ok: 'On track', watch: 'Watching', 'needs you': 'Needs you', 'not set up': 'Not set up' };
+  var STATE_WORD = { ok: 'Fine', watch: 'Check', 'needs you': 'Waiting on you', 'not set up': 'Not set up' };   /* P8-G (AGT-3): no 'On track' or 'Watching'; the card's own status uses MC.sessions.roleStatus */
   var STATE_CLS = { ok: 'ok', watch: 'watch', 'needs you': 'need', 'not set up': 'off' };
 
   function Dutyrow(p) {
@@ -50,13 +50,14 @@
     var prefs = MC.prefs && MC.prefs.list ? (function () { try { return MC.prefs.list(w, r.id) || EMPTY; } catch (e) { return EMPTY; } })() : null;
     var wait0 = waiting[0];
     var onFirst = r.agents[0], names = r.agents.length > 1 ? r.agents.map(function (a) { return TM.skillName(a); }).filter(Boolean) : [];
-    var hid = 'tb-' + r.id + '-h';
+    var hid = 'tb-' + r.id + '-h', rs = MC.sessions ? MC.sessions.roleStatus(w, r.id) : { status: 'idle', word: STATE_WORD[state] };
     return html`<article className=${'tb-card is-' + STATE_CLS[state]} id=${'tb-' + r.id} data-role=${r.id} data-state=${state} aria-labelledby=${hid}>
       <header className="tb-card-h">
         <h3 id=${hid} className="tb-role">${Mark ? html`<${Mark} id=${onFirst} size=${16} />` : null} ${r.title}</h3>
-        <p className="tb-state"><span className="tb-chip" aria-hidden="true"></span>${STATE_WORD[state]}</p>
+        <p className="tb-state" data-status=${rs.status}><span className="tb-chip" aria-hidden="true"></span>${rs.word}</p>
       </header>
       <p className="tb-job">${r.job}</p>
+      ${MC.views.SessionButton && MC.sessions ? html`<p className="tb-sess"><${MC.views.SessionButton} id=${MC.sessions.idOf.role(r.id)} route="agents" btnId=${'tb-sess-' + r.id}>Open session<//></p>` : null}
       <p className="tb-owns"><span className="tb-k">Owns</span> ${r.owns.map(function (o, i) { return html`<span key=${o.route + o.label}>${i ? ', ' : ''}<${Jump} to=${o.route}>${o.label}<//></span>`; })}</p>
       <ul className="tb-duties" aria-label=${'Standing duties of ' + r.title}>${ds.map(function (d) { return html`<${Dutyrow} key=${d.id} d=${d} />`; })}</ul>
       <p className="tb-wait"><span className="tb-k">Waiting on</span> ${wait0 ? html`<span><strong>${wait0.who}</strong>: <${Jump} to=${wait0.route}>${wait0.text}<//>${waiting.length > 1 ? ' and ' + (waiting.length - 1) + ' more' : ''}</span>` : 'Nothing.'}</p>
@@ -151,6 +152,7 @@
       ${revs.length ? html`<section className="tb-sec" aria-labelledby="tb-rev-h"><h3 id="tb-rev-h" className="tb-h">Decisions for you</h3>
         <ul className="tb-revs">${revs.map(function (x) { return html`<${ReversionCard} key=${x.agentId + x.key} x=${x} />`; })}</ul></section>` : null}
       <div className="tb-top"><${Brief} w=${w} /><${Handoffs} w=${w} /></div>
+      ${MC.views.SessionHost ? html`<${MC.views.SessionHost} route="agents" />` : null}
       <div className="tb-grid">${roles.map(function (r) { return html`<${RoleCard} key=${r.id} role=${r} w=${w} />`; })}</div>
       <p className="tb-none">Each role's skills are listed inside its card. <${Jump} to=${{ route: 'agents', focus: { tab: 'team' } }}>Settings, limits and run history for each skill<//>.</p>
     </div>`;

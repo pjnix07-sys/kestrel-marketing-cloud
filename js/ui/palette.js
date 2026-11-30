@@ -113,7 +113,7 @@
     }
     var parsed = K.parse(w, text, ctx);
     var objs = [];
-    try { var S = MC.search; if (S) S.run(S.index(w), text).forEach(function (e, i) { objs.push({ id: 'obj:' + e.kind + ':' + e.id, kind: 'object', objKind: e.kind, objId: e.id, group: S.noun[e.kind], title: e.label, sub: e.sub, score: 30 - i, shortcut: '', run: { obj: { kind: e.kind, id: e.id } } }); }); } catch (e1) { report(e1); }
+    try { var S = MC.search; if (S) S.run(S.index(w), text).forEach(function (e, i) { objs.push({ id: 'obj:' + e.kind + ':' + e.id, kind: 'object', objKind: e.kind, objId: e.id, group: S.noun[e.kind], title: e.label, sub: e.sub, score: 30 - i, shortcut: '', verbs: K.verbs ? K.verbs(w, e.kind, e.id) : [], run: { obj: { kind: e.kind, id: e.id } } }); }); } catch (e1) { report(e1); }
     var all = parsed.concat(objs).sort(function (a, b) { return (b.score - a.score); });
     var seen = {};
     all.forEach(function (r) { if (seen[r.id]) return; seen[r.id] = 1; r.pinned = pins.some(function (p) { var pp = pinOf(r); return pp && p.key === pp.key; }); rows.push(r); });
@@ -132,6 +132,7 @@
     var pinsAll = MC.hooks.useSelect(function (w) { return w && w.help ? w.help.pins : null; });
     var qs = useState(''), q = qs[0], setQ = qs[1];
     var cs = useState(0), cur = cs[0], setCur = cs[1];
+    var vss = useState(-1), vi = vss[0], setVi = vss[1];   /* P8-G: which verb of the current object row Tab has reached */
     var ms = useState(0), bump = ms[0], setBump = ms[1];
     var inp = useRef(null), prev = useRef(null), t0 = useRef(0);
     var pins = useMemo(function () { return (pinsAll || []).filter(function (p) { return (p.by || null) === who; }); }, [pinsAll, who]);
@@ -150,6 +151,7 @@
       };
     }, [open]);
     useEffect(function () { setCur(0); }, [deferred]);
+    useEffect(function () { setVi(-1); }, [cur, deferred]);
     useEffect(function () {
       var el = open && document.getElementById('app-search-opt-' + cur);
       if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
@@ -195,6 +197,11 @@
       else if (res && !res.ok) { /* the toast says why; stay open */ }
       if (it.run.go || it.run.goal !== undefined || it.run.help || it.run.preview || it.run.copyLink || it.run.ask) close();
     }
+    function runVerb(vb) {
+      if (vb.disabled) { toast({ text: vb.disabled, tone: 'warn', actions: [] }); return; }
+      var res = K.run(vb.run, env());
+      if (res && (res.ok || vb.run.dispatch || vb.run.ask)) close();
+    }
     function pinToggle(it) {
       var p = pinOf(it); if (!p) return;
       var on = !pins.some(function (x) { return x.key === p.key; }), r = K.togglePin(p, on);
@@ -206,10 +213,15 @@
       else if (ev.key === 'ArrowDown') { ev.preventDefault(); setCur(sel.length ? (cur + 1) % sel.length : 0); }
       else if (ev.key === 'ArrowUp') { ev.preventDefault(); setCur(sel.length ? (cur + sel.length - 1) % sel.length : 0); }
       else if (ev.key === 'Home' && ev.ctrlKey) { ev.preventDefault(); setCur(0); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); choose(sel[cur], ev.shiftKey); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); if (vi >= 0 && sel[cur] && sel[cur].verbs && sel[cur].verbs[vi]) { runVerb(sel[cur].verbs[vi]); return; } choose(sel[cur], ev.shiftKey); }
       else if ((ev.key === 'p' || ev.key === 'P' || ev.key === 'π') && ev.altKey) { ev.preventDefault(); if (sel[cur]) pinToggle(sel[cur]); }
       else if (ev.key === 'Backspace' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); setQ(''); }
-      else if (ev.key === 'Tab') { ev.preventDefault(); if (inp.current) inp.current.focus(); }
+      else if (ev.key === 'Tab') {
+        ev.preventDefault();
+        var vr = sel[cur] && sel[cur].verbs;   /* P8-G: Tab walks the verbs of the current object; past the last one it returns to the row (Enter opens) */
+        if (vr && vr.length) setVi(ev.shiftKey ? (vi < 0 ? vr.length - 1 : vi - 1) : (vi + 1 >= vr.length ? -1 : vi + 1));
+        else if (inp.current) inp.current.focus();
+      }
     }
     var typed = q.trim();
     var status = typed ? (sel.length ? sel.length + (sel.length === 1 ? ' result' : ' results') : 'No matches') : 'Recent, favourites, actions and pages';
@@ -235,11 +247,12 @@
               <span className="app-search-kind">${noun}</span>
               <span className="app-search-t">${it.title}${it.pinned ? html`<span className="pal-pinned"> (favourite)</span>` : null}</span>
               ${it.shortcut ? html`<span className="pal-keys" aria-label=${'Shortcut ' + it.shortcut}>${String(it.shortcut).split(' then ').map(function (kk, j) { return html`<span key=${j}>${j ? html`<span className="pal-then"> then </span>` : null}<kbd className="app-kbd pal-kbd">${kk}</kbd></span>`; })}</span>` : null}
+              ${on && it.verbs && it.verbs.length ? html`<span className="pal-verbs" role="group" aria-label=${'Verbs for ' + it.title}>${it.verbs.map(function (vb, j) { return html`<button key=${vb.id} type="button" tabIndex="-1" id=${'pal-verb-' + vb.id} className=${cx('pal-verb', vi === j && 'is-cur')} aria-pressed=${vi === j ? 'true' : 'false'} onMouseDown=${function (e) { e.preventDefault(); }} onClick=${function (e) { e.stopPropagation(); runVerb(vb); }}>${vb.title}</button>`; })}<span className="pal-verbs-hint">Tab for verbs</span></span>` : null}
               <span className="app-search-sub">${it.sub}${it.reversible && !it.disabled && it.undoWindow ? (/[.!?]$/.test(it.sub || '') ? ' ' : '. ') + it.undoWindow + '.' : ''}</span>
             </li>`;
           })}
         </ul>
-        <p className="pal-foot"><kbd className="app-kbd">Enter</kbd> run <kbd className="app-kbd">Alt P</kbd> favourite <kbd className="app-kbd">Shift Enter</kbd> ask the Planner <a href="#" className="pal-help" onClick=${function (e) { e.preventDefault(); close(); openHelp({ tab: 'shortcuts' }); }}>All shortcuts</a></p>
+        <p className="pal-foot"><kbd className="app-kbd">Enter</kbd> run <kbd className="app-kbd">Tab</kbd> verbs <kbd className="app-kbd">Alt P</kbd> favourite <kbd className="app-kbd">Shift Enter</kbd> ask the Planner <a href="#" className="pal-help" onClick=${function (e) { e.preventDefault(); close(); openHelp({ tab: 'shortcuts' }); }}>All shortcuts</a></p>
       </div>
       ${host}
     </div>`;

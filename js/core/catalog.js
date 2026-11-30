@@ -16,7 +16,7 @@
   var V_STATUSES = ['draft', 'live', 'paused', 'retired'];
   var FIELD_KEYS = ['subject', 'preheader', 'headline', 'body', 'cta', 'link', 'imageId', 'alt', 'sms',
     'pushTitle', 'pushBody', 'socialText', 'socialHeadline'];
-  var STEP_TYPES = ['entry', 'send', 'wait', 'waitUntil', 'decide', 'split', 'branch', 'update', 'exit'];   // see js/core/journey.js
+  var STEP_TYPES = ['entry', 'send', 'wait', 'waitUntil', 'decide', 'split', 'branch', 'update', 'exit', 'goal', 'best', 'engage', 'sync', 'webhook' /* P8-F */];   // see js/core/journey.js
   var CADENCES = [1, 2, 3, 6, 12, 24, 48, 72, 168];
 
   C.GOALS = GOALS; C.TONES = TONES; C.OFFERS = OFFERS; C.FIELD_KEYS = FIELD_KEYS; C.CADENCES = CADENCES;
@@ -341,6 +341,7 @@
       s = steps[i];
       var refs = [s.next, s.yes, s.no, s.timeout, s.else];
       if (isObj(s.branches)) sortedKeys(s.branches).forEach(function (k) { refs.push(s.branches[k]); });
+      if (isObj(s.paths)) sortedKeys(s.paths).forEach(function (k) { refs.push(s.paths[k]); });   /* P8-F: engagement split */
       if (Array.isArray(s.split)) s.split.forEach(function (b) { refs.push(b && b.next); });
       if (Array.isArray(s.cases)) s.cases.forEach(function (b) { refs.push(b && b.next); });
       for (var j = 0; j < refs.length; j++) {
@@ -2742,7 +2743,7 @@
       if (p.cap === null) return null;
       if (!isObj(p.cap)) return 'Say how many messages a day, or exempt the campaign.';
       if (p.cap.transactional !== undefined) return p.cap.transactional === true ? null : 'Transactional must be on.';   // Phase 7 N5: an order or shipping message, explicitly never held back
-      if (p.cap.exempt !== undefined) return p.cap.exempt === true ? null : 'Exempt must be on.';
+      if (p.cap.exempt !== undefined) return p.cap.exempt !== true ? 'Exempt must be on.' : (typeof p.cap.reason === 'string' && p.cap.reason.trim().length >= 5 ? null : 'Exempting a campaign from caps needs a reason (at least a few words); it is recorded with who chose it.');   /* P8-F: CMP-4 */
       return rng('Daily cap', p.cap.perDay, 0, 10, true);
     },
     reduce: function (world, p, ctx) {
@@ -2757,7 +2758,7 @@
       return c ? [{ type: 'campaign/setCap', payload: { id: p.id, cap: c.cap ? U().clone(c.cap) : null } }] : [];
     },
     describe: function (world, p) {
-      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted (' + String(p.cap.reason || '').trim() + ')' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
     }
   });
 
@@ -3421,7 +3422,7 @@
   }
   function offerOf(world, id) { return offerSlice(world).byId[id] || null; }
   function oname(world, id) { var o = offerOf(world, id); return o ? o.name : id; }
-  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status', 'channels', 'budgetCap', 'priority', 'stackable', 'exclusive' /* P7B-W2 */];
+  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status', 'channels', 'budgetCap', 'priority', 'stackable', 'exclusive' /* P7B-W2 */, 'buy', 'get', 'getPct', 'thresholdKind', 'tiers', 'tierKind', 'firstOrder', 'product' /* P8-F */];
 
   C.define('offer/create', {
     by: ['user', 'agent:planner'],
@@ -3938,7 +3939,8 @@
       var x = xsl(world).byId[p && p.id];
       if (!x) return 'That test no longer exists.';
       if (x.status !== 'running') return 'Only a running test can be decided.';
-      if (['ship', 'keep', 'stop'].indexOf(p.decision) < 0) return 'Choose ship, keep running or stop.';
+      if (['ship', 'keep', 'stop', 'conclude', 'abandon'].indexOf(p.decision) < 0) return 'Choose ship, keep running, stop, conclude or abandon.';   /* P8-G */
+      if (p.reason !== undefined && (typeof p.reason !== 'string' || p.reason.length > 240)) return 'Keep the reason to one sentence, under 240 characters.';   /* P8-G */
       if (p.decision === 'ship') {
         if (x.kind !== 'variants') return 'Only a test of variants can ship a winner.';
         var r = MC.experiments.readout(world, x);
@@ -3950,6 +3952,8 @@
       var x = xsl(world).byId[p.id], r = MC.experiments.readout(world, x), note = { tick: ctx.tick, kind: p.decision, by: ctx.by || ctx.origin, state: r ? r.state : null };
       if (p.decision === 'keep') { xput(world, assign({}, x, { checks: (x.checks || []).concat([note]).slice(-12), ver: x.ver + 1 })); return; }
       var res = { state: r ? r.state : null, headline: r ? r.headline : '', tick: ctx.tick };
+      /* P8-G: the record that goes to Learnings: how many were behind it and the effect with its range, as it stood when it was decided */
+      if (r) { res.n = r.minN || (r.lift && r.lift.nControl) || 0; var lead0 = (r.compare || []).filter(function (c) { return c.rel; })[0]; if (lead0) res.effect = { value: lead0.rel.value, lo: lead0.rel.lo, hi: lead0.rel.hi }; else if (r.lift) res.effect = { value: r.lift.liftPct / 100, lo: r.lift.lo / 100, hi: r.lift.hi / 100 }; res.method = 'fixed'; res.srm = r.srm ? !!r.srm.flagged : null; }
       if (x.kind === 'variants') {
         if (p.decision === 'ship') {
           var a = {};
@@ -3959,7 +3963,7 @@
           setChannelAlloc(world, x.target.campaignId, x.target.channel, x.priorAlloc, ctx);
         }
       }
-      xput(world, assign({}, x, { status: p.decision === 'ship' ? 'decided' : 'stopped', endTick: ctx.tick, decision: { kind: p.decision, variantId: p.variantId || null, tick: ctx.tick }, result: res, ver: x.ver + 1 }));
+      xput(world, assign({}, x, { status: p.decision === 'ship' ? 'decided' : 'stopped', endTick: ctx.tick, decision: { kind: p.decision, variantId: p.variantId || null, tick: ctx.tick, reason: (p.reason || '').trim(), by: ctx.by || ctx.origin }, result: res, ver: x.ver + 1 }));   /* P8-G: + reason, who */
     },
     inverse: function (world, p) {
       var x = xsl(world).byId[p.id];
@@ -3969,7 +3973,7 @@
       return [{ type: 'experiment/restore', payload: out }];
     },
     describe: function (world, p) {
-      var w = { ship: 'shipped the winner of', keep: 'kept running', stop: 'stopped' }[p.decision] || 'decided';
+      var w = { ship: 'shipped the winner of', keep: 'kept running', stop: 'stopped', conclude: 'concluded', abandon: 'abandoned' }[p.decision] || 'decided';   /* P8-G */
       return 'You ' + w + ' the test “' + xname(world, p.id) + '”';
     }
   });
@@ -3995,6 +3999,28 @@
     },
     describe: function (world, p) { return p.exp === null ? 'You removed a test' : 'You put the test “' + (p.exp.question || p.id) + '” back as it was'; }
   });
+
+  /* ================= P8-G: exploratory cuts of a test. Looking at a slice of a test is a logged, countable act (the more cuts looked at, the more false alarms),
+     so the page can say how many were looked at. experiment/cut {id, cut}: records that this cut was looked at (once per cut). ================= */
+  C.define('experiment/cut', {
+    by: ['user'],
+    label: 'Look at a cut of a test',
+    entity: function () { return undefined; },
+    validate: function (world, p) {
+      var x = xsl(world).byId[p && p.id];
+      if (!x) return 'That test no longer exists.';
+      if (!MC.experiments || !MC.experiments.CUTS || !MC.experiments.CUTS.some(function (c) { return c.id === p.cut; })) return 'Unknown cut.';
+      return null;
+    },
+    reduce: function (world, p) {
+      var x = xsl(world).byId[p.id], cuts = (x.cuts || []).slice();
+      if (cuts.indexOf(p.cut) < 0) cuts.push(p.cut);
+      xput(world, assign({}, x, { cuts: cuts, ver: x.ver + 1 }));
+    },
+    inverse: function (world, p) { var x = xsl(world).byId[p.id]; return x ? [{ type: 'experiment/restore', payload: { id: x.id, exp: xState(x) } }] : []; },
+    describe: function (world, p) { return 'You looked at a cut of the test “' + xname(world, p.id) + '”'; }
+  });
+  if (C.UNDO_TABLE) C.UNDO_TABLE['experiment/cut'] = ['setting', 'forgets that this cut was looked at'];
 
   C.define('measure/set', {
     by: ['user'],

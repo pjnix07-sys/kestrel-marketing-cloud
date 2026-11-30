@@ -15,3 +15,8 @@
 @media (max-width: 520px) { .pal-opt { grid-template-columns: 62px minmax(0, 1fr) auto; } .pal-foot { display: none; } }
 /* kbd chips are shown on phones too inside the palette (app.css hides .app-kbd under 1400px) */
 .pal .app-kbd, .hp .app-kbd { display: inline-flex; }
+/* P8-G: verbs on the current object row */
+.pal-verbs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 0 2px; }
+.pal-verb { font: inherit; font-size: 13px; font-weight: 600; min-height: 28px; padding: 3px 10px; background: transparent; color: var(--ink); border: 1px solid var(--control-border); border-radius: 2px; cursor: pointer; }
+.pal-verb.is-cur { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.pal-verbs-hint { font-size: 12px; color: var(--ink-3); }

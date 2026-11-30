@@ -710,9 +710,11 @@
     </div>`;
   }
   var DETAIL_TABS = [
-    { id: 'overview', label: 'Overview' }, { id: 'journey', label: 'Journey' }, { id: 'content', label: 'Content' },
-    { id: 'audience', label: 'Audience' }, { id: 'budget', label: 'Budget' }, { id: 'setup', label: 'Set-up' } /* P7B-W2 */, { id: 'activity', label: 'Activity' }
+    /* P8-F: seven tabs became five. Content sits under the journey, and Set-up, channels and limits sit under Budget; the old tab ids still open the right place. */
+    { id: 'overview', label: 'Overview' }, { id: 'journey', label: 'Journey and content' },
+    { id: 'audience', label: 'Audience' }, { id: 'budget', label: 'Budget and limits' }, { id: 'activity', label: 'Activity' }
   ];
+  var TAB_ALIAS = { content: 'journey', setup: 'budget', channels: 'budget' };
 
   function useCampaign(id) {
     var sel = R().useCallback(function (w) { return w.campaigns && w.campaigns.byId ? w.campaigns.byId[id] || null : null; }, [id]);
@@ -1496,6 +1498,7 @@
       rows.push(h`<${StepFacts} key="facts" step=${sel} stats=${st} />`);
       if (sel.type !== 'entry') rows.push(h`<${Field} key="lb" id="cmp-step-label" label="Name"><${TI} id="cmp-step-label" value=${sel.label || ''} disabled=${readOnly} onChange=${function (v) { patchStep(sel.id, { label: v }); }} /><//>`);
       rows = rows.concat(typeFields());
+      if (MC.views.chxStepFields && ['goal', 'best', 'engage', 'sync', 'webhook'].indexOf(sel.type) >= 0) rows.push(h`<${MC.views.chxStepFields} key="chx" step=${sel} campaign=${c} readOnly=${readOnly} patch=${function (pt) { patchStep(sel.id, pt); }} />`);   /* P8-F */
       if (sel.type !== 'exit') rows.push(h`<div key="edges">${edgeRows()}</div>`);
       if (!readOnly && sel.type !== 'entry') {
         rows.push(h`<div key="mv" className="cm-row cm-step-actions">
@@ -1645,7 +1648,7 @@
     var segOptions = (segments ? segments.order : EMPTY).map(function (id) { var x = byId[id]; return x ? { value: id, label: x.name + ' (' + num(x.count) + ')' } : null; }).filter(Boolean);
     var reach = tr && tr.reach ? tr.reach : null;
     return h`<div className="cm-audience">
-      <${Panel} id="cmp-audience" title=${s ? s.name : 'No audience yet'} sub=${s ? plural(s.count, 'person', 'people') + ' today' + (c.include && c.include.length ? ', plus ' + plural(c.include.length, 'extra segment', 'extra segments') : '') : 'Pick a segment so the campaign has someone to reach.'}>
+      <${Panel} id="cmp-audience" title=${s ? s.name : 'No audience yet'} sub=${s ? plural(s.count, 'person', 'people') + ' today' + (c.include && c.include.length ? ', plus ' + plural(c.include.length, 'extra audience', 'extra audiences') : '') : 'Pick a audience so the campaign has someone to reach.'}>
         ${s && tr ? h`<dl className="cm-facts">
             ${reach ? ['email', 'sms', 'push', 'ads'].map(function (k) {
               return h`<div key=${k} className="cm-fact"><dt>${k === 'ads' ? 'Ads' : chLabel(k)} reach</dt><dd className="num">${num(reach[k])}</dd></div>`;
@@ -1658,7 +1661,7 @@
               <${Sel} id="cmp-seg-pick" value=${pick} options=${segOptions} placeholder="Pick a segment" onChange=${setPick} />
             <//>
             <${Btn} kind="secondary" id="cmp-seg-apply" disabled=${!pick || pick === c.segmentId}
-              onClick=${function () { act('campaign/setSegment', { id: c.id, segmentId: pick }, 'Audience updated. New members join at the start of the next day.'); }}>Use this segment<//>
+              onClick=${function () { act('campaign/setSegment', { id: c.id, segmentId: pick }, 'Audience updated. New members join at the start of the next day.'); }}>Use this audience<//>
             <${Link} onClick=${function () { go('audiences', { tab: 'segments', segmentId: c.segmentId }); }}>Open in Audiences<//>
           </div>` : null}
         ${msg ? h`<${Msg} text=${msg.text} tone=${msg.tone} />` : null}
@@ -1669,7 +1672,7 @@
           <${MC.eligibility.Mount} part="Funnel" bare=${true} spec=${{ campaignId: c.id }} />
           ${s ? h`<${ui('Details')} id="cmp-collisions" summary="Messages in the next 14 days"><${MC.eligibility.Mount} part="Collisions" bare=${true} who=${{ segmentId: s.id }} days=${14} /><//>` : null}
         <//>` : null}
-      ${(c.include || EMPTY).length ? h`<${Panel} id="cmp-include" title="Also included" sub="Extra segments whose members join this campaign.">
+      ${(c.include || EMPTY).length ? h`<${Panel} id="cmp-include" title="Also included" sub="Extra audiences whose members join this campaign.">
           <ul className="cm-rows">${c.include.map(function (sid) {
             var x = byId[sid];
             var who = x ? agentIdOf(x.author) : null;
@@ -1687,7 +1690,7 @@
             <span>${x ? x.name : sid}</span><span className="cm-muted num">${x ? num(x.count) : ''}</span>
             ${editable ? h`<${Link} onClick=${function () { act('campaign/suppress', { id: c.id, segmentId: sid, on: false }, 'Exclusion removed.'); }}>Stop excluding<//>` : null}
           </li>`;
-        })}</ul>` : h`<p className="cm-muted cm-small">No segments excluded.</p>`}
+        })}</ul>` : h`<p className="cm-muted cm-small">No audiences excluded.</p>`}
         <h3 className="cm-h3 cm-gap-top">Held by agents</h3>
         ${holds.length ? h`<ul className="cm-rows">${holds.map(function (x) {
           return h`<li key=${x.key} className="cm-rowline">
@@ -1947,15 +1950,14 @@
     var rdy = readyState(c);
     var tabs = c.status === 'completed' ? [DETAIL_TABS[0], WRAP_TAB].concat(DETAIL_TABS.slice(1))
       : (c.status === 'draft' || c.status === 'scheduled') ? [DETAIL_TABS[0], Object.assign({}, READY_TAB, { count: rdy.done + '/' + rdy.total })].concat(DETAIL_TABS.slice(1)) : DETAIL_TABS;
-    var tab = tabs.some(function (t) { return t.id === focus.tab; }) ? focus.tab : 'overview';
+    var wantTab = TAB_ALIAS[focus.tab] || focus.tab;
+    var tab = tabs.some(function (t) { return t.id === wantTab; }) ? wantTab : 'overview';
     var body;
     if (tab === 'wrap') body = h`<${WrapTab} key=${c.id} campaign=${c} tick=${tick} />`;
     else if (tab === 'readiness') body = h`<${ReadinessTab} key=${c.id} campaign=${c} tick=${tick} />`;
-    else if (tab === 'journey') body = h`<${Journey} key=${c.id} campaign=${c} />`;
-    else if (tab === 'content') body = h`<${ContentTab} campaign=${c} />`;
+    else if (tab === 'journey') body = h`<div className="cm-stack"><${Journey} key=${c.id} campaign=${c} /><h2 id="cmp-content-h" className="cm-h2 cm-gap-top">Content</h2><${ContentTab} campaign=${c} /></div>`;
     else if (tab === 'audience') body = h`<${AudienceTab} key=${c.id} campaign=${c} tick=${tick} />`;
-    else if (tab === 'budget') body = h`<${BudgetTab} key=${c.id} campaign=${c} />`;
-    else if (tab === 'setup' && MC.views.CampaignSetup) body = h`<${MC.views.CampaignSetup} key=${c.id} campaign=${c} />`;   /* P7B-W2: sending plan, languages, test, holdout, return, clone */
+    else if (tab === 'budget') body = h`<div className="cm-stack"><${BudgetTab} key=${c.id} campaign=${c} />${MC.views.CampaignChannels ? h`<${MC.views.CampaignChannels} key=${'ch' + c.id} campaign=${c} />` : null}${MC.views.CampaignSetup ? h`<h2 id="cmp-setup-h" className="cm-h2 cm-gap-top">Set-up</h2><${MC.views.CampaignSetup} key=${'su' + c.id} campaign=${c} />` : null}</div>`;   /* P8-F: channels and limits; P7B-W2: sending plan, languages, test, holdout, return, clone */
     else if (tab === 'activity') body = h`<${ActivityTab} campaign=${c} tick=${tick} />`;
     else body = h`<${Overview} campaign=${c} tick=${tick} />`;
     return h`<div className="cm-detail">

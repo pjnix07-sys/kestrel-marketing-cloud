@@ -130,7 +130,7 @@
 
   function FunnelPanel() {
     var React = R(), rev = useRev(), ff = useFocus(), fo = ff[0], setF = ff[1];
-    var level = fo.fLevel || 'people', scope = fo.fScope || 'all', win = fo.fWindow || 30, days = fo.fDays || 30, by = fo.fBy || 'none', ch = fo.fChannel || 'all';
+    var level = fo.fLevel || 'people', scope = fo.fScope || 'all', win = fo.fWindow || 30, sharedR = MC.hooks.useUi(function (u) { return (u.focus.analytics || {}).range; }), days = sharedR === 'all' ? 60 : Math.min(60, Number(sharedR) || fo.fDays || 30),   /* P8-G (RES-3): one range, shared with Results */ by = fo.fBy || 'none', ch = fo.fChannel || 'all';
     var w = world(), segs = (w.segments.order || []).map(function (id) { return w.segments.byId[id]; }).filter(Boolean);
     var camps = (w.campaigns.order || []).map(function (id) { return w.campaigns.byId[id]; }).filter(function (c) { return c && c.status !== 'draft' && w.enroll && w.enroll[c.id]; });
     var scopeObj = scope === 'all' ? { kind: 'all' } : { kind: scope.split(':')[0], id: scope.slice(scope.indexOf(':') + 1) };
@@ -162,7 +162,7 @@
         ${level === 'people' ? h`<${Select} id="ex-f-scope" label="Follow" value=${scope} onChange=${function (v) { setF({ fScope: v }); }}
             options=${[{ value: 'all', label: 'Everyone' }, { label: 'An audience', options: segs.map(function (s) { return { value: 'audience:' + s.id, label: s.name }; }) }, { label: 'A campaign', options: camps.map(function (c) { return { value: 'campaign:' + c.id, label: c.name }; }) }]} />
           ${scopeObj.kind !== 'campaign' ? h`<${Select} id="ex-f-win" label="Within" value=${String(win)} onChange=${function (v) { setF({ fWindow: Number(v) }); }} options=${X().WINDOWS.map(function (d) { return { value: String(d), label: d + ' days' }; })} />` : null}`
-          : h`<${Select} id="ex-f-days" label="Period" value=${String(days)} onChange=${function (v) { setF({ fDays: Number(v) }); }} options=${[14, 30, 60].map(function (d) { return { value: String(d), label: 'Last ' + d + ' days' }; })} />
+          : h`<p className="ex-note" id="ex-f-range">Period: the last ${days} days, from the range at the top of Results.</p>
             <${Select} id="ex-f-ch" label="Channel" value=${ch} onChange=${function (v) { setF({ fChannel: v }); }} options=${[{ value: 'all', label: 'Email, SMS and push' }, { value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }, { value: 'push', label: 'Push' }]} />`}
         <${Select} id="ex-f-by" label="Break down by" value=${by} onChange=${function (v) { setF({ fBy: v }); }} options=${bOpts} />
       </div>

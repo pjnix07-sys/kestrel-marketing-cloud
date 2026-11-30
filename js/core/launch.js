@@ -200,12 +200,16 @@
 
   /* ======================= staged rollout ======================= */
   L.ROLLOUT_PCTS = [10, 20, 25, 50];
-  L.ROLLOUT_HOURS = [24, 48, 72];
+  L.ROLLOUT_HOURS = [4, 24, 48, 72];   /* P8-F: 4 hours added; any whole number of hours from 1 to 168 is accepted as a custom read window */
+  L.RAMP_STEPS = [5, 10, 25, 50, 75];
+  L.STOP_DEFAULT = 1;   // stop the ramp when more than this share of those messaged unsubscribe
   L.rolloutText = function (ro) {
     if (!ro) return '';
     if (ro.state === 'released') return 'Started with ' + ro.pct + '% and released the rest' + (ro.result ? ': ' + ro.result.text : '.');
     if (ro.state === 'held') return 'Holding at ' + ro.pct + '%' + (ro.result ? ': ' + ro.result.text : '.');
-    return 'Starts with ' + ro.pct + '% for ' + (ro.hours % 24 === 0 ? plural(ro.hours / 24, 'day', 'days') : ro.hours + ' hours') + ', then the rest if results hold.';
+    var win = ro.hours % 24 === 0 ? plural(ro.hours / 24, 'day', 'days') : ro.hours + ' hours';
+    if (ro.ramp && ro.ramp.length > 1) return 'Stage ' + ((ro.stageIdx || 0) + 1) + ' of ' + (ro.ramp.length + 1) + ': ' + ro.pct + '% now, then ' + ro.ramp.slice((ro.stageIdx || 0) + 1).map(function (x) { return x + '%'; }).concat(['everyone']).join(', ') + ', each after a ' + win + ' read' + (ro.stop ? '; stops if more than ' + ro.stop.unsubPct + '% unsubscribe' : '') + (ro.ask ? '; you decide each release.' : '.');
+    return 'Starts with ' + ro.pct + '% for ' + win + ', then ' + (ro.ask ? 'asks you whether to release the rest' : 'the rest if results hold') + (ro.stop ? ' (stops if more than ' + ro.stop.unsubPct + '% unsubscribe)' : '') + '.';
   };
   // When is stage one over, and did it hold up? Returns null while it is too early to judge.
   // { state: 'released'|'held', result: { revenue, expected, sends, text } }
@@ -216,6 +220,9 @@
     if (tick < end) return null;
     var m = MC.metrics && MC.metrics.campaign ? MC.metrics.campaign(world, c.id) : null;
     if (!m) return null;
+    /* P8-F: the guardrail stop reads the unsubscribe rate first, whatever the revenue says */
+    if (ro.stop && m.sent >= STAGE_MIN_SENDS && m.unsubs / m.sent * 100 > ro.stop.unsubPct)
+      return { state: 'held', result: { revenue: Math.round(m.revenue || 0), expected: null, sends: Math.round(m.sent), stopped: true, text: 'stopped: ' + (m.unsubs / m.sent * 100).toFixed(1) + '% of ' + num(m.sent) + ' people unsubscribed, above your stop at ' + ro.stop.unsubPct + '%.' } };
     var rev = 0, sends = 0;
     sortedKeys(m.byChannel).forEach(function (ch) { var x = m.byChannel[ch]; if (MC.CH.OWNED.indexOf(ch) >= 0) { rev += x.revenue || 0; sends += x.sends || 0; } });
     var expected = ro.forecast && isNum(ro.forecast.lo) ? ro.forecast.lo * (ro.pct / 100) * STAGE_REALISED : null;
@@ -226,10 +233,17 @@
     }
     if (expected === null) {
       if (rev <= 0 && sends >= 200) return { state: 'held', result: assign(base, { text: 'no orders from ' + num(sends) + ' messages, and no forecast to compare with.' }) };
-      return { state: 'released', result: assign(base, { text: money(rev, true) + ' so far from ' + num(sends) + ' messages; no forecast to compare with, so the rest goes out.' }) };
+      return L.afterPass(ro, { state: 'released', result: assign(base, { text: money(rev, true) + ' so far from ' + num(sends) + ' messages; no forecast to compare with, so the rest goes out.' }) });
     }
     if (rev + 1e-9 < expected) return { state: 'held', result: assign(base, { text: money(rev, true) + ' so far, below the ' + money(expected, true) + ' it needed to be on track.' }) };
-    return { state: 'released', result: assign(base, { text: money(rev, true) + ' from stage one, on track for ' + money(expected, true) + '.' }) };
+    var pass = { state: 'released', result: assign(base, { text: money(rev, true) + ' from stage one, on track for ' + money(expected, true) + '.' }) };
+    return L.afterPass(ro, pass);
+  };
+  // P8-F: a pass moves to the next ramp stage, or waits for a decision when the campaign asks first.
+  L.afterPass = function (ro, pass) {
+    if (ro.ramp && (ro.stageIdx || 0) < ro.ramp.length - 1) return { state: ro.ask ? 'held' : 'advance', result: assign({}, pass.result, { passed: true, text: pass.result.text + (ro.ask ? ' Waiting for your decision to move to ' + ro.ramp[(ro.stageIdx || 0) + 1] + '%.' : ' Moving to ' + ro.ramp[(ro.stageIdx || 0) + 1] + '%.') }) };
+    if (ro.ask) return { state: 'held', result: assign({}, pass.result, { passed: true, text: pass.result.text + ' Waiting for your decision to send the rest.' }) };
+    return pass;
   };
 
   /* ======================= post-campaign review ======================= */
@@ -446,9 +460,11 @@
         if (p.restore !== undefined) return ctx.user ? null : 'Only an undo can do that.';
         var ro = c.rollout || null;
         if (p.state !== undefined) {
-          if (p.state !== 'released' && p.state !== 'held') return 'Unknown rollout state.';
+          if (p.state !== 'released' && p.state !== 'held' && p.state !== 'advance') return 'Unknown rollout state.';
+          if (p.state === 'advance' && ctx.origin !== 'sim' && !ctx.user) return 'Only the send path or you can move to the next stage.';
           if (!ro || (ro.state !== 'stage' && ro.state !== 'held')) return 'This campaign has no staged rollout waiting.';
           if (p.state === 'held' && ctx.origin !== 'sim') return 'Only the send path holds a rollout.';
+          if (p.state === 'advance' && !(ro.ramp && (ro.stageIdx || 0) < ro.ramp.length - 1)) return 'There is no next stage.';
           if (c.status !== 'live') return 'Only a live campaign can release the rest.';
           return null;
         }
@@ -456,14 +472,22 @@
         if (c.status !== 'draft' && c.status !== 'scheduled') return 'The rollout is set before the campaign starts.';
         if (c.program) return 'Always-on programs don’t have a staged rollout.';
         if (p.off) return ro ? null : 'There is no staged rollout to remove.';
-        if (L.ROLLOUT_PCTS.indexOf(p.pct) < 0) return 'Start with 10, 20, 25 or 50 percent.';
-        if (L.ROLLOUT_HOURS.indexOf(p.hours) < 0) return 'Wait 24, 48 or 72 hours.';
+        if (p.ramp !== undefined) {   /* P8-F: a ramp such as 10, 50, then everyone */
+          if (!Array.isArray(p.ramp) || p.ramp.length < 2 || p.ramp.length > 4 || p.ramp.some(function (x, q) { return L.RAMP_STEPS.indexOf(x) < 0 || (q && x <= p.ramp[q - 1]); })) return 'A ramp is 2 to 4 rising steps from 5, 10, 25, 50 and 75 percent.';
+        } else if (L.ROLLOUT_PCTS.indexOf(p.pct) < 0) return 'Start with 10, 20, 25 or 50 percent.';
+        if (!(isNum(p.hours) && Math.floor(p.hours) === p.hours && p.hours >= 1 && p.hours <= 168)) return 'Wait 1 to 168 hours before the read.';
+        if (p.stop !== undefined && !(p.stop && isNum(p.stop.unsubPct) && p.stop.unsubPct >= 0.1 && p.stop.unsubPct <= 5)) return 'Stop when 0.1 to 5 percent unsubscribe.';
         if (!(c.channels || []).some(function (ch) { return MC.CH.OWNED.indexOf(ch) >= 0; })) return 'Staged rollout needs an email, SMS or push channel.';
         return null;
       },
       reduce: function (world, p, ctx) {
         var c = camp(world, p.id), ro = c.rollout || null, next;
         if (p.restore !== undefined) next = p.restore ? MC.util.clone(p.restore) : null;
+        else if (p.state === 'advance') {
+          var ni = (ro.stageIdx || 0) + 1;
+          next = assign({}, ro, { state: 'stage', stageIdx: ni, pct: ro.ramp[ni], liveTick: ctx.tick, decidedTick: ctx.tick, result: p.result ? MC.util.clone(p.result) : ro.result });
+          Cat.addFeed(world, { tick: ctx.tick, kind: 'campaign', entity: { kind: 'campaign', id: c.id }, tone: 'good', text: c.name + ': stage ' + ni + ' held up, so it moves to ' + next.pct + '%. ' + (p.result ? p.result.text : '') });
+        }
         else if (p.state !== undefined) {
           next = assign({}, ro, { state: p.state, decidedTick: ctx.tick });
           if (p.result) next.result = MC.util.clone(p.result);
@@ -471,7 +495,10 @@
         } else if (p.off) next = null;
         else {
           var f = null; try { f = L.forecast(world, c); } catch (e) { f = null; }
-          next = { pct: p.pct, hours: p.hours, state: 'stage', setTick: ctx.tick, forecast: f && f.ok ? { lo: f.lo, mid: f.mid, hi: f.hi } : null };
+          next = { pct: p.ramp ? p.ramp[0] : p.pct, hours: p.hours, state: 'stage', setTick: ctx.tick, forecast: f && f.ok ? { lo: f.lo, mid: f.mid, hi: f.hi } : null };
+          if (p.ramp) { next.ramp = p.ramp.slice(); next.stageIdx = 0; }   /* P8-F */
+          if (p.ask === true) next.ask = true;
+          if (p.stop) next.stop = { unsubPct: p.stop.unsubPct };
         }
         patchCamp(world, c, ctx, { rollout: next });
         if (p.state === 'held') Cat.addFeed(world, { tick: ctx.tick, kind: 'campaign', entity: { kind: 'campaign', id: c.id }, tone: 'warn',
@@ -489,7 +516,7 @@
         if (p.state === 'released') return 'Released the rest of ' + n + ' to everyone';
         if (p.state === 'held') return 'Held ' + n + ' at stage one';
         if (p.off) return 'You turned off the staged rollout on ' + n;
-        return 'You set ' + n + ' to start with ' + p.pct + '% for ' + p.hours + ' hours';
+        return 'You set ' + n + ' to start with ' + (p.ramp ? p.ramp.join('%, ') + '%, then everyone' : p.pct + '%') + ', reading after ' + p.hours + ' hours' + (p.stop ? ', stopping if more than ' + p.stop.unsubPct + '% unsubscribe' : '');
       }
     });
     if (Cat.UNDO_TABLE) {

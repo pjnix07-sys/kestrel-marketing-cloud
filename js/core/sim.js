@@ -913,6 +913,7 @@
       { alloc: ctlPol.alloc || {}, sendHour: ctlPol.sendHour || {}, paused: ctlPol.channelPaused || {} }
     ];
     var elig = [{}, {}], quota = {}, rng = null, sentHere = 0, seasonD = SIM.season(d);
+    var OX = MC.offers && MC.offers.sendEffect ? MC.offers.sendEffect(world, c) : null;   /* P8-F: any offer depth, with stacking rules applied */
     var slot7 = ((d % 7) + 7) % 7;
     var nextDay = T().tickOf(d + 1, 0);
     // Phase 4b (lane E): a blackout or hold in the Plan stops owned sends that day; they wait and go once it ends (MC.plan.holdsFor).
@@ -937,15 +938,19 @@
       }
       return quota[ch];
     }
-    function quietFor(ch) { return (quiet.channels || []).indexOf(ch) >= 0; }
+    /* P8-F: regional quiet hours (opt-in): a person in a state with a stricter rule uses the longer window; email steps after a text step may follow it */
+    var RQ = MC.chx && MC.chx.regionalQuiet ? MC.chx.regionalQuiet(world) : null, qSet = MC.chx ? MC.chx.quietSettings(world) : {};
+    var emailQuiet = !!qSet.emailFollowsSms && steps.some(function (x) { return x.type === 'send' && x.channel === 'sms'; });
+    function quietWin(i) { return RQ && RQ.rule[i] ? RQ.windows[RQ.rule[i]] : quiet; }
+    function quietFor(ch) { return (quiet.channels || []).indexOf(ch) >= 0 || (emailQuiet && ch === 'email'); }
     // The one hour a profile may receive an adaptive send (clamped out of quiet hours for sms/push).
     function adaptiveHour(i, ch) {
       var bh = P.bestHr ? P.bestHr[i] % 24 : CONST.ctlSendHour;
-      if (quietFor(ch)) bh = GR.clampHour(bh, tzOff[i], quiet);   // L3: quiet hours in the recipient's zone
+      if (quietFor(ch)) bh = GR.clampHour(bh, tzOff[i], quietWin(i));   // L3: quiet hours in the recipient's zone
       return bh;
     }
     function hourOk(hr, i, ch, k) {
-      if (quietFor(ch) && GR.inQuietFor(hr, tzOff[i], quiet)) return false;   // L3: recipient zone
+      if (quietFor(ch) && GR.inQuietFor(hr, tzOff[i], quietWin(i))) return false;   // L3: recipient zone
       var sh = pol[k].sendHour[ch];
       if (sh === 'adaptive') return hr === adaptiveHour(i, ch);
       if (typeof sh !== 'number') sh = CONST.ctlSendHour;
@@ -975,6 +980,7 @@
       if (prefs && CSm.holds(prefs, P, i, t, ci, ch, cls0, topic0, capCtx)) return skipped(s, 'preference');
       var sup = P.supUntil[i * 3 + ci];
       if (!k && sup > t) return delayed(i, s, 'rest', sup);
+      if (!hourOk(h, i, ch, k)) return delayed(i, s, 'hours', nextOk(i, ch, k));   /* P8-F: quiet hours and the send window are checked before caps (CHN-3) */
       var base7 = i * 21 + ci * 7, s7 = 0;
       for (var q = 0; q < 7; q++) s7 += P.sent7[base7 + q];
       // Caps (L3 daily cap, 7-day channel limit, Phase 7 N5 rolling-window rules). What happens next is the step's choice: wait (default), skip or drop.
@@ -987,7 +993,6 @@
         return SKIP;
       }
       if (capCtx.bypass.length && GR.ruleHit(capCtx, capCtx.bypass, P, i, t, ci)) jbump(jstat(E, s.id).delay, 'bypass');   // transactional: sent anyway, and counted
-      if (!hourOk(h, i, ch, k)) return delayed(i, s, 'hours', nextOk(i, ch, k));
       if (quotaLeft(ch) <= 0) return delayed(i, s, 'budget', nextDay);
       if (ch === 'email' && MC.deliverability && !MC.deliverability.take(world, d)) return delayed(i, s, 'warmup', nextDay);   // Phase 7 N5: warm-up and throttle
 
@@ -1046,10 +1051,11 @@
             journeyEvent(world, E, c, i, 'click');   // P7B-W3
             var offer = v.offer || c.offer || 'none';
             var p0 = LP.p0 ? LP.p0[i] : 0, ps = LP.priceSens ? LP.priceSens[i] : 0;
-            var pConv = Math.min(CONST.convMax, sig(CONST.convBase + CONST.convP0 * p0 + Lv.qv + (dq ? dq.v : 0) + (CONST.offerLift[offer] || 0) -
-              CONST.priceSensW * ps * (offer === 'none' ? 1 : 0)) * seasonD);
+            var oLift = OX ? OX.lift : (CONST.offerLift[offer] || 0), oDisc = OX ? OX.disc : (CONST.discount[offer] || 0);
+            var pConv = Math.min(CONST.convMax, sig(CONST.convBase + CONST.convP0 * p0 + Lv.qv + (dq ? dq.v : 0) + oLift -
+              CONST.priceSensW * ps * (!OX && offer === 'none' ? 1 : 0)) * seasonD);
             if (rng.float() < pConv) {
-              var rev = prod.price * rng.lognormal(0, CONST.revSd) * (1 - (CONST.discount[offer] || 0));
+              var rev = prod.price * rng.lognormal(0, CONST.revSd) * (1 - oDisc);
               var react = bookOrder(world, i, rev, d);
               add(facts, f.CONV, 1); add(facts, f.REV, rev); add(facts, f.REACT, react);
               if (CPL) { planLog(CPL, 4, 1); planLog(CPL, 5, rev); planLedger(world, CPL, i, 2, d); }
@@ -1175,6 +1181,31 @@
           if (!go(i, hit ? hit.next : s.else)) break;
         }
         else if (s.type === 'update') { setTag(i, s); if (!go(i, s.next)) break; }
+        /* P8-F: goal, engagement split, ad audience, webhook, best channel */
+        else if (s.type === 'goal') {
+          var gbit = { order: 4, click: 2, open: 1 }[s.event] || 4;
+          if (E.flags[i] & gbit) { jbump(jstat(E, s.id).br, 'reached'); jleave(E, steps, i, 'goal', t, lastK); break; }
+          jbump(jstat(E, s.id).br, 'notYet');
+          if (!go(i, s.next)) break;
+        }
+        else if (s.type === 'engage') { var egl = MC.chx.engagement(P, i).label; jbump(jstat(E, s.id).br, egl); if (!go(i, s.paths && s.paths[egl])) break; }
+        else if (s.type === 'sync' || s.type === 'webhook') {
+          var hb = jstat(E, s.id).br;
+          if (world.meta && world.meta.real) jbump(hb, 'notSent');
+          else if (s.type === 'sync' ? !s.audienceId : !MC.chx.hookOk(s.url, P.id[i])) jbump(hb, 'failed');
+          else jbump(hb, s.type === 'sync' ? (s.op === 'remove' ? 'removed' : 'added') : 'sent');
+          if (!go(i, s.next)) break;
+        }
+        else if (s.type === 'best') {
+          if (sentHere >= CONST.capCampaign || G.left <= 0) break;
+          var bc = MC.chx.bestChannel(world, i, s, c), bst = jstat(E, s.id);
+          if (!bc.channel) { jbump(bst.skip, 'consent'); if (!go(i, s.next)) break; continue; }
+          jbump(bst.br, bc.channel); if (bc.moved) jbump(bst.br, 'moved');
+          var bres = trySend(i, { id: s.id, type: 'send', channel: bc.channel === 'inapp' ? 'push' : bc.channel, onCap: s.onCap }, k);
+          if (bres === WAIT) break;
+          if (step[i] < 0) break;
+          if (!go(i, s.next)) break;
+        }
         else if (s.type === 'send') {
           if (sentHere >= CONST.capCampaign || G.left <= 0) break;   // cap: stays due, retried next tick
           var res = trySend(i, s, k);
@@ -1182,7 +1213,7 @@
           if (step[i] < 0) break;   // left the journey during the send (exit on order)
           if (!go(i, s.next)) break;
         } else { jleave(E, steps, i, 'dead', t, step[i]); break; }
-        if (s.type === 'send' || s.type === 'wait' || s.type === 'waitUntil') lastK = curK;
+        if (s.type === 'send' || s.type === 'best' || s.type === 'wait' || s.type === 'waitUntil') lastK = curK;
       }
     }
   }
@@ -1328,7 +1359,7 @@
       } else if (c.status === 'live' && c.rollout && c.rollout.state === 'stage' && MC.launch && MC.launch.rolloutVerdict) {
         // Staged rollout (lane D): when stage one is over, release the rest if it held up to the forecast, otherwise hold and ask.
         var rv = MC.launch.rolloutVerdict(world, c, t);
-        if (rv) MC.catalog.apply(world, { type: 'campaign/setRollout', payload: { id: cid, state: rv.state, result: rv.result } }, { origin: 'sim', tick: t });
+        if (rv) MC.catalog.apply(world, { type: 'campaign/setRollout', payload: { id: cid, state: rv.state, result: rv.result } }, { origin: 'sim', tick: t });   /* P8-F: state may be 'advance' (next ramp stage) */
       }
       if ((c.status === 'live' || c.status === 'paused') && c.endTick <= t) {
         var r2 = MC.catalog.apply(world, { type: 'campaign/setStatus', payload: { id: cid, status: 'completed' } }, { origin: 'sim', tick: t });
@@ -1425,6 +1456,7 @@
     world._organic = null;
     if (!real) organicTable(world, d);
     U().bump(world, 'metrics', 'profiles', 'enroll');
+    if (MC.chx && MC.chx.onDay) MC.chx.onDay(world, d, t0);   /* P8-F: in-app, web push, MMS, organic posts and paid structures advance one day (a logged sim action) */
   };
 
   /* ======================= hourly step (§10.6 steps 3–7) ======================= */

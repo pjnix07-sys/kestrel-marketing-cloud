@@ -18,7 +18,7 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
   for (let i = 0; i < 700; i++) { w = MC.engine.advance(w); for (let k = 0; k < 20 && MC.missions.hasWork(w); k++) MC.engine.pulse(); }
   w = MC.store.getState();
   const d = (type, payload) => MC.store.dispatch({ type, payload }), W = () => MC.store.getState();
-  check('tiers map to what messages and the simulator know', O.enumFor({ type: 'percent', value: 15 }) === 'pct15' && O.enumFor({ type: 'percent', value: 10 }) === null && O.enumFor({ type: 'gift' }) === 'gift');
+  check('tiers map to what messages and the simulator know', O.enumFor({ type: 'percent', value: 15 }) === 'pct15' && O.enumFor({ type: 'percent', value: 10 }) === 'pct15' /* P8-F: any depth, nearest bucket */ && O.enumFor({ type: 'gift' }) === 'gift');
   check('old campaigns read as legacy offers with results', O.legacy(w).length >= 3 && O.results(w, 'legacy:pct25').redemptions > 0);
   check('validation', O.specErr(w, { name: '', type: 'percent', value: 10 }) && O.specErr(w, { name: 'x', type: 'percent', value: 90 }) && !O.specErr(w, { name: 'x', type: 'percent', value: 10 }));
   let r = d('offer/create', { offer: { name: 'Hiker 15', type: 'percent', value: 15, status: 'active' } });
@@ -35,7 +35,7 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
   check('results: the campaign is counted', O.campaignsOf(W(), id).length === 1 && O.results(W(), id).campaigns.length === 1);
   check('live campaigns keep their offer', !d('campaign/setOffer', { id: 'c-wel', offerId: id }).ok);
   d('offer/create', { offer: { name: 'Ten', type: 'percent', value: 10, status: 'active' } }); const id10 = W().offers.order[2];
-  check('a depth messages cannot say is refused on a campaign', !d('campaign/setOffer', { id: 'c-hgg', offerId: id10 }).ok);
+  check('a depth the model has not tested goes on a campaign and is modelled as the nearest one /* P8-F */', d('campaign/setOffer', { id: 'c-hgg', offerId: id10 }).ok && W().campaigns.byId['c-hgg'].offer === 'pct15');
   // margin guardrail and agents
   check('margin floor: 25% off is under a 45% floor, agents refused, a person may', (() => { d('offer/setSettings', { patch: { marginFloorPct: 45 } }); const g = O.guardrail(W(), { type: 'percent', value: 25 }); return !g.ok && g.afterPct < 45; })());
   const agentMade = MC.catalog.apply(W(), { type: 'offer/create', payload: { offer: { name: 'A', type: 'percent', value: 25 } } }, { origin: 'agent:planner', tick: W().meta.tick });
@@ -50,7 +50,7 @@ function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log
   d('campaign/setOffer', { id: 'c-hgg', offerId: null });
   check('cleared', !W().campaigns.byId['c-hgg'].offerId && W().campaigns.byId['c-hgg'].offer === 'none');
   inv.forEach(a2 => d(a2.type, a2.payload));
-  check('undo restores the offer', W().campaigns.byId['c-hgg'].offerId === id && W().campaigns.byId['c-hgg'].offer === 'pct15');
+  check('undo restores the offer', W().campaigns.byId['c-hgg'].offerId === id10 && W().campaigns.byId['c-hgg'].offer === 'pct15');
   // real workspace: no history means no forecast and no invented numbers
   const fr = (() => { const w2 = Object.assign({}, W()); w2.meta = Object.assign({}, W().meta, { real: { tz: 'UTC' } }); return O.forecast(w2, 'c-cks'); })();
   check('real mode: only the workspace\u2019s own history (never the simulator\u2019s constants), or an honest reason', fr.ok ? fr.basis === 'history' : /past campaigns/.test(fr.reason), fr.reason);

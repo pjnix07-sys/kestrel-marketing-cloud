@@ -907,6 +907,7 @@
     MC.programs.seedHistory(st.world, DAY0);   // lane P: 60 days of derived lifecycle events
     makePrograms(st.world, st.seed);
     if (MC.forms && MC.forms.seed) MC.forms.seed(st.world);   /* P8-C: two sample forms with 30 days of responses */
+    if (MC.sites && MC.sites.seed) MC.sites.seed(st.world);   /* P8-E: the sample site with two published versions */
   }
   function phaseScores(st) {
     var w = st.world, F = MC.F;

@@ -127,4 +127,4 @@ function mount(app, { pool }) {
     return reply.code(200).type('text/html; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(render(page, w.name, ws));
   });
 }
-module.exports = { mount, clean, render, CSP, CODE_CSP };
+module.exports = { mount, clean, render, CSP, CODE_CSP, blockHtml, STYLE, esc, txt, LIM, BASE_HEADERS /* P8-E: sites reuse the section renderer */ };

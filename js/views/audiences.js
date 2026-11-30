@@ -1,5 +1,5 @@
 /* Marketing Cloud · Audiences view (#audiences)
-   Tabs: Segments · Builder · Profiles · Overlap. Owner: audiences lane.
+   Tabs: Audiences · Builder · Profiles · Overlap. Owner: audiences lane.
    Drafts (rule builder, names, search) live in local state only; the store is written only on explicit actions. */
 (function () {
   'use strict';
@@ -543,7 +543,7 @@
     var w = p.world, ev = p.ev, total = w && w.profiles ? w.profiles.n : 0;
     var Hist = chart('Histogram'), Bar = chart('BarChart'), Hour = chart('HourStrip');
     if (!has(seg(), 'evaluate')) {
-      return h`<div className="aud-live-empty"><p>Live counts appear once the segment engine has loaded.</p></div>`;
+      return h`<div className="aud-live-empty"><p>Live counts appear once the audience engine has loaded.</p></div>`;
     }
     if (p.errors && p.errors.length) {
       return h`<div className="aud-live-empty"><p className="aud-msg aud-msg-warn">${p.errors[0]}</p></div>`;
@@ -725,7 +725,7 @@
 
     function save(asNew) {
       var name = b.name.trim();
-      if (!name) { setMsg({ tone: 'warn', text: 'Give the segment a name first.' }); var el = document.getElementById('seg-name'); if (el) el.focus(); return null; }
+      if (!name) { setMsg({ tone: 'warn', text: 'Give the audience a name first.' }); var el = document.getElementById('seg-name'); if (el) el.focus(); return null; }
       if (live.dropped) { setMsg({ tone: 'warn', text: 'Finish or remove the unfinished conditions before saving.' }); return null; }
       var r;
       if (!editing && b.mode === 'fixed') {
@@ -742,12 +742,12 @@
         if (!editing.static && savedRule !== JSON.stringify(b.rule)) payload.rule = clone(b.rule);
         if (payload.name === undefined && payload.rule === undefined) return editing.id;
         r = dispatch('segment/update', payload);
-        if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the segment.' }); return null; }
+        if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the audience.' }); return null; }
         setMsg({ tone: 'good', text: 'Saved changes to “' + name + '”.' });
         return editing.id;
       }
       r = dispatch('segment/create', { segment: { name: name, rule: clone(b.rule) } });
-      if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the segment.' }); return null; }
+      if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t save the audience.' }); return null; }
       var id = r.created && r.created[0];
       update({ editingId: id || null });
       var s2 = id && world() ? world().segments.byId[id] : null;
@@ -781,10 +781,10 @@
         <section className="aud-rules aud-card" aria-labelledby="aud-rules-title">
           <div className="aud-card-head">
             <h2 id="aud-rules-title" className="aud-h2">${editing ? 'Editing “' + editing.name + '”' : 'Build rules'}</h2>
-            ${b.editingId || leafCount ? h`<${Btn} kind="ghost" size="sm" id="aud-new" onClick=${startNew}>Start a new segment<//>` : null}
+            ${b.editingId || leafCount ? h`<${Btn} kind="ghost" size="sm" id="aud-new" onClick=${startNew}>Start a new audience<//>` : null}
           </div>
-          ${removed ? h`<p className="aud-msg aud-msg-warn">This segment was removed. Saving will create it again as a new segment.</p>` : null}
-          ${!attrs().list.length ? h`<p className="aud-muted">The attribute list loads with the segment engine.</p>` : null}
+          ${removed ? h`<p className="aud-msg aud-msg-warn">This audience was removed. Saving will create it again as a new audience.</p>` : null}
+          ${!attrs().list.length ? h`<p className="aud-muted">The attribute list loads with the audience engine.</p>` : null}
           ${!leafCount && !b.rule.items.length ? h`<p className="aud-empty">Start by describing who you want to reach, or add a condition.</p>` : null}
           ${isStatic ? h`<p className="aud-msg aud-msg-neutral">${seg().describeSegment(editing)} A saved list is fixed: you can rename it, or make a new audience to change who is in it.</p>`
             : h`<${GroupBox} group=${b.rule} path=${[]} selfId=${b.editingId} onChange=${setRule} />
@@ -818,7 +818,7 @@
             <//>` : null}
             <div className="aud-save-actions">
               <${Btn} kind="primary" id="aud-save" onClick=${function () { save(false); }} disabled=${editing && !dirty}>${editing ? 'Save changes' : (b.mode === 'fixed' ? 'Save fixed list' : 'Save segment')}<//>
-              ${editing && !isStatic ? h`<${Btn} kind="secondary" id="aud-save-new" onClick=${function () { save(true); }}>Save as new segment<//>` : null}
+              ${editing && !isStatic ? h`<${Btn} kind="secondary" id="aud-save-new" onClick=${function () { save(true); }}>Save as new audience<//>` : null}
             </div>
             <div className="aud-use">
               <label className="aud-label" htmlFor="aud-use-campaign">Use in campaign</label>
@@ -861,7 +861,7 @@
     var includes = (pr.actions || []).some(function (a) { return a.type === 'campaign/include'; });
     function approve() {
       var r = dispatch('proposal/approve', { id: pr.id });
-      if (!r.ok) setErr(r.error || 'Couldn’t create the segment.');
+      if (!r.ok) setErr(r.error || 'Couldn’t create the audience.');
     }
     function dismiss() {
       var r = dispatch('proposal/reject', { id: pr.id, reason: 'not-now' });
@@ -915,11 +915,11 @@
     });
     var parts = (status || '').split('|');
     var note = parts[0] === 'paused' ? 'Segment Scout is paused.' : parts[1] === 'off' ? 'Segment Scout is off.' :
-      parts[1] === 'autopilot' ? 'Segment Scout is on Autopilot: low-risk segments are created for you and show up in the table with its badge.' :
-      'Segment Scout looks for high-response pockets every two days and queues them here.';
+      parts[1] === 'autopilot' ? 'The Audience Strategist is on Autopilot: low-risk audiences are created for you and show up in the table with its badge.' :
+      'The Audience Strategist looks for high-response pockets every two days and queues them here.';
     return h`<section className="aud-scout" aria-labelledby="aud-scout-title">
       <div className="aud-card-head">
-        <h2 id="aud-scout-title" className="aud-h3">Suggested by Segment Scout</h2>
+        <h2 id="aud-scout-title" className="aud-h3">Suggested by the Audience Strategist</h2>
         <button type="button" className="aud-link" onClick=${function () { go('agents', { tab: 'roster', agentId: 'scout' }); }}>Agent settings</button>
       </div>
       ${groups.length ? h`<div className="aud-scout-grid">${groups.map(function (g) {
@@ -1012,7 +1012,7 @@
   function SegmentsTab(p) {
     var React = R();
     var allRows = useSel(function (w) { return sel('segmentRows', w) || EMPTY; }) || EMPTY;
-    /* Phase 7 N4 bulk: pick several segments, archive / tag them, one undo for the batch (js/core/bulk.js) */
+    /* Phase 7 N4 bulk: pick several audiences, archive / tag them, one undo for the batch (js/core/bulk.js) */
     var BK = MC.bulk, bkw = useSel(function (w) { return w.bulk; }), bsel = BK ? BK.useSelection('audience') : null, bshow = BK ? BK.useShowArchived('segment') : [false, function () {}];
     var bworld = MC.store.getState();
     var rows = BK ? allRows.filter(function (r) { return BK.visible(bworld, 'segment', r.id, bshow[0]); }) : allRows;
@@ -1061,30 +1061,30 @@
     function remove() {
       var r = dispatch('segment/remove', { id: s.id });
       setConfirm(false);
-      if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t delete the segment.' }); return; }
+      if (!r.ok) { setMsg({ tone: 'crit', text: r.error || 'Couldn’t delete the audience.' }); return; }
       setMsg({ tone: 'good', text: 'Deleted “' + s.name + '”.' });
       setFocus({ segmentId: null });
     }
     return h`<div className="aud-segments">
       <section className="aud-card" aria-labelledby="aud-seg-title">
         <div className="aud-card-head">
-          <h2 id="aud-seg-title" className="aud-h2">Segments <span className="aud-muted num">${fmtNum(rows.length)}</span></h2>
+          <h2 id="aud-seg-title" className="aud-h2">Audiences <span className="aud-muted num">${fmtNum(rows.length)}</span></h2>
           <span className="aud-head-actions">
           <${Btn} kind="secondary" size="sm" id="aud-seg-upload" onClick=${function () { setShowUp(!showUp); }}>Upload a list<//>
           <${Btn} kind="primary" size="sm" id="aud-seg-new" onClick=${function () {
             builderMemo = { rule: emptyRule(), name: '', editingId: null, text: '', parsed: null, prevRule: null };
             builderListeners.forEach(function (fn) { fn(); });
             p.onTab('builder');
-          }}>New segment<//></span>
+          }}>New audience<//></span>
         </div>
-        <p className="aud-muted aud-small">A segment is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
+        <p className="aud-muted aud-small">An audience is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
         ${VS && rows.length ? h`<${VS.Bar} list="audiences" spec=${vspec} rows=${rows} shown=${shownRows} state=${vs} label="segments" onState=${function (n) { setVs(n); setRev(rev + 1); }} />` : null}
         ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="aud-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived${BK.archivedCount(bworld, 'segment') ? ' (' + BK.archivedCount(bworld, 'segment') + ')' : ''}</label>
           <${MC.ui.BulkBar} kind="audience" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
         <div className="k-scroll-x aud-scroll">
           ${rows.length ? h`<${Table} key=${'seg-' + rev} columns=${columns} selection=${bsel ? { keys: bsel.ids, noun: 'segments', name: function (r) { return r.name; }, onToggle: bsel.toggle, onAll: function (on, ids) { bsel.set(ids, on); } } : null} rows=${shownRows} rowKey=${function (r) { return r.id; }} selectedKey=${selectedId}
             initialSort=${vs ? vs.sort : null} onSortChange=${vs ? function (so) { setVs(Object.assign({}, vs, { sort: so })); } : null}
-            onRowClick=${select} empty=${rows.length && !shownRows.length ? 'No segment matches this view.' : 'No segments yet.'} />` : h`<p className="aud-empty">No segments yet. Describe the customers you want in the Builder to create your first one. <${Btn} kind="secondary" size="sm" onClick=${function () { p.onTab('builder'); }}>Open the Builder<//></p>`}
+            onRowClick=${select} empty=${rows.length && !shownRows.length ? 'No audience matches this view.' : 'No audiences yet.'} />` : h`<p className="aud-empty">No audiences yet. Describe the customers you want in the Builder to create your first one. <${Btn} kind="secondary" size="sm" onClick=${function () { p.onTab('builder'); }}>Open the Builder<//></p>`}
         </div>
         ${msg && !s ? h`<${Msg} msg=${msg} />` : null}
       </section>
@@ -1092,7 +1092,7 @@
       ${s ? h`<section className="aud-card aud-seg-detail" aria-labelledby="aud-seg-detail-title">
         <div className="aud-card-head">
           <h2 id="aud-seg-detail-title" className="aud-h2">${s.name}</h2>
-          <button type="button" className="aud-x" aria-label="Close segment details" onClick=${function () { setFocus({ segmentId: null }); }}>${TIMES}</button>
+          <button type="button" className="aud-x" aria-label="Close audience details" onClick=${function () { setFocus({ segmentId: null }); }}>${TIMES}</button>
         </div>
         ${MC.ui && MC.ui.Xref ? h`<${MC.ui.Xref} kind="segment" id=${s.id} />` : h`<${MadeBy} kind="segment" id=${s.id} />`}
         <p>${s.static ? seg().describeSegment(s) : (describeRule(s.rule) || 'Matches everyone.')}</p>
@@ -1115,7 +1115,7 @@
           <${Btn} kind="secondary" size="sm" id="aud-seg-overlap" onClick=${function () { p.onOverlapWith(s.id); }}>Compare overlap<//>
           ${confirm ? h`<${IC} message=${'Delete “' + s.name + '”?'} confirmLabel="Delete" cancelLabel="Keep" tone="crit"
               onConfirm=${remove} onCancel=${function () { setConfirm(false); }} />`
-            : h`<${Btn} kind="danger" size="sm" id="aud-seg-delete" onClick=${function () { setConfirm(true); }}>Delete segment<//>`}
+            : h`<${Btn} kind="danger" size="sm" id="aud-seg-delete" onClick=${function () { setConfirm(true); }}>Delete audience<//>`}
         </div>
         <${Responds} segmentId=${s.id} onMakeResponders=${function (angle) {
           builderMemo = { rule: { op: 'all', items: [{ attr: 'respondsTo:' + angle, cmp: 'is', value: true }] }, name: '', editingId: null, text: '', parsed: null, prevRule: null };
@@ -1124,6 +1124,7 @@
         }} />
         <${Msg} msg=${msg} />
         ${/* Phase 5 lane K (D8): who changed this audience, with restore */ ''}
+        ${/* P8-F: reach by channel and the sync to Google and Meta */ MC.views.AudienceChannels ? h`<${MC.views.AudienceChannels} key=${s.id} segmentId=${s.id} />` : null}
         ${MC.views.Comments ? h`<${MC.views.Comments} kind="segment" id=${s.id} />` : null}
         ${MC.views.History ? h`<${MC.views.History} kind="audience" id=${s.id} label="Version history" />` : null}
       </section>` : null}
@@ -1244,15 +1245,15 @@
             onChange=${function (e) { setQ(e.target.value); }} />
         </div>
         <div className="aud-field">
-          <label className="aud-label" htmlFor="aud-prof-segment">Segment</label>
+          <label className="aud-label" htmlFor="aud-prof-segment">Audience</label>
           <select id="aud-prof-segment" className="aud-input" value=${p.segFilter || ''} onChange=${function (e) { p.setSegFilter(e.target.value || null); }}>
             <option value="">All profiles</option>
             ${segList.map(function (s) { return h`<option key=${s.id} value=${s.id}>${s.name}</option>`; })}
           </select>
         </div>
       </div>
-      ${filterMissing ? h`<p className="aud-msg aud-msg-warn">That segment was removed, so every profile is shown.</p>` : null}
-      ${!w ? null : !matches.length ? h`<p className="aud-empty">No profiles match${dq ? ' “' + dq + '”' : ''}${p.segFilter ? ' in this segment' : ''}.</p>` : h`
+      ${filterMissing ? h`<p className="aud-msg aud-msg-warn">That audience was removed, so every profile is shown.</p>` : null}
+      ${!w ? null : !matches.length ? h`<p className="aud-empty">No profiles match${dq ? ' “' + dq + '”' : ''}${p.segFilter ? ' in this audience' : ''}.</p>` : h`
         <div className="k-scroll-x aud-scroll">
           <table className="aud-table aud-prof-table">
             <thead><tr>
@@ -1407,9 +1408,9 @@
       ${touches.length ? h`<ol className="aud-timeline">${touches.map(function (t) {
         return h`<li key=${t.key}><span className="aud-mono aud-small">${fmtStamp(t.t)}</span> <span>${chLabel(t.ch)} ${DOT} ${t.name}</span></li>`;
       })}</ol>` : h`<p className="aud-muted">No campaign touches yet.</p>`}
-      <h3 className="aud-h3">Segments</h3>
+      <h3 className="aud-h3">Audiences</h3>
       ${memberships.length ? h`<p>${memberships.map(function (s2) { return s2.name; }).join(', ')}</p>`
-        : h`<p className="aud-muted">Not in any saved segment.</p>`}
+        : h`<p className="aud-muted">Not in any saved audience.</p>`}
       <h3 className="aud-h3">Suppressions</h3>
       ${sups.length ? h`<ul className="aud-sups">${sups.map(function (ch) {
         return h`<li key=${ch}><span>Rested from ${chLabel(ch)} until ${fmtStamp(r.suppressedUntil[ch])}</span>
@@ -1456,7 +1457,7 @@
     var list = segments ? segments.order.map(function (id) { return segments.byId[id]; }).filter(Boolean) : EMPTY;
     return h`<div className="aud-overlap-grid">
       <fieldset className="aud-card aud-overlap-pick">
-        <legend className="aud-h2">Segments to compare</legend>
+        <legend className="aud-h2">Audiences to compare</legend>
         <p className="aud-muted aud-small">Pick up to ${MAX_OVERLAP}. ${chosen.length} selected.</p>
         <ul className="aud-checks">${list.map(function (s) {
           var on = chosen.indexOf(s.id) >= 0, id = 'aud-ov-' + s.id;
@@ -1467,15 +1468,15 @@
       </fieldset>
       <section className="aud-card aud-overlap-main" aria-labelledby="aud-ov-title">
         <h2 id="aud-ov-title" className="aud-h2">Overlap</h2>
-        ${chosen.length < 2 ? h`<p className="aud-empty">Pick two or more segments to compare.</p>`
-          : !has(seg(), 'overlap') ? h`<p className="aud-muted">Overlap appears once the segment engine has loaded.</p>`
+        ${chosen.length < 2 ? h`<p className="aud-empty">Pick two or more audiences to compare.</p>`
+          : !has(seg(), 'overlap') ? h`<p className="aud-muted">Overlap appears once the audience engine has loaded.</p>`
           : data && data.error ? h`<p className="aud-msg aud-msg-crit">Couldn’t compute overlap: ${data.error}</p>`
           : pct ? h`<div>
-            <p className="aud-muted aud-small">Each row shows what share of that segment also belongs to each column’s segment.</p>
+            <p className="aud-muted aud-small">Each row shows what share of that audience also belongs to each column’s audience.</p>
             <div className="k-scroll-x aud-scroll">
               ${Heat ? h`<${Heat} rows=${chosen.map(function (id, i) { return { key: id, label: names[i] }; })}
                 cols=${chosen.map(function (id, i) { return { key: id, label: names[i] }; })} values=${pct} format="pct" min=${0} max=${1}
-                rowLabel="Segment" label="Row-normalized segment overlap"
+                rowLabel="Audience" label="Row-normalized audience overlap"
                 onCell=${function (ri, ci) { setCell({ ri: ri, ci: ci, a: chosen[ri], b: chosen[ci] }); }} />` : null}
             </div>
             <p className="aud-overlap-caption num">${cell && chosen[cell.ri] === cell.a && chosen[cell.ci] === cell.b ? caption(cell.ri, cell.ci) : 'Select a cell to read it in words.'}</p>
@@ -1502,7 +1503,7 @@
   }
 
   /* ---------------- View ---------------- */
-  var TABS = [{ id: 'segments', label: 'Segments' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }, { id: 'insight', label: 'Insight' }, { id: 'consent', label: 'Consent and subscriptions' } /* P8-A */];   // Insight: Phase 7 N5 (predictive, lookalike, composition, compare)
+  var TABS = [{ id: 'segments', label: 'Audiences' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }, { id: 'insight', label: 'Insight' }, { id: 'consent', label: 'Consent and subscriptions' } /* P8-A */];   // Insight: Phase 7 N5 (predictive, lookalike, composition, compare)
   var TAB_IDS = TABS.map(function (t) { return t.id; });
   // Per-session conveniences that outlive a route change (never written to the world).
   var viewMemo = { segFilter: null, overlap: ['s-pnw', 's-lapsed', 's-highltv'] };
@@ -1527,7 +1528,7 @@
     var segRows = useSel(function (w) { return sel('segmentRows', w) || EMPTY; }) || EMPTY;
     var biggest = segRows.slice().sort(function (a, b) { return (b.count || 0) - (a.count || 0); })[0];
     var sentence = !ready ? 'Loading customers' + ELL
-      : !segRows.length ? 'No audiences yet. Create a segment to group customers you want to reach.'
+      : !segRows.length ? 'No audiences yet. Create an audience to group customers you want to reach.'
       : plural(segRows.length, 'audience', 'audiences') + ' (groups of customers)' + (biggest ? '; the largest is ' + biggest.name + ' with ' + fmtNum(biggest.count) + ' people.' : '.');
     var sfSt = React.useState(viewMemo.segFilter), segFilter = sfSt[0], setSegFilterSt = sfSt[1];
     var ovSt = React.useState(viewMemo.overlap), overlap = ovSt[0], setOverlapSt = ovSt[1];
@@ -1573,7 +1574,7 @@
         </div>
         ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}
         ${pending ? h`<button type="button" className="aud-scout-flag" onClick=${function () { jumpTab('segments'); }}>
-          ${plural(pending, 'segment suggestion', 'segment suggestions')} from ${MC.team && MC.team.name ? MC.team.name('scout') : 'the Audience Strategist'}</button>` : null}
+          ${plural(pending, 'audience suggestion', 'audience suggestions')} from ${MC.team && MC.team.name ? MC.team.name('scout') : 'the Audience Strategist'}</button>` : null}
       </header>
       <div className="aud-tabs-wrap">
         <${Tabs} id="aud-tabs" label="Audience sections" tabs=${tabs} value=${tab} onChange=${setTab} />
