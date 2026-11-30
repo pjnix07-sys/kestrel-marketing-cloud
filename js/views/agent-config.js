@@ -1,7 +1,7 @@
 /* Marketing Cloud - How a role works for you (Phase 7 wave 2, lane W5).
    MC.ui.AgentConfig({ roleId }): instructions with a structured readback and a test on the last 30 days, sandbox, schedule and quiet
    periods, model and spend cap, the performance and cost report, and "replay a past decision with today's rules".
-   It lives on each role card's Details (js/views/team.js) and in Settings → Autonomy and approvals (MC.ui.AgentConfigSection).
+   It lives on each role card's Details (js/views/team.js) and in Agents, Guardrails (MC.ui.AgentConfigSection).
    Every change is a logged catalog action (agentcfg/set, agentcfg/quiet); reading is MC.agentCfg (pure functions of the world). */
 (function () {
   'use strict';

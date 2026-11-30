@@ -1078,6 +1078,7 @@
         <h2 id="agents-guard-locked" className="cn-h2">Always on</h2>
         ${GL ? html`<${GL} items=${locked} ariaLabel="Locked guardrails" />` : null}
       </section>
+      ${MC.ui && MC.ui.AgentConfigSection ? html`<section className="cn-guard-sec"><${MC.ui.AgentConfigSection} /></section>` : null}
       <div className=${cx('cn-form-actions', draft.dirty && 'cn-sticky-actions')}>
         <${Btn} kind="primary" size="md" id="agents-guard-save" onClick=${save} disabled=${!draft.dirty || bad}>Save guardrails<//>
         ${draft.dirty ? html`<${Link} onClick=${function () { draft.reset(); setMsg(null); }}>Discard changes<//>` : html`<span className="cn-muted">No unsaved changes</span>`}

@@ -196,6 +196,7 @@
 .v-content .ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .v-content .ch-card { display: flex; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); min-width: 0; }
 .v-content .ch-thumb { flex: 0 0 112px; width: 112px; height: 84px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); overflow: hidden; cursor: pointer; }
+.v-content .ch-thumb-in { display: block; width: 100%; height: 100%; }
 .v-content .ch-card-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .v-content .ch-card-head { display: flex; align-items: center; gap: 6px; }
 .v-content .ch-card-title { text-align: left; font-weight: 650; overflow-wrap: anywhere; }

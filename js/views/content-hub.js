@@ -19,6 +19,7 @@
   function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } }
   function useSel(sel) { return MC.hooks.useSelect(function (w) { try { return w ? sel(w) : null; } catch (e) { return null; } }); }
   function Btn(p) { var B = MC.ui && MC.ui.Button; return B ? h`<${B} ...${p}>${p.children}<//>` : h`<button type="button" id=${p.id} onClick=${p.onClick} disabled=${p.disabled}>${p.children}</button>`; }
+  function Xr(p) { var C = MC.ui && MC.ui.Xref; return C ? h`<${C} ...${p} />` : null; }
   function Pill(p) { return h`<span className=${cx('ct-pill', 'is-' + (p.tone || 'neutral'))}>${p.children}</span>`; }
   function Scene(p) { var S = MC.ui && MC.ui.Scene; return p.imageId && S ? h`<${S} imageId=${p.imageId} title=${p.title || ''} style=${p.style} />` : null; }
   function role() { var by = MC.hooks.useUi ? MC.hooks.useUi(function (s) { return s.persona; }) : null, C = MC.catalog; return { edit: !C || !C.can || C.can(by, 'copy'), brand: !C || !C.can || C.can(by, 'legal') }; }
@@ -69,6 +70,7 @@
     React.useEffect(function () { if (p.type && p.type !== memo.type) set({ type: p.type }); }, [p.type, p.typeKey]);
     if (!w || !w.content) return h`<p className="ct-empty">Loading the library${ELL}</p>`;
     var all = MC.library.items(w), counts = MC.library.counts(all), folders = MC.library.folders(w);
+    var tot = MC.metrics && MC.metrics.messages ? MC.metrics.messages(w) : null;
     var f = { type: memo.type, q: memo.q, status: memo.status, owner: memo.owner, show: memo.show === 'recent' || memo.show === 'templates' ? memo.show : 'all', folder: memo.show.indexOf('fd-') === 0 ? memo.show : '' };
     var rows = MC.library.filter(all, f);
     var types = MC.library.TYPES.filter(function (t) { return counts[t.id] > 0 || t.id === 'form' || t.id === 'site' || t.id === 'page' || t.id === 'ad' || (MC.contentTypes && MC.contentTypes.isRegistered(t.id)); }).sort(function (a, b) { return a.order - b.order; });
@@ -88,7 +90,7 @@
     var showOpts = [['all', 'Everything'], ['recent', 'Recently saved'], ['templates', 'Templates']].concat(folders.map(function (fd) { return [fd.id, 'Folder: ' + fd.name]; }));
     var fs = React.useState(''), newFolder = fs[0], setNewFolder = fs[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     function addFolder() { var r = dispatch('p8b/folderAdd', { name: newFolder }); if (r.ok) { setNewFolder(''); setMsg(null); } else setMsg(r.error); }
-    var sentence = !all.length ? 'Nothing here yet. Make a message, a design or a page with New.' : plural(rows.length, 'item') + (filtered ? ' shown of ' + all.length : '') + ' in the library. Open one to change it, or press New to make something.';
+    var sentence = !all.length ? 'Nothing here yet. Make a message, a design or a page with New.' : plural(rows.length, 'item') + (filtered ? ' shown of ' + all.length : '') + ' in the library' + (!filtered && tot ? ' (' + plural(tot.messages, 'message') + ', ' + plural(tot.blocks, 'block') + ', ' + plural(tot.channelVersions, 'channel version') + ')' : '') + '. Open one to change it, or press New to make something.';
     return h`<div className="ct-lib ch-lib">
       ${VS ? h`<${VS.Bar} list="content" spec=${vspec} rows=${vrows} shown=${vrows} state=${vstate} label="the library" noFilters=${true} fileName="content-library" onState=${applyView} />` : null}
       <div className="ct-filters" role="search">
@@ -124,8 +126,8 @@
     var wu = openBlock && MC.select && MC.select.whereUsed ? MC.select.whereUsed(w, it.id) : null;
     function act(type, payload) { var r = dispatch(type, payload); if (!r.ok && p.p.onMessage) p.p.onMessage(r.error); }
     var type = MC.library.type(it.type), label = type ? type.label : it.type;
-    return h`<li className=${cx('ch-card', 'is-' + it.kind)} id=${'ch-item-' + it.key.replace(/[^a-zA-Z0-9_-]/g, '_')} data-type=${it.type}>
-      <button type="button" className="ch-thumb" aria-label=${'Open ' + it.name} tabIndex="-1" onClick=${function () { openItem(it, p.p); }}><${Thumb} thumb=${it.thumb} item=${it} /></button>
+    return h`<li className=${cx('ch-card', 'is-' + it.kind)} id=${it.kind === 'block' ? 'ct-blk-' + it.id : 'ch-item-' + it.key.replace(/[^a-zA-Z0-9_-]/g, '_')} data-type=${it.type}>
+      <button type="button" className="ch-thumb" aria-label=${'Open ' + it.name} tabIndex="-1" onClick=${function () { openItem(it, p.p); }}><span aria-hidden="true" className="ch-thumb-in"><${Thumb} thumb=${it.thumb} item=${it} /></span></button>
       <div className="ch-card-body">
         <div className="ch-card-head">
           ${pick ? h`<${MC.ui.BulkPick} checked=${pick.has(it.id)} label=${'Select ' + it.name} onChange=${function (on) { pick.toggle(it.id, on); }} />` : null}
@@ -143,7 +145,7 @@
           ] : null}
           ${it.kind === 'message' ? h`<button type="button" className="ct-link" onClick=${function () { p.p.onOpenMessage(it.id, 'adapt'); }}>Adapt to channels</button>` : null}
         </p>
-        ${openBlock ? h`<div className="ct-where">${wu && wu.messages && wu.messages.length ? h`<ul>${wu.messages.map(function (m) { return h`<li key=${m.id}><button type="button" className="ct-link" onClick=${function () { p.p.onOpenMessage(m.id); }}>${m.name}</button></li>`; })}</ul>` : h`<p className="ct-muted">Not used in any message yet.</p>`}</div>` : null}
+        ${openBlock ? h`<div className="ct-where"><${Xr} kind="block" id=${it.id} className="ct-xref" />${wu && wu.messages && wu.messages.length ? h`<ul>${wu.messages.map(function (m) { return h`<li key=${m.id}><button type="button" className="ct-link" onClick=${function () { p.p.onOpenMessage(m.id); }}>${m.name}</button></li>`; })}</ul>` : h`<p className="ct-muted">Not used in any message yet.</p>`}</div>` : null}
       </div></li>`;
   }
 
