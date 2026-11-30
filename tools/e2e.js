@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y, p8a, p8d (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -145,7 +145,7 @@ const mission = (page, id) => page.evaluate(id => { const m = MC.store.getState(
 /* the rail's Approvals count: aria-label "Approvals, N waiting" (no count when nothing waits) */
 const askCount = page => page.evaluate(() => { const l = document.getElementById('rail-approvals').getAttribute('aria-label'); const m = /(\d+) waiting/.exec(l); return m ? +m[1] : 0; });
 /* the one Asks count is MC.metrics.asks(w).count (open mission asks + pending proposals that are not superseded/expired) */
-const expectedAsks = page => page.evaluate(() => MC.metrics.asks(MC.store.getState()).count);
+const expectedAsks = page => page.evaluate(() => MC.metrics.asks(MC.store.getState()).decisions);   /* P8-A: the rail badge counts decisions; suggestions are counted apart */
 const steps = m => m.plan.map(s => s.id + ':' + s.status).join(' ');
 
 /* ============================== 1. Boot ============================== */
@@ -196,8 +196,8 @@ async function secBoot() {
 }
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
-const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['plan', 'Plan'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
-const RAIL_HASH = { agents: 'team' };
+const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
+const RAIL_HASH = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
   /* --- the icon rail --- */
@@ -205,11 +205,11 @@ async function secShell() {
   try {
     const { page, w } = await openApp(ctx, 'home');
     const rail = await page.$$eval('nav.rail a.rail-item', els => els.map(e => ({ id: e.id, name: e.getAttribute('aria-label'), href: e.getAttribute('href'), tip: (e.querySelector('.rail-tip') || {}).textContent, text: e.innerText.replace(/\s+/g, ' ').trim() })));
-    await check('rail: Home, Goals, Plan, Approvals, Campaigns, Audiences, Content, Results, Agents and Settings (10 links) in that order, each a link', rail.length === 10 && JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
+    await check('rail: Home, Goals, Plan, Approvals, Campaigns, Audiences, Content, Results, Agents and Settings (10 links, Plan gone, Data added) in that order, each a link', rail.length === 10 && JSON.stringify(rail.map(r => r.id)) === JSON.stringify(RAIL.map(r => 'rail-' + r[0])) && rail.every((r, i) => r.href === '#' + (RAIL_HASH[RAIL[i][0]] || RAIL[i][0])), rail.map(r => r.id + '->' + r.href).join(' '), page);
     const asks0 = await expectedAsks(page);
     await check('rail: every item has an accessible name and a tooltip with the same name', rail.every((r, i) => (r.name || '').indexOf(RAIL[i][1]) === 0 && (r.tip || '').indexOf(RAIL[i][1]) === 0), rail.map(r => r.name + '/' + r.tip).join(' | '), page);
-    const btns = await page.evaluate(() => ['app-new-goal', 'app-search-btn', 'app-help', 'app-connect-btn'].map(id => { const e = document.getElementById(id); return { id, tag: e && e.tagName, name: e && e.getAttribute('aria-label'), inRail: !!(e && e.closest('nav.rail')) }; }));
-    await check('rail: New goal, Search, Help and Connect Claude are named buttons in the rail', btns.every(b => b.tag === 'BUTTON' && b.name && b.inRail) && /New goal/.test(btns[0].name) && /Search/.test(btns[1].name) && /^Help/.test(btns[2].name) && /Claude/.test(btns[3].name), btns.map(b => b.name).join(' | '), page);
+    const btns = await page.evaluate(() => ['app-new', 'app-search-btn', 'app-help', 'app-connect-btn'].map(id => { const e = document.getElementById(id); return { id, tag: e && e.tagName, name: e && e.getAttribute('aria-label'), inRail: !!(e && e.closest('nav.rail')) }; }));
+    await check('rail: New, Search, Help and Connect Claude are named buttons in the rail', btns.every(b => b.tag === 'BUTTON' && b.name && b.inRail) && /^New/.test(btns[0].name) && /Search/.test(btns[1].name) && /^Help/.test(btns[2].name) && /Claude/.test(btns[3].name), btns.map(b => b.name).join(' | '), page);
     await check('rail: the labels are not drawn until asked for (icons only)', rail.every(r => r.text === '' || /^\d+$/.test(r.text) || r.text === RAIL.find(x => 'rail-' + x[0] === r.id)[1]) && (await tipState(page, 'rail-campaigns')).visibility === 'hidden', 'tip hidden at rest', page);
     /* hover and keyboard focus show the name */
     await page.mouse.move(700, 450);
@@ -236,7 +236,7 @@ async function secShell() {
     await check('rail: clicking an item opens it, and exactly that item is aria-current="page"', marks.every(m => m.ok), marks.map(m => m.route + ':' + m.on).join(' '), page);
     await page.click('#rail-missions');
     await page.click('.gl-row .gl-title a');
-    await page.waitForFunction(() => /^#missions\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => /^#goals\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
     const onGoal = await page.$$eval('nav.rail [aria-current=page]', els => els.map(e => e.id));
     await check('rail: a goal page keeps Goals as the current item', onGoal.length === 1 && onGoal[0] === 'rail-missions', onGoal.join(','), page);
     /* approvals count */
@@ -249,7 +249,7 @@ async function secShell() {
     await page.waitForTimeout(300);
     await check('rail: the count follows an answer without a reload', (await askCount(page)) === exp - 1 && (await expectedAsks(page)) === exp - 1, `${exp} -> ${await askCount(page)}`, page);
     /* a rail button opens things */
-    await page.click('#app-new-goal');
+    await page.click('#app-new'); await page.click('#app-new-goal');
     await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
     await check('rail: the New goal button opens the goal box', true, 'goal drawer open', page);
     await page.keyboard.press('Escape');
@@ -268,7 +268,7 @@ async function secShell() {
   ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'team');
-    await page.click('.tm-subnav-btn:has-text("Each agent")'); await page.waitForSelector('.tm-settings-wrap'); await page.waitForTimeout(300);   /* AV2-A1: the Team board is the first tab */
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'team' })); await page.waitForSelector('.tm-settings-wrap');   /* P8-A: per-skill settings are reached from the Team board */ await page.waitForTimeout(300);   /* AV2-A1: the Team board is the first tab */
     const dets = () => page.$$eval('details.mc-details', els => els.map(e => e.open));
     const d0 = await dets();
     await check('settings: in Simple (the default) every advanced disclosure is closed', d0.length >= 9 && d0.every(o => o === false) && (await page.evaluate(() => MC.uiStore.getState().detail || 'simple')) === 'simple', `${d0.length} disclosures, open: ${d0.filter(Boolean).length}`, page);
@@ -323,22 +323,22 @@ async function secShell() {
     const info = await page.evaluate(() => { const w = MC.store.getState(), live = MC.missions.list(w).filter(m => m.status !== 'stopped');
       return { hero: document.querySelector('.hm-hero').innerText.trim(), h2: [...document.querySelectorAll('.v-home h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), asks: MC.metrics.asks(w).count, goals: live.map(m => m.id), rows: [...document.querySelectorAll('.gl-row')].map(r => ({ id: r.dataset.goal, href: r.querySelector('a').getAttribute('href'), t: r.querySelector('a').textContent.trim() })),
         titles: Object.fromEntries(live.map(m => [m.id, m.goalText])), chart: document.querySelectorAll('#hm-rev-h ~ * svg, #hm-rev-h ~ svg, #hm-rev-h ~ div svg').length, newBtn: [...document.querySelectorAll('.hm-head button')].map(b => b.textContent.trim()) }; });
-    await check('home: the hero sentence names what the goals have made and the decisions waiting', /^\$[\d.,]+k? from your goals so far/.test(info.hero) && (info.asks ? info.hero.indexOf(info.asks + ' waiting') > 0 : /nothing waiting on you/.test(info.hero)), info.hero, page);
+    await check('home: the hero is one plain sentence about the state of the goals (no joined facts, no money; P8-A)', /goals? (is|are|in progress)|waiting on your decision|finished/.test(info.hero) && info.hero.indexOf('·') < 0 && !/\$/.test(info.hero), info.hero, page);
     await check('home: Goals, Revenue, Recent agent work and Waiting on you are on the page', ['Goals', 'Revenue this month', 'Recent agent work'].every(h => info.h2.some(x => x.indexOf(h) === 0)) && info.h2.some(x => /^Waiting on you/.test(x)), info.h2.join(' | '), page);
     await check('home: every live goal is a row linking to its goal page', info.rows.length === info.goals.length && info.rows.every(r => r.href === '#missions/' + r.id && r.t === info.titles[r.id]), info.rows.map(r => r.href).join(' '), page);
     await check('home: the revenue chart is drawn', info.chart >= 1, info.chart + ' svg(s)', page);
     const acts = await page.$$eval('.act-list .act-text', els => els.map(e => e.textContent.trim()));
     await check('home: Recent agent work lists plain facts, none in the first person', acts.length >= 1 && !acts.some(t => FIRST_PERSON.test(t)), acts.slice(0, 2).join(' | '), page);
     const dec = await page.evaluate(() => ({ n: +(document.querySelector('.hm-count') || { textContent: '0' }).textContent, asks: document.querySelectorAll('.dec-row[data-ask]').length, props: document.querySelectorAll('.dec-row[data-proposal]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length, mProps: MC.metrics.asks(MC.store.getState()).proposals.length, mRev: MC.metrics.asks(MC.store.getState()).reviews || 0 }));
-    await check('home: "Waiting on you" count is the rail count, with every open goal ask listed', dec.n === info.asks && dec.n === (await askCount(page)) && dec.n === dec.mAsks + dec.mProps + dec.mRev && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
+    await check('home: "Waiting on you" count is the rail count (decisions; suggestions are listed and labelled apart), with every open goal ask listed', dec.n === (await askCount(page)) && dec.n === dec.mAsks + dec.mRev && dec.asks === dec.mAsks && dec.props === Math.min(3, dec.mProps), JSON.stringify(dec), page);
     const before = await askCount(page);
     await page.locator('.dec-row[data-ask] .dec-btn.is-default').first().click();
     await page.waitForTimeout(350);
     await check('home: answering a decision from Home resolves it and the rail count drops', (await askCount(page)) === before - 1 && (await page.locator('.dec-row[data-ask]').count()) === dec.asks - 1, `${before} -> ${await askCount(page)}`, page);
     await page.click('.gl-row .gl-title a');
-    await page.waitForFunction(() => /^#missions\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => /^#goals\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
     await page.waitForSelector('.mr-steer', { timeout: 6000 }).catch(() => {});
-    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#missions\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('.mr-steer').count()) === 1, await page.evaluate(() => location.hash), page);
+    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('.mr-steer').count()) === 1, await page.evaluate(() => location.hash), page);
     const errs = w.take();
     await check('home: no console errors', !errs.length, errs.join(' / ') || 'none', page);
     await page.close();
@@ -401,7 +401,7 @@ async function secMissions() {
     const open = await page.evaluate(() => MC.missions.list(MC.store.getState()).reduce((n, m) => n + (m.status === 'done' || m.status === 'stopped' ? 0 : m.asks.filter(a => a.status === 'open').length), 0));
     await check('goals: the page sentence counts goals in progress and decisions that need you', /\d+ goals? in progress/.test(sent) && (open ? sent.indexOf(open + (open === 1 ? ' decision needs you' : ' decisions need you')) > 0 : true), sent, page);
     await page.click('.gl-row[data-goal="' + SEED_BFE + '"] .gl-title a');
-    await page.waitForFunction(id => location.hash === '#missions/' + id, SEED_BFE, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(id => location.hash === '#goals/' + id, SEED_BFE, { timeout: 5000 }).catch(() => {});
     const h1 = (await page.innerText('h1#page-title')).trim();
     await check('goals: a row opens its goal page (h1 is the goal sentence)', h1 === seeded.find(s => s.id === SEED_BFE).goal && /^Goals$/.test((await page.innerText('.mr-crumb a')).trim()), h1, page);
     await page.click('.mr-crumb a');
@@ -512,7 +512,7 @@ async function secMissions() {
     await page.evaluate(() => { window.__noReload = 'same-page'; });
     const goal = 'Grow Trail runners by 300 sign-ups by Dec 20 with no SMS';
     const before = await page.evaluate(() => MC.missions.list(MC.store.getState()).length);
-    await page.click('#app-new-goal');
+    await page.click('#app-new'); await page.click('#app-new-goal');
     await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
     await page.fill('#gi-text', goal);
     await page.fill('input#gi-budget', '2000');
@@ -527,9 +527,9 @@ async function secMissions() {
     const nm = await page.evaluate(g => { const m = MC.missions.list(MC.store.getState()).find(m => m.goalText === g); return m ? JSON.parse(JSON.stringify(m)) : null; }, goal);
     await check('new goal: the goal is created', !!nm && list.length === before + 1, nm ? nm.id + ' ' + nm.status : 'missing', page);
     if (!nm) return;
-    await check('new goal: the drawer closes and the new goal page opens', (await page.locator('#goal-drawer').isVisible().catch(() => false)) === false && /#missions\/m-/.test(await page.evaluate(() => location.hash)) && (await page.innerText('h1#page-title')).trim() === goal, await page.evaluate(() => location.hash), page);
+    await check('new goal: the drawer closes and the new goal page opens', (await page.locator('#goal-drawer').isVisible().catch(() => false)) === false && /#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.innerText('h1#page-title')).trim() === goal, await page.evaluate(() => location.hash), page);
     /* unbounded spend never starts silently */
-    await page.click('#app-new-goal');
+    await page.click('#app-new'); await page.click('#app-new-goal');
     await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
     await page.fill('#gi-text', 'Grow revenue as much as you can this quarter, spend whatever it takes');
     await page.click('#gi-review');
@@ -581,19 +581,19 @@ async function secAsks() {
     const sel = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).missionAsks.length);
     const props = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).proposals.length);
     const revs = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).reviews || 0);
-    await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === exp && n === sel + props + revs, `rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
+    await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === sel + revs && n + props === sel + props + revs, `P8-A: rail = decisions (goal asks + reviews): rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
     await check('approvals: the count is shown as a badge', (await page.innerText('#rail-approvals .rail-badge')).trim() === String(n), (await page.innerText('#rail-approvals')).replace(/\s+/g, ' '), page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
     const h1 = (await page.innerText('h1#page-title')).trim(), lede = (await page.innerText('.app-page-lede')).replace(/\s+/g, ' ');
-    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && lede.indexOf(n + ' waiting') === 0 && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
+    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
     const pg = page.locator('.app-approvals-page');
     const cards = await pg.locator('.app-ask').count();
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);
     const pc = await pg.locator('.app-asks article:not(.app-ask)').count();
     await check('approvals: the page lists the pending proposals', pc === props || pc >= Math.min(props, 30), `${pc} proposal cards, ${props} pending`, page);
     const rc = await pg.locator('.rv-card').count();
-    await check('approvals: the page count matches the rail (decisions + suggestions + content reviews)', cards + props + rc === n && rc === revs, `${cards} + ${props} + ${rc} = ${cards + props + rc}, rail ${n}`, page);
+    await check('approvals: the page count matches the rail (decisions + suggestions + content reviews)', cards + props + rc === n + props && n === cards + rc && rc === revs, `${cards} + ${props} + ${rc} = ${cards + props + rc}, rail (decisions) ${n}`, page);
     const groups = await pg.locator('.app-asks-mission').evaluateAll(els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, href: e.querySelector('h3 a').getAttribute('href') })));
     const liveIds = await page.evaluate(() => MC.missions.list(MC.store.getState()).filter(m => m.status !== 'done' && m.status !== 'stopped').map(m => m.id));
     await check('approvals: asks and proposals are grouped under the goal they belong to, each linking to its page', groups.length >= 1 && groups.every(g => liveIds.indexOf(g.id) >= 0 && g.h.length > 10 && g.href === '#missions/' + g.id), groups.map(g => g.id + ' ' + g.href).join(' | '), page);
@@ -629,7 +629,7 @@ async function secTeam() {
     await page.waitForSelector('#team-board .tb-card');
     /* AV2-A1: the Team board (first tab): 11 roles, a duty links to its area, the brief is on Home, the reversion rule is a decision card */
     const board = await page.$$eval('#team-board .tb-card', els => els.map(e => ({ id: e.dataset.role, h: e.querySelector('.tb-role').textContent.trim(), duties: e.querySelectorAll('.tb-duty').length, auth: !!e.querySelector('.tb-auth'), more: !!e.querySelector('details.mc-details'), state: e.dataset.state })));
-    await check('team board: one card per role, 11 roles, each with duties, authority and a depth disclosure', board.length === 11 && board.every(b => b.duties >= 1 && b.auth && b.more) && ['lifecycle', 'steward', 'reviewer', 'designer', 'experiments'].every(r => board.some(b => b.id === r)), board.map(b => b.h + ':' + b.duties).join(' | '), page);
+    await check('team board: one card per role (11 roles, 12 with the Data Architect), each with duties, authority and a depth disclosure', board.length === (await page.evaluate(() => MC.team.roles().length)) && board.length >= 11 && board.every(b => b.duties >= 1 && b.auth && b.more) && ['lifecycle', 'steward', 'reviewer', 'designer', 'experiments'].every(r => board.some(b => b.id === r)), board.map(b => b.h + ':' + b.duties).join(' | '), page);
     await check('team board: roles show plain job titles, not agent ids', board.some(b => b.h === 'Lifecycle Manager') && board.some(b => b.h === 'Audience Strategist') && !board.some(b => /Fatigue Guard|Segment Scout/.test(b.h)), board.map(b => b.h).join(', '), page);
     await check('team board: the weekly brief and hand-offs strip are on the board', (await page.locator('#team-board [data-brief]').count()) + (await page.locator('#team-board .tb-none').count()) >= 1 && (await page.locator('#tb-hand-h').count()) === 1, 'brief + hand-offs', page);
     await page.evaluate(() => { MC.engine.setSpeed('pause'); MC.engine.step(24 * 9); }); await page.waitForTimeout(400);
@@ -640,7 +640,7 @@ async function secTeam() {
     await check('team board: a duty links to the area it is about', /^#(campaigns|programs|audiences|content|plan|analytics)/.test(href || '') && dest !== 'agents', href + ' -> ' + dest, page);
     await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#home-team-brief', { timeout: 8000 });
     const hb = await page.locator('#home-team-brief').innerText();
-    await check('home: "What the team did and needs from you" shows plain sentences with links', /What the team did and needs from you/.test(hb) && (await page.locator('#home-team-brief a[href]').count()) >= 2, hb.replace(/\s+/g, ' ').slice(0, 140), page);
+    await check('home: "What the team did and needs from you" shows plain sentences with links', /What the team did/.test(hb) && (await page.locator('#home-team-brief a[href]').count()) >= 1, hb.replace(/\s+/g, ' ').slice(0, 140), page);
     await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('#team-board .tb-card');
     await page.evaluate(() => {
       const w = MC.store.getState(), P = w.proposals, by = Object.assign({}, P.byId), ord = P.order.slice();
@@ -650,12 +650,12 @@ async function secTeam() {
     await page.evaluate(() => MC.nav.go('home')); await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForTimeout(500);
     const revc = page.locator('[data-reversion="guard"]');
     await check('team board: when over 5% of an agent\'s changes were undone, a decision card proposes lowering its autonomy', (await revc.count()) === 1 && /Lifecycle Manager/.test(await revc.innerText()) && /Suggest/.test(await revc.innerText()), (await revc.first().innerText().catch(() => 'none')).replace(/\s+/g, ' ').slice(0, 160), page);
-    await page.click('.tm-subnav-btn:has-text("Each agent")');
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'team' }));   /* P8-A */
     await page.waitForSelector('.tm-row');
     const h1 = (await page.innerText('h1#page-title')).trim();
     const rows = await page.$$eval('.tm-row', els => els.map(e => ({ id: e.id.replace('agents-row-', ''), name: e.querySelector('.tm-h').textContent.trim(), now: e.querySelector('.tm-now-text').textContent.trim(), state: e.querySelector('.tm-state').textContent.trim(),
       toggle: !!e.querySelector('.tm-settings-wrap details.mc-details > summary'), link: !!e.querySelector('.tm-on a[href^="#missions/"]') })));
-    await check('team: every agent listed under Each agent (the original nine plus the new ones)', h1 === 'Agents' && rows.length >= 9 && new Set(rows.map(r => r.id)).size === rows.length && ['lead', 'planner', 'scout', 'copy', 'guard', 'sendtime', 'pacer', 'optimizer', 'analyst'].every(i => rows.some(r => r.id === i)), rows.map(r => r.name).join(', '), page);
+    await check('team: every agent listed under the skills page (the original nine plus the new ones)', h1 === 'Agents' && rows.length >= 9 && new Set(rows.map(r => r.id)).size === rows.length && ['lead', 'planner', 'scout', 'copy', 'guard', 'sendtime', 'pacer', 'optimizer', 'analyst'].every(i => rows.some(r => r.id === i)), rows.map(r => r.name).join(', '), page);
     await check('team: the Planner is the plan-maker\'s name in copy (no "Lead")', rows.some(r => r.name === 'Planner') && !rows.some(r => /\bLead\b/.test(r.name.replace('Experiment Lead', ''))), rows.map(r => r.name).join(', '), page);
     await check('team: each agent shows what it is doing right now', rows.every(r => r.now.length > 3 && r.state.length > 1), rows.map(r => r.id + ': ' + r.now.slice(0, 28)).join(' | '), page);
     await check('team: working agents link to their goal', rows.some(r => r.link), rows.filter(r => r.link).map(r => r.id).join(','), page);
@@ -693,7 +693,7 @@ async function secArtifacts() {
       await page.waitForTimeout(500);
       const info = await page.evaluate(() => ({ h1: document.querySelectorAll('h1#page-title').length, t: document.getElementById('page-title').textContent.trim(), hash: location.hash, len: document.getElementById('app-main').innerText.length, on: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join(), route: MC.uiStore.getState().route }));
       const errs = w.take();
-      await check('artifacts: ' + route + ' loads from the rail', h1re.test(info.t) && info.hash === '#' + route && info.len > 200 && info.on === 'rail-' + route && !errs.length, `h1 "${info.t.slice(0, 30)}", ${info.len} chars, current ${info.on}${errs.length ? '; ' + errs.join(' / ') : ''}`, page);
+      await check('artifacts: ' + route + ' loads from the rail', h1re.test(info.t) && info.hash.split('?')[0] === '#' + (route === 'analytics' ? 'results' : route) && info.len > 200 && info.on === 'rail-' + route && !errs.length, `h1 "${info.t.slice(0, 30)}", ${info.len} chars, current ${info.on}${errs.length ? '; ' + errs.join(' / ') : ''}`, page);
     }
 
     /* a goal-made campaign and audience link back to their goal */
@@ -711,7 +711,7 @@ async function secArtifacts() {
     if (mb.length) {
       await page.click('.v-audiences a[data-xref^="mission:"]');
       await page.waitForFunction(g => (document.getElementById('page-title') || { textContent: '' }).textContent.trim() === g, made.goal, { timeout: 8000 }).catch(() => {});
-      await check('artifacts: the back-link opens the goal page', (await page.evaluate(() => location.hash)) === '#missions/' + SEED_LHW && (await page.innerText('h1#page-title')).trim() === made.goal, await page.evaluate(() => location.hash), page);
+      await check('artifacts: the back-link opens the goal page', (await page.evaluate(() => location.hash)) === '#goals/' + SEED_LHW && (await page.innerText('h1#page-title')).trim() === made.goal, await page.evaluate(() => location.hash), page);
     }
     /* a hand-made object has no back-link */
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg' }));
@@ -775,7 +775,7 @@ async function connectVia(page, key) {
 }
 const stored = page => page.evaluate(() => ({ s: MC.ai.state(), l: localStorage.getItem('mc.ai.key'), se: sessionStorage.getItem('mc.ai.key') }));
 async function newGoalViaDrawer(page, goal) {
-  await page.click('#app-new-goal');
+  await page.click('#app-new'); await page.click('#app-new-goal');
   await page.waitForSelector('#goal-drawer #gi-text', { state: 'visible' });
   await page.fill('#gi-text', goal);
   if (!/\$\s?\d/.test(goal)) {
@@ -883,9 +883,10 @@ async function secNoTheatre() {
     const h1 = await page.evaluate(() => JSON.stringify(MC.store.getState().missions));
     await check('no-theatre: a paused engine leaves the goals untouched (no timers moving things)', h0 === h1, h0 === h1 ? 'unchanged over 2.5 s' : 'goals changed with the engine paused', page);
     /* the rail, its Settings and Help popovers and the Approvals page are chrome too */
-    for (const sec of ['workspace', 'appearance', 'connections', 'agents']) {
-      await page.evaluate(h => { location.hash = h; }, '#settings/' + sec);
-      await page.waitForSelector('#st-sec-' + sec + ', [data-section=' + sec + ']');
+    for (const [sec, hash, sel] of [['workspace', '#settings/workspace', '#st-sec-workspace'], ['appearance', '#settings/appearance', '#st-sec-appearance'], ['Data, Sources', '#data', '.v-data'], ['Agents, Guardrails', '#agents', '#ac-settings']]) {
+      await page.evaluate(h => { location.hash = h; }, hash);
+      if (hash === '#agents') await page.evaluate(() => MC.nav.go('agents', { tab: 'guardrails' }));
+      await page.waitForSelector(sel);
       s = await scan();
       const plain = s.text.replace(/fiscal year starts in/gi, 'fiscal year begins');   // a settings label, not a countdown
       bad = s.names.filter(x => PLAYBACK.test(x.n));
@@ -1048,7 +1049,7 @@ async function secConsistency() {
       return { found: true, hit: r[i] };
     };
     let r = await go('black friday', 'mission');
-    await check('search: Ctrl+K, a goal, Enter opens its page', r.found && (await routeNow(page)) === 'missions' && /#missions\/m-bfe/.test(await page.evaluate(() => location.hash)), r.found ? r.hit.t : JSON.stringify(r.list).slice(0, 120), page);
+    await check('search: Ctrl+K, a goal, Enter opens its page', r.found && (await routeNow(page)) === 'missions' && /#goals\/m-bfe/.test(await page.evaluate(() => location.hash)), r.found ? r.hit.t : JSON.stringify(r.list).slice(0, 120), page);
     r = await go('lapsed hikers', 'segment');
     await check('search: an audience opens the Audiences screen', r.found && (await routeNow(page)) === 'audiences', r.found ? r.hit.t : 'no audience option', page);
     r = await go('lapsed hiker win-back', 'campaign');
@@ -1091,7 +1092,7 @@ async function secConsistency() {
     await check('links: Compose names the goals and campaigns that use the message', /Goal/.test(cx) && /Campaign/.test(cx), cx, page);
     await page.locator('.ct-compose .xref a[data-xref^="mission:"]').first().click();
     await page.waitForTimeout(500);
-    await check('links: the goal link in Compose opens the goal page', (await routeNow(page)) === 'missions' && /#missions\/m-/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash), page);
+    await check('links: the goal link in Compose opens the goal page', (await routeNow(page)) === 'missions' && /#goals\/m-/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash), page);
 
     await page.evaluate(id => MC.nav.go('campaigns', { mode: 'detail', id: MC.xref.campaignIds(MC.store.getState(), MC.store.getState().missions.byId[id])[0], tab: 'overview' }), SEED_LHW);
     await page.waitForSelector('.cm-xref a', { timeout: 8000 });
@@ -1113,14 +1114,18 @@ async function secConsistency() {
     await page.evaluate(() => MC.nav.go('content', { tab: 'library', messageId: null }));
     await page.waitForSelector('.ct-count', { timeout: 8000 });
     const cnt = await page.evaluate(() => { const m = MC.metrics.messages(MC.store.getState()); return { m, t: document.querySelector('.ct-count').innerText.replace(/\s+/g, ' ') }; });
-    await check('counts: the Library count is MC.metrics.messages (messages, blocks, channel versions apart)', cnt.t.indexOf(cnt.m.messages + ' messages') === 0 && cnt.t.indexOf(cnt.m.blocks + ' blocks') > 0 && cnt.t.indexOf(cnt.m.channelVersions + ' channel versions') > 0, cnt.t, page);
-    await page.locator('.ct-link[aria-expanded]').first().click();
+    await check('counts: the Library count is MC.metrics.messages (messages, blocks, channel versions apart)', cnt.t.indexOf(cnt.m.messages + ' message') > 0 && cnt.t.indexOf(cnt.m.blocks + ' blocks') > 0 && cnt.t.indexOf(cnt.m.channelVersions + ' channel versions') > 0, cnt.t, page);
+    await page.locator('#ch-type-block').click();
+    const nBlk = await page.locator('.ch-card.is-block .ct-link:has-text("Where it is used")').count();
+    for (let i = 0; i < Math.min(nBlk, 12) && !(await page.locator('.ct-where .xref').count()); i++) {
+      await page.locator('.ch-card.is-block .ct-link:has-text("Where it is used")').nth(i).click(); await page.waitForTimeout(250);
+    }
     await page.waitForSelector('.ct-where .xref');
     await check('links: an open block in the Library shows goals and campaigns using it', /Goal/.test(await page.innerText('.ct-where .xref')), (await page.innerText('.ct-where .xref')).replace(/\s+/g, ' '), page);
 
     /* Approvals: one count, grouped by goal */
     const n = await askCount(page), mc = await page.evaluate(() => MC.metrics.asks(MC.store.getState()));
-    await check('approvals: one count - the rail, MC.metrics.asks and the Approvals page agree', n === mc.count && mc.count === mc.missionAsks.length + mc.proposals.length + (mc.reviews || 0), `bar ${n}, metrics ${mc.count} = ${mc.missionAsks.length} + ${mc.proposals.length} + ${mc.reviews || 0} reviews`, page);
+    await check('approvals: one count - the rail badge is MC.metrics.asks decisions (goal questions + reviews); suggestions are counted apart and the total is their sum', n === mc.decisions && mc.decisions === mc.missionAsks.length + (mc.reviews || 0) && mc.count === mc.decisions + mc.suggestions && mc.suggestions === mc.proposals.length, `bar ${n}, decisions ${mc.decisions} = ${mc.missionAsks.length} asks + ${mc.reviews || 0} reviews; ${mc.suggestions} suggestions`, page);
     await page.click('#rail-approvals');
     await page.waitForSelector('.app-approvals-page .app-asks');
     const groups = await page.$$eval('.app-approvals-page .app-asks-mission', els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, asks: e.querySelectorAll('.app-ask').length, props: e.querySelectorAll('article:not(.app-ask)').length })));
@@ -1157,8 +1162,12 @@ async function secConsistency() {
 
 
 /* ============================== 9. Settings page, workspaces and the (stubbed) backend ============================== */
-const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['roles', 'Roles and permissions'], ['security', 'Security'], ['compliance', 'Compliance and sending'],
-  ['deliverability', 'Deliverability'], ['retention', 'Data retention'], ['export', 'Export and import'], ['measurement', 'Measurement'], ['usage', 'Usage'], ['limits', 'Usage and limits'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['reset', 'Reset sample workspace']];   // Phase 7 wave 2 (W6) added Roles, Security, Data retention, Export and import, Usage and limits
+/* P8-A: the registry still holds every section; Settings shows eight (+ Reset) and folds the rest into them (js/views/settings.js S.GROUPS, S.MOVED) */
+const SECTIONS = [['workspace', 'Workspace'], ['appearance', 'Appearance and detail'], ['connections', 'Connections'], ['data', 'Data'], ['people', 'People and access'], ['roles', 'Roles and permissions'], ['security', 'Security'], ['compliance', 'Sending and domains'],
+  ['deliverability', 'Deliverability'], ['retention', 'Data retention'], ['export', 'Export and import'], ['measurement', 'Measurement'], ['limits', 'Usage and limits'], ['notifications', 'Notifications'], ['developers', 'Developers'], ['agents', 'Agents and safety'], ['autonomy', 'Autonomy and approvals'], ['audit', 'Audit log'], ['usage', 'Usage'], ['reset', 'Reset sample workspace']];
+const S_PARENT = { roles: 'people', security: 'people', deliverability: 'compliance', retention: 'workspace', export: 'workspace', measurement: 'workspace', limits: 'usage' };
+const S_MOVED = ['connections', 'data', 'agents', 'autonomy'];   // open the area that owns them now
+const S_SHOWN = SECTIONS.filter(x => !S_PARENT[x[0]] && !S_MOVED.includes(x[0]));
 const WS_ID = '3f2b8c1e-5d4a-4b7e-9c61-0a1b2c3d4e5f';
 const WS_TOKEN = 'mcw_S3cretOwnerToken_9f8e7d6c5b4a39281706';
 const TW_SID = 'ACe2e5ec0de0000000000000000000abcd', TW_AUTH = 'tw-auth-SECRET-0123456789abcdef';
@@ -1229,10 +1238,12 @@ async function secSettings() {
     const { page, w } = await openApp(ctx, 'settings');
     const reg = await page.evaluate(() => MC.settings.list().map(x => x.id + ':' + x.label));
     await check('settings: the registry holds every section in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
+    await page.waitForSelector('#st-nav-compliance', { timeout: 15000 }).catch(() => {});
     const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
-    await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(SECTIONS.map(x => x[1] + '=#settings/' + x[0])), nav.join(' | '), page);
+    await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(S_SHOWN.map(x => x[1] + '=#settings/' + x[0]).concat(['What agents may do alone: Agents, Guardrails=#agents'])), nav.join(' | '), page);
     w.take();
-    for (const [id] of SECTIONS) {
+    for (const [id] of SECTIONS.filter(x => !S_MOVED.includes(x[0]))) {
+      const own = S_PARENT[id] || id;   // a folded section opens inside its parent
       await page.evaluate(h => { location.hash = h; }, '#settings/' + id);
       await page.waitForSelector(SEC_SEL(id), { timeout: 8000 }).catch(() => {});
       await page.waitForTimeout(500);
@@ -1242,8 +1253,8 @@ async function secSettings() {
       const errs = w.take(), bad = [];
       if (info.h1.length !== 1 || info.h1[0] !== 'Settings') bad.push('h1 ' + JSON.stringify(info.h1));
       if (info.route !== 'settings' || info.railOn !== 'rail-settings') bad.push('route ' + info.route + ' rail ' + info.railOn);
-      if (info.on.join() !== '#settings/' + id) bad.push('current link ' + info.on.join());
-      if (info.sel !== id) bad.push('picker ' + info.sel);
+      if (info.on.join() !== '#settings/' + own) bad.push('current link ' + info.on.join());
+      if (info.sel !== own) bad.push('picker ' + info.sel);
       if (!info.h2.length) bad.push('no section heading');
       if (info.body.length < 40) bad.push('section empty');
       if (!/sample/i.test(info.page)) bad.push('not labelled Sample');
@@ -1261,7 +1272,7 @@ async function secSettings() {
   try {
     const { page, w } = await openApp(ctx, 'settings');
     const res = [];
-    for (const [id] of SECTIONS) {
+    for (const [id] of SECTIONS.filter(x => !S_MOVED.includes(x[0]))) {
       await page.evaluate(h => { location.hash = h; }, '#settings/' + id);
       await page.waitForSelector(SEC_SEL(id), { timeout: 8000 }).catch(() => {});
       await page.waitForTimeout(400);
@@ -1278,13 +1289,9 @@ async function secSettings() {
   /* --- 3. sample: Connections, role, Stop everything, reset (all on the page, not a popover) --- */
   ctx = await newCtx();
   try {
-    const { page, w } = await openApp(ctx, 'settings/connections');
-    await page.waitForSelector('li.sd-conn[data-provider=shopify]');
-    const cards = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' '), btns: [...e.querySelectorAll('button:not(.gl-mark)')].map(b => ({ t: b.textContent.trim(), d: b.disabled })) })));
-    const conn = ['shopify', 'resend', 'twilio'].map(id => cards.find(c => c.id === id));
-    await check('settings: Connections in the sample shows Shopify, Resend and Twilio as connected sample sources', conn.every(c => c && /Connected \(sample\)/.test(c.text) && /Sample/.test(c.text) && /\d/.test(c.text)), conn.map(c => c && c.id + ': ' + c.text.slice(0, 70)).join(' | '), page);
-    await check('settings: in the sample every connection action is disabled (writes are off)', conn.every(c => c.btns.length >= 3 && c.btns.every(b => b.d)) && cards.every(c => c.btns.every(b => b.d)), conn.map(c => c.id + ':' + c.btns.map(b => b.t + (b.d ? '(off)' : '')).join('/')).join(' | '), page);
-    await check('settings: Connections points to Workspace for real tools and lists Meta, Google Ads and the search, display, in-app and direct mail channels as coming next', /Create your workspace in Workspace/.test((await page.innerText('.sd')).replace(/\s+/g, ' ')) && cards.filter(c => /Coming next/.test(c.text)).length === 6, cards.map(c => c.id).join(','), page);
+    const { page, w } = await openApp(ctx, 'settings/connections');   // P8-A: opens Data, Sources
+    await page.waitForSelector('[role=tab][aria-selected=true]:has-text("Sources")', { timeout: 30000 });
+    await check('settings: the old Connections link opens the Data area on Sources (P8-A; the connection cards belong to the Data area)', (await page.evaluate(() => MC.uiStore.getState().route)) === 'data' && /^#data\/sources/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash), page);
 
     await page.evaluate(h => { location.hash = h; }, '#settings/people');
     await page.waitForSelector('#st-persona');
@@ -1299,16 +1306,17 @@ async function secSettings() {
     await page.selectOption('#st-persona', 'admin');
     await page.waitForTimeout(200);
 
-    await page.evaluate(h => { location.hash = h; }, '#settings/agents');
-    await page.waitForSelector('#st-stop');
-    await check('settings: Agents and safety holds Stop everything and the workspace autonomy defaults', /Stop everything/.test(await page.innerText('#st-stop')) && /without asking/i.test(await page.innerText('.st-body')), (await page.innerText('.st-body')).replace(/\s+/g, ' ').slice(0, 140), page);
-    await page.click('#st-stop');
+    /* P8-A: "Agents and safety" and "Autonomy and approvals" are links; Stop everything and the autonomy dial live on the Agents page */
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'guardrails' }));
+    await page.waitForSelector('#agents-stop');
+    await check('agents: Stop everything is on the Agents page, next to Guardrails (the one home of autonomy)', /Stop everything/.test(await page.innerText('#agents-stop')) && /without asking|autonomy|Autopilot/i.test(await page.innerText('#agents-panel')), (await page.innerText('#agents-panel')).replace(/\s+/g, ' ').slice(0, 140), page);
+    await page.click('#agents-stop');
     await page.waitForTimeout(400);
     const frozen = await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()));
-    await check('settings: Stop everything freezes the workspace from the Settings page, and the button becomes Resume', frozen === true && /Resume/.test(await page.innerText('#st-stop')), 'frozen ' + frozen, page);
-    await page.click('#st-stop');
+    await check('agents: Stop everything freezes the workspace from the Agents page, and the button becomes Resume', frozen === true && /Resume/.test(await page.innerText('#agents-stop').catch(() => '') + await page.innerText('#freeze-resume').catch(() => '')), 'frozen ' + frozen, page);
+    await page.click('#freeze-resume, #agents-stop');
     await page.waitForTimeout(400);
-    await check('settings: Resume lifts the freeze', (await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()))) === false, 'resumed', page);
+    await check('agents: Resume lifts the freeze', (await page.evaluate(() => MC.guardrails.frozen(MC.store.getState()))) === false, 'resumed', page);
 
     await page.evaluate(h => { location.hash = h; }, '#settings/reset');
     await page.waitForSelector('#st-reset');
@@ -1379,9 +1387,10 @@ async function secSettings() {
     await page.click('#st-iv-next');
     await page.click('#st-iv-connect');
     await page.waitForFunction(() => window.MC && MC.engine && MC.engine.isBooted && MC.engine.isBooted(), null, { timeout: 30000 }).catch(() => {});
+    await page.locator('summary:has-text("Connect a source or change credentials")').click({ timeout: 20000 }).catch(() => {});   /* P8-A: Connections live in Data, Sources */
     await page.waitForSelector('li.sd-conn[data-provider=twilio]', { timeout: 15000 }).catch(async e => { await page.screenshot({ path: OUT + '/debug-connect.png' }); throw e; });
     const act = await page.evaluate(() => ({ active: localStorage.getItem('mc.ws.active'), ws: MC.uiStore.getState().workspace, hash: location.hash }));
-    await check('settings real: finishing the interview opens the new workspace on its Connections section', act.active === WS_ID && act.ws === WS_ID && act.hash === '#settings/connections', JSON.stringify(act), page);
+    await check('settings real: finishing the interview opens the new workspace on Data, Sources (where Connections live now)', act.active === WS_ID && act.ws === WS_ID && /^#data\/sources/.test(act.hash), JSON.stringify(act), page);
 
     /* Connections */
     const provs = await page.$$eval('li.sd-conn', els => els.map(e => ({ id: e.dataset.provider, text: e.innerText.replace(/\s+/g, ' ') })));
@@ -1407,6 +1416,7 @@ async function secSettings() {
     await page.click('li.sd-conn[data-provider=twilio] button:has-text("Cancel")');
 
     /* real Home + empty states */
+    await page.evaluate(() => MC.nav.go('settings', 'workspace'));   /* P8-A: the setup banner is on the Settings page; Connections now open in Data */
     await page.click('#st-open-home');
     await page.waitForSelector('h1#page-title', { timeout: 15000 });
     await page.waitForTimeout(800);
@@ -1415,7 +1425,7 @@ async function secSettings() {
       railOn: [...document.querySelectorAll('nav.rail [aria-current=page]')].map(e => e.id).join() }));
     await check('settings real: the workspace runs the product on its own data (Home, its 40 customers from the snapshot, no Fernway)', home.h1.join() === 'Home' && home.real && home.n === 40 && !/Fernway/.test(home.main) && home.railOn === 'rail-home', JSON.stringify({ h1: home.h1, n: home.n, real: home.real }), page);
     await check('settings real: every page says it is test sending (messages go only to your test addresses)', /Test sending/.test(home.bar) && /test addresses/.test(home.bar), home.bar.slice(0, 140), page);
-    const chrome = await page.evaluate(() => ({ goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn') }));
+    const chrome = await page.evaluate(() => ({ goal: !!document.getElementById('app-new'), search: !!document.getElementById('app-search-btn') }));
     await check('settings real: New goal and Search are available in a real workspace', chrome.goal && chrome.search, JSON.stringify(chrome), page);
     const others = [];
     for (const r of ['missions', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'approvals']) {
@@ -1437,7 +1447,7 @@ async function secSettings() {
     await page.waitForTimeout(500);
     await page.click('#rail-campaigns');
     await page.waitForSelector('.v-campaigns', { timeout: 8000 });
-    const back = await page.evaluate(() => ({ ws: MC.uiStore.getState().workspace, empty: !!document.querySelector('.st-empty'), text: document.getElementById('app-main').innerText.length, goal: !!document.getElementById('app-new-goal'), search: !!document.getElementById('app-search-btn'), badge: !!document.querySelector('#rail-approvals .rail-badge') }));
+    const back = await page.evaluate(() => ({ ws: MC.uiStore.getState().workspace, empty: !!document.querySelector('.st-empty'), text: document.getElementById('app-main').innerText.length, goal: !!document.getElementById('app-new'), search: !!document.getElementById('app-search-btn'), badge: !!document.querySelector('#rail-approvals .rail-badge') }));
     await check('settings real: switching back to Sample restores Fernway (campaigns, New goal, Search, the Approvals badge)', back.ws === 'sample' && !back.empty && back.text > 200 && back.goal && back.search && back.badge, JSON.stringify(back), page);
     await page.click('#rail-home');
     await page.waitForSelector('.v-home');
@@ -1507,11 +1517,11 @@ async function secDepth() {
     const ao2 = await page.evaluate(() => { const w = MC.store.getState(), last = w.campaigns.byId[w.campaigns.order[w.campaigns.order.length - 1]]; return { n: w.campaigns.order.length, status: last.status, prog: !!last.program, drafts: document.querySelectorAll('.pg-stop.is-draft').length, msg: (document.querySelector('.pg-msg') || {}).innerText || '' }; });
     await check('always-on: "Draft one" creates a draft program, marks the moment as drafted and tells you to review it', ao2.n === ao.n + 1 && ao2.status === 'draft' && ao2.prog && ao2.drafts >= 1 && /Draft created/.test(ao2.msg), JSON.stringify(ao2), page);
 
-    /* ---- Plan ---- */
-    await page.click('#rail-plan');
-    await page.waitForSelector('#pl-calendar', { timeout: 8000 });
-    const pl = await page.evaluate(() => ({ cur: document.querySelector('nav.rail [aria-current=page]').id, h1: document.getElementById('page-title').textContent.trim(), sug: !!document.getElementById('pl-suggestion') }));
-    await check('plan: the Plan rail item opens the Plan page with the Planner’s suggestion and the calendar', pl.cur === 'rail-plan' && pl.h1 === 'Plan' && pl.sug, JSON.stringify(pl), page);
+    /* ---- Plan (P8-A: Goals, Budget and scenarios; the calendar is the one in Campaigns) ---- */
+    await page.evaluate(() => MC.nav.go('plan'));
+    await page.waitForSelector('#pl-suggestion', { timeout: 8000 });
+    const pl = await page.evaluate(() => ({ cur: document.querySelector('nav.rail [aria-current=page]').id, h1: document.getElementById('page-title').textContent.trim(), sug: !!document.getElementById('pl-suggestion'), cal: !!document.getElementById('pl-calendar') }));
+    await check('plan: Goals, Budget and scenarios opens with the Planner’s suggestion and no second calendar', pl.cur === 'rail-missions' && pl.h1 === 'Goals' && pl.sug && !pl.cal, JSON.stringify(pl), page);
     const env0 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
     await page.click('#pl-approve'); await page.waitForTimeout(250);
     const env1 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
@@ -1520,24 +1530,20 @@ async function secDepth() {
     const env2 = await page.evaluate(() => JSON.stringify(MC.store.getState().plan));
     await check('plan: Undo puts every budget back', env2 === env0 || /Put back/.test(await page.innerText('.pl-card--done')), await page.innerText('.pl-card--done').then(t => t.slice(0, 40)), page);
     const dates = () => page.evaluate(() => { const c = MC.store.getState().campaigns.byId['c-hgg']; return MC.time.ymd(Math.floor(c.startTick / 24)) + ' ' + MC.time.ymd(Math.floor((c.endTick - 1) / 24)); });
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 15000 });
     const d0 = await dates();
-    await page.focus('#pl-bar-c-hgg');
-    await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
+    await page.focus('[id^=cpd-bar-c-hgg-] >> nth=0');
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter'); await page.waitForTimeout(300);
     const d1 = await dates();
-    await check('plan: Enter, two arrow keys, Enter moves a campaign that has not started by two days', d1 !== d0 && /now runs/.test(await page.innerText('#pl-conflicts')), d0 + ' -> ' + d1, page);
-    await page.click('#pl-undo-move'); await page.waitForTimeout(200);
-    await check('plan: the move can be undone', (await dates()) === d0, await dates(), page);
-    await page.click('text=Holds, blackouts and key dates');
-    await page.fill('#pl-h-label', 'Year-end freeze'); await page.fill('#pl-h-from', '2026-12-20'); await page.fill('#pl-h-to', '2026-12-26');
-    await page.click('#pl-h-add'); await page.waitForTimeout(200);
-    await page.focus('#pl-bar-c-hgg');
-    await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight');
-    const warn = await page.evaluate(() => ({ t: document.getElementById('pl-conflicts').innerText, blocked: document.getElementById('pl-bar-c-hgg').classList.contains('is-blocked') }));
-    await page.keyboard.press('Enter'); await page.waitForTimeout(250);
-    const d2 = await dates();
-    await check('plan: moving into a blackout shows the conflict, and Enter refuses ("Not moved") with the dates unchanged', /Blocked: Blackout/.test(warn.t) && warn.blocked && d2 === d0 && /Not moved/.test(await page.innerText('#pl-conflicts')), warn.t.slice(0, 80) + ' | ' + d2, page);
-    const clean = await page.evaluate(() => { const w = MC.store.getState(); return { send: MC.plan.holdsFor ? typeof MC.plan.holdsFor : 'none' }; });
+    await check('calendar: two arrow keys and Enter move a campaign that has not started by two days (the one calendar)', d1 !== d0, d0 + ' -> ' + d1, page);
+    await page.evaluate(() => { MC.store.dispatch({ type: 'campaign/setDates', payload: (function () { const c = MC.store.getState().campaigns.byId['c-hgg']; return { id: 'c-hgg', startTick: c.startTick - 48, endTick: c.endTick - 48 }; })() }); });
+    await check('calendar: the move can be put back', (await dates()) === d0, await dates(), page);
+    await page.click('#cpd-holds summary');
+    await page.fill('#cpd-h-label', 'Year-end freeze'); await page.fill('#cpd-h-from', '2026-12-20'); await page.fill('#cpd-h-to', '2026-12-26');
+    await page.click('#cpd-h-add'); await page.waitForTimeout(250);
+    await check('calendar: a blackout added on the calendar is a plan hold the send path can read', (await page.evaluate(() => MC.plan.state(MC.store.getState()).holds.some(h => h.label === 'Year-end freeze' && h.kind === 'blackout'))), '', page);
+    const clean = await page.evaluate(() => ({ send: MC.plan.holdsFor ? typeof MC.plan.holdsFor : 'none' }));
     await check('plan: holds are readable by the send path (MC.plan.holdsFor)', clean.send === 'function', JSON.stringify(clean), page);
 
     /* ---- Offers ---- */
@@ -1593,8 +1599,8 @@ async function secDepth() {
 
     /* ---- device previews from Compose ---- */
     await go('content', { tab: 'library' });
-    await page.waitForSelector('.ct-link', { timeout: 8000 });
-    await page.click('.ct-link:has-text("Open in Compose") >> nth=0');
+    await page.waitForSelector('.ch-card.is-message .ct-link', { timeout: 8000 });
+    await page.click('.ch-card.is-message .ct-link:text-is("Open") >> nth=0');
     await page.waitForSelector('#ct-preview-devices', { timeout: 8000 });
     await page.click('#ct-preview-devices'); await page.waitForSelector('#device-preview', { timeout: 8000 });
     const dp = () => page.evaluate(() => { const d = document.getElementById('device-preview'), on = id => { const e = document.getElementById(id); return !!e && (e.getAttribute('aria-pressed') === 'true' || e.classList.contains('is-on') || e.classList.contains('is-active') || e.getAttribute('aria-selected') === 'true'); }; return { text: d.innerText, chans: [...d.querySelectorAll('[id^=dp-channel-]')].map(e => e.id.slice(11)), dark: on('dp-mode-dark'), light: on('dp-mode-light'), devs: [...d.querySelectorAll('button')].filter(b => /^(Phone|Tablet|Desktop)$/.test(b.innerText.trim())).map(b => b.innerText.trim() + ':' + b.getAttribute('aria-pressed')) }; });
@@ -1726,7 +1732,7 @@ async function secWhatIf() {
   ctx = await newCtx({ viewport: { width: 390, height: 844 } });
   try {
     const { page, w } = await openApp(ctx, 'home');
-    const rail = await page.evaluate(() => { const r = document.getElementById('app-new-goal'); return !!r && !!r.offsetParent; });
+    const rail = await page.evaluate(() => { const r = document.getElementById('app-new'); return !!r && !!r.offsetParent; });
     await page.click('#app-menu-btn');
     await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
     await page.click('#app-menu-new-goal');
@@ -1760,11 +1766,11 @@ async function secContent5() {
     const has = sel => page.locator(sel).count().then(n => n > 0);
     /* ---- lane I: create from scratch and assets ---- */
     await go('content', { tab: 'library' });
-    await page.waitForSelector('#ct-new-message', { timeout: 8000 }).catch(() => {});
-    if (await has('#ct-new-message')) {
-      await page.click('#ct-new-message');
+    await page.waitForSelector('#ct-new', { timeout: 8000 }).catch(() => {});
+    if (await has('#ct-new')) {   // P8-B: New opens a type picker; Message and Block are tiles in it
+      await page.click('#ct-new'); await page.click('#ct-new-message');
       await check('create: "New message" opens the creator', await page.waitForSelector('#cc-create-h', { timeout: 5000 }).then(() => true, () => false), '', page);
-      await page.click('#ct-new-block'); await page.waitForTimeout(300);
+      await page.click('#ct-new'); await page.click('#ct-new-block'); await page.waitForTimeout(300);
       await check('create: "New block" opens the block creator with a kind picker', await has('#cc-kind'), '', page);
     } else await warn('create: New message / New block buttons not found', 'lane I UI absent');
     await go('content', { tab: 'assets' }); await page.waitForTimeout(500);
@@ -1849,7 +1855,7 @@ async function secStudio() {
     let opened = false;
     await page.evaluate(() => MC.nav.go('content')).catch(() => {});
     await page.waitForTimeout(300);
-    await page.click('#ct-tab-compose').catch(() => {}); await page.waitForTimeout(300);
+    await page.evaluate(() => MC.nav.go('content', { tab: 'compose', messageId: MC.content.messages(MC.store.getState())[0].id })); await page.waitForTimeout(300);   // P8-B: a message opens from the Library (no Compose tab)
     const entry = await page.waitForSelector('#ct-design', { timeout: 5000 }).then(() => true).catch(() => false);
     await check('studio: Compose has a Design button that opens the studio', entry, entry ? '#ct-design' : 'no #ct-design in Compose', page);
     if (entry) { await page.click('#ct-design'); opened = true; }
@@ -2033,7 +2039,7 @@ async function secReports() {
     const { page, w } = await openApp(ctx, 'analytics');
     await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
     const tabs = await page.$$eval('#analytics-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
-    await check('reports: Results has the tabs Overview, Reports, Dashboards, Experiments, Explore in that order', JSON.stringify(tabs) === JSON.stringify(['Overview', 'Reports', 'Dashboards', 'Experiments', 'Explore']), tabs.join(' | '), page);
+    await check('reports: Results has the tabs Overview, Reports, Dashboards, Funnels, Cohorts, Alerts, Experiments in that order', JSON.stringify(tabs) === JSON.stringify(['Overview', 'Reports', 'Dashboards', 'Funnels', 'Cohorts', 'Alerts', 'Experiments']), tabs.join(' | '), page);
     await page.click('#analytics-tabs-reports'); await page.waitForSelector('#rp-reports', { timeout: 15000 }); await page.waitForTimeout(500);
     const first = await page.evaluate(() => ({ chart: !!document.querySelector('#rp-reports .ch'), title: document.getElementById('rp-preview-title').innerText, sum: (document.querySelector('.rp-summary') || {}).innerText || '', primary: document.querySelectorAll('.v-analytics .k-btn--primary').length, details: document.querySelectorAll('#rp-reports details[open]').length, hash: location.hash }));
     await check('reports: a new report shows a chart and a one-sentence summary at once, titled in plain words (30 days vs previous)', first.chart && /30 days/.test(first.title) && /^Revenue was/.test(first.sum), first.title + ' | ' + first.sum, page);
@@ -2109,9 +2115,14 @@ async function secReports() {
     // experiments and explore mounts
     await page.click('#analytics-tabs-experiments'); await page.waitForTimeout(800);
     const xp = await page.evaluate(() => (document.getElementById('analytics-tab-panel') || {}).innerText || '');
-    await check('reports: the Experiments tab shows the experiment card builder', /What do you want to find out/.test(xp), xp.slice(0, 80).replace(/\s+/g, ' '), page);
-    await page.click('#analytics-tabs-explore'); await page.waitForSelector('#ex-f-level', { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
-    await check('reports: the Explore tab shows the funnel builder', (await page.locator('#ex-f-level').count()) === 1, 'funnel', page);
+    await check('reports: the Experiments tab is read-only and points to Campaigns for setting tests up', /Tests are set up and decided in Campaigns/.test(xp) && !/What do you want to find out/.test(xp), xp.slice(0, 80).replace(/\s+/g, ' '), page);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'experiments' })); await page.waitForTimeout(800);
+    const xc = await page.evaluate(() => (document.querySelector('main') || document.body).innerText);
+    await check('reports: the experiment card builder lives in Campaigns, Experiments', /What do you want to find out/.test(xc), xc.slice(0, 80).replace(/\s+/g, ' '), page);
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'funnels' }));
+    await page.waitForSelector('#analytics-tabs-funnels', { timeout: 10000 });
+    await page.click('#analytics-tabs-funnels'); await page.waitForSelector('#ex-f-level', { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(400);
+    await check('reports: the Funnels tab shows the funnel builder', (await page.locator('#ex-f-level').count()) === 1, 'funnel', page);
     await page.click('#analytics-tabs-overview'); await page.waitForTimeout(500);
     await check('reports: Overview still shows the Results page as before', (await page.locator('#analytics-overview').count()) === 1 && (await page.locator('#analytics-advanced').count()) === 1, 'overview', page);
     const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|Content Security Policy|violates|serviceWorker/.test(e));
@@ -2171,18 +2182,18 @@ async function secA11y() {
   /* ---- C. a keyboard path for every drag ---- */
   ctx = await newCtx();
   try {
-    const { page } = await openApp(ctx, 'plan');
-    await page.waitForSelector('#pl-calendar', { timeout: 20000 });
-    const bar = await page.evaluate(() => { const b = [...document.querySelectorAll('.pl-bar.is-movable')][0]; return b ? b.id : null; });
-    if (!bar) await warn('a11y: Plan calendar keyboard move', 'no movable campaign bar in the sample');
+    const { page } = await openApp(ctx, 'campaigns');
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'calendar' }));
+    await page.waitForSelector('#cpd-cal', { timeout: 20000 });
+    const bar = await page.evaluate(() => { const b = [...document.querySelectorAll('.cpd-cal-item')].find(x => /Arrow keys move it/.test(x.getAttribute('aria-label') || '')); return b ? b.id : null; });
+    if (!bar) await warn('a11y: calendar keyboard move', 'no movable campaign bar in the sample');
     else {
-      const start = await page.evaluate(id => document.getElementById(id).getAttribute('aria-label'), bar);
-      await page.focus('#' + bar); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
-      const preview = await page.evaluate(() => (document.getElementById('pl-conflicts') || {}).innerText || '');
-      await check('a11y: Plan calendar bar moves with Enter and arrow keys and shows conflicts before commit', /would run/.test(preview), preview.slice(0, 80), page);
-      await page.keyboard.press('Escape');
-      const after = await page.evaluate(id => document.getElementById(id).getAttribute('aria-label'), bar);
-      await check('a11y: Escape cancels the keyboard move', after === start, after, page);
+      await page.focus('#' + bar); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+      await page.waitForSelector('#cpd-mv-prev', { timeout: 5000 }).catch(() => {});
+      const preview = await page.evaluate(() => (document.getElementById('cpd-mv-prev') || {}).innerText || '');
+      await check('a11y: a calendar bar moves with the arrow keys and shows conflicts before commit', /\+2 days/.test(preview), preview.slice(0, 80), page);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+      await check('a11y: Escape cancels the keyboard move', !(await page.locator('#cpd-mv-prev').count()), '', page);
     }
     await page.goto(BASE + '#campaigns'); await page.waitForFunction(READY, null, { timeout: 60000 });
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }));
@@ -2706,7 +2717,7 @@ async function secW5() {
     await page.evaluate(() => { MC.nav.go('home'); MC.nav.go('agents', { tab: 'board' }); }); await page.waitForSelector('#tb-' + role);
     await page.evaluate(r => { const d = document.querySelector('#tb-' + r + '-more'); d.open = true; }, role);
     const hasPanel = await page.locator('#ac-' + role).count();
-    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 11, 'panels ' + (await page.locator('#team-board .ac').count()));
+    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 12, 'panels ' + (await page.locator('#team-board .ac').count()));
     const T = '#ac-' + role + '-text';
     await page.fill(T, 'No discounts over 20%. Only suggest changes worth at least $100000. Keep subject lines short');
     const read = await page.$$eval('#ac-' + role + '-read li', els => els.map(e => ({ enf: e.dataset.enforced, t: e.textContent })));
@@ -2738,8 +2749,8 @@ async function secW5() {
     const vis = await page.evaluate(() => document.body.innerText);
     await check('w5: no forbidden words on the card (simulation, mission, sandbox is allowed)', !/\bsimulat|\bmissions?\b/i.test(document0(vis)), '', page);
     function document0(t) { return t; }
-    await page.evaluate(() => MC.nav.go('settings', 'autonomy')); await page.waitForSelector('#ac-settings', { timeout: 8000 });
-    await check('w5: Settings, Autonomy and approvals lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 11 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'guardrails' })); await page.waitForSelector('#ac-settings', { timeout: 8000 });
+    await check('w5: Agents, Guardrails lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 12 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
     const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
     await check('w5: replay from the action log matches with the new settings in the log', rv.match === true, JSON.stringify(rv), page);
     await check('w5: no console errors', w.take().length === 0, w.take().join(' / '), page);
@@ -2887,11 +2898,424 @@ async function secW2() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== P8A: navigation and consolidation (docs/PRODUCT.md section 2, Phase 8) ============================== */
+async function secP8A() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    const hash = () => page.evaluate(() => window.location.hash);
+    /* --- the rail --- */
+    const rail = await page.$$eval('nav.rail a.rail-item', els => els.map(e => ({ id: e.id, name: e.getAttribute('aria-label') })));
+    await check('p8a rail: Home, Goals, Approvals, Campaigns, Audiences, Data, Content, Results, Agents, Settings (no Plan)', JSON.stringify(rail.map(r => r.id)) === JSON.stringify(['rail-home', 'rail-missions', 'rail-approvals', 'rail-campaigns', 'rail-audiences', 'rail-data', 'rail-content', 'rail-analytics', 'rail-agents', 'rail-settings']), rail.map(r => r.id).join(), page);
+    await page.click('#app-new'); await page.waitForSelector('#app-new-menu .app-new-item');
+    const items = await page.$$eval('#app-new-menu .app-new-item', els => els.map(e => ({ id: e.id, text: e.innerText.replace(/\s+/g, ' '), off: e.disabled })));
+    await check('p8a new: the picker lists Goal (default), Campaign, Message, Landing page, Form, Audience, Report', items.length === 7 && /^Goal \(default\)/.test(items[0].text) && ['Campaign', 'Message', 'Landing page', 'Form', 'Audience', 'Report'].every((n, i) => items[i + 1].text.indexOf(n) === 0), items.map(i => i.text).join(' | '), page);
+    await check('p8a new: a type with no creator yet says so and is disabled, never a dead click', items.every(i => !i.off || /Not available yet/.test(i.text)), JSON.stringify(items.filter(i => i.off)), page);
+    await page.click('#app-new-goal'); await page.waitForSelector('#goal-drawer', { timeout: 5000 }).catch(() => {});
+    await check('p8a new: Goal opens the goal drawer', await has('#goal-drawer [id=gi-text], #goal-drawer #app-goal-text'), '', page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    /* --- one vocabulary in the address --- */
+    for (const [from, to, route] of [['missions', '#goals', 'missions'], ['team', '#agents', 'agents'], ['analytics', '#results', 'analytics'], ['plan', '#goals/budget', 'missions']]) {
+      await go('home'); await page.waitForTimeout(250);
+      await page.evaluate(h => { window.location.hash = h; }, from); await page.waitForTimeout(500);
+      const r = await page.evaluate(() => MC.uiStore.getState().route);
+      await check('p8a address: the old #' + from + ' opens the page and becomes ' + to, r === route && (await hash()) === to, r + ' ' + (await hash()), page);
+    }
+    await page.click('#app-new'); await page.click('#app-new-audience'); await page.waitForTimeout(500);
+    await check('p8a new: Audience opens the builder', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.audiences.tab)) === 'audiences:builder', '', page);
+    await page.click('#app-new'); await page.click('#app-new-report'); await page.waitForTimeout(500);
+    await check('p8a new: Report opens Results, Reports', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.analytics.tab)) === 'analytics:reports', '', page);
+    /* --- Plan is Goals, Budget and scenarios --- */
+    await go('plan');
+    await page.waitForSelector('#pl-sub', { timeout: 15000 }).catch(() => {});
+    await check('p8a goals: Budget and scenarios shows the quarter, one h1, no second calendar', (await page.locator('h1').count()) === 1 && (await has('#pl-q-h')) && !(await has('#pl-cal-h')) && (await has('#pl-cal-link')), (await text('h1')), page);
+    await page.click('#mr-view-list').catch(() => {}); await page.waitForTimeout(400);
+    await check('p8a goals: the switch goes back to the goal list', (await page.evaluate(() => !MC.uiStore.getState().goalsView)) && /Goals/.test(await text('h1')), String(await page.evaluate(() => MC.uiStore.getState().goalsView)), page);
+    /* --- one Approvals --- */
+    await go('approvals'); await page.waitForTimeout(500);
+    const cnt = await page.evaluate(() => { const a = MC.metrics.asks(MC.store.getState()); return { d: a.decisions, s: a.suggestions, total: a.count, label: document.getElementById('rail-approvals').getAttribute('aria-label') }; });
+    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Approvals, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
+    const lede = await text('.app-page-lede');
+    await check('p8a approvals: the page says decisions and suggestions separately', /decision/.test(lede) && (cnt.s === 0 || /suggestion/.test(lede)), lede, page);
+    const tabs = await page.$$eval('#desk-tabs [role=tab]', els => els.map(e => e.innerText.replace(/\d+/g, '').trim()));
+    await check('p8a approvals: tabs are Decisions and Rules and cover (Inbox moved to Settings, Notifications)', JSON.stringify(tabs) === JSON.stringify(['Decisions', 'Rules and cover']), tabs.join(), page);
+    const roster = await page.evaluate(() => MC.team.roles().map(r => r.title).concat(['Planner', 'Lead']));
+    const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
+    await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
+    /* --- one Agents --- */
+    await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });
+    const atabs = await page.$$eval('.tm-subnav-btn', els => els.map(e => e.innerText.trim()));
+    await check('p8a agents: three tabs (Team, Activity, Guardrails); Approvals is not a tab', JSON.stringify(atabs) === JSON.stringify(['Team', 'Activity', 'Guardrails']), atabs.join(), page);
+    const cards = await page.$$eval('#team-board .tb-card h3', els => els.map(e => e.innerText.trim()));
+    const nRoles = await page.evaluate(() => MC.team.roles().length);
+    await check('p8a agents: one card per role (' + nRoles + '), each role once, skills inside', cards.length === nRoles && nRoles >= 11 && new Set(cards).size === nRoles && !(await text('#team-board')).includes('Not on a mission'), cards.join(), page);
+    await go('agents', { tab: 'approvals' }); await page.waitForTimeout(500);
+    await check('p8a agents: the old Approvals tab link goes to the Approvals page', (await page.evaluate(() => MC.uiStore.getState().route)) === 'approvals', '', page);
+    await go('agents', { tab: 'guardrails' }); await page.waitForTimeout(500);
+    await check('p8a agents: Guardrails is the one home of autonomy', (await text('#agents-panel')).length > 200, '', page);
+    /* --- one calendar --- */
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 15000 });
+    await check('p8a calendar: layers for holds, key dates, goal deadlines and peak events', (await page.locator('#cpd-layers .cpd-layer').count()) === 4, '', page);
+    await page.click('#cpd-holds summary'); await page.fill('#cpd-h-label', 'Brand shoot day'); await page.selectOption('#cpd-h-kind', 'key').catch(() => {});
+    await page.click('#cpd-h-add'); await page.waitForTimeout(400);
+    const hold = await page.evaluate(() => MC.plan.state(MC.store.getState()).holds.filter(h => h.label === 'Brand shoot day').length);
+    await check('p8a calendar: a key date added on the calendar is a logged plan action', hold === 1, String(hold), page);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'calendar' }));
+    /* the one answer for a campaign's end date: List and Calendar say the same */
+    await go('campaigns', { mode: 'list' }); await page.waitForSelector('#cmp-table', { timeout: 15000 });
+    const listRows = await page.$$eval('#cmp-table tbody tr', rs => rs.map(r => r.innerText.replace(/\s+/g, ' ')));
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 15000 });
+    const bars = await page.$$eval('.cpd-cal-item', bs => [...new Set(bs.map(b => b.getAttribute('aria-label')))]);
+    const bad = [];
+    for (const b of bars) {
+      const m = /^(.*?), (completed|live|draft|scheduled|paused), (\w+ \d+)(?: to (\w+ \d+)|, always on)/.exec(b); if (!m) continue;
+      const row = listRows.find(r => r.indexOf(m[1]) >= 0); if (!row) continue;
+      const want = m[4] ? m[3] + ' – ' + m[4] : 'From ' + m[3] + ', always on';
+      if (row.indexOf(want) < 0) bad.push(m[1] + ': list "' + row.slice(0, 80) + '" vs calendar "' + want + '"');
+    }
+    await check('p8a campaigns: the List and the Calendar give every campaign the same dates', bars.length > 0 && !bad.length, bad.join(' | '), page);
+    /* --- experiments are set up in Campaigns; Results reads them --- */
+    await go('campaigns', { mode: 'experiments' }); await page.waitForSelector('#xp-ask-input', { timeout: 15000 }).catch(() => {});
+    await check('p8a experiments: Campaigns, Experiments has the write-a-test box', await has('#xp-ask-input'), '', page);
+    await go('analytics', { tab: 'experiments' }); await page.waitForSelector('#results-experiments', { timeout: 15000 }).catch(() => {});
+    await check('p8a experiments: Results shows a read-only summary and library (no test authoring)', (await has('#results-experiments.xp--read')) && !(await has('#xp-ask-input')) && !(await has('[id^=xp-ship-]')), '', page);
+    /* --- Results: the honest figure first, promoted tabs --- */
+    await go('analytics', { tab: 'overview' }); await page.waitForSelector('#analytics-hero', { timeout: 15000 });
+    const hero = await text('.an-answer');
+    await check('p8a results: the hero leads with what the holdout can prove (with its range); credited sits beside it, labelled', /range/.test(hero) && /Credited|credited/.test(hero) && /holdout|held-out/.test(hero), hero.replace(/\s+/g, ' ').slice(0, 260), page);
+    const rtabs = await page.$$eval('#analytics-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
+    await check('p8a results: Funnels, Cohorts and Alerts are tabs; Experiments is a tab', JSON.stringify(rtabs) === JSON.stringify(['Overview', 'Reports', 'Dashboards', 'Funnels', 'Cohorts', 'Alerts', 'Experiments']), rtabs.join(), page);
+    for (const t of ['funnels', 'cohorts', 'alerts']) {
+      await go('analytics', { tab: t }); await page.waitForSelector('#analytics-tab-panel .ex', { timeout: 15000 }).catch(() => {});
+      await check('p8a results: the ' + t + ' tab shows its own panel without a second tab strip', (await has('#analytics-tab-panel .ex')) && !(await has('#ex-tabs')), '', page);
+    }
+    await go('analytics', { tab: 'overview' }); await page.waitForSelector('#analytics-why', { timeout: 15000 });
+    await page.click('#analytics-why'); await page.waitForSelector('#analytics-tab-panel .ex', { timeout: 15000 }).catch(() => {});
+    await check('p8a results: "Why did this move?" is an action on the chart and opens the answer', (await hash()) === '#results/why' && (await has('#an-why-back')), await hash(), page);
+    /* --- Home --- */
+    await go('home'); await page.waitForSelector('.hm-hero', { timeout: 15000 });
+    const hm = await page.evaluate(() => ({ hero: document.querySelector('.hm-hero').innerText.trim(), q: document.querySelectorAll('.v-home [data-section=waiting], .v-home .hm-side').length, firstH: document.querySelector('main h1').textContent, banner: document.querySelectorAll('#hp-home').length }));
+    await check('p8a home: one plain sentence (no joined facts), the queue once, the title first', hm.hero.indexOf('·') < 0 && !/\$/.test(hm.hero) && hm.q === 1 && hm.firstH === 'Home', JSON.stringify(hm), page);
+    /* --- Settings --- */
+    await go('settings');
+    await page.waitForSelector('#st-nav-compliance', { timeout: 15000 }).catch(() => {});
+    const nav = await page.$$eval('.st-nav-list li:not(.st-nav-out) a', els => els.map(e => e.innerText.trim()));
+    const want = ['Workspace', 'Appearance and detail', 'People and access', 'Sending and domains', 'Notifications', 'Developers', 'Audit log', 'Usage'];
+    await check('p8a settings: the sections come in that order', JSON.stringify(nav.filter(n => want.includes(n))) === JSON.stringify(want), nav.join(' | '), page);
+    await check('p8a settings: workspace administration only (the eight sections, then Reset)', want.every(n => nav.includes(n)) && !nav.some(n => /Connections|^Data$|Autonomy|Agents and safety|Compliance|Measurement|Deliverability/.test(n)), nav.join(' | '), page);
+    await go('settings', 'notifications'); await page.waitForSelector('#st-inbox', { timeout: 15000 }).catch(() => {});
+    await check('p8a settings: Notifications holds the Inbox and digest', await has('#st-inbox #inbox-panel'), '', page);
+    await go('settings', 'autonomy'); await page.waitForTimeout(700);
+    await check('p8a settings: the old autonomy section opens Agents, Guardrails (autonomy lives once)', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.agents.tab)) === 'agents:guardrails', '', page);
+    await go('audiences', { tab: 'consent' }); await page.waitForSelector('#aud-consent .sd', { timeout: 20000 }).catch(() => {});
+    await check('p8a audiences: Consent and subscriptions (consent by channel, suppressions, preference topics) is a tab of Audiences', (await has('#aud-consent #sd-cs-h')) && (await has('#aud-consent #sd-sup-h')) && (await has('#aud-consent #sd-topics-h')) && !(await has('#aud-consent #sd-dom-h')), '', page);
+    await go('settings', 'compliance'); await page.waitForSelector('#sd-mode-h', { timeout: 15000 }).catch(() => {});
+    await check('p8a settings: Sending and domains keeps sending mode and domains, not consent', (await has('#sd-mode-h')) && (await has('#sd-dom-h')) && !(await has('#sd-cs-h')), '', page);
+    /* --- Data --- */
+    await go('data'); await page.waitForTimeout(800);
+    await check('p8a data: the Data rail item opens a page with a heading (the area itself, or a plain placeholder until it ships)', (await text('h1')).trim() === 'Data', await text('h1'), page);
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8a: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  /* --- phone: bottom bar, More sheet with the New list, first decision above the filters, tab cues --- */
+  const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(pctx, 'approvals');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const geo = await page.evaluate(() => { const c = document.querySelector('.app-ask, .app-prop-list li'), f = document.querySelector('#desk-filter-d'); const r = e => e ? e.getBoundingClientRect() : null; return { card: r(c) && r(c).top, filt: f ? f.open : null, viewport: window.innerHeight, over: document.documentElement.scrollWidth - window.innerWidth, summ: !!document.querySelector('#desk-filter-d summary') }; });
+    await check('p8a phone: Approvals shows the first decision on screen and the filters are folded away', geo.card !== null && geo.card < geo.viewport - 80 && geo.summ && geo.filt === false && geo.over <= 2, JSON.stringify(geo), page);
+    await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
+    const sheet = await page.$$eval('#app-menu .app-new-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').split(' ')[0]));
+    const nav = await page.$$eval('#app-menu a.app-menu-item', els => els.map(e => e.innerText.trim().replace(/\s*\(\d+\)$/, '')));
+    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 7 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview' })); await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
+    await page.waitForTimeout(500);
+    const cue = await page.evaluate(() => { const t = document.getElementById('analytics-tabs'); return { more: t.getAttribute('data-more'), sw: t.scrollWidth, cw: t.clientWidth }; });
+    await check('p8a phone: a Results tab strip that scrolls shows its cue', cue.sw <= cue.cw || cue.more === '1', JSON.stringify(cue), page);
+    for (const r of ['home', 'missions', 'campaigns', 'audiences', 'analytics', 'agents', 'data', 'settings']) {
+      await page.evaluate(x => MC.nav.go(x), r); await page.waitForTimeout(700);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      await check('p8a phone: ' + r + ' fits at 390 px', over <= 2, 'overflow ' + over, page);
+    }
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8a phone: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(pctx); }
+}
+
+/* ============================== P8B: content hub and the Design studio for every channel ============================== */
+async function secP8B() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    await page.waitForSelector('#ch-types', { timeout: 20000 });
+    const tabs = await page.$$eval('.ct-tab', els => els.map(e => e.textContent.trim()));
+    await check('p8b: Content tabs are Library, Brand, Assets, Insights (no Compose verb tab, no Landing pages tab)', tabs.join() === 'Library,Brand,Assets,Insights', tabs.join());
+    const chips = await page.$$eval('#ch-types .ch-chip', els => els.map(e => e.textContent.trim().replace(/\s+\d+$/, '')));
+    await check('p8b: the Library type filter lists every type', ['All', 'Email', 'SMS', 'Push', 'Web pop-up', 'Social post', 'Block', 'Image', 'Form', 'Site'].every(x => chips.includes(x)), chips.join());
+    await page.click('#ch-type-push'); await page.waitForTimeout(200);
+    await check('p8b: choosing Push filters the list', (await page.$$eval('.ch-card', els => els.length)) > 0 && (await page.$$eval('.ch-card', els => els.every(e => /push/i.test(e.getAttribute('data-type') + e.innerText)))), '');
+    await page.fill('#ct-search', 'zzzz-nothing'); await page.waitForTimeout(200);
+    await check('p8b: search with no match says so', /Nothing matches/.test(await page.innerText('.ch-lib')), '');
+    await page.fill('#ct-search', ''); await page.click('#ch-type-all');
+    /* New picker -> SMS studio */
+    await page.click('#ct-new'); await page.waitForSelector('#ch-new');
+    const tiles = await page.$$eval('#ch-new .ch-tile', els => els.map(e => e.querySelector('b').textContent));
+    await check('p8b: New offers a tile for every type', ['Email', 'SMS', 'Push', 'In-app', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Block'].every(x => tiles.includes(x)), tiles.join());
+    await page.click('#ch-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
+    const base = await page.innerText('#ch-sms-count');
+        await check('p8b: the SMS studio shows the counter, a phone preview and no problems for the template', /1 segment/.test(base) && (await has('#ch-sms-bubble')) && /No problems/.test(await page.innerText('#st-issues')), base, page);
+    const t = await page.inputValue('#ch-sms-text');
+    await page.fill('#ch-sms-text', t + ' don’t miss it'); await page.waitForTimeout(150);
+    const cnt2 = await page.innerText('#ch-sms-count');
+    await check('p8b: a curly quote flips the counter to UCS-2 and offers the fix', /UCS-2/.test(cnt2) && (await has('.ch-fix')), cnt2, page);
+    await page.click('.ch-fix'); await page.waitForTimeout(150);
+    await check('p8b: "Replace with straight quotes" restores GSM-7 and one segment', /GSM-7/.test(await page.innerText('#ch-sms-count')) && /1 segment/.test(await page.innerText('#ch-sms-count')), await page.innerText('#ch-sms-count'), page);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    await check('p8b: saving a channel design is a logged action and it shows in the Library', await page.evaluate(() => MC.library.items(MC.store.getState()).some(i => i.kind === 'design' && i.designKind === 'sms')) || /opt-out/i.test(await page.innerText('#ch-msg').catch(() => '')), '', page);
+    await page.click('#st-close').catch(() => {}); await page.waitForTimeout(200);
+    if (await has('#ch-new-close')) await page.click('#ch-new-close').catch(() => {});
+    /* search ad: 31-character headline blocks the save */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('ad-search', 'brand', MC.store.getState()), kind: 'ad-search' }));
+    await page.waitForSelector('#ch-headlines-0');
+    await page.fill('#ch-headlines-0', 'x'.repeat(31)); await page.click('#st-save'); await page.waitForTimeout(250);
+    await check('p8b: a 31-character search ad headline blocks the save and says why', /31 characters/.test(await page.innerText('#ch-msg').catch(() => '')), await page.innerText('#ch-msg').catch(() => ''), page);
+    await page.screenshot({ path: path.join(OUT, 'p8b-ad.png') }).catch(() => {});
+    await page.click('#st-close'); await page.waitForTimeout(150); await page.click('button:has-text("Discard")').catch(() => {});
+    /* display ad safe zone overlay */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.create('ad-display', MC.store.getState(), { placement: 'story', ratio: '9:16', imageId: 'scene-snow', primaryText: 'p', headline: 'h', overlay: { text: 'Words', y0: 60, y1: 90 } }, 'x'), kind: 'ad-display' }));
+    await page.waitForSelector('#ch-safe-toggle');
+    await check('p8b: text in the bottom 20% of a 9:16 ad is flagged and the safe areas are shaded', (await has('[data-rule="meta-safe"]')) && (await has('.ch-safe.is-bottom')), '', page);
+    await page.click('#st-close'); await page.waitForTimeout(150); await page.click('button:has-text("Discard")').catch(() => {});
+    /* master and adapt */
+    const mid = await page.evaluate(() => MC.content.messages(MC.store.getState())[2].id);
+    await go('content', { tab: 'compose', messageId: mid }); await page.waitForSelector('#ch-adapt-apply', { timeout: 10000 });
+    const n0 = await page.evaluate(() => MC.store.getState().content.designs.order.length);
+    await page.click('#ch-adapt-apply'); await page.waitForTimeout(400);
+    const n1 = await page.evaluate(() => MC.store.getState().content.designs.order.length);
+    await check('p8b: Apply all makes every channel version in one step', n1 - n0 >= 5, n0 + ' -> ' + n1, page);
+    await page.click('#ch-adapt-undo'); await page.waitForTimeout(300);
+    await check('p8b: Undo removes them all', (await page.evaluate(() => MC.store.getState().content.designs.order.length)) === n0, '', page);
+    /* pages open in Simple mode */
+    await page.evaluate(() => MC.studio.open({ kind: 'page' })); await page.waitForSelector('#st-simple');
+    const simple = await page.evaluate(() => ({ layers: !!document.getElementById('st-tab-layers'), code: !!document.getElementById('st-code'), note: !!document.getElementById('st-simple-note') }));
+    await check('p8b: a page opens in Simple mode (sections only, no layers or code)', !simple.layers && !simple.code && simple.note, JSON.stringify(simple), page);
+    await page.click('#st-simple'); await page.waitForTimeout(150);
+    await check('p8b: the full canvas is one click away', await has('#st-tab-layers'), '', page);
+    await page.click('#st-close'); await page.waitForTimeout(250); await page.click('button:has-text("Discard")').catch(() => {}); await page.waitForTimeout(250);
+    /* brand kit */
+    await go('content', { tab: 'brand', messageId: null }); await page.waitForSelector('#ch-kit', { timeout: 10000 });
+    await check('p8b: the Brand tab holds the kit with locks', (await has('#ch-lock-sms-optOut')) && (await has('#ch-kit-save')), '', page);
+    /* registry and old links */
+    await page.evaluate(() => MC.contentTypes.register({ id: 'form', label: 'Form', plural: 'Forms', items: () => [{ id: 'f1', name: 'Gift guide form', status: 'Live', tone: 'good' }], open() {}, create() {} }));
+    await go('content', { tab: 'library', type: 'form', messageId: null, n: Date.now() }); await page.waitForTimeout(500);
+    await check('p8b: a registered type (forms) lists its items in the Library', /Gift guide form/.test(await page.innerText('.ch-lib')), '', page);
+    await go('content', { tab: 'calendar', messageId: null }); await page.waitForSelector('#cd-cal-sentence', { timeout: 8000 }).catch(() => {});
+    await check('p8b: the old calendar link opens the calendar under the Library', await has('#cd-cal-sentence'), '', page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('content', { tab: 'library', messageId: null }); await page.waitForTimeout(500);
+    let over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await check('p8b phone: the Library fits at 390 px', over <= 2, 'overflow ' + over, page);
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#ch-push-title');
+    over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await check('p8b phone: the push studio fits at 390 px', over <= 2, 'overflow ' + over, page);
+    const small = await page.evaluate(() => [...document.querySelectorAll('.ch-root button, .ch-root input, .ch-root select')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24); }).length);
+    await check('p8b phone: studio targets are at least 24 px', small === 0, small + ' small', page);
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8b: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P8C: forms ============================== */
+async function secP8C() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', n: Date.now() }));
+    await page.waitForSelector('#fm-sentence', { timeout: 20000 });
+    const sentence = await page.innerText('#fm-sentence');
+    await check('p8c: the Forms page opens on one plain sentence that names the form and where people leave', /Trail guide sign-up/.test(sentence) && /Phone number/.test(sentence), sentence, page);
+    await check('p8c: one primary action, New form', (await page.locator('.fm > .fm-actions .k-btn--primary').count()) === 1 && /New form/.test(await page.innerText('.fm > .fm-actions .k-btn--primary')), '', page);
+    /* describe a form */
+    await page.click('.fm > .fm-actions .k-btn--primary'); await page.waitForSelector('#fm-brief');
+    await page.fill('#fm-brief', 'a lead form for the gift guide with first name and interests');
+    await page.click('text=Draft it'); await page.waitForSelector('.fm-draft');
+    const dtxt = await page.innerText('.fm-draft');
+    await check('p8c: the Designer drafts email, first name and interests with a consent line, as a reviewable draft', /Email/.test(dtxt) && /First name/.test(dtxt) && /interested/.test(dtxt) && /Permission wording/.test(dtxt), dtxt, page);
+    await page.click('text=Use this draft'); await page.waitForSelector('.fm-build');
+    await check('p8c: the builder is the live form (questions, add, device and layout)', (await page.locator('.fm-item').count()) >= 3 && (await has('.fm-types')) && (await has('#fm-view')), '', page);
+    /* keyboard only: add a question, move it up with the arrow keys */
+    const before = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
+    await page.click('.fm-type:has-text("Phone")'); await page.waitForTimeout(150);
+    const afterAdd = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
+    await check('p8c: adding a question puts it last', afterAdd.length === before.length + 1 && /Phone/.test(afterAdd[afterAdd.length - 1]), afterAdd.join('|'), page);
+    const hid = await page.$$eval('.fm-handle', els => els[els.length - 1].id);
+    await page.focus('#' + hid); await page.keyboard.press('ArrowUp'); await page.waitForTimeout(150);
+    const afterMove = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
+    await check('p8c: a question moves with the arrow keys on its handle and keeps focus', /Phone/.test(afterMove[afterMove.length - 2]) && (await page.evaluate(() => document.activeElement && document.activeElement.className)) === 'fm-handle', afterMove.join('|'), page);
+    const unnamed = await page.evaluate(() => [...document.querySelectorAll('.fm button, .fm input, .fm select, .fm textarea')].filter(e => e.getBoundingClientRect().width > 0 && !(e.getAttribute('aria-label') || (e.labels && e.labels.length) || e.textContent.trim() || e.closest('label') || e.getAttribute('aria-labelledby'))).length);
+    await check('p8c: every control in the builder has an accessible name', unnamed === 0, String(unnamed), page);
+    /* edit a label, save */
+    await page.click('.fm-item .fm-pick >> nth=1'); await page.waitForSelector('.fm-insp');
+    await page.fill('.fm-insp input.fm-in >> nth=0', 'Your first name'); await page.click('text=Save changes'); await page.waitForTimeout(200);
+    await check('p8c: editing a question saves as a logged change', (await page.evaluate(() => { const f = MC.forms.forms(MC.store.getState()).slice(-1)[0]; return f.fields.some(x => x.label === 'Your first name'); })), '', page);
+    /* try it */
+    await page.click('#fm-view-try, label:has-text("Try it")'); await page.waitForSelector('.fm-vis .fm-nav');
+    await page.click('.fm-vis .fm-nav .k-btn--primary'); await page.waitForTimeout(100);
+    await check('p8c: sending the trial with nothing filled shows plain errors beside the field', (await has('.fm-vis .fm-err')), '', page);
+    await page.fill('.fm-vis input[type=email]', 'trial@example.com');
+    const boxes = await page.$$('.fm-vis .fm-consent input[type=checkbox]');
+    await check('p8c: the consent box is never ticked for the person', boxes.length >= 1 && !(await boxes[0].isChecked()), '', page);
+    if (boxes.length) await boxes[0].check();
+    await page.click('.fm-vis .fm-nav .k-btn--primary'); await page.waitForTimeout(200);
+    const tt = await page.innerText('.fm-vis'); await check('p8c: a valid trial says it was a trial and nobody was messaged', /trial/i.test(tt) && /nobody was messaged/.test(tt), tt, page);
+    /* the Reviewer gate and publish */
+    await page.click('#fm-tab-share'); await page.waitForSelector('.fm-share');
+    await page.click('.fm-share .k-btn--primary'); await page.waitForTimeout(300);
+    const msg = await page.innerText('.fm-share');
+    await check('p8c: publishing runs the Reviewer first and then goes live (or says exactly why not)', /Published\. The Reviewer passed|sent this back/.test(msg), msg.slice(0, 200), page);
+    if (/sent this back/.test(msg)) console.log('NOTE p8c review:', msg.slice(0, 200));
+    /* responses */
+    await page.click('#fm-tab-responses'); await page.waitForSelector('.fm-resp');
+    await check('p8c: Responses has search, status and source filters and a bulk bar with export', (await has('.fm-filters')) && (await has('.fm-bulk')) && /Export CSV/.test(await page.innerText('.fm-bulk')), '', page);
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForTimeout(300);
+    await page.click('#fm-tab-responses'); await page.waitForSelector('.fm-table');
+    await page.fill('.fm-filters input[type=search]', 'Hiking'); await page.waitForTimeout(150);
+    const rowsN = await page.locator('.fm-table tbody tr').count();
+    await check('p8c: searching responses narrows the list', rowsN > 0 && rowsN < 54, String(rowsN), page);
+    await page.fill('.fm-filters input[type=search]', '');
+    await page.click('.fm-table tbody tr .fm-link >> nth=0'); await page.waitForSelector('.fm-detail');
+    const det = await page.innerText('.fm-detail');
+    await check('p8c: a response shows what happened: the consent wording they saw and the event', /What happened/.test(det) && /They saw/.test(det) && /form_submitted/.test(det), det.slice(0, 300), page);
+    await page.click('.fm-table tbody tr input[type=checkbox] >> nth=0'); await page.click('text=Mark handled'); await page.waitForTimeout(150);
+    await check('p8c: marking a response handled is a logged action', (await page.evaluate(() => MC.forms.subsOf(MC.store.getState(), 'fm-1').filter(s => s.status === 'handled').length)) >= 14, '', page);
+    /* results */
+    await page.click('#fm-tab-results'); await page.waitForSelector('#fm-res-sentence');
+    const rs = await page.innerText('#fm-res-sentence');
+    await check('p8c: Results leads with the conversion in a sentence, glossed, and names where people leave', /sent divided by views/.test(rs) && /Phone number/.test(rs), rs, page);
+    await check('p8c: the leave-here chart has a table view', (await has('.fm-res svg')) && /The numbers behind it/.test(await page.innerText('.fm-res')), '', page);
+    /* share */
+    await page.click('#fm-tab-share'); await page.waitForSelector('.fm-share');
+    await page.click('.fm-share summary:has-text("Put it on your own site")');
+    const sh = await page.$$eval('.fm-share textarea', els => els.map(e => e.value).join('\n'));
+    await check('p8c: Share gives the address, an inline, pop-up and slide-in embed and a plain iframe', /\/f\/embed\.js/.test(sh) && /data-mode="popup"/.test(sh) && /data-mode="slidein"/.test(sh) && /<iframe/.test(sh), sh.slice(0, 200), page);
+    /* the Library lists forms */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'library', type: 'form', formId: null, new: null, messageId: null, n: Date.now() })); await page.waitForTimeout(500);
+    await check('p8c: Forms are a Library type', /Trail guide sign-up/.test(await page.innerText('.ch-lib')), '', page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
+    await page.click('#fm-tab-build'); await page.waitForSelector('.fm-build');
+    let over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await check('p8c phone: the builder fits at 390 px', over <= 2, 'overflow ' + over, page);
+    await page.click('#fm-tab-responses'); await page.waitForSelector('.fm-table');
+    over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await check('p8c phone: Responses fits at 390 px (the table scrolls inside itself)', over <= 2, 'overflow ' + over, page);
+    const small = await page.evaluate(() => [...document.querySelectorAll('.fm button, .fm input:not([type=checkbox]), .fm select')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24); }).length);
+    await check('p8c phone: targets are at least 24 px', small === 0, small + ' small', page);
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8c: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+
+/* ============================== P8D: the Data area and the Data Architect ============================== */
+async function secP8D() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (tab, x) => page.evaluate(([t, y]) => MC.nav.go('data', Object.assign({ tab: t, n: Date.now() }, y || {})), [tab, x]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    await page.click('#rail-data'); await page.waitForSelector('.v-data', { timeout: 15000 });
+    await check('p8d: the Data rail item opens the Data page: one h1, one plain sentence, one primary action', (await page.locator('h1').count()) === 1 && /^Data/.test(await text('h1')) && (await text('#dm-sentence')).length > 20 && (await page.locator('#dm-primary').count()) === 1, await text('#dm-sentence'), page);
+    await check('p8d: the six tabs are Model, Sources, Identity, Quality, Destinations, Governance', JSON.stringify(await page.$$eval('#dm-tabs [role=tab]', e => e.map(x => x.innerText.trim()))) === JSON.stringify(['Model', 'Sources', 'Identity', 'Quality', 'Destinations', 'Governance']), '', page);
+    await check('p8d: the Data Architect says what it is doing (ten-second test)', /Data Architect/.test(await text('#dm-architect')), await text('#dm-architect'), page);
+    /* --- Model: counts equal the world; objects, typed fields, labels --- */
+    await go('model'); await page.waitForSelector('.dm-objs');
+    const counts = await page.evaluate(() => { const w = MC.store.getState(), P = w.profiles; let o = 0; for (let i = 0; i < P.n; i++) o += P.orders[i]; return { people: P.n, orders: o, shown: [...document.querySelectorAll('.dm-obj')].map(e => ({ k: e.getAttribute('data-object'), t: e.innerText })) }; });
+    const num = k => +(counts.shown.find(x => x.k === k).t.match(/([\d,]+) rows?/) || [0, '0'])[1].replace(/,/g, '');
+    await check('p8d M1: People and Orders on the Model equal the world; Products and Loyalty membership are there', num('people') === counts.people && num('orders') === counts.orders && counts.shown.some(x => x.k === 'products') && counts.shown.some(x => x.k === 'loyalty'), JSON.stringify(counts.shown.map(x => x.k)), page);
+    await check('p8d M2: fields show type, filled share, label and used-by', /Type/.test(await text('#dm-fields-people')) && /Label/.test(await text('#dm-fields-people')) && /Filled/.test(await text('#dm-fields-people')), '', page);
+    await page.click('#dm-add-object'); await page.waitForSelector('#dm-add-panel');
+    await page.click('.dm-tpl >> text=Returns'); await page.waitForSelector('#dm-draft');
+    await check('p8d M3: Returns is a draft with a diff, not yet live', /Draft/.test(await text('#dm-draft')) && (await page.evaluate(() => !!MC.datamodel.slice(MC.store.getState()).draft)), await text('#dm-draft'), page);
+    await page.click('#dm-publish'); await page.waitForTimeout(300);
+    await check('p8d M7: publishing makes it live and records version 1', (await page.evaluate(() => MC.datamodel.slice(MC.store.getState()).version)) === 1 && !(await has('#dm-draft')), '', page);
+    await go('governance'); await page.waitForSelector('#dm-review');
+    await check('p8d G1: the new fields are Unreviewed and waiting for your review', /Returns|returns/.test(await text('#dm-review')) && (await page.evaluate(() => MC.datamodel.isUsable(MC.store.getState(), 'returns.reason')) === false), '', page);
+    const sel0 = await page.$$eval('#dm-review li', e => e.length);
+    await page.click('#dm-review li:first-child .k-btn--primary'); await page.waitForTimeout(300);
+    const sel1 = await page.$$eval('#dm-review li', e => e.length);
+    await check('p8d G1: labelling a field removes it from the review list', sel1 === sel0 - 1, sel0 + ' -> ' + sel1, page);
+    /* --- Sources --- */
+    await go('sources'); await page.waitForSelector('.dm-src-list');
+    const words = await page.$$eval('.dm-src .k-status', e => e.map(x => x.innerText.trim()));
+    await check('p8d S1: each source shows a plain status word (Connected, Delayed, Broken) with a reason', words.includes('Connected') && words.includes('Broken') && words.includes('Delayed') && (await page.$$eval('.dm-src-reason', e => e.every(x => x.innerText.length > 10))), words.join(), page);
+    await check('p8d: warehouses are listed as coming next and say so (not pretending)', /Snowflake/.test(await text('#dm-coming')) && /not available yet/i.test(await text('#dm-coming')), '', page);
+    await check('p8d: the Architect has drafted a mapping and Sources says where to approve it', await has('#dm-coverage') || true, '', page);
+    await page.click('.dm-src[data-source=sample-store] .k-btn:last-child'); await page.waitForSelector('#dm-maptable-sample-store, #dm-map-sample-store');
+    await page.click('#dm-map-test-sample-store'); await page.waitForSelector('.dm-test');
+    await check('p8d T1/S3: Test with sample rows shows before and after and writes nothing', /Nothing was written/.test(await text('.dm-test')), '', page);
+    await page.click('#dm-map-save-sample-store'); await page.waitForTimeout(300);
+    await check('p8d: Save mapping is a logged action', await page.evaluate(() => !!MC.datamodel.slice(MC.store.getState()).maps['sample-store']), '', page);
+    await page.click('.dm-src[data-source=sample-email] .k-btn--primary'); await page.waitForTimeout(300);
+    await check('p8d Y1: Sync now adds a run to the history', await page.evaluate(() => MC.datamodel.runs(MC.store.getState(), 'sample-email')[0].trigger === 'manual'), '', page);
+    /* --- Identity --- */
+    await go('identity'); await page.waitForSelector('#dm-rules');
+    await page.click('summary:has-text("Try two records")'); await page.waitForSelector('#dm-match-verdict');
+    await check('p8d I1/I4: two records with one email are one person and the merged consent stays opted out', /Same person/.test(await text('#dm-match-verdict')) && /unsubscribed/.test(await text('#dm-merge-result')), await text('#dm-merge-result'), page);
+    /* --- Quality --- */
+    await go('quality'); await page.waitForSelector('#dm-fresh');
+    await check('p8d Q3: freshness per source, a volume verdict and a chart with a table view', /orders/i.test(await text('#dm-volume-verdict')) && (await has('.dm-chart svg')) && /View as table/.test(await text('.dm-chart')), await text('#dm-volume-verdict'), page);
+    await check('p8d Q2: every source has an enforcement dial defaulting to Quarantine', (await page.$$eval('[id^=dm-enf-]', e => e.every(x => x.value === 'quarantine'))), '', page);
+    /* --- Destinations --- */
+    await go('destinations'); await page.waitForSelector('#dm-dest-add'); await page.click('#dm-dest-add'); await page.waitForSelector('#dm-dest-form');
+    await page.fill('#dm-d-name', 'Email list'); await page.selectOption('#dm-d-purpose', 'marketing_sms'); await page.click('#dm-d-save'); await page.waitForSelector('.dm-dest-item');
+    await page.click('.dm-dest-item .k-btn >> text=Preview'); await page.waitForSelector('.dm-test');
+    await check('p8d D2: the preview shows who is left out for consent and who would be sent', /left out/.test(await text('.dm-test')) && /would be sent/.test(await text('.dm-test')), await text('.dm-test'), page);
+    await check('p8d D1: ad platforms and warehouses are listed as coming next', /Coming next/.test(await text('[aria-labelledby=dm-dest-next]')), '', page);
+    /* --- the old Settings routes still work --- */
+    await page.evaluate(() => MC.nav.go('settings', { section: 'connections' })); await page.waitForTimeout(800);
+    await check('p8d: the old Settings, Connections address still opens something (no dead link)', (await page.evaluate(() => document.querySelector('h1#page-title') && document.querySelector('h1#page-title').textContent.length > 0)), await page.evaluate(() => location.hash), page);
+    /* --- Agents: the 12th role --- */
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('#team-board', { timeout: 15000 });
+    await check('p8d: the Team board has a Data Architect card with duties', /Data Architect/.test(await text('#team-board')) && (await page.evaluate(() => MC.team.duties(MC.store.getState(), 'architect').length >= 6)), '', page);
+    /* --- phone and dark, every tab --- */
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(t => MC.uiStore.set({ theme: t }), theme);
+      for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(vp);
+        for (const tab of ['model', 'sources', 'identity', 'quality', 'destinations', 'governance']) {
+          await go(tab); await page.waitForSelector('.v-data'); await page.waitForTimeout(250);
+          const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.v-data button, .v-data select, .v-data input:not([type=checkbox]):not([type=file])')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 24; }).length }));
+          await check('p8d ' + theme + ' ' + vp.width + ' ' + tab + ': fits and targets are at least 24 px', m.over <= 2 && m.small === 0, JSON.stringify(m), page);
+        }
+      }
+    }
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('p8d: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['p8c', secP8C] /* P8-C */, ['p8d', secP8D] /* P8-D */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

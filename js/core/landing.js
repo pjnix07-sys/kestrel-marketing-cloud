@@ -10,8 +10,8 @@
   var MC = window.MC = window.MC || {};
   var L = MC.landing = MC.landing || {};
 
-  L.BLOCK_TYPES = ['hero', 'products', 'offer', 'faq', 'signoff'];
-  L.BLOCK_LABEL = { hero: 'Hero', products: 'Product grid', offer: 'Offer', faq: 'Questions', signoff: 'Sign-off' };
+  L.BLOCK_TYPES = ['hero', 'products', 'offer', 'faq', 'signoff', 'form' /* P8-C */];
+  L.BLOCK_LABEL = { hero: 'Hero', products: 'Product grid', offer: 'Offer', faq: 'Questions', signoff: 'Sign-off', form: 'Form' /* P8-C */ };
   L.LIMITS = { blocks: 12, headline: 120, sub: 300, cta: 30, href: 300, title: 80, items: 8, name: 80, offer: 200, code: 30, ends: 40, q: 120, a: 400, signoff: 200, pageTitle: 80, slug: 60 };
   L.SLUG_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
   var HREF_RE = /^https:\/\/[A-Za-z0-9][A-Za-z0-9.-]*(:\d{1,5})?([\/?#][^\s<>"'`\\]*)?$/;
@@ -91,7 +91,7 @@
     var used = {}, out = [], i, k;
     for (i = 0; i < input.length; i++) {
       var b = input[i];
-      if (!isObj(b) || L.BLOCK_TYPES.indexOf(b.type) < 0) return { error: 'Block ' + (i + 1) + ' is not a hero, product grid, offer, FAQ or sign-off.' };
+      if (!isObj(b) || L.BLOCK_TYPES.indexOf(b.type) < 0) return { error: 'Block ' + (i + 1) + ' is not a hero, product grid, offer, FAQ, form or sign-off.' };
       var o = { type: b.type }, id = typeof b.id === 'string' && /^b\d{1,3}$/.test(b.id) && !used[b.id] ? b.id : null;
       if (b.type === 'hero') {
         o.headline = clean(b.headline); o.sub = clean(b.sub);
@@ -138,6 +138,10 @@
           if (a.length > LM.a) return { error: 'Answers are limited to ' + LM.a + ' characters.' };
           o.items.push({ q: q, a: a });
         }
+      } else if (b.type === 'form') {   /* P8-C: a form shown in the page; the server renders it as an iframe to /f/<workspace>/<slug> */
+        o.formId = clean(b.formId).slice(0, 40); o.slug = clean(b.slug); o.title = clean(b.title);
+        if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(o.slug)) return { error: 'Pick the form to show.' };
+        if (o.title.length > LM.title) return { error: 'Form headings are limited to ' + LM.title + ' characters.' };
       } else {
         o.text = clean(b.text);
         if (!o.text) return { error: 'Write the sign-off.' };

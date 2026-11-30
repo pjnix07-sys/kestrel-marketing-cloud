@@ -70,7 +70,7 @@ async function capture() {
   const r = await AI.connect('sk-ant-api03-OFFLINEEVALKEY', { remember: false });
   if (!r.ok) throw new Error('connect failed ' + JSON.stringify(r));
   await sleep(30);
-  for (let i = 0; i < 6000 && Object.keys(jobs).length < 10; i++) { MC.engine.tickOnce(); await sleep(1); } /* AV2-A3: the roster grew (lifecycle, designer, steward...), so wait for more candidate-bearing jobs */
+  for (let i = 0; i < 6000 && Object.keys(jobs).length < 11; i++) { MC.engine.tickOnce(); await sleep(1); } /* P8-D: the Data Architect is one more agent with candidates; AV2-A3: the roster grew (lifecycle, designer, steward...), so wait for more candidate-bearing jobs */
   FL.enqueue = orig;
 }
 

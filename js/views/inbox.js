@@ -254,8 +254,15 @@
   }
 
   /* ======================= desk ======================= */
-  var TABS = ['decisions', 'inbox', 'rules'];
-  function tabFromAddress() { try { var t = new URL(window.location.href).searchParams.get('ap'); return TABS.indexOf(t) >= 0 ? t : 'decisions'; } catch (e) { return 'decisions'; } }
+  // P8-A: the Inbox moved to Settings -> Notifications; ?ap=inbox opens it there. Approvals keeps Decisions and Rules and cover.
+  var TABS = ['decisions', 'rules'];
+  function tabFromAddress() {
+    try {
+      var t = new URL(window.location.href).searchParams.get('ap');
+      if (t === 'inbox') { window.setTimeout(function () { if (MC.nav && MC.nav.go) MC.nav.go('settings', 'notifications'); }, 0); return 'decisions'; }
+      return TABS.indexOf(t) >= 0 ? t : 'decisions';
+    } catch (e) { return 'decisions'; }
+  }
   function tabToAddress(t) {
     try { var u = new URL(window.location.href); if (t === 'decisions') u.searchParams.delete('ap'); else u.searchParams.set('ap', t); window.history.replaceState(window.history.state, '', u.toString()); } catch (e) { /* no history */ }
   }
@@ -265,6 +272,7 @@
     var ts = R().useState(tabFromAddress), tab = ts[0], setTab = ts[1];
     var vst = VS ? VS.useViewState('approvals') : [null, null], vs = vst[0], setVs = vst[1];
     useWorld();
+    var compact = MC.hooks && MC.hooks.useMedia ? MC.hooks.useMedia('(max-width: 759.98px)') : false;   // P8-A
     var w = MC.store.getState();
     MC.collabDesk = { setTab: function (t) { setTab(t); tabToAddress(t); } };
     var all = w && CB ? CB.decisions(w) : [];
@@ -295,18 +303,22 @@
     var sort = vs && vs.sort ? vs.sort.key + ':' + vs.sort.dir : '';
     function setSort(v) { if (!VS) return; var sp = v ? v.split(':') : null; setVs(Object.assign({}, vs, { sort: sp ? { key: sp[0], dir: sp[1] } : null })); }
     function go(t) { setTab(t); tabToAddress(t); }
-    var tabs = [{ id: 'decisions', label: 'Decisions', count: all.length || undefined, countTone: all.length ? 'agent' : null }, { id: 'inbox', label: 'Inbox', count: inboxN || undefined }, { id: 'rules', label: 'Rules and cover' }];
+    var nDec = all.filter(function (d) { return d.type !== 'proposal'; }).length;
+    var tabs = [{ id: 'decisions', label: 'Decisions', count: nDec || undefined, countTone: nDec ? 'agent' : null }   /* P8-A: the tab counts decisions, like the rail; suggestions are labelled in the page */, { id: 'rules', label: 'Rules and cover' }];
+    var Det = ui('Details');
+    var barEl = VS && all.length > 1 ? h`<div className="desk-bar"><${VS.Bar} list="approvals" spec=${spec} rows=${all} shown=${shown} state=${vs} label="decisions" onState=${setVs} />
+            <span className="desk-sort"><label htmlFor="desk-sort" className="rv-hint">Sort</label>
+              <${Sel} id="desk-sort" size="sm" value=${sort} options=${[{ value: '', label: 'Oldest first' }, { value: 'tick:desc', label: 'Newest first' }, { value: 'affects:desc', label: 'Most people affected' }, { value: 'spend:desc', label: 'Biggest spend change' }, { value: 'name:asc', label: 'Name' }]} onChange=${setSort} /></span></div>` : null;
+    // P8-A: on a phone the filters sit behind one line so the first decision is on screen without scrolling past them
+    var barOut = barEl && compact && Det ? h`<${Det} id="desk-filter-d" summary="Filter and sort" open=${filtered ? true : undefined}>${barEl}<//>` : barEl;
     return h`<div className="desk">
       ${Tabs ? h`<${Tabs} id="desk-tabs" label="Approvals" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
       <div id="desk-panel" role="tabpanel" aria-labelledby=${'desk-tabs-' + tab}>
         ${tab === 'decisions' ? h`<div>
-          ${VS && all.length > 1 ? h`<div className="desk-bar"><${VS.Bar} list="approvals" spec=${spec} rows=${all} shown=${shown} state=${vs} label="decisions" onState=${setVs} />
-            <span className="desk-sort"><label htmlFor="desk-sort" className="rv-hint">Sort</label>
-              <${Sel} id="desk-sort" size="sm" value=${sort} options=${[{ value: '', label: 'Oldest first' }, { value: 'tick:desc', label: 'Newest first' }, { value: 'affects:desc', label: 'Most people affected' }, { value: 'spend:desc', label: 'Biggest spend change' }, { value: 'name:asc', label: 'Name' }]} onChange=${setSort} /></span></div>` : null}
+          ${barOut}
           ${filtered && !shown.length ? h`<p className="rv-hint">Nothing waiting matches this view.</p>` : null}
           ${DeskCtx ? h`<${DeskCtx.Provider} value=${ctx}>${p.children}<//>` : p.children}
         </div>` : null}
-        ${tab === 'inbox' ? h`<${Inbox} />` : null}
         ${tab === 'rules' ? h`<${RulesCover} />` : null}
       </div>
     </div>`;

@@ -117,11 +117,13 @@
         <p className="xp-status"><strong>${word}</strong>${x.status === 'running' ? ', ' + (r.elapsedDays || 0) + ' full ' + ((r.elapsedDays || 0) === 1 ? 'day' : 'days') + ' of data' : ''} <span className="xp-dim">&middot; ${c ? c.name : ''}${x.target.channel ? ', ' + MC.CH.LABEL[x.target.channel] : ', holdout'}</span></p>
       </header>
       ${x.hypothesis ? h`<p className="xp-line">${x.hypothesis}</p>` : null}
-      ${x.status === 'draft' ? h`<div className="xp-actions"><${Btn} id=${'xp-start-' + x.id} kind="primary" onClick=${function () { rep(run('experiment/start', { id: x.id }), 'Started. Can be undone: the earlier split comes back.'); }}>Start test<//>
+      ${x.status === 'draft' && p.readOnly ? h`<p className="xp-dim">A draft. Start or remove it in Campaigns, Experiments.</p>` : null}
+      ${x.status === 'draft' && !p.readOnly ? h`<div className="xp-actions"><${Btn} id=${'xp-start-' + x.id} kind="primary" onClick=${function () { rep(run('experiment/start', { id: x.id }), 'Started. Can be undone: the earlier split comes back.'); }}>Start test<//>
           <${Btn} onClick=${function () { rep(run('experiment/restore', { id: x.id, exp: null }), 'Removed.'); }}>Remove<//></div>
         <p className="xp-dim">Starting sets the split below on ${c ? c.name : 'the campaign'} and the Variant Optimizer leaves it alone while the test runs.</p>` : null}
       ${x.status === 'running' && r ? h`<${Readout} x=${x} r=${r} />` : null}
-      ${x.status === 'running' && r ? h`<${Decision} x=${x} r=${r} />` : null}
+      ${x.status === 'running' && r && !p.readOnly ? h`<${Decision} x=${x} r=${r} />` : null}
+      ${x.status === 'running' && r && p.readOnly ? h`<p className="xp-dim">Decide, keep running or stop it in Campaigns, Experiments.</p>` : null}
       ${(x.status === 'decided' || x.status === 'stopped') ? h`<p className="xp-headline">${res && res.headline ? res.headline : 'Closed.'}</p>
         <p className="xp-dim">${x.decision && x.decision.kind === 'ship' ? 'Shipped' : 'Stopped'} ${MC.fmt.stamp(x.endTick)}.</p>` : null}
       ${msg ? h`<p className=${cx('xp-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
@@ -227,11 +229,20 @@
     </section>`;
   }
 
-  function View() {
+  /* P8-A: tests are set up in Campaigns (Campaigns -> Experiments, MC.views.experiments with author=true). Results shows them read-only:
+     what is running, what was decided, and the library of finished tests. */
+  function View(props) {
     var w = useW();
-    var list = X().list(w);
+    var list = X().list(w), readOnly = !(props && props.author);
     var open = list.filter(function (x) { return x.status === 'running' || x.status === 'draft'; }), done = list.filter(function (x) { return x.status === 'decided' || x.status === 'stopped'; });
     var running = open.filter(function (x) { return x.status === 'running'; }).length;
+    if (readOnly) return h`<div className="xp xp--read" id="results-experiments">
+      <p className="xp-lede">${list.length ? (running ? running + (running === 1 ? ' test is running. ' : ' tests are running. ') : 'No test is running. ') + done.length + (done.length === 1 ? ' test has' : ' tests have') + ' been decided.' : 'No tests yet.'} Tests are set up and decided in Campaigns.</p>
+      <p><${Btn} id="xp-open-campaigns" kind="secondary" onClick=${function () { MC.nav.go('campaigns', { mode: 'experiments' }); }}>Set up or manage tests<//></p>
+      ${open.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} readOnly=${true} />`; })}
+      ${done.length ? h`<section aria-labelledby="xp-lib-h"><h3 id="xp-lib-h" className="xp-sub">Library of finished tests</h3>${done.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} readOnly=${true} />`; })}</section>` : null}
+      ${!list.length ? h`<p className="xp-dim">When a test finishes, what it found and what was decided are kept here.</p>` : null}
+    </div>`;
     return h`<div className="xp" id="results-experiments">
       <p className="xp-lede">${running ? running + (running === 1 ? ' test is running. ' : ' tests are running. ') : ''}Ask a question. The agent writes the test, you start it, and at the end it brings you one decision. A test never names a winner before it has enough data.</p>
       <${NewTest} />

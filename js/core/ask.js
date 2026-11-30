@@ -23,6 +23,7 @@
     { id: 'copy', name: 'Copy Drafter', agent: 'copy' }, { id: 'designer', name: 'Designer', agent: 'designer' },
     { id: 'reviewer', name: 'Brand & Compliance Reviewer', agent: 'reviewer' }, { id: 'experiments', name: 'Experiment Lead', agent: 'optimizer' },
     { id: 'pacer', name: 'Budget Pacer', agent: 'pacer' }, { id: 'analyst', name: 'Insight Analyst', agent: 'analyst' },
+    { id: 'architect', name: 'Data Architect', agent: 'architect' },   /* P8-D */
     { id: 'steward', name: 'Data & Deliverability Steward', agent: 'steward' }
   ];
   A.ROLES = ROLES;

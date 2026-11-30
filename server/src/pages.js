@@ -20,13 +20,14 @@ h1{font-size:34px;line-height:1.15;margin:0 0 12px}h2{font-size:20px;margin:0 0 
 .btn{display:inline-block;background:#1f5c46;color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:2px}
 .grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .grid li{border:1px solid #b4c0b5;padding:14px;background:#fff}.grid a{color:inherit;text-decoration:none;font-weight:600}.price{display:block;color:#53645a;font-weight:400}
-.offer{background:#d5e4da;padding:16px 20px}.code{font-family:ui-monospace,monospace;font-weight:700;letter-spacing:.04em}
+.formframe{width:100%;min-height:420px;border:0;display:block}.offer{background:#d5e4da;padding:16px 20px}.code{font-family:ui-monospace,monospace;font-weight:700;letter-spacing:.04em}
 dt{font-weight:600;margin-top:12px}dd{margin:4px 0 0}.sign{color:#2f4137}footer{margin-top:32px;font-size:13px;color:#53645a}
 @media (prefers-color-scheme:dark){body{background:#0f1612;color:#e7ebe3}section{border-color:#3a4a41}.grid li{background:#17211b;border-color:#3a4a41}.offer{background:#1f3a2e}.btn{background:#6fbf9a;color:#0f1612}.price,footer,.sign{color:#a8b8ad}}`;
 const STYLE_HASH = "'sha256-" + crypto.createHash('sha256').update(STYLE, 'utf8').digest('base64') + "'";
 const CSP = `default-src 'none'; style-src ${STYLE_HASH}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'`;
 // Custom-code pages: scripts and styles may run, but only inside an opaque-origin sandbox (no allow-same-origin, no forms, no top
 // navigation, no modals); nobody can frame them. Subresources must be https or inline.
+/* P8-C */ const FORM_CSP = CSP + "; frame-src 'self'";   // a page with a form block may frame our own /f/ form page and nothing else
 const CODE_CSP = "sandbox allow-scripts allow-popups-to-escape-sandbox; default-src 'self' 'unsafe-inline' https:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'";
 const CODE_LIM = { html: 200000, css: 100000, js: 100000 };
 const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin' };
@@ -60,6 +61,9 @@ function clean(snap) {
     } else if (b.type === 'faq' && Array.isArray(b.items)) {
       const items = b.items.slice(0, LIM.items).filter(i => i && typeof i === 'object' && txt(i.q, LIM.q) && txt(i.a, LIM.a)).map(i => ({ q: txt(i.q, LIM.q), a: txt(i.a, LIM.a) }));
       if (items.length) blocks.push({ type: 'faq', title: txt(b.title, LIM.title), items });
+    } else if (b.type === 'form') {   /* P8-C: a form shown inside the page, as an iframe to our own /f/ page (the form has its own CSP and its own submit) */
+      const slug = typeof b.slug === 'string' && SLUG.test(b.slug) ? b.slug : '';
+      if (slug) blocks.push({ type: 'form', slug, formId: txt(b.formId, 40), title: txt(b.title, LIM.title) });
     } else if (b.type === 'signoff') {
       const t = txt(b.text, LIM.signoff);
       if (t) blocks.push({ type: 'signoff', text: t });
@@ -79,7 +83,7 @@ function cleanCustom(c) {
   return out.html.trim() || out.css.trim() || out.js.trim() ? out : null;
 }
 
-function blockHtml(b) {
+function blockHtml(b, ws) {
   if (b.type === 'hero') {
     return `<section><h1>${esc(b.headline)}</h1>${b.sub ? `<p>${esc(b.sub)}</p>` : ''}${b.cta.label && b.cta.href ? `<p><a class="btn" href="${esc(b.cta.href)}" rel="noopener noreferrer">${esc(b.cta.label)}</a></p>` : ''}</section>`;
   }
@@ -91,16 +95,17 @@ function blockHtml(b) {
   }
   if (b.type === 'offer') return `<section><div class="offer"><p><strong>${esc(b.text)}</strong></p>${b.code ? `<p>Use code <span class="code">${esc(b.code)}</span></p>` : ''}${b.ends ? `<p>${esc(b.ends)}</p>` : ''}</div></section>`;
   if (b.type === 'faq') return `<section>${b.title ? `<h2>${esc(b.title)}</h2>` : ''}<dl>${b.items.map(i => `<dt>${esc(i.q)}</dt><dd>${esc(i.a)}</dd>`).join('')}</dl></section>`;
+  if (b.type === 'form') return `<section>${b.title ? `<h2>${esc(b.title)}</h2>` : ''}<iframe class="formframe" src="/f/${esc(ws)}/${esc(b.slug)}?e=1" title="${esc(b.title || 'Form')}" loading="lazy" referrerpolicy="no-referrer"></iframe></section>`;   /* P8-C */
   return `<section><p class="sign">${esc(b.text)}</p></section>`;
 }
 
-function render(page, wsName) {
+function render(page, wsName, ws) {
   const c = page.custom;
   if (c) {   // the escaped blocks (if any) first, then the user's own markup, styles and script; only the sandbox CSP contains it
     const css = c.css.replace(/<\/style/gi, '<\\/style'), js = c.js.replace(/<\/script/gi, '<\\/script');
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title>${page.blocks.length ? `<style>${STYLE}</style>` : ''}${css ? `<style data-custom>${css}</style>` : ''}</head><body>${page.blocks.length ? `<main>${page.blocks.map(blockHtml).join('')}</main>` : ''}${c.html}${js ? `<script>${js}</script>` : ''}</body></html>`;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title>${page.blocks.length ? `<style>${STYLE}</style>` : ''}${css ? `<style data-custom>${css}</style>` : ''}</head><body>${page.blocks.length ? `<main>${page.blocks.map(b => blockHtml(b, ws)).join('')}</main>` : ''}${c.html}${js ? `<script>${js}</script>` : ''}</body></html>`;
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title><style>${STYLE}</style></head><body><main>${page.blocks.map(blockHtml).join('')}<footer>${esc(wsName)}</footer></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(page.title)}</title><style>${STYLE}</style></head><body><main>${page.blocks.map(b => blockHtml(b, ws)).join('')}<footer>${esc(wsName)}</footer></main></body></html>`;
 }
 const NOT_FOUND = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Page not found</title></head><body><p>This page is not available.</p></body></html>';
 
@@ -118,7 +123,8 @@ function mount(app, { pool }) {
     const w = (await pool.query('SELECT name FROM workspaces WHERE id=$1', [ws])).rows[0];
     if (!w) return gone();
     if (page.custom) reply.headers(CODE_HEADERS);
-    return reply.code(200).type('text/html; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(render(page, w.name));
+    else if (page.blocks.some(b => b.type === 'form')) reply.headers({ ...HEADERS, 'Content-Security-Policy': FORM_CSP });   /* P8-C */
+    return reply.code(200).type('text/html; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(render(page, w.name, ws));
   });
 }
 module.exports = { mount, clean, render, CSP, CODE_CSP };

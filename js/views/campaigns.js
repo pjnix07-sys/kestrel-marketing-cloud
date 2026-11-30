@@ -58,8 +58,11 @@
   function tickOf(d, hr) { return d * 24 + (hr || 0); }
   // Campaigns end at 00:00 of their end tick: the last full day is the day before.
   function lastDayOf(endTick) { return dayOf(endTick - 1); }
-  function dateRange(startTick, endTick) {
+  function dateRange(startTick, endTick, id) {
     if (!fin(startTick) || !fin(endTick)) return DASH;
+    // P8-A: one answer for the end date. An always-on program has no end (its stored end tick is only a planning horizon), exactly as the
+    // Calendar draws it; every list, card and page uses this same text.
+    try { var pc = id && MC.store.getState().campaigns.byId[id]; if (pc && pc.program) return 'From ' + dayShort(dayOf(startTick)) + ', always on'; } catch (e) { /* world not ready */ }
     return dayShort(dayOf(startTick)) + ' ' + DASH + ' ' + dayShort(lastDayOf(endTick));
   }
   function ymd(d) {
@@ -384,7 +387,7 @@
         <button type="button" className="cm-card-name" onClick=${function () { openDetail(r.id); }}>${r.name}</button>
         ${c ? h`<${CardMenu} campaign=${c} />` : null}
       </div>
-      <p className="cm-card-meta num">${dateRange(r.startTick, r.endTick)}</p>
+      <p className="cm-card-meta num">${dateRange(r.startTick, r.endTick, r.id)}</p>
       <p className="cm-card-ch">${chList(r.channels)}</p>
       ${started ? h`<div className="cm-card-goal">
           <div className="cm-card-goal-row">
@@ -491,7 +494,7 @@
     var cols = [
       { key: 'name', label: 'Campaign', sort: true, render: function (r) { return h`<span className="cm-strong">${r.name}</span>`; } },
       { key: 'status', label: 'Status', sort: true, sortValue: function (r) { return STATUS_RANK[r.status]; }, render: function (r) { return h`<${Status} status=${r.status} />`; } },
-      { key: 'startTick', label: 'Dates', sort: true, render: function (r) { return h`<span className="num cm-nowrap">${dateRange(r.startTick, r.endTick)}</span>`; } },
+      { key: 'startTick', label: 'Dates', sort: true, render: function (r) { return h`<span className="num cm-nowrap">${dateRange(r.startTick, r.endTick, r.id)}</span>`; } },
       { key: 'channels', label: 'Channels', render: function (r) { return h`<span className="cm-muted">${chList(r.channels)}</span>`; } },
       { key: 'goal', label: 'Goal progress', sort: true, sortValue: function (r) { return r.goal && r.goal.target ? r.goal.value / r.goal.target : 0; },
         render: function (r) { return h`<span className="num">${goalText(r.goal)}</span>`; } },
@@ -703,6 +706,7 @@
           ${!ok && state !== 'done' && state !== 'checking' ? h`<p className="cm-muted cm-small cm-ready-role">Your role can’t sign this off.</p>` : null}
         </li>`;
       })}</ul>
+      ${/* P8-B: "Links and tracking" moved here from the landing pages tab (js/views/landing.js) */ MC.views.linksAndTracking && MC.ui && MC.ui.Details ? h`<${MC.ui.Details} id="cmp-links" summary="Links and tracking"><${MC.views.linksAndTracking} campaignId=${c.id} /><//>` : null}
     </div>`;
   }
   var DETAIL_TABS = [
@@ -1036,7 +1040,7 @@
           <${MadeBy} kind="campaign" id=${c.id} />
           <p className="cm-detail-meta">
             <${Status} status=${c.status} />
-            <span className="num">${dateRange(c.startTick, c.endTick)}</span>
+            <span className="num">${dateRange(c.startTick, c.endTick, c.id)}</span>
             <${GoalStatus} campaign=${c} />
             ${aId ? h`<${AgentNote} text=${'Changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick)} />` : null}
           </p>
@@ -1591,7 +1595,7 @@
                 ${aId ? h`<${AgentNote} text=${'Drafted by ' + agentName(aId)} />` : null}
               </div>
               ${MC.ui.PreviewButton ? h`<${MC.ui.PreviewButton} variant=${v} channel=${v.channel} campaignId=${c.id} />` : null}
-              <${Link} id=${'cmp-open-' + v.id} onClick=${function () { go('content', { variantId: v.id, channel: v.channel }); }}>Open in Content Studio<//>
+              <${Link} id=${'cmp-open-' + v.id} onClick=${function () { go('content', { variantId: v.id, channel: v.channel }); }}>Design<//>
             </li>`;
           })}</ul>` : h`<p className="cm-muted">${isOwned(ch) ? 'No variants yet. Scheduling needs at least one.' : 'No creative yet. Ads run with generic creative until you add one.'}</p>`}
         <//>`;
@@ -2448,7 +2452,7 @@
   /* ================================================================
      View
      ================================================================ */
-  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }, { id: 'offers', label: 'Offers' }, { id: 'rules', label: 'Templates & rules' } /* P7B-W2 */];
+  var MODES = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }, { id: 'calendar', label: 'Calendar' }, { id: 'always', label: 'Always-on' }, { id: 'experiments', label: 'Experiments' } /* P8-A: tests are set up here; Results reads them */, { id: 'offers', label: 'Offers' }, { id: 'rules', label: 'Templates & rules' } /* P7B-W2 */];
   var lastIndexMode = 'board';
 
   /* The Always-on tab (js/views/programs.js, css/views/programs.css) loads the first time it opens. */
@@ -2510,7 +2514,7 @@
       : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
         + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
         + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
-    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : mode === 'rules' && MC.views.CampaignRules ? h`<${MC.views.CampaignRules} />` : h`<${Board} />`;
+    var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : mode === 'experiments' && MC.views.experiments ? h`<${MC.views.experiments} author=${true} />` : mode === 'rules' && MC.views.CampaignRules ? h`<${MC.views.CampaignRules} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">
         <div className="cm-head-titles">
@@ -2546,7 +2550,7 @@
     } else if (mode === 'detail' && focus.id) body = h`<${Detail} focus=${focus} backMode=${lastIndexMode} />`;
     else if (mode === 'planner') body = h`<${PlannerView} key=${'planner-' + (focus.id || 'new')} focus=${focus} />`;
     else {
-      var m = mode === 'list' || mode === 'calendar' || mode === 'always' || mode === 'offers' || mode === 'rules' ? mode : 'board';
+      var m = mode === 'list' || mode === 'calendar' || mode === 'always' || mode === 'offers' || mode === 'rules' || mode === 'experiments' ? mode : 'board';
       lastIndexMode = m;
       body = h`<${Index} mode=${m} />`;
     }

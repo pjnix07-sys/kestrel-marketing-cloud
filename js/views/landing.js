@@ -29,7 +29,8 @@
     products: function (w) { var p = ((w.catalog && w.catalog.products) || [])[0]; return { type: 'products', title: 'Featured', items: p ? [{ productId: p.id, name: p.name, price: p.price, href: '' }] : [] }; },
     offer: function () { return { type: 'offer', text: 'Say what the offer is.', code: '', ends: '' }; },
     faq: function () { return { type: 'faq', title: 'Good to know', items: [{ q: 'A question', a: 'Its answer' }] }; },
-    signoff: function () { return { type: 'signoff', text: 'From the crew.' }; }
+    signoff: function () { return { type: 'signoff', text: 'From the crew.' }; },
+    form: function (w) { var f = MC.forms && MC.forms.forms(w).filter(function (x) { return x.status === 'live'; })[0] || (MC.forms && MC.forms.forms(w)[0]); return { type: 'form', formId: f ? f.id : '', slug: f ? f.slug : '', title: 'Get the guide' }; }   /* P8-C */
   };
 
   /* ---------------- the page, as a visitor sees it ---------------- */
@@ -43,6 +44,7 @@
         <ul className="lp-p-grid">${b.items.map(function (i, k) { return h`<li key=${k}><span>${i.name}</span><span className="lp-p-price">${money(i.price)}</span></li>`; })}</ul></section>`;
       if (b.type === 'offer') return h`<section key=${b.id} className="lp-p-sec"><div className="lp-p-offer"><strong>${b.text}</strong>${b.code ? h`<span> Use code <span className="lp-p-code">${b.code}</span></span>` : null}${b.ends ? h`<span> ${b.ends}</span>` : null}</div></section>`;
       if (b.type === 'faq') return h`<section key=${b.id} className="lp-p-sec">${b.title ? h`<h3>${b.title}</h3>` : null}<dl>${b.items.map(function (i, k) { return h`<div key=${k}><dt>${i.q}</dt><dd>${i.a}</dd></div>`; })}</dl></section>`;
+      if (b.type === 'form') return h`<section key=${b.id} className="lp-p-sec">${b.title ? h`<h3>${b.title}</h3>` : null}<p className="lp-p-offer">A form is shown here: ${b.slug || 'none chosen'}</p></section>`;   /* P8-C */
       return h`<section key=${b.id} className="lp-p-sec"><p className="lp-p-sign">${b.text}</p></section>`;
     })}</article>`;
   }
@@ -86,7 +88,11 @@
           <${Btn} kind="ghost" size="sm" onClick=${function () { dropItem(i); }}>Remove question<//></li>`;
       })}</ul>
       ${b.items.length < LM.items ? h`<${Btn} size="sm" onClick=${function () { set({ items: b.items.concat([{ q: 'A question', a: 'Its answer' }]) }); }}>Add a question<//>` : null}</div>`;
-    else body = h`<div className="lp-fs"><${Field} label="Sign-off" value=${b.text} max=${LM.signoff} onChange=${function (v) { set({ text: v }); }} /></div>`;
+    else if (b.type === 'form') {   /* P8-C */
+      var fl = (MC.forms && MC.forms.forms(p.world)) || [];
+      body = h`<div className="lp-fs"><${Field} label="Heading above the form" value=${b.title || ''} max=${LM.title} onChange=${function (v) { set({ title: v }); }} />
+        <label className="lp-f"><span>Form to show</span><select className="lp-in" value=${b.formId || ''} onChange=${function (e) { var f = fl.filter(function (x) { return x.id === e.target.value; })[0]; set({ formId: f ? f.id : '', slug: f ? f.slug : '' }); }}><option value="">Choose a form…</option>${fl.map(function (x) { return h`<option key=${x.id} value=${x.id}>${x.name}${x.status === 'live' ? '' : ' (not live yet)'}</option>`; })}</select></label></div>`;
+    } else body = h`<div className="lp-fs"><${Field} label="Sign-off" value=${b.text} max=${LM.signoff} onChange=${function (v) { set({ text: v }); }} /></div>`;
     return h`<li className="lp-block"><div className="lp-block-head"><span className="lp-block-name">${LD().BLOCK_LABEL[b.type]}</span>
       <span className="lp-block-tools"><${Btn} kind="ghost" size="sm" disabled=${p.first} onClick=${p.onUp} aria-label=${'Move ' + LD().BLOCK_LABEL[b.type] + ' up'}>Up<//>
       <${Btn} kind="ghost" size="sm" disabled=${p.last} onClick=${p.onDown} aria-label=${'Move ' + LD().BLOCK_LABEL[b.type] + ' down'}>Down<//>
@@ -173,7 +179,7 @@
   /* ---------------- links and tracking ---------------- */
   function LinksPanel(p) {
     var React = R(), w = p.world, cids = w.campaigns.order.filter(function (id) { return w.campaigns.byId[id]; });
-    var cs = React.useState(memo.camp || cids[0] || ''), cid = cs[0], setCid = cs[1];
+    var cs = React.useState(p.campaignId || memo.camp || cids[0] || ''), cid = cs[0], setCid = cs[1];
     var conv = LK().convention(w);
     var ds = React.useState(conv.domain || ''), dom = ds[0], setDom = ds[1];
     var ms = React.useState(''), msg = ms[0], setMsg = ms[1];
@@ -237,10 +243,12 @@
       ${sel ? h`<${PageEditor} key=${sel.id} world=${w} page=${sel} />` : null}
       ${/* Phase 5 lane K (D8): who changed this page, with restore */ ''}
       ${sel && MC.views.History ? h`<${MC.views.History} kind="page" id=${sel.id} label="Version history" />` : null}
-      ${Det ? h`<${Det} id="lp-links" summary="Links and tracking"><${LinksPanel} world=${w} /><//>` : null}
-      ${Det ? h`<${Det} id="lp-channels" summary="Channels and what is not connected yet"><${ChannelsPanel} /><//>` : null}
+      ${/* P8-B: links and tracking moved to each campaign's readiness; the channel catalogue moved to Data */ ''}
+      <p className="lp-meta" id="lp-moved">Link tags are checked in each campaign’s readiness. The list of channels you can connect is in <button type="button" className="ct-link" onClick=${function () { MC.nav.go('data', { tab: 'sources' }); }}>Data</button>.</p>
     </div>`;
   }
 
+  LandingPages.select = function (id) { memo.sel = id; };   // P8-B: the Content Library opens a page by id
   MC.views.landingPages = LandingPages;
+  MC.views.linksAndTracking = function LinksAndTracking(p) { var w = MC.hooks.useSelect(function (x) { return x; }); return w && w.campaigns ? h`<${LinksPanel} world=${w} campaignId=${p.campaignId} />` : null; };   // P8-B
 })();

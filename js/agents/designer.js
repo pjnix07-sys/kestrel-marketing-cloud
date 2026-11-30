@@ -90,7 +90,10 @@
       if (f) fixes.push({ id: d.id, name: d.name || SM().KIND_LABEL[d.kind] || d.id, ver: d.version || 1, applied: f.applied, left: f.left, doc: f.doc, attached: d.attached || null });
     });
     var pages = landingDrafts(world).slice(0, 2);
-    return { tick: ctx.tick, fixes: fixes.slice(0, 3), pages: pages, designs: designs(world).length };
+    /* P8-B: channel versions that have fallen behind their message (master and adapt) */
+    var stale = MC.channels && MC.channels.staleDesigns ? MC.channels.staleDesigns(world) : [], adapt = null;
+    if (stale.length) { var plan = MC.channels.adaptPlan(world, stale[0].messageId); if (plan && plan.pending) adapt = { messageId: plan.messageId, name: plan.name, items: plan.items.filter(function (i) { return i.design && (i.status === 'changed' || i.status === 'new'); }) }; }
+    return { tick: ctx.tick, fixes: fixes.slice(0, 3), pages: pages, designs: designs(world).length, adapt: adapt };
   }
 
   function offerLabel(world, id) {
@@ -124,6 +127,18 @@
       });
       rows.push({ item: p.campaignName, result: 'Landing page draft' });
     });
+    if (obs.adapt && !proposals.length) {   /* P8-B */
+      var ad = obs.adapt;
+      proposals.push({
+        kind: 'channel-adapt', risk: 'low', target: { kind: 'message', id: ad.messageId }, horizon: 0,
+        title: 'Bring ' + ad.items.length + ' channel ' + (ad.items.length === 1 ? 'version' : 'versions') + ' of “' + ad.name + '” up to date',
+        rationale: 'The message changed after its channel versions were made. This adapts it again for ' + ad.items.map(function (i) { return i.label; }).join(', ') + ', inside each channel’s limits. Words the brand kit locks are left alone. You can undo it in one step.',
+        evidence: [{ label: 'Channels behind', value: String(ad.items.length) }], impact: null,
+        diff: ad.items.reduce(function (a, i) { return a.concat(i.changes.filter(function (c) { return !c.locked; }).slice(0, 2).map(function (c) { return { label: i.label + ': ' + c.label, before: c.before || 'None', after: c.after }; })); }, []).slice(0, 8),
+        actions: [{ type: 'p8b/adaptApply', payload: { messageId: ad.messageId, items: ad.items.map(function (i) { return { kind: i.kind, designId: i.designId, design: i.design }; }) } }]
+      });
+      rows.push({ item: ad.name, result: plural(ad.items.length, 'channel version') + ' adapted' });
+    }
     var trace = [{ step: 'observe', text: obs.designs ? 'Ran the studio check on ' + plural(obs.designs, 'saved design') + ' and looked for campaigns with an offer and no landing page.' : 'No saved designs yet. Looked for campaigns with an offer and no landing page.', rows: rows }];
     return { proposals: proposals, insights: [], trace: trace };
   }
@@ -186,7 +201,7 @@
     autonomy: { 'default': 'suggest', allowed: ['off', 'suggest', 'autopilot'] },
     autopilotMaxRisk: 'low',
     params: {},
-    emits: ['design/fix', 'landing/create'],
+    emits: ['design/fix', 'landing/create', 'p8b/adaptApply'],
     guardrails: ['protectDrafts'],
     notifyDefault: 'changes',
     materiality: { min: 0 },

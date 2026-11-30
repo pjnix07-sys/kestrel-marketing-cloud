@@ -349,11 +349,44 @@
   MC.views.CampaignRules = Rules;
 
   /* ================================================================ the deep calendar */
+  /* P8-A: the layers of the one calendar (key dates, holds and blackouts, goal deadlines, peak events) and where you add a key date or hold.
+     These were Plan's calendar; they are the same logged actions (plan/addHold, plan/removeHold). */
+  var LAYERS = [['hold', 'Holds and blackouts'], ['key', 'Key dates'], ['goal', 'Goal deadlines'], ['event', 'Peak events']];
+  function CalLayers(p) {
+    var T = MC.time, P = MC.plan, w = world(), Sel = ui('Select'), TI = ui('TextInput'), Field = ui('Field');
+    var fs = R().useState({ kind: 'blackout', label: '', from: T.ymd(p.today + 3), to: T.ymd(p.today + 3) }), form = fs[0], setForm = fs[1], es = R().useState(null), err = es[0], setErr = es[1];
+    function add() {
+      var a = T.dayOfYmd(form.from), b = T.dayOfYmd(form.to || form.from);
+      if (a === null || b === null) { setErr('Pick the dates.'); return; }
+      var r = MC.store.dispatch({ type: 'plan/addHold', payload: { kind: form.kind, label: form.label, fromDay: a, toDay: b } });
+      if (!r || r.ok === false) { setErr((r && r.error) || 'That did not work.'); return; }
+      setErr(null); setForm(Object.assign({}, form, { label: '' }));
+    }
+    var holds = P && P.state ? P.state(w).holds : [];
+    return h`<div className="cpd-layers" id="cpd-layers">
+      <div className="cpd-layers-row" role="group" aria-label="Calendar layers"><span className="cpd-note">Show</span>${LAYERS.map(function (l) {
+        return h`<label key=${l[0]} className="cpd-layer"><input type="checkbox" checked=${!!p.layers[l[0]]} onChange=${function (e) { var o = Object.assign({}, p.layers); o[l[0]] = e.target.checked; p.onChange(o); }} /> <span>${l[1]}</span></label>`;
+      })}</div>
+      <${MC.ui.Details} id="cpd-holds" summary=${'Add a key date, hold or blackout' + (holds.length ? ' (' + holds.length + ')' : '')}>
+        <div className="cpd-grid">
+          <${Field} id="cpd-h-kind" label="Kind"><${Sel} id="cpd-h-kind" value=${form.kind} options=${[{ value: 'blackout', label: 'Blackout: nothing sends' }, { value: 'hold', label: 'Hold: agents ask first' }, { value: 'key', label: 'Key date: plan around it' }]} onChange=${function (v) { setForm(Object.assign({}, form, { kind: v })); }} /><//>
+          <${Field} id="cpd-h-label" label="Name"><${TI} id="cpd-h-label" value=${form.label} maxLength=${60} onChange=${function (v) { setForm(Object.assign({}, form, { label: v })); setErr(null); }} /><//>
+          <${Field} id="cpd-h-from" label="First day"><${TI} id="cpd-h-from" type="date" value=${form.from} onChange=${function (v) { setForm(Object.assign({}, form, { from: v, to: form.to < v ? v : form.to })); }} /><//>
+          <${Field} id="cpd-h-to" label="Last day"><${TI} id="cpd-h-to" type="date" value=${form.to} onChange=${function (v) { setForm(Object.assign({}, form, { to: v })); }} /><//>
+        </div>
+        ${err ? h`<p className="cpd-msg is-crit" role="alert">${err}</p>` : null}
+        <div className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-h-add" onClick=${add}>Add to the calendar<//></div>
+        ${holds.length ? h`<ul className="cpd-list" id="cpd-holdlist">${holds.map(function (hd) { return h`<li key=${hd.id} className="cpd-row"><span><strong>${{ blackout: 'Blackout', hold: 'Hold', key: 'Key date' }[hd.kind]}</strong> ${hd.label}, ${dayShort(hd.fromDay)}${hd.toDay !== hd.fromDay ? ' to ' + dayShort(hd.toDay) : ''}</span>
+          <${Btn} kind="secondary" size="sm" onClick=${function () { MC.store.dispatch({ type: 'plan/removeHold', payload: { id: hd.id } }); }}>Remove<//></li>`; })}</ul>` : null}
+      <//>
+    </div>`;
+  }
   function Calendar() {
     sub(function (w) { return w.campaigns; }); sub(function (w) { return w.plan; }); sub(function (w) { return w.meta.tick; });
     var s1 = R().useState('month'), scale = s1[0], setScale = s1[1], s2 = R().useState('channel'), lane = s2[0], setLane = s2[1];
     var s3 = R().useState(null), anchor = s3[0], setAnchor = s3[1], s4 = R().useState(null), sel = s4[0], setSel = s4[1], s5 = R().useState(0), delta = s5[0], setDelta = s5[1];
     var ms = R().useState(null), msg = ms[0], setMsg = ms[1], Seg = ui('Segmented');
+    var l0 = R().useState({ hold: true, key: true, goal: true, event: true }), layers = l0[0], setLayers = l0[1];   // P8-A: the layers shown above the lanes
     var w = world(), cd = MC.cdepth, cal = cd.calendar(w, { scale: scale, lane: lane, anchor: anchor === null ? undefined : anchor }), n = cal.days.length;
     var step = scale === 'week' ? 7 : (scale === 'month' ? 28 : 91);
     function col(d) { return Math.min(n, Math.max(0, d - cal.fromDay)) + 2; }
@@ -381,11 +414,12 @@
         <${Seg} id="cpd-cal-lane" label="Rows" value=${lane} options=${cd.LANES.map(function (l) { return { value: l[0], label: l[1] }; })} onChange=${setLane} />
         <span className="cpd-actions"><${Btn} kind="secondary" size="sm" id="cpd-cal-prev" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) - step); }}>Earlier<//><${Btn} kind="secondary" size="sm" id="cpd-cal-today" onClick=${function () { setAnchor(null); }}>Today<//><${Btn} kind="secondary" size="sm" id="cpd-cal-next" onClick=${function () { setAnchor((anchor === null ? cal.today : anchor) + step); }}>Later<//></span>
       </div>
+      <${CalLayers} layers=${layers} onChange=${setLayers} today=${cal.today} />
       <div className="cpd-cal-scroll k-scroll-x"><div className="cpd-cal-grid" style=${style} role="group" aria-label="Campaign calendar">
         <div className="cpd-cal-corner" style=${{ gridRow: 1, gridColumn: 1 }}></div>
         ${cal.days.map(function (d, j) { var cc = MC.time.calendar(d); return h`<div key=${d} className=${cx('cpd-cal-day', 'num', d === cal.today && 'is-today', (cc.dow === 0 || cc.dow === 6) && 'is-wkend')} style=${{ gridColumn: j + 2, gridRow: 1 }} title=${MC.time.dayLabel(d)}>${scale === 'quarter' ? (cc.d === 1 ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][cc.m - 1] : '') : (scale === 'week' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][cc.dow] + ' ' + cc.d : cc.d)}</div>`; })}
-        <div className="cpd-cal-lab cpd-cal-marklab" style=${{ gridRow: 2, gridColumn: 1 }}>Plan and peaks</div>
-        <div className="cpd-cal-marks" style=${{ gridRow: 2, gridColumn: '2 / span ' + n }}>${cal.marks.length ? cal.marks.map(function (m, k) { return h`<span key=${k} className=${cx('cpd-cal-mark', 'is-' + m.kind)} style=${{ gridColumn: col(m.day) - 1 + ' / ' + (col(Math.min(m.toDay, cal.toDay)) ) }} title=${m.label + ': ' + dayShort(m.day) + (m.toDay !== m.day ? ' to ' + dayShort(m.toDay) : '')}><span className="cpd-cal-markt">${m.kind === 'blackout' ? 'Blackout: ' : (m.kind === 'hold' ? 'Hold: ' : '')}${m.label}</span></span>`; }) : h`<span className="cpd-note">No blackouts, holds or peak events in this range.</span>`}</div>
+        <div className="cpd-cal-lab cpd-cal-marklab" style=${{ gridRow: 2, gridColumn: 1 }}>Dates and holds</div>
+        <div className="cpd-cal-marks" style=${{ gridRow: 2, gridColumn: '2 / span ' + n }}>${cal.marks.filter(function (m) { return layers[m.layer]; }).length ? cal.marks.filter(function (m) { return layers[m.layer]; }).map(function (m, k) { return h`<span key=${k} className=${cx('cpd-cal-mark', 'is-' + m.kind)} style=${{ gridColumn: col(m.day) - 1 + ' / ' + (col(Math.min(m.toDay, cal.toDay)) ) }} title=${m.label + ': ' + dayShort(m.day) + (m.toDay !== m.day ? ' to ' + dayShort(m.toDay) : '')}><span className="cpd-cal-markt">${m.kind === 'blackout' ? 'Blackout: ' : (m.kind === 'hold' ? 'Hold: ' : (m.kind === 'key' ? 'Key date: ' : ''))}${m.label}</span></span>`; }) : h`<span className="cpd-note">Nothing on the layers you have switched on in this range.</span>`}</div>
         ${cal.lanes.map(function (l, li) {
           var base = 3 + li;
           return h`<${R().Fragment} key=${l.id}><div className="cpd-cal-lab" style=${{ gridRow: base, gridColumn: 1 }}>${l.label}<span className="cpd-note"> ${l.items.length}</span></div>

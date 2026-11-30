@@ -1,5 +1,5 @@
-/* Marketing Cloud - application shell (docs/DESIGN-DIRECTION.md "Navigation"): one top bar (mark, mission switcher,
-   New goal, Asks, Team, Artifacts, Connect Claude, overflow), the Asks drawer (mission asks first, then proposals),
+/* Marketing Cloud - application shell (docs/PRODUCT.md section 2, Phase 8 lane P8A): the icon rail (+ New picker, Home, Goals,
+   Approvals, Campaigns, Audiences, Data, Content, Results, Agents), the phone bottom bar, the Asks drawer (mission asks first, then proposals),
    a New goal drawer, theme, batched autopilot toasts, bare-hash router (#missions, #missions/<id>, #team and the
    artifact routes), error boundaries, boot. Sample tenant: Fernway Outfitters (fictional). No clock, pace or
    playback controls anywhere: the product is live software reacting to real state. */
@@ -46,6 +46,7 @@
     return out.join(' ');
   }
   function fin(x) { return typeof x === 'number' && isFinite(x); }
+  function plural1(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
   function ui(name) { var c = MC.ui && MC.ui[name]; return typeof c === 'function' ? c : null; }
   function Icon(p) { var I = ui('Icon'); return I ? html`<${I} name=${p.name} size=${p.size || 16} />` : null; }
   function useSel(sel, eq) {
@@ -59,14 +60,15 @@
   }
   function setUi(patch) { MC.uiStore.set(patch); }
   function go(route, focus) { if (MC.nav && MC.nav.go) MC.nav.go(route, focus); }
-  function agentName(id) { return MC.ui && MC.ui.agentName ? MC.ui.agentName(id) : id; }
+  function agentName(id) { var t = MC.team && MC.team.name ? MC.team.name(id) : null; return t || (MC.ui && MC.ui.agentName ? MC.ui.agentName(id) : id); }   /* P8-A: role names everywhere */
 
   /* ---------------- on-demand views: a view's script and stylesheet load the first time its route opens ---------------- */
   var VQ = '?v=' + encodeURIComponent(MC.BUILD || '0');
   var LAZY = {
-    missions: { js: 'mission', css: 'mission' }, plan: { js: 'plan', css: 'plan' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content' },
+    missions: { js: 'mission', css: 'mission' }, plan: { js: 'plan', css: 'plan' }, campaigns: { js: 'campaigns', css: 'campaigns' }, content: { js: 'content', css: 'content', also: [{ js: 'content-hub', view: 'contentHub' }] } /* P8-B: the Library, New picker and brand kit load with Content */,
     audiences: { js: 'audiences', css: 'audiences', also: [{ js: 'profile', css: 'profile', view: 'profile' }] }, analytics: { js: 'analytics', css: 'analytics', also: [{ js: 'reports', css: 'reports', view: 'reports' }] },   // Phase 6 M2: Reports and Dashboards tabs load with Results
     agents: { js: 'console', css: 'console' }, connect: { js: 'connect' }, tour: { js: 'tour' },
+    data: { js: 'data', css: 'data' },   /* P8-A: the Data area (P8D builds js/views/data.js; until then a plain placeholder stands in) */
     settings: { js: 'settings', css: 'settings' }   // also draws Home and the empty pages while a real workspace is open (MC.real)
   };
   var lazyState = {}, lazySubs = [], lazyVer = 0;
@@ -122,6 +124,7 @@
     st.promise.catch(function () { /* reported through lazyStatus */ });
     return st.promise;
   }
+  MC.loadView = function (key) { return loadLazy(key); };   // P8-A: other views (Audiences -> Consent) pull in another view's code on demand
   function lazyStatus(key) {
     if (lazyReady(key)) return 'ready';
     if (!LAZY[key]) return 'missing';
@@ -157,7 +160,7 @@
     document.addEventListener('pointerdown', function () { d.setAttribute('data-input', 'pointer'); }, true);
   })();
 
-  var TITLES = { settings: 'Settings', missions: 'Goals', plan: 'Plan', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
+  var TITLES = { settings: 'Settings', missions: 'Goals', plan: 'Goals', data: 'Data', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
   function openGoal() { setUi({ drawer: 'goal' }); }
   var THEMES = [
     { value: 'system', label: 'System', icon: 'monitor', ariaLabel: 'System theme' },
@@ -177,12 +180,15 @@
   function isReal() { return (MC.uiStore.getState().workspace || 'sample') !== 'sample'; }
   function selMissions(w) { return w ? w.missions : null; }
   function selMissionFocus(s) { return s.missionFocus || null; }
-  // One Asks count everywhere: MC.metrics.asks (docs/CONSISTENCY.md section 1).
+  // P8-A: the rail badge counts decisions that need a person (goal questions and content reviews). Agent suggestions are counted
+  // apart and labelled (selSuggestCount, queueWords). MC.metrics.asks(w).count stays the total of both.
+  function selSuggestCount(w) { try { var r = w && MC.metrics && MC.metrics.asks ? MC.metrics.asks(w) : null; return r && fin(r.suggestions) ? r.suggestions : 0; } catch (e) { return 0; } }
   function selAskCount(w) {
     if (!w) return 0;
     try {
       if (MC.metrics && typeof MC.metrics.asks === 'function') {
         var r = MC.metrics.asks(w);
+        if (r && fin(r.decisions)) return r.decisions;
         if (fin(r)) return r;
         if (Array.isArray(r)) return r.length;
         if (r && fin(r.count)) return r.count;
@@ -279,7 +285,11 @@
      programmatic navigation sets state and uses pushState (no hashchange round trip), and back/forward or a typed
      hash is reconciled by applyHash(). #home (or no hash) is Home; #approvals is the Approvals page. */
   var storeGo = MC.nav.go;
-  if (MC.nav.ROUTES) ['missions', 'plan', 'approvals', 'settings'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
+  if (MC.nav.ROUTES) ['missions', 'plan', 'approvals', 'settings', 'data'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
+  // P8-A (NAV-2): the address says what the screen says. #goals, #approvals, #campaigns, #audiences, #data, #content, #results, #agents.
+  // The old words (#missions, #team, #analytics, #plan) still open the right page and are rewritten to the new ones.
+  var HASH_WORD = { missions: 'goals', analytics: 'results', agents: 'agents', team: 'agents', plan: 'goals/budget' };
+  function hashFor(route) { return HASH_WORD[route] || route; }
   function navTo(route, focusPatch, hash) {
     MC.uiStore.set(function (s) {
       var out = { route: route };
@@ -295,10 +305,19 @@
   MC.nav.go = function (route, focus) {
     if (route === 'home') { setUi({ missionFocus: null }); navTo('home', null, 'home'); return; }
     if (route === 'approvals') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'approvals'); return; }
+    if (route === 'plan') { MC.nav.go('missions', 'budget'); return; }   // P8-A: Plan is Goals, "Budget and scenarios"
     if (route === 'missions') {
       var id = typeof focus === 'string' ? focus : (focus && typeof focus === 'object' && focus.id) || null;
-      setUi({ missionFocus: id });
-      navTo('missions', null, id ? 'missions/' + encodeURIComponent(id) : 'missions');
+      if (id === 'budget') { setUi({ missionFocus: null, goalsView: 'budget' }); navTo('missions', null, 'goals/budget'); return; }
+      setUi({ missionFocus: id, goalsView: null });
+      navTo('missions', null, id ? 'goals/' + encodeURIComponent(id) : 'goals');
+      return;
+    }
+    if (route === 'analytics' || route === 'results') { navTo('analytics', Object.assign({ shareSpec: null, dashId: null }, focus && typeof focus === 'object' ? focus : {}), 'results' + (focus && focus.tab && focus.tab !== 'overview' ? '/' + focus.tab : '')); return; }
+    if (route === 'data') {   // P8-A: the Data area (P8D). #data or #data/<tab>
+      var dtab = typeof focus === 'string' ? focus : (focus && typeof focus === 'object' && focus.tab) || null;
+      setUi({ missionFocus: null, drawer: null });
+      navTo('data', { tab: dtab, section: focus && typeof focus === 'object' ? focus.section || null : null }, 'data' + (dtab ? '/' + encodeURIComponent(dtab) : ''));
       return;
     }
     if (route === 'settings') {
@@ -307,7 +326,7 @@
       navTo('settings', null, sec ? 'settings/' + encodeURIComponent(sec) : 'settings');
       return;
     }
-    if (route === 'team' || route === 'agents') { navTo('agents', focus, 'team'); return; }
+    if (route === 'team' || route === 'agents') { navTo('agents', focus, 'agents'); return; }
     if (route === 'audiences') {   // the customer page: #audiences/profile/<idx> (js/views/profile.js); any other way in clears it
       var pi = focus && typeof focus === 'object' && typeof focus.profileIdx === 'number' ? focus.profileIdx : null;
       var f2 = Object.assign({}, focus || {}); if (!('profileIdx' in f2)) f2.profileIdx = null;
@@ -323,9 +342,20 @@
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
-    if (r === 'plan') { MC.uiStore.set({ route: 'plan', missionFocus: null }); return; }
-    if (r === 'analytics' && parts[1]) {   // Phase 6 M2: #analytics/<tab>[/<report or dashboard>] opens that Results tab (a shared report link restores its filters)
-      var atab = ['reports', 'dashboards', 'experiments', 'explore'].indexOf(parts[1]) >= 0 ? parts[1] : 'overview', apatch = { tab: atab, shareSpec: null, dashId: null };
+    if (r === 'plan') { MC.uiStore.set({ route: 'missions', missionFocus: null, goalsView: 'budget' }); try { window.history.replaceState(null, '', '#goals/budget'); } catch (e) { /* no history */ } return; }
+    if (r === 'data') {   // P8-A
+      var dt = null; try { dt = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { dt = null; }
+      MC.uiStore.set(function (st) { var f = Object.assign({}, st.focus); f.data = Object.assign({}, f.data, { tab: dt }); return { route: 'data', missionFocus: null, focus: f }; });
+      return;
+    }
+    if ((r === 'analytics' || r === 'results') && !parts[1]) {   // P8-A: #results (the old #analytics is rewritten)
+      MC.uiStore.set(function (st) { var f = Object.assign({}, st.focus); f.analytics = Object.assign({}, f.analytics, { tab: 'overview', shareSpec: null, dashId: null }); return { route: 'analytics', missionFocus: null, focus: f }; });
+      if (r === 'analytics') { try { window.history.replaceState(null, '', '#results'); } catch (e) { /* no history */ } }
+      return;
+    }
+    if ((r === 'analytics' || r === 'results') && parts[1]) {   // Phase 6 M2: #results/<tab>[/<report or dashboard>] opens that Results tab (a shared report link restores its filters)
+      var atab = ['reports', 'dashboards', 'experiments', 'explore', 'funnels', 'cohorts', 'alerts'].indexOf(parts[1]) >= 0 ? parts[1] : 'overview', apatch = { tab: atab, shareSpec: null, dashId: null };
+      if (r === 'analytics') { try { window.history.replaceState(null, '', '#results/' + parts.slice(1).join('/')); } catch (e) { /* no history */ } }
       if (atab === 'reports' && parts[2] && MC.reports) apatch.shareSpec = MC.reports.parseShare(parts[2]);
       if (atab === 'dashboards' && parts[2]) { try { apatch.dashId = decodeURIComponent(parts[2]); } catch (e) { apatch.dashId = null; } }
       MC.uiStore.set(function (st) { var f = Object.assign({}, st.focus); f.analytics = Object.assign({}, f.analytics, apatch); return { route: 'analytics', missionFocus: null, focus: f }; });
@@ -347,13 +377,15 @@
       MC.uiStore.set({ route: 'settings', missionFocus: null, settingsSection: sec });
       return;
     }
-    if (r === 'missions') {
+    if (r === 'missions' || r === 'goals') {   // P8-A: #goals, #goals/budget, #goals/<id>; the old #missions is rewritten
       var id = null;
       try { id = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { id = null; }
-      MC.uiStore.set({ route: 'missions', missionFocus: id });
-      try { if (parts[0] !== 'missions') window.history.replaceState(null, '', '#missions' + (id ? '/' + encodeURIComponent(id) : '')); } catch (e) { /* ignore */ }
-    } else if (r === 'team') {
+      var budget = id === 'budget';
+      MC.uiStore.set({ route: 'missions', missionFocus: budget ? null : id, goalsView: budget ? 'budget' : null });
+      try { if (r === 'missions') window.history.replaceState(null, '', '#goals' + (id ? '/' + encodeURIComponent(id) : '')); } catch (e) { /* ignore */ }
+    } else if (r === 'team' || r === 'agents') {
       MC.uiStore.set({ route: 'agents', missionFocus: null });
+      try { if (r === 'team') window.history.replaceState(null, '', '#agents'); } catch (e) { /* ignore */ }
     }
   }
   var applyPath = applyHash;
@@ -372,17 +404,55 @@
 
 
   /* ---------------- side rail (docs/PRODUCT.md §2): icons only; the name shows on hover and keyboard focus ---------------- */
+  if (!MC.icons.data) MC.icons.data = 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6';
+  // P8-A (PRODUCT.md section 2): Plan left the rail (it is Goals, "Budget and scenarios"); Data joined it.
   var NAV = [
     { route: 'home', label: 'Home', icon: 'home' },
     { route: 'missions', label: 'Goals', icon: 'goals' },
-    { route: 'plan', label: 'Plan', icon: 'calendar' },
     { route: 'approvals', label: 'Approvals', icon: 'inbox', count: true },
     { route: 'campaigns', label: 'Campaigns', icon: 'campaigns' },
     { route: 'audiences', label: 'Audiences', icon: 'audiences' },
+    { route: 'data', label: 'Data', icon: 'data' },
     { route: 'content', label: 'Content', icon: 'content' },
     { route: 'analytics', label: 'Results', icon: 'analytics' },
     { route: 'agents', label: 'Agents', icon: 'agents' }
   ];
+
+  /* ---------------- "+ New": one type picker (Goal is the default) ----------------
+     Each type opens its own creator. Lanes that own a creator register it as MC.newTypes.<type> = function () {...};
+     until then the item opens the existing screen for that type. A type nobody can make yet is shown, disabled, and says so. */
+  MC.newTypes = MC.newTypes || {};
+  function clickSoon(sel, tries) {   // open the screen's own "New ..." button once it has drawn
+    var n = 0, t = window.setInterval(function () {
+      var b = document.querySelector(sel);
+      if (b) { window.clearInterval(t); b.click(); } else if (++n > (tries || 30)) window.clearInterval(t);
+    }, 100);
+  }
+  var NEW_TYPES = [
+    { id: 'goal', label: 'Goal', note: 'Say the outcome; the agents plan it', icon: 'goals', run: function () { openGoal(); } },
+    { id: 'campaign', label: 'Campaign', note: 'Plan a send or an always-on program', icon: 'campaigns', run: function () { go('campaigns', { mode: 'planner', id: null }); } },
+    { id: 'message', label: 'Message', note: 'Email, SMS, push and more', icon: 'email', run: function () { go('content', { tab: 'library', create: 'message' }); clickSoon('#ct-new-message'); } },
+    { id: 'page', label: 'Landing page', note: 'A page to send people to', icon: 'web', run: function () { go('content', { tab: 'landing', create: 'page' }); } },
+    { id: 'form', label: 'Form', note: 'Collect sign-ups and leads', icon: 'inbox', ready: function () { return !!(MC.forms || MC.newTypes.form); }, run: function () { go('content', { tab: 'library', create: 'form' }); } },
+    { id: 'audience', label: 'Audience', note: 'Who should hear from you', icon: 'audiences', run: function () { go('audiences', { tab: 'builder', segmentId: null }); } },
+    { id: 'report', label: 'Report', note: 'A saved question about results', icon: 'analytics', run: function () { go('analytics', { tab: 'reports' }); } }
+  ];
+  function newTypeReady(t) { return typeof MC.newTypes[t.id] === 'function' || !t.ready || t.ready(); }
+  function runNewType(t) {
+    var f = MC.newTypes[t.id];
+    try { if (typeof f === 'function') f(); else t.run(); } catch (e) { report(e); }
+  }
+  function NewList(p) {   // the picker's rows, used by the rail popover and the phone menu
+    return html`<div className="app-menu app-new" role="group" aria-label="Create something new">
+      <h2 className="app-menu-heading">New</h2>
+      ${NEW_TYPES.map(function (t) {
+        var ok = newTypeReady(t);
+        return html`<button key=${t.id} type="button" className=${cx('app-menu-item', 'app-new-item', t.id === 'goal' && 'is-default')} id=${t.id === 'goal' ? (p.idp || 'app') + '-new-goal' : (p.idp || 'app') + '-new-' + t.id}
+            disabled=${!ok} aria-describedby=${ok ? null : (p.idp || 'app') + '-new-' + t.id + '-n'} onClick=${function () { p.onDone(); runNewType(t); }}>
+          <${Icon} name=${t.icon} size=${18} /><span className="app-new-t"><span>${t.label}${t.id === 'goal' ? ' (default)' : ''}</span><span className="app-new-n" id=${(p.idp || 'app') + '-new-' + t.id + '-n'}>${ok ? t.note : 'Not available yet'}</span></span></button>`;
+      })}
+    </div>`;
+  }
   var SETTINGS_ITEM = { route: 'settings', label: 'Settings', icon: 'settings' };
   var DETAILS = [{ value: 'simple', label: 'Simple' }, { value: 'detailed', label: 'Detailed' }];
   function selDetailLevel(s) { return s.detail || 'simple'; }
@@ -395,7 +465,7 @@
     var on = route === p.item.route || (p.item.route === 'home' && route === 'home');
     var count = p.item.count ? n : 0;
     var label = p.item.label + (count ? ', ' + count + ' waiting' : '');
-    return html`<a href=${'#' + (p.item.route === 'agents' ? 'team' : p.item.route)} id=${'rail-' + p.item.route}
+    return html`<a href=${'#' + hashFor(p.item.route)} id=${'rail-' + p.item.route}
         className=${cx('rail-item', on && 'is-on')} aria-label=${label} aria-current=${on ? 'page' : null}
         onClick=${function (e) { e.preventDefault(); go(p.item.route); }}>
       <${Icon} name=${p.item.icon} size=${20} />
@@ -466,7 +536,7 @@
     var Pop = ui('Popover');
     function close() { setOpen(false); }
     return html`<div className="rail-pop">
-      <${RailButton} btnRef=${anchor} id=${p.id} icon=${p.icon} label=${p.label} popup=${true} on=${open} onClick=${function () { setOpen(!open); }} />
+      <${RailButton} btnRef=${anchor} id=${p.id} icon=${p.icon} label=${p.label} className=${p.className} popup=${true} on=${open} onClick=${function () { setOpen(!open); }} />
       ${Pop ? html`<${Pop} anchorRef=${anchor} open=${open} onClose=${close} label=${p.label} placement="right-end" width=${p.width || 320} id=${p.id + '-menu'}>
         ${p.render(close)}
       <//>` : null}
@@ -498,7 +568,7 @@
         </svg>
         <${RailTip}>Marketing Cloud<//>
       </a>
-      <${RailButton} id="app-new-goal" icon="plus" label="New goal" className="rail-new" onClick=${openGoal} />
+      <${RailPop} id="app-new" icon="plus" label="New" className="rail-new" width=${300} render=${function (close) { return html`<${NewList} onDone=${close} />`; }} />
       <div className="rail-group">${NAV.map(function (it) { return html`<${RailLink} key=${it.route} item=${it} />`; })}</div>
       <div className="rail-group rail-foot">
         <${RailButton} id="app-search-btn" icon="search" label="Search" tip="Search ( / )" onClick=${openSearch} />
@@ -517,7 +587,7 @@
       ${NAV.filter(function (it) { return BOTTOM.indexOf(it.route) >= 0; }).map(function (it) {
         var on = route === it.route && drawer !== 'menu';
         var count = it.count ? n : 0;
-        return html`<a key=${it.route} href=${'#' + it.route} id=${'bbar-' + it.route} className=${cx('bbar-item', on && 'is-on')} aria-current=${on ? 'page' : null}
+        return html`<a key=${it.route} href=${'#' + hashFor(it.route)} id=${'bbar-' + it.route} className=${cx('bbar-item', on && 'is-on')} aria-current=${on ? 'page' : null}
             aria-label=${it.label + (count ? ', ' + count + ' waiting' : '')} onClick=${function (e) { e.preventDefault(); go(it.route); }}>
           <${Icon} name=${it.icon} size=${20} />${count ? html`<span className="rail-badge num" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : null}
           <span className="bbar-label" aria-hidden="true">${it.label}</span></a>`;
@@ -531,12 +601,14 @@
     try { var w = MC.store.getState(); return MC.goalUi && MC.goalUi.queueWords ? MC.goalUi.queueWords(MC.metrics.asks(w)) : ''; } catch (e) { return ''; }
   }
   function ApprovalsPage() {
-    var n = useSel(selAskCount) || 0;
+    var n = useSel(selAskCount) || 0, sg = useSel(selSuggestCount) || 0;
+    // P8-A: the one Approvals page. The rail badge is the decisions; suggestions are counted apart and labelled.
+    var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? ', and agents have ' + plural1(sg, 'suggestion', 'suggestions') + '. ' : '. ') + 'Agents hold that work until you answer; everything else keeps running.'
+      : (sg ? 'No decision is blocking anything. Agents have ' + plural1(sg, 'suggestion', 'suggestions') + ' you can take or leave.' : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.');
     return html`<section className="app-page app-approvals-page">
       <header className="app-page-head">
         <h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1>
-        <p className="app-page-lede">${n ? queueLine() + '. Agents hold decision work until you answer; everything else keeps running.'
-          : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.'}</p>
+        <p className="app-page-lede">${lede}</p>
       </header>
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
@@ -886,11 +958,11 @@
     var n = useSel(selAskCount) || 0;
     function closeMenu() { setUi({ drawer: null }); }
     return html`<div className="app-menu-sheet">
+      <section className="app-menu-section" aria-label="New"><${NewList} idp="app-menu" onDone=${closeMenu} /></section>
       <section className="app-menu-section" aria-label="Sections">
         <ul className="app-menu-list">
-          <li><button type="button" className="app-menu-item app-menu-new" id="app-menu-new-goal" onClick=${openGoal}><${Icon} name="plus" size=${18} /><span>New goal</span></button></li>
           ${NAV.map(function (a) {
-            return html`<li key=${a.route}><a href=${'#' + (a.route === 'agents' ? 'team' : a.route)} id=${'app-menu-nav-' + a.route} className=${cx('app-menu-item', route === a.route && 'is-on')}
+            return html`<li key=${a.route}><a href=${'#' + hashFor(a.route)} id=${'app-menu-nav-' + a.route} className=${cx('app-menu-item', route === a.route && 'is-on')}
                 onClick=${function (e) { e.preventDefault(); closeMenu(); go(a.route); }}><${Icon} name=${a.icon} size=${18} /><span>${a.label}${a.count && n ? ' (' + n + ')' : ''}</span></a></li>`;
           })}
           <li><a href="#settings" id="app-menu-nav-settings" className=${cx('app-menu-item', route === 'settings' && 'is-on')}
@@ -969,6 +1041,17 @@
       <a href="#settings/compliance" onClick=${function (e) { e.preventDefault(); go('settings', 'compliance'); }}>Settings → Compliance and sending</a>.</span></div>`;
   }
 
+  /* P8-A: the Data rail item always opens somewhere real. This stands in only while js/views/data.js (P8D) is not in the build. */
+  function DataPlaceholder() {
+    var Btn = ui('Button');
+    return html`<section className="app-page app-data-soon" aria-labelledby="page-title">
+      <header className="app-page-head">
+        <h1 id="page-title" tabIndex="-1" className="app-page-title">Data</h1>
+        <p className="app-page-lede">Where your customer data comes from, what it looks like and how it is kept clean. The full Data area is not in this build yet; your connections and imports are in Settings for now.</p>
+      </header>
+      ${Btn ? html`<${Btn} kind="primary" id="data-soon-go" onClick=${function () { go('settings', 'connections'); }}>Open connections in Settings<//>` : null}
+    </section>`;
+  }
   function RealRoute(p) { var V = MC.real.View; return html`<${V} route=${p.route} />`; }
   function ViewHost(p) {
     var rs = useState(0), reloads = rs[0], setReloads = rs[1];
@@ -995,6 +1078,7 @@
       was.current = status;
     }, [status]);
     if (status === 'loading') return html`<${Skeleton} title=${TITLES[p.route] || 'Loading'} status=${'Loading ' + (TITLES[p.route] || 'this view') + '…'} />`;
+    if (status === 'error' && p.route === 'data') return html`<${DataPlaceholder} />`;   // P8-A: until the Data area ships its own view
     if (status === 'error') return html`<${Unbuilt} route=${p.route} failed=${true} onRetry=${function () { delete lazyState[key]; setReloads(reloads + 1); lazyNotify(); }} />`;
     return html`<${ErrorBoundary} key=${p.route + ':' + (real ? 'real' : 'x') + ':' + reloads} onReload=${function () { setReloads(reloads + 1); }}>
       ${View ? html`<${View} route=${p.route} />` : html`<${Unbuilt} route=${p.route} />`}
@@ -1181,7 +1265,7 @@
     if (isReal()) return false;
     try { if (navigator.webdriver && !window.MC_TOUR_FORCE) return false; } catch (e) { /* ignore */ }
     var h = String(window.location.hash || '').replace(/^#/, '');
-    if (h && h !== 'home' && h !== 'missions') return false;
+    if (h && h !== 'home' && h !== 'missions' && h !== 'goals') return false;
     var f = MC.uiStore.getState().firstRun;
     return !f || (!f.done && !f.skipped);
   }
@@ -1242,7 +1326,6 @@
       <main id="app-main" className=${cx('app-main', 'app-main--' + route)} tabIndex="-1">
         ${realWs && ready ? html`<${RealBar} />` : null}
         ${ready ? html`<${FreezeBanner} />` : null}
-        ${ready && route === 'home' && MC.help && MC.help.HomeChecklist ? html`<${MC.help.HomeChecklist} />` : null}
         ${ready || (realWs && route === 'settings') ? html`<${ViewHost} route=${route} />` : html`<${BootCard} phase=${boot.phase} route=${route} error=${boot.error} onRetry=${startBoot} />`}
         <${DevCheck} />
       </main>
@@ -1282,6 +1365,14 @@
     return;
   }
   watchToasts();
+  /* P8-A (MOB-2): a tab strip that scrolls shows a chevron while more tabs are out of sight, so no tab is silently clipped */
+  (function tabCues() {
+    var pending = false;
+    function mark(el) { el.setAttribute('data-more', el.scrollWidth > el.clientWidth + 2 && el.scrollLeft + el.clientWidth < el.scrollWidth - 2 ? '1' : '0'); }
+    function sweep() { pending = false; var els = document.querySelectorAll('.k-tabs, .ct-tabs'); for (var i = 0; i < els.length; i++) { mark(els[i]); if (!els[i].__cue) { els[i].__cue = 1; els[i].addEventListener('scroll', function (e) { mark(e.currentTarget); }, { passive: true }); } } }
+    function soon() { if (!pending) { pending = true; window.requestAnimationFrame(sweep); } }
+    try { new MutationObserver(soon).observe(root, { childList: true, subtree: true }); window.addEventListener('resize', soon); soon(); } catch (e) { report(e); }
+  })();
   try {   // Phase 7 N1: deep links in the address, recent items, and glossary marks on the first use of each term
     if (MC.ui.startDeepLinks) MC.ui.startDeepLinks();
     if (MC.ui.startRecents) MC.ui.startRecents();

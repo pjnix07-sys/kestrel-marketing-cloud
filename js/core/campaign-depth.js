@@ -559,9 +559,19 @@
       else if (laneBy === 'goal') lane(goalTitle || 'none', goalTitle || 'No goal').items.push(item);
       else lane(c.status, c.status.charAt(0).toUpperCase() + c.status.slice(1)).items.push(item);
     });
+    // P8-A: one calendar. Layers: 'hold' (blackouts and holds), 'key' (holidays, shipping cutoffs, paydays, your own key dates),
+    // 'goal' (goal deadlines) and 'event' (peak events). Each mark carries its layer so the view can switch them on and off.
     var marks = [];
-    try { MC.plan.state(w).holds.forEach(function (h) { if (h.toDay >= from && h.fromDay <= to) marks.push({ day: h.fromDay, toDay: h.toDay, label: h.label, kind: h.kind }); }); } catch (e) { /* plan optional */ }
-    (T().EVENTS || []).forEach(function (ev) { if (ev.day >= from && ev.day <= to) marks.push({ day: ev.day, toDay: ev.day, label: ev.label, kind: 'event' }); });
+    try { MC.plan.state(w).holds.forEach(function (h) { if (h.kind !== 'key' && h.toDay >= from && h.fromDay <= to) marks.push({ day: h.fromDay, toDay: h.toDay, label: h.label, kind: h.kind, layer: 'hold', holdId: h.id }); }); } catch (e) { /* plan optional */ }
+    try {
+      MC.plan.keyDates(w, from, to).forEach(function (k) { marks.push({ day: k.day, toDay: k.day, label: k.label, kind: k.kind === 'holiday' ? 'event' : k.kind, layer: k.kind === 'holiday' ? 'event' : 'key', holdId: k.holdId }); });
+    } catch (e) { (T().EVENTS || []).forEach(function (ev) { if (ev.day >= from && ev.day <= to) marks.push({ day: ev.day, toDay: ev.day, label: ev.label, kind: 'event', layer: 'event' }); }); }
+    Object.keys(missions).sort().forEach(function (mid) {
+      var m = missions[mid];
+      if (!m || m.status === 'stopped' || m.status === 'done' || !(m.objective && isNum(m.objective.by)) || m.objective.by < from || m.objective.by > to) return;
+      marks.push({ day: m.objective.by, toDay: m.objective.by, label: 'Goal due: ' + (m.title || m.goalText), kind: 'goal', layer: 'goal', goalId: mid });
+    });
+    marks.sort(function (a, b) { return a.day - b.day || (a.label < b.label ? -1 : 1); });
     var planned = [];
     Object.keys(missions).sort().forEach(function (mid) {
       var m = missions[mid];

@@ -131,6 +131,7 @@
   // lint(doc, opts) opts: { world, variant, tagLink(href), plainText (override), rendered (HTML you already have) }
   L.lint = function (doc, opts) {
     opts = opts || {};
+    if (doc && MC.channels && MC.channels.isChannelKind(doc.kind)) return MC.channels.lint(doc, opts);   /* P8-B: SMS, push, social and ad designs are linted by the channel constraint engine */
     var issues = [], seen = {}, email = doc && doc.kind === 'email', Rn = R();
     if (!isObj(doc)) return { issues: [], counts: { error: 0, warn: 0, info: 0 }, note: L.SIM_NOTE };
     function add(rule, severity, nodeId, title, detail, fix) {
@@ -283,6 +284,7 @@
   // applyFix(doc, issue-or-op, opts) -> new doc (the same doc when there is nothing to do). Never mutates.
   L.applyFix = function (doc, issueOrOp, opts) {
     var op = issueOrOp && issueOrOp.fix ? issueOrOp.fix.op : (issueOrOp && issueOrOp.op ? issueOrOp.op : issueOrOp);
+    if (isObj(doc) && MC.channels && MC.channels.isChannelKind(doc.kind)) return MC.channels.applyFix(doc, op);   /* P8-B */
     if (!isObj(doc) || !isObj(op)) return doc;
     var Rn = R();
     function node(fn) { return with_(doc, 'root', mapNode(doc.root, op.nodeId, fn)); }

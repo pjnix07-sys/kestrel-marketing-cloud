@@ -27,7 +27,7 @@
       zeroCopy: 'Nothing is waiting for you right now. When an agent needs a decision, it appears under Approvals with the reason and the impact.' },
     3: { route: 'missions', sel: ['[data-tour="lead"]', '#page-title'], where: 'after',
       copy: 'Change course in plain language, for example "keep it under 10%" or "skip SMS". The plan updates and Activity records what changed.' },
-    4: { route: 'missions', sel: ['#app-new-goal'], where: 'after',
+    4: { route: 'missions', sel: ['#app-new'], where: 'after',
       copy: 'Set a new goal here: the outcome, a deadline and any limits, in one sentence. The agents plan it and start.' }
   };
 

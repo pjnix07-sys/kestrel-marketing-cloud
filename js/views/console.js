@@ -12,7 +12,7 @@
 
   var DASH = '–', DOT = '·', MID = ' · ', ELL = '…', TIMES = '×';
   var EMPTY = [];
-  var TABS = ['board', 'roster', 'activity', 'approvals', 'guardrails', 'history'];
+  var TABS = ['board', 'roster', 'team', 'activity', 'approvals', 'guardrails', 'history'];   /* P8-A: 'team' = per-skill settings */
 
   function html() { return MC.html.apply(null, arguments); }
   function R() { return window.React; }
@@ -1078,6 +1078,7 @@
         <h2 id="agents-guard-locked" className="cn-h2">Always on</h2>
         ${GL ? html`<${GL} items=${locked} ariaLabel="Locked guardrails" />` : null}
       </section>
+      ${MC.ui && MC.ui.AgentConfigSection ? html`<section className="cn-guard-sec"><${MC.ui.AgentConfigSection} /></section>` : null}
       <div className=${cx('cn-form-actions', draft.dirty && 'cn-sticky-actions')}>
         <${Btn} kind="primary" size="md" id="agents-guard-save" onClick=${save} disabled=${!draft.dirty || bad}>Save guardrails<//>
         ${draft.dirty ? html`<${Link} onClick=${function () { draft.reset(); setMsg(null); }}>Discard changes<//>` : html`<span className="cn-muted">No unsaved changes</span>`}
@@ -1283,7 +1284,7 @@
         <p className="tm-k">Right now</p>
         <p className="tm-now-text">${nowText}</p>
         ${!w.where && w.recent ? html`<p className="tm-on">Recently on <a href=${missionHref(w.recent)}>${shortGoal(w.recent)}</a></p>` : null}
-        ${w.where ? html`<p className="tm-on">${state === 'work' || state === 'wait' || state === 'watch' ? 'On ' : 'On '}<a href=${missionHref(w.where)}>${shortGoal(w.where)}</a></p>` : (w.recent ? null : html`<p className="tm-on">${state === 'idle' ? 'Not on a mission' : ''}</p>`)}
+        ${w.where ? html`<p className="tm-on">${state === 'work' || state === 'wait' || state === 'watch' ? 'On ' : 'On '}<a href=${missionHref(w.where)}>${shortGoal(w.where)}</a></p>` : (w.recent ? null : html`<p className="tm-on">${state === 'idle' ? 'Nothing assigned' : ''}</p>`)}
         ${w.voice && firstSentence(w.voice.b.text) !== firstSentence(nowText) ? html`<p className="tm-voice">“${firstSentence(w.voice.b.text)}” <span className="tm-voice-t num">${when(w.voice.b.tick, tick)}</span></p>` : null}
       </div>
       <div className="tm-hands">
@@ -1361,25 +1362,41 @@
       return out;
     }, [p.roster]);
     var byId = {}; p.roster.forEach(function (r) { byId[r.id] = r; });
+    // P8-A: skills are nested inside their role; a role's title is shown once
+    var roleOfId = function (a) { return MC.team && MC.team.roleOf ? (MC.team.roleOf(a) || a) : a; }, groups = [], gi = {};
+    ids.forEach(function (a) { var r = roleOfId(a); if (gi[r] === undefined) { gi[r] = groups.length; groups.push([]); } groups[gi[r]].push(a); });
+    ids = groups.reduce(function (acc, g) { return acc.concat(g); }, []);
+    var seenRole = {};
     return html`<div><${ByMission} missions=${missions} />
-    <ol className="tm-list" aria-label="Your agents">
+    <ol className="tm-list" aria-label="Skills, grouped by role">
       ${ids.map(function (id) {
+        var rid = roleOfId(id), head = null;
+        if (!seenRole[rid]) { seenRole[rid] = 1; head = html`<li key=${'rh-' + rid} className="tm-rolehead"><h2 className="tm-rolehead-h">${agentName(id)}</h2></li>`; }
         var wk = deriveWork(missions, id, p.tick);
         if (!wk.where) wk.recent = recentMission(MC.store.getState(), id);
-        return html`<${TeamRow} key=${id} id=${id} row=${byId[id] || null} work=${wk} tick=${p.tick}
-          impact=${impact} entries=${entries} open=${p.focusId === id} auditId=${p.focusId === id ? p.auditId : null} />`;
+        return html`<${R().Fragment} key=${id}>${head}<${TeamRow} id=${id} row=${byId[id] || null} work=${wk} tick=${p.tick}
+          impact=${impact} entries=${entries} open=${p.focusId === id} auditId=${p.focusId === id ? p.auditId : null} /><//>`;
       })}
     </ol></div>`;
   }
 
+  /* P8-A: Activity and run history are one tab with a switch, not two tabs */
+  function ActivityRuns(p) {
+    var React = R(), st = React.useState(!!p.runs), runs = st[0], setRuns = st[1];
+    React.useEffect(function () { if (p.runs) setRuns(true); }, [p.runs]);
+    return html`<div>
+      <div className="cn-toolbar"><${Seg} id="agents-work-view" label="What to show" options=${[{ value: 'feed', label: 'What happened' }, { value: 'runs', label: 'Run history' }]} value=${runs ? 'runs' : 'feed'} onChange=${function (v) { setRuns(v === 'runs'); }} /></div>
+      ${runs ? html`<${HistoryTab} roster=${p.roster} tick=${p.tick} />` : html`<${ActivityTab} roster=${p.roster} tick=${p.tick} />`}
+    </div>`;
+  }
+
   /* ================= View ================= */
+  /* P8-A: three tabs. Team (11 role cards, skills inside), Activity (what happened, and run history beside it), Guardrails (the one home of
+     autonomy). Approvals is the rail's page, so a link replaces the tab; the per-skill settings page ('skills') is reached from Team. */
   var SUBNAV = [
     { id: 'board', label: 'Team' },   /* AV2-A1 */
-    { id: 'team', label: 'Each agent' },
     { id: 'activity', label: 'Activity' },
-    { id: 'approvals', label: 'Approvals' },
-    { id: 'guardrails', label: 'Guardrails' },
-    { id: 'history', label: 'Run history' }
+    { id: 'guardrails', label: 'Guardrails' }
   ];
   function TeamView() {
     var ready = useSel(selReady);
@@ -1402,6 +1419,8 @@
     var tab = focus.tab === 'audit' ? 'history' : focus.tab;
     if (tab === 'roster' || tab === 'agents') tab = 'team';
     else if (!tab || TABS.indexOf(tab) < 0) tab = 'board';   /* AV2-A1: the Team board is the first tab */
+    var asRuns = tab === 'history';   // P8-A: run history shows inside Activity
+    R().useEffect(function () { if (tab === 'approvals') go('approvals'); }, [tab]);   // P8-A: one Approvals page; the old tab links out
     var missions = missionsOf(ms);
     var working = 0, watching = 0, asking = 0;
     ORDER.forEach(function (id) { var s = deriveWork(missions, id, tick).state; if (s === 'work') working++; else if (s === 'watch') watching++; else if (s === 'wait') asking++; });
@@ -1410,9 +1429,9 @@
     var body;
     if (ready === undefined) body = html`<p className="cn-muted">Loading agents${ELL}</p>`;
     else if (tab === 'board' && MC.views.teamBoard) body = html`<${MC.views.teamBoard} />`;   /* AV2-A1 */
-    else if (tab === 'team') body = html`<${TeamBoard} roster=${roster} tick=${tick} focusId=${focus.agentId || null} auditId=${focus.auditId || null} />`;
-    else if (tab === 'activity') body = html`<${ActivityTab} roster=${roster} tick=${tick} />`;
-    else if (tab === 'approvals') body = html`<${ApprovalsTab} roster=${roster} tick=${tick} />`;
+    else if (tab === 'team') body = html`<div><p className="cn-muted"><${Link} id="agents-back-team" onClick=${function () { setFocus({ tab: 'board', agentId: null, auditId: null }); }}>Back to the team<//>. Settings, limits and run history for each skill.</p><${TeamBoard} roster=${roster} tick=${tick} focusId=${focus.agentId || null} auditId=${focus.auditId || null} /></div>`;
+    else if (tab === 'activity' || tab === 'history') body = html`<${ActivityRuns} roster=${roster} tick=${tick} runs=${asRuns} />`;
+    else if (tab === 'approvals') body = html`<p className="cn-muted">Approvals have their own page. <${Link} id="agents-to-approvals" onClick=${function () { go('approvals'); }}>Open Approvals<//></p>`;
     else if (tab === 'guardrails') body = html`<${GuardrailsTab} />`;
     else body = html`<${HistoryTab} roster=${roster} tick=${tick} />`;
     var subBits = [];
@@ -1421,7 +1440,7 @@
     if (watching) subBits.push(plural(watching, 'agent') + ' watching');
     var qs = null;
     try { qs = MC.goalUi && MC.goalUi.queueWords ? MC.goalUi.queueWords(MC.metrics.asks(MC.store.getState())) : null; } catch (e) { qs = null; }
-    if (qs && qs.indexOf('waiting:') > 0) subBits.push(qs);
+    if (qs && /waiting$/.test(qs)) subBits.push(qs);
     var sub = subBits.length ? subBits.join(MID) : 'No goals in progress. Give the agents a goal to start.';
     return html`<section className="v-agents v-team">
       <header className="tm-head">
@@ -1431,9 +1450,9 @@
         ${StopBtn ? html`<div className="tm-stop"><${StopBtn} id="agents-stop" size="sm" /></div>` : null}
         <nav className="tm-subnav" aria-label="Agents sections">
           ${SUBNAV.map(function (s) {
-            var on = s.id === tab;
+            var on = s.id === tab || (s.id === 'activity' && tab === 'history') || (s.id === 'board' && tab === 'team');
             return html`<button key=${s.id} type="button" className=${cx('tm-subnav-btn', on && 'is-on')} aria-current=${on ? 'page' : null}
-              onClick=${function () { setFocus({ tab: s.id === 'team' ? 'roster' : s.id, agentId: null, auditId: null }); }}>${s.label}${s.id === 'approvals' && openCount ? html` <span className="num">${openCount}</span>` : null}</button>`;
+              onClick=${function () { setFocus({ tab: s.id, agentId: null, auditId: null }); }}>${s.label}</button>`;
           })}
         </nav>
       </header>

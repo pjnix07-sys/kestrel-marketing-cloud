@@ -143,3 +143,8 @@
 /* the shared autonomy editor inside Settings: stack the spend row on phones so nothing overflows */
 .st .pol-editor { max-width: 40rem; }
 @media (max-width: 759.98px) { .st .pol-row--num { grid-template-columns: minmax(0, 1fr); } }
+
+/* P8-A: sections folded into one (Details under their parent) and the link out to Agents */
+.st-kid { margin-top: 16px; }
+.st-nav-out { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); list-style: none; }
+.st-nav-out .st-nav-link { font-size: 13px; color: var(--ink-2); }

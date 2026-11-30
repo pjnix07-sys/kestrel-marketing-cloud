@@ -357,18 +357,19 @@
 
   /* ======================= the page ======================= */
   var TABS = [{ id: 'funnel', label: 'Funnels' }, { id: 'cohorts', label: 'Cohorts' }, { id: 'alerts', label: 'Alerts' }, { id: 'why', label: 'Why did it move?' }];
-  function ExploreView() {
+  function ExploreView(props) {
     var React = R(), ff = useFocus(), fo = ff[0], setF = ff[1], Tabs = ui('Tabs');
-    var tab = TABS.some(function (t) { return t.id === fo.tab; }) ? fo.tab : 'funnel';
+    var only = props && TABS.some(function (t) { return t.id === props.only; }) ? props.only : null;   // P8-A: Results promotes Funnels, Cohorts and Alerts to tabs of their own; each mounts just its panel
+    var tab = only || (TABS.some(function (t) { return t.id === fo.tab; }) ? fo.tab : 'funnel');
     var pre = React.useState(null), pr = pre[0], setPre = pre[1];
     var w = world(), real = !!(w.meta && w.meta.real);
-    function toWhy(ref) { setPre(ref); setF({ tab: 'why', wMetric: ref.metric }); }
+    function toWhy(ref) { setPre(ref); setF({ tab: 'why', wMetric: ref.metric }); if (only && MC.uiStore) MC.uiStore.setFocus('analytics', { tab: 'why' }); }
     var body = tab === 'cohorts' ? h`<${CohortPanel} />` : tab === 'alerts' ? h`<${AlertsPanel} onWhy=${toWhy} />` : tab === 'why' ? h`<${WhyPanel} pre=${pr} clearPre=${function () { setPre(null); }} />` : h`<${FunnelPanel} />`;
     return h`<section className="ex" aria-label="Explore">
-      <header className="ex-head"><h2 className="ex-h2">Explore</h2>
+      ${only ? h`<p className="ex-lead">${{ funnel: 'Follow people through the steps and see where they drop off.', cohorts: 'Compare groups of customers over time.', alerts: 'See what broke from its normal range, and set rules that watch for it.', why: 'Find out why a number moved.' }[only]} Click any bar or point to see who is behind it.</p>` : h`<header className="ex-head"><h2 className="ex-h2">Explore</h2>
         <p className="ex-lead">Follow people through the steps, compare groups of customers, see what broke from normal, and find out why a number moved. Click any bar or point to see who is behind it.</p></header>
-      <${Tabs} id="ex-tabs" label="Explore" tabs=${TABS} value=${tab} onChange=${function (v) { setF({ tab: v }); }} panelId="ex-panel" />
-      <div id="ex-panel" role="tabpanel" aria-labelledby=${'ex-tabs-' + tab}>${body}</div>
+      <${Tabs} id="ex-tabs" label="Explore" tabs=${TABS} value=${tab} onChange=${function (v) { setF({ tab: v }); }} panelId="ex-panel" />`}
+      <div id="ex-panel" role=${only ? null : 'tabpanel'} aria-labelledby=${only ? null : 'ex-tabs-' + tab}>${body}</div>
       <p className="ex-foot ex-dim">${real ? 'Your workspace: only what has happened is shown.' : 'Sample workspace: Fernway Outfitters.'} Numbers are as of ${MC.time.stampLabel(w.meta.tick)}.</p>
       <${MC.explore.DrillHost} />
     </section>`;

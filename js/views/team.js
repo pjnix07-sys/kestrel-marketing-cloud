@@ -119,14 +119,21 @@
   }
 
   function Handoffs(p) {
-    var w = p.w, TM = MC.team, now = w.meta.tick, hs = TM.handoffs(w, now - 168);
+    var w = p.w, TM = MC.team, now = w.meta.tick, hs0 = TM.handoffs(w, now - 168);
+    // P8-A: identical hand-offs (same from, to and reason) collapse into one row with a count and when the first one happened
+    var hs = [], byKey = {};
+    hs0.forEach(function (h) {
+      var k = (h.from || '') + '|' + (h.to || '') + '|' + (h.reason || '');
+      if (byKey[k]) { byKey[k].n++; if (h.tick < byKey[k].first) byKey[k].first = h.tick; return; }
+      byKey[k] = Object.assign({}, h, { n: 1, first: h.tick }); hs.push(byKey[k]);
+    });
     var shown = hs.slice(0, 5);
     return html`<section className="tb-sec" aria-labelledby="tb-hand-h">
       <h3 id="tb-hand-h" className="tb-h">Hand-offs this week</h3>
       ${shown.length ? html`<ul className="tb-hands" id="tb-handoffs">${shown.map(function (h, i) {
         var from = h.from && TM.role(h.from) ? TM.role(h.from).title : (TM.name(h.fromAgent) || 'A teammate'), to = h.to && TM.role(h.to) ? TM.role(h.to).title : null;
         return html`<li key=${i} className="tb-hand"><span className="tb-hand-who">${from}${to ? html` <span aria-hidden="true">→</span><span className="tb-sr"> to </span> ${to}` : ''}</span>
-          <span className="tb-hand-r"><${Jump} to=${h.objectRoute}>${h.reason}<//></span> <span className="tb-hand-t num">${ago(h.tick, now)}</span></li>`;
+          <span className="tb-hand-r"><${Jump} to=${h.objectRoute}>${h.reason}<//></span> <span className="tb-hand-t num">${h.n > 1 ? h.n + ' times, since ' + ago(h.first, now) : ago(h.tick, now)}</span></li>`;
       })}</ul>${hs.length > shown.length ? html`<p className="tb-none">${plural(hs.length - shown.length, 'more hand-off')} this week.</p>` : null}`
         : html`<p className="tb-none">No hand-offs yet this week. They appear when one teammate passes work to another.</p>`}
     </section>`;
@@ -138,13 +145,14 @@
     if (!w || !TM) return html`<p className="cn-muted">Loading the team…</p>`;
     var revs = TM.allReversions(w), roles = TM.roles();
     var needs = 0; roles.forEach(function (r) { if (TM.roleState(TM.duties(w, r.id)) === 'needs you') needs++; });
-    var asks = 0; try { asks = MC.metrics.asks(w).count; } catch (e) { asks = 0; }
+    var asks = 0, sugg = 0; try { var aq = MC.metrics.asks(w); asks = aq.decisions; sugg = aq.suggestions; } catch (e) { asks = 0; }   /* P8-A: decisions and suggestions, counted apart */
     return html`<div className="tb" id="team-board">
-      <p className="tb-lede">${plural(roles.length, 'role')}, each with a job it keeps doing without being asked. ${asks ? plural(asks, 'thing') + ' ' + (asks === 1 ? 'is' : 'are') + ' waiting on you.' : 'Nothing is waiting on you.'}</p>
+      <p className="tb-lede">${plural(roles.length, 'role')}, each with a job it keeps doing without being asked. ${asks ? plural(asks, 'decision') + ' ' + (asks === 1 ? 'needs' : 'need') + ' you' : 'No decision is waiting on you'}${sugg ? ', and ' + plural(sugg, 'suggestion') + ' ' + (sugg === 1 ? 'is' : 'are') + ' open' : ''}. <${Jump} to=${'approvals'}>Open Approvals<//></p>
       ${revs.length ? html`<section className="tb-sec" aria-labelledby="tb-rev-h"><h3 id="tb-rev-h" className="tb-h">Decisions for you</h3>
         <ul className="tb-revs">${revs.map(function (x) { return html`<${ReversionCard} key=${x.agentId + x.key} x=${x} />`; })}</ul></section>` : null}
       <div className="tb-top"><${Brief} w=${w} /><${Handoffs} w=${w} /></div>
       <div className="tb-grid">${roles.map(function (r) { return html`<${RoleCard} key=${r.id} role=${r} w=${w} />`; })}</div>
+      <p className="tb-none">Each role's skills are listed inside its card. <${Jump} to=${{ route: 'agents', focus: { tab: 'team' } }}>Settings, limits and run history for each skill<//>.</p>
     </div>`;
   }
 

@@ -727,6 +727,7 @@
     PRG.scan(world, def.ev, from - delay, t - delay, function (te, i, x) {
       if (def.first && !(x & 1)) return;
       if (def.category && tr.category && Math.floor(x / 2) !== PRG.CATS.indexOf(tr.category)) return;
+      if (def.form && !(MC.forms && tr.formId && MC.forms.num({ id: tr.formId }) === x)) return;   /* P8-C: a form trigger only takes in people who submitted THAT form */
       cands.push([i, te, 0]);
     });
     for (k = 0; k < E.pWait.length; k += 3) cands.push([E.pWait[k], E.pWait[k + 1], E.pWait[k + 2]]);

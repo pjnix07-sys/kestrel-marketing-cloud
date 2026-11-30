@@ -24,8 +24,9 @@
   K.GOTO = [
     { id: 'home', label: 'Home', route: 'home', key: 'h', words: 'home overview today' },
     { id: 'missions', label: 'Goals', route: 'missions', key: 'g', words: 'goals goal missions outcomes' },
-    { id: 'plan', label: 'Plan', route: 'plan', key: 'p', words: 'plan calendar budget scenarios quarter' },
+    { id: 'plan', label: 'Goals: Budget and scenarios', route: 'plan', key: 'p', words: 'plan budget scenarios quarter envelope' },   /* P8-A: Plan is inside Goals */
     { id: 'approvals', label: 'Approvals', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
+    { id: 'data', label: 'Data', route: 'data', key: 'd', words: 'data model sources connections identity quality destinations governance fields' },   /* P8-A */
     { id: 'campaigns', label: 'Campaigns', route: 'campaigns', key: 'c', words: 'campaigns sends journeys programs offers' },
     { id: 'audiences', label: 'Audiences', route: 'audiences', key: 'u', words: 'audiences segments customers people profiles' },
     { id: 'content', label: 'Content', route: 'content', key: 'o', words: 'content messages blocks brand assets landing pages copy' },
@@ -38,6 +39,11 @@
     ['analytics', { tab: 'dashboards' }, 'Results: Dashboards', 'dashboards dashboard tiles'],
     ['analytics', { tab: 'experiments' }, 'Results: Experiments', 'experiments tests ab holdout'],
     ['analytics', { tab: 'explore' }, 'Results: Explore', 'explore funnels cohorts why'],
+    ['analytics', { tab: 'funnels' }, 'Results: Funnels', 'funnels steps drop off conversion'],   /* P8-A */
+    ['analytics', { tab: 'cohorts' }, 'Results: Cohorts', 'cohorts retention repeat'],
+    ['analytics', { tab: 'alerts' }, 'Results: Alerts', 'alerts anomalies watch'],
+    ['audiences', { tab: 'consent' }, 'Audiences: Consent and subscriptions', 'consent subscriptions suppressions preference topics unsubscribe'],
+    ['campaigns', { mode: 'experiments' }, 'Campaigns: Experiments', 'experiments tests ab set up'],
     ['audiences', { tab: 'builder' }, 'Audiences: Builder', 'builder build audience segment rules'],
     ['audiences', { tab: 'profiles' }, 'Audiences: Customers', 'customers profiles people search'],
     ['audiences', { tab: 'overlap' }, 'Audiences: Overlap', 'overlap compare'],
@@ -53,7 +59,7 @@
     ['settings', { section: 'notifications' }, 'Settings: Notifications', 'notifications alerts email digest'],
     ['settings', { section: 'appearance' }, 'Settings: Appearance and detail', 'appearance theme dark light detail simple'],
     ['settings', { section: 'measurement' }, 'Settings: Measurement', 'measurement attribution metrics definitions'],
-    ['settings', { section: 'agents' }, 'Settings: Agents and safety', 'agents safety autonomy policy']
+    ['settings', { section: 'compliance' }, 'Settings: Sending and domains', 'sending domains footer test send dsar']
   ];
   // [id, keys shown, what it does, where]. Chords: press the first key, then the second within a second and a half.
   K.SHORTCUTS = [
@@ -76,7 +82,7 @@
   function helpOf(w) { var h = w && w.help; return { pins: (h && h.pins) || [], setup: (h && h.setup) || { dismissed: false, waived: {} }, walk: (h && h.walk) || {} }; }
   K.helpOf = helpOf;
   function putHelp(world, patch) { world.help = assign({}, helpOf(world), patch); }
-  var ROUTES_OK = ['home', 'missions', 'plan', 'approvals', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'settings'];
+  var ROUTES_OK = ['home', 'missions', 'plan', 'approvals', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'settings', 'data'];   /* P8-A: + data */
   function cleanFocus(f) {
     var o = {};
     if (!isObj(f)) return o;
@@ -206,6 +212,8 @@
       jobs: [{ text: 'Pause or resume a campaign: type \u201cpause\u201d and its name in the palette', act: 'palette:pause ' }, { text: 'Open a campaign to change its audience, messages or budget', go: { route: 'campaigns' } }, { text: 'Check that it is ready before it sends', go: { route: 'campaigns' } }] },
     audiences: { title: 'Audiences', purpose: 'Groups of customers. Describe who you mean in plain words and see how many people it is before you save.', terms: ['segment', 'static-list', 'suppression', 'consent'],
       jobs: [{ text: 'Make an audience from a sentence', act: 'palette:new audience of ' }, { text: 'Look up one customer and everything we know', go: { route: 'audiences', focus: { tab: 'profiles' } } }, { text: 'Compare how audiences overlap', go: { route: 'audiences', focus: { tab: 'overlap' } } }] },
+    data: { title: 'Data', purpose: 'What you know about each customer, where it comes from, who may use it and where it goes. The Data Architect builds it and the Steward watches it.', terms: ['consent', 'segment'],   /* P8-D */
+      jobs: [{ text: 'See what the model holds and add something to track', go: { route: 'data', focus: { tab: 'model' } } }, { text: 'Check each source: status, mapping and the last runs', go: { route: 'data', focus: { tab: 'sources' } } }, { text: 'Review fields that need a label before anything can use them', go: { route: 'data', focus: { tab: 'governance' } } }] },
     content: { title: 'Content', purpose: 'Messages and the blocks they are built from, your brand book, images and landing pages.', terms: ['variant', 'personalisation', 'ab-test'],
       jobs: [{ text: 'Write or ask for a message, then check it on a phone', act: 'palette:preview ' }, { text: 'Keep wording on brand with the brand book', go: { route: 'content', focus: { tab: 'brand' } } }, { text: 'Reuse a block across messages', go: { route: 'content', focus: { tab: 'library' } } }] },
     analytics: { title: 'Results', purpose: 'What happened and why, with every number linked to the people and sends behind it.', terms: ['lift', 'holdout', 'interval', 'attribution', 'significance'],
@@ -274,6 +282,7 @@
     var def = (defaultFocus()[route]) || {}, out = [];
     Object.keys(focus || {}).sort().forEach(function (k) {
       if (SKIP_KEYS[k]) return;
+      if (k === 'tab' && focus[k] === 'overview') return;   /* P8-A: the Results default tab is not an address part */
       var v = focus[k], d = def[k], ok = false;
       if (typeof v === 'string') ok = v.length > 0 && v.length <= 120;
       else if (typeof v === 'number') ok = isFinite(v);
@@ -307,8 +316,9 @@
     });
     return out;
   };
-  K.HASH_OF = { agents: 'team' };
-  K.routeOfHash = function (seg) { return seg === 'team' ? 'agents' : seg; };
+  K.HASH_OF = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
+  var OLD_HASH = { team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
+  K.routeOfHash = function (seg) { return OLD_HASH[seg] || seg; };
   // Splits '#campaigns/x?mode=detail' -> {path:'campaigns/x', route:'campaigns', query:'mode=detail'}.
   K.splitHash = function (h) {
     h = String(h || '').replace(/^#/, '');

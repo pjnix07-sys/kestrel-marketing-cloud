@@ -25,7 +25,7 @@ function permFor(method, url) {
   if (/^\/api\/(dsar|admin\/(export|import))|^\/api\/profiles\/[^/]+\/gdpr/.test(u)) return 'export';
   if (method === 'GET') return 'view';
   if (/^\/api\/send/.test(u)) return 'send';
-  if (/^\/api\/connections|^\/api\/admin\/(mappings|schedules|backfill|errors|webhooks|data-model|import-templates)/.test(u)) return 'connections';
+  if (/^\/api\/connections|^\/api\/admin\/(mappings|schedules|backfill|errors|webhooks|data-model|import-templates)|^\/api\/(quarantine|imports|contracts|sources)/.test(u)) return 'connections';   /* P8-D */
   if (/^\/api\/(profiles|events|consent|suppressions|identity|notes)/.test(u)) return 'data';
   if (/^\/api\/actions/.test(u)) return 'campaigns';
   return 'admin';
@@ -362,13 +362,21 @@ function mount(api, { pool, box, connectors, err, A, adm, makeCtxFor }) {
         // The kept record wins; gaps are filled from the other. A person who unsubscribed anywhere stays unsubscribed.
         const consent = { ...m.consent, ...cur.consent };
         for (const [ch, st] of Object.entries({ ...m.consent, ...cur.consent })) if ([m.consent[ch], cur.consent[ch]].some(s => /unsub|revok|denied|withdrawn/i.test(String(s || '')))) consent[ch] = [m.consent[ch], cur.consent[ch]].find(s => /unsub|revok|denied|withdrawn/i.test(String(s || '')));
+        /* P8-D: merge policy per field (newest wins by default, or the kept record, or the first value); the losing value is listed in the merge record */
+        const pol = ((await c.query('SELECT policy FROM identity_rules WHERE workspace_id=$1', [req.ws])).rows[0] || {}).policy || { default: 'newest' };
+        const attrsOut = { ...m.attrs, ...cur.attrs }, losers = [];
+        for (const k of Object.keys(m.attrs || {})) {
+          const av = (cur.attrs || {})[k], bv = m.attrs[k]; if (av === undefined || av === null || av === '' || bv === undefined || bv === null || bv === '' || JSON.stringify(av) === JSON.stringify(bv)) continue;
+          const how = pol[k] || pol.default || 'newest', mNewer = new Date(m.updated_at) > new Date(cur.updated_at), win = how === 'newest' ? (mNewer ? bv : av) : av;
+          attrsOut[k] = win; losers.push({ field: k, kept: win, lost: win === av ? bv : av, policy: how });
+        }
         await c.query('UPDATE profiles SET external_ids=$3, email=COALESCE(email,$4), phone=COALESCE(phone,$5), attrs=$6, consent=$7, updated_at=now() WHERE workspace_id=$1 AND id=$2',
-          [req.ws, keep.id, JSON.stringify({ ...m.external_ids, ...cur.external_ids }), m.email, m.phone, JSON.stringify({ ...m.attrs, ...cur.attrs }), JSON.stringify(consent)]);
+          [req.ws, keep.id, JSON.stringify({ ...m.external_ids, ...cur.external_ids }), m.email, m.phone, JSON.stringify(attrsOut), JSON.stringify(consent)]);
         for (const t of MOVE) await c.query(`UPDATE ${t} SET profile_id=$3 WHERE workspace_id=$1 AND profile_id=$2`, [req.ws, mid, keep.id]);
         await c.query('UPDATE profile_notes SET profile_id=$3 WHERE workspace_id=$1 AND profile_id=$2', [req.ws, mid, keep.id]);
         await c.query('DELETE FROM profiles WHERE workspace_id=$1 AND id=$2', [req.ws, mid]);
         const link = crypto.randomUUID();
-        await c.query('INSERT INTO identity_links(id,workspace_id,keep_id,merged_id,snapshot,actor) VALUES($1,$2,$3,$4,$5,$6)', [link, req.ws, keep.id, mid, JSON.stringify({ merged: m, keepBefore: before, moved }), req.actor]);
+        await c.query('INSERT INTO identity_links(id,workspace_id,keep_id,merged_id,snapshot,actor) VALUES($1,$2,$3,$4,$5,$6)', [link, req.ws, keep.id, mid, JSON.stringify({ merged: m, keepBefore: before, moved, losers }), req.actor]);
         links.push(link);
         cur = (await c.query('SELECT * FROM profiles WHERE workspace_id=$1 AND id=$2', [req.ws, keep.id])).rows[0];
       }
@@ -392,7 +400,7 @@ function mount(api, { pool, box, connectors, err, A, adm, makeCtxFor }) {
     } catch (e) { await c.query('ROLLBACK'); if (e.code === '23505') throw err(409, 'That customer record already exists again'); throw e; } finally { c.release(); }
     await A(req, 'identity.split', l.keep_id, 'Split a merged customer record back apart'); return { ok: true, restoredId: m.id, keepId: l.keep_id };
   });
-  api.get('/api/identity/links', async (req) => (await pool.query('SELECT id,keep_id,merged_id,actor,at,undone_at FROM identity_links WHERE workspace_id=$1 ORDER BY at DESC LIMIT 200', [req.ws])).rows);
+  api.get('/api/identity/links', async (req) => (await pool.query('SELECT id,keep_id,merged_id,actor,at,undone_at,snapshot->\'losers\' AS losers FROM identity_links WHERE workspace_id=$1 ORDER BY at DESC LIMIT 200', [req.ws])).rows);
   api.get('/api/identity/candidates', async (req) => {
     const rows = (await pool.query(`SELECT lower(email) k, array_agg(id ORDER BY created_at) ids, 'email' basis FROM profiles WHERE workspace_id=$1 AND email IS NOT NULL GROUP BY lower(email) HAVING count(*)>1
       UNION ALL SELECT phone k, array_agg(id ORDER BY created_at), 'phone' FROM profiles WHERE workspace_id=$1 AND phone IS NOT NULL GROUP BY phone HAVING count(*)>1 LIMIT 100`, [req.ws])).rows;

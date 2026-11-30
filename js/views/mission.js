@@ -744,6 +744,29 @@
 
   /* ======================= Goals list (#missions) ======================= */
   function openNewGoal() { try { MC.uiStore.set({ drawer: 'goal' }); } catch (e) { /* shell not ready */ } }
+  /* P8-A: Plan is one view of Goals, "Budget and scenarios" (#goals/budget; the old #plan redirects here). */
+  function GoalsSwitch(p) {
+    var Seg = MC.ui && MC.ui.Segmented;
+    if (!Seg) return null;
+    return html`<div className="mr-gview"><${Seg} id="mr-view" label="Goals view" size="sm" value=${p.view}
+      options=${[{ value: 'list', label: 'Goals' }, { value: 'budget', label: 'Budget and scenarios' }]}
+      onChange=${function (v) { MC.nav.go('missions', v === 'budget' ? 'budget' : null); }} /></div>`;
+  }
+  function BudgetPane() {
+    var React = R(), st = React.useState(0), bump = st[1];
+    React.useEffect(function () { if (!(MC.views && MC.views.plan) && MC.loadView) MC.loadView('plan').then(function () { bump(function (n) { return n + 1; }); }, function () { /* shown below */ }); }, []);
+    var Plan = MC.views && MC.views.plan, Btn = MC.ui && MC.ui.Button;
+    var newBtn = Btn ? html`<${Btn} kind="primary" onClick=${openNewGoal}>New goal<//>` : null;
+    return html`<section className="v-missions v-goals v-budget" aria-label="Goals, budget and scenarios">
+      <header className="mr-page-head">
+        <div><h1 className="mr-goal-h" id="page-title" tabIndex="-1">Goals</h1>
+          <p className="mr-status">How the quarter's money is split across your goals, and what a different split would do.</p></div>
+        <div>${newBtn}</div>
+      </header>
+      <${GoalsSwitch} view="budget" />
+      ${Plan ? html`<${Plan} embedded=${true} />` : html`<p className="mr-status" role="status">Loading the budget${'…'}</p>`}
+    </section>`;
+  }
   function GoalsList(p) {
     var G = MC.goalUi, Btn = MC.ui && MC.ui.Button, E = MC.ui && MC.ui.EmptyState, w = p.world;
     var live = p.missions.filter(function (m) { return m.status !== 'done' && m.status !== 'stopped'; });
@@ -756,6 +779,7 @@
           <p className="mr-status">${live.length ? live.length + (live.length === 1 ? ' goal' : ' goals') + ' in progress' + (waiting ? ' · ' + waiting + (waiting === 1 ? ' decision needs you' : ' decisions need you') : '') + '.' : 'No goals in progress.'}</p></div>
         <div>${newBtn}</div>
       </header>
+      <${GoalsSwitch} view="list" />
       <${Templates} />
       ${p.missions.length && G ? html`
         ${live.length ? html`<${G.GoalRows} world=${w} goals=${live} />` : null}
@@ -840,11 +864,13 @@
   function Goals(props) {
     useStoreTick();
     var focusId = MC.hooks.useUi ? MC.hooks.useUi(function (u) { return u.missionFocus || null; }) : null;
+    var gview = MC.hooks.useUi ? MC.hooks.useUi(function (u) { return u.goalsView || null; }) : null;
     var w = getWorld();
     if (!w) return html`<section className="v-missions"><h1 className="mr-goal-h" id="page-title" tabIndex="-1">Goals</h1><p className="mr-status">Loading…</p></section>`;
     var missions = w.missions ? MC.missions.list(w) : EMPTY;
     var id = (props && (props.id || props.missionId)) || focusId || hashId();
     var m = id ? missions.filter(function (x) { return x.id === id; })[0] : null;
+    if (!m && gview === 'budget') return html`<${BudgetPane} />`;
     return m ? html`<${GoalPage} key=${m.id} world=${w} m=${m} />` : html`<${GoalsList} world=${w} missions=${missions} />`;
   }
 

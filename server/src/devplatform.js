@@ -11,7 +11,7 @@ const net = require('net');
 const C = require('./crypto');
 
 const SCOPES = ['read', 'events:write', 'profiles:write', 'consent:write'];
-const EVENTS = ['event.tracked', 'consent.changed', 'suppression.changed', 'connection.changed', 'send.completed', 'profiles.imported', 'audit.entry', 'webhook.test'];
+const EVENTS = ['event.tracked', 'consent.changed', 'suppression.changed', 'connection.changed', 'send.completed', 'profiles.imported', 'audit.entry', 'webhook.test', 'form.submitted', 'form.spam', 'form.closed' /* P8-C */];
 const BACKOFF_S = [60, 300, 1800, 7200, 21600, 43200, 86400];   // after attempt 1..7; the 8th failure gives up
 const MAX_ATTEMPTS = BACKOFF_S.length + 1;
 const MAX_OVERLAP_H = 168;

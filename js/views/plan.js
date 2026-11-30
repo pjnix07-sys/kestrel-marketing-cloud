@@ -476,13 +476,14 @@
   }
 
   /* ---------------- page ---------------- */
-  function PlanView() {
+  function PlanView(props) {
     var ready = MC.hooks.useSelect(function (w) { return !!(w && w.campaigns && w.meta); });
     var tickS = R().useState(0), bump = tickS[1];
     if (!ready || !MC.plan) return h`<section className="v-plan"><header className="pl-head"><h1 id="page-title" tabIndex="-1" className="pl-h1">Plan</h1><p className="pl-sub">Loading…</p></header></section>`;
-    return h`<${Inner} key="plan" bump=${bump} />`;
+    return h`<${Inner} key="plan" bump=${bump} embedded=${!!(props && props.embedded)} />`;
   }
-  function Inner() {
+  function Inner(ip) {
+    var emb = !!(ip && ip.embedded);   // P8-A: inside Goals (Budget and scenarios) the page already has its heading and New goal
     var d = usePlan(), rows = d.rows, pool = d.pool;
     var rs = R().useState(0), rev = rs[0], setRev = rs[1];
     var active = rows.filter(function (r) { return r.state !== 'done'; }), finished = rows.filter(function (r) { return r.state === 'done'; });
@@ -490,8 +491,8 @@
       : d.q.label + ': ' + active.length + (active.length === 1 ? ' goal is' : ' goals are') + ' running on ' + money(rows.reduce(function (s, r) { return s + r.envelope; }, 0), true) + '.' +
         (pool.free !== null && pool.free > 0 ? ' ' + money(pool.free, true) + ' is not assigned.' : '') + (d.proposal ? ' The Planner has one suggestion.' : '');
     return h`<section className="v-plan">
-      <header className="pl-head"><div><h1 id="page-title" tabIndex="-1" className="pl-h1">Plan</h1><p className="pl-sub" id="pl-sub">${sub}</p></div>
-        <${Btn} kind="secondary" id="pl-new-goal" icon="plus" onClick=${function () { MC.uiStore.set({ drawer: 'goal' }); }}>New goal<//></header>
+      <header className="pl-head"><div>${emb ? null : h`<h1 id="page-title" tabIndex="-1" className="pl-h1">Plan</h1>`}<p className="pl-sub" id="pl-sub">${sub}</p></div>
+        ${emb ? null : h`<${Btn} kind="secondary" id="pl-new-goal" icon="plus" onClick=${function () { MC.uiStore.set({ drawer: 'goal' }); }}>New goal<//>`}</header>
       <${Suggestion} proposal=${d.proposal} onChange=${function () { setRev(rev + 1); }} />
       <section className="pl-section" aria-labelledby="pl-q-h">
         <h2 className="pl-h2" id="pl-q-h">${d.q.label}</h2>
@@ -502,7 +503,8 @@
       </section>
       <${Scenarios} d=${d} />
       <${BudgetGrid} d=${d} />
-      <${Calendar} d=${d} />
+      ${/* P8-A: the calendar is one, in Campaigns -> Calendar. Key dates, holds and goal deadlines are layers there. */ ''}
+      <p className="pl-muted" id="pl-cal-link">Key dates, holds and goal deadlines are on the one calendar. <a href="#campaigns" onClick=${function (e) { e.preventDefault(); MC.nav.go('campaigns', { mode: 'calendar' }); }}>Open the calendar</a></p>
       <${Executive} d=${d} />
     </section>`;
   }

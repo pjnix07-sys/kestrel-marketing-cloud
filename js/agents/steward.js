@@ -140,16 +140,43 @@
 
   duty(ROLE, { id: 'freshness', label: 'Data freshness', check: function (world) {
     var f = freshness(world), sample = f.mode === 'sample' ? ' (sample sources)' : '';
-    if (!f.rows.length) return { state: 'not set up', sentence: 'No data source is connected yet.', route: 'settings', focus: { section: 'workspace' } };
-    if (f.stale.length) return { state: f.mode === 'sample' ? 'watch' : 'needs you', sentence: f.stale[0].label + ': ' + (f.stale[0].text || 'out of date') + (f.stale.length > 1 ? ' ' + plural(f.stale.length - 1, 'other source needs', 'other sources need') + ' attention too.' : '') + (sample ? ' Sample sources.' : ''), route: 'settings', focus: { section: 'workspace' } };
-    if (f.drift) return { state: 'watch', sentence: plural(f.drift, 'field changed', 'fields changed') + ' at the source and still need a decision' + sample + '.', route: 'settings', focus: { section: 'workspace' } };
-    return { state: 'ok', sentence: f.unknown ? 'No source is late; ' + plural(f.unknown, 'source has', 'sources have') + ' not been checked yet.' : 'Every source synced on schedule' + sample + '.', route: 'settings', focus: { section: 'workspace' } };
+    if (!f.rows.length) return { state: 'not set up', sentence: 'No data source is connected yet.', route: 'data', focus: { tab: 'sources' } };
+    if (f.stale.length) return { state: f.mode === 'sample' ? 'watch' : 'needs you', sentence: f.stale[0].label + ': ' + (f.stale[0].text || 'out of date') + (f.stale.length > 1 ? ' ' + plural(f.stale.length - 1, 'other source needs', 'other sources need') + ' attention too.' : '') + (sample ? ' Sample sources.' : ''), route: 'data', focus: { tab: 'sources' } };
+    if (f.drift) return { state: 'watch', sentence: plural(f.drift, 'field changed', 'fields changed') + ' at the source and still need a decision' + sample + '.', route: 'data', focus: { tab: 'sources' } };
+    return { state: 'ok', sentence: f.unknown ? 'No source is late; ' + plural(f.unknown, 'source has', 'sources have') + ' not been checked yet.' : 'Every source synced on schedule' + sample + '.', route: 'data', focus: { tab: 'sources' } };
+  } });
+  /* P8-D: the Steward watches the health of what the Data Architect builds: source status, volume, the reject queue, retention and consent coverage. */
+  duty(ROLE, { id: 'sources', label: 'Source status', check: function (world) {
+    var d = MC.datamodel;
+    if (!d) return { state: 'not set up', sentence: 'The data area is not available.', route: 'data', focus: { tab: 'sources' } };
+    var src = d.sources(world), bad = src.filter(function (x) { return x.status === 'Broken'; }), late = src.filter(function (x) { return x.status === 'Delayed'; }), tag = world.meta && world.meta.real ? '' : ' (sample sources)';
+    if (bad.length) return { state: world.meta && world.meta.real ? 'needs you' : 'watch', sentence: bad[0].name + ' is broken: ' + bad[0].reason + (src.length > 1 && bad.length > 1 ? ' ' + plural(bad.length - 1, 'other source is', 'other sources are') + ' broken too.' : '') + tag, route: 'data', focus: { tab: 'sources' } };
+    if (late.length) return { state: 'watch', sentence: late[0].name + ' is delayed: ' + late[0].reason + tag, route: 'data', focus: { tab: 'sources' } };
+    return { state: 'ok', sentence: plural(src.length, 'source') + ' connected and on schedule' + tag + '.', route: 'data', focus: { tab: 'sources' } };
+  } });
+  duty(ROLE, { id: 'volume', label: 'Volume anomalies', check: function (world) {
+    var d = MC.datamodel, v = d ? d.volume(world) : null;
+    if (!v || !v.orders || !v.orders.enough) return { state: 'ok', sentence: 'Not enough data yet to judge volume: I need about 8 days of orders.', route: 'data', focus: { tab: 'quality' } };
+    return { state: v.orders.anomaly ? 'watch' : 'ok', sentence: v.orders.verdict, route: 'data', focus: { tab: 'quality' } };
+  } });
+  duty(ROLE, { id: 'rejects', label: 'Reject queue', check: function (world) {
+    var d = MC.datamodel, r = d ? d.rejects(world) : null;
+    if (!r) return { state: 'not set up', sentence: 'The data area is not available.', route: 'data', focus: { tab: 'quality' } };
+    var open = r.quarantined.filter(function (x) { return x.state === 'open'; }).length + r.errors.filter(function (x) { return x.state === 'open'; }).length;
+    return open ? { state: 'watch', sentence: plural(open, 'row or failure is', 'rows or failures are') + ' waiting in the reject queue.', route: 'data', focus: { tab: 'quality' } } : { state: 'ok', sentence: 'The reject queue is empty.', route: 'data', focus: { tab: 'quality' } };
+  } });
+  duty(ROLE, { id: 'retention', label: 'Retention and consent coverage', check: function (world) {
+    var d = MC.datamodel, g = d ? d.governance(world) : null;
+    if (!g) return { state: 'not set up', sentence: 'The data area is not available.', route: 'data', focus: { tab: 'governance' } };
+    var rt = Object.keys(g.retention || {}).length;
+    if (g.noPurpose.length) return { state: 'watch', sentence: plural(g.noPurpose.length, 'Personal field has', 'Personal fields have') + ' no purpose, so consent cannot be checked for ' + (g.noPurpose.length === 1 ? 'it' : 'them') + '.', route: 'data', focus: { tab: 'governance' } };
+    return { state: 'ok', sentence: rt ? 'Retention is set for ' + plural(rt, 'kind of record') + '; every Personal field has a purpose.' : 'No retention limit is set; every Personal field has a purpose.', route: 'data', focus: { tab: 'governance' } };
   } });
   duty(ROLE, { id: 'duplicates', label: 'Duplicate people', check: function (world) {
     var n = duplicates(world);
-    if (n === null) return { state: 'ok', sentence: 'Not enough data yet: duplicates are checked once customers come in with email addresses.', route: 'audiences', focus: { tab: 'profiles' } };
-    return n ? { state: 'watch', sentence: plural(n, 'person appears', 'people appear') + ' more than once with the same address.', route: 'audiences', focus: { tab: 'profiles' } }
-      : { state: 'ok', sentence: 'No duplicate addresses found.', route: 'audiences', focus: { tab: 'profiles' } };
+    if (n === null) return { state: 'ok', sentence: 'Not enough data yet: duplicates are checked once customers come in with email addresses.', route: 'data', focus: { tab: 'identity' } };
+    return n ? { state: 'watch', sentence: plural(n, 'person appears', 'people appear') + ' more than once with the same address.', route: 'data', focus: { tab: 'identity' } }
+      : { state: 'ok', sentence: 'No duplicate addresses found.', route: 'data', focus: { tab: 'identity' } };
   } });
   duty(ROLE, { id: 'consent', label: 'Consent records', check: function (world) {
     var a = consentAnomalies(world), cov = MC.consent && MC.consent.coverage ? MC.consent.coverage(world) : null;
@@ -186,7 +213,7 @@
       var lines = f.rows.map(function (r) { return r.label + ': ' + (r.text || r.status); });
       var head = f.stale.length ? plural(f.stale.length, 'source needs', 'sources need') + ' attention.' : 'Every source is on schedule.';
       if (f.drift) head += ' ' + plural(f.drift, 'field has', 'fields have') + ' changed and is waiting for a decision.';
-      return { kind: 'answer', text: head + ' ' + lines.join(' ') + (f.mode === 'sample' ? ' These are the sample workspace’s example sources.' : ''), evidence: [{ label: 'Sources and sync health', route: 'settings' }] };
+      return { kind: 'answer', text: head + ' ' + lines.join(' ') + (f.mode === 'sample' ? ' These are the sample workspace’s example sources.' : ''), evidence: [{ label: 'Sources and sync health', route: 'data', focus: { tab: 'sources' } }] };
     } });
   skill(ROLE, { id: 'bounces-up', label: 'Why are bounces up?',
     match: function (text) { var t = String(text || '').toLowerCase(); return /\b(bounce|bounces|bouncing|complaint|complaints|spam|deliverab)/.test(t) && /\b(why|up|rising|high|jump|increase|worse)\b/.test(t) ? 0.9 : (/\bbounce|complaint|deliverab/.test(t) ? 0.5 : 0); },
