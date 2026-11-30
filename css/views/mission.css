@@ -374,4 +374,4 @@
 .mr-jr-msg .xlink { font-size: inherit; line-height: 18px; padding-block: 4px; min-height: 26px; } /* P7B: 24 px targets in the journey message list */
 
 /* P8-A: Goals / Budget and scenarios switch */
-.v-goals .mr-switch { margin: 4px 0 16px; }
+.v-goals .mr-gview { margin: 4px 0 16px; }

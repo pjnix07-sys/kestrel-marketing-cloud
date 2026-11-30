@@ -748,7 +748,7 @@
   function GoalsSwitch(p) {
     var Seg = MC.ui && MC.ui.Segmented;
     if (!Seg) return null;
-    return html`<div className="mr-switch"><${Seg} id="mr-view" label="Goals view" size="sm" value=${p.view}
+    return html`<div className="mr-gview"><${Seg} id="mr-view" label="Goals view" size="sm" value=${p.view}
       options=${[{ value: 'list', label: 'Goals' }, { value: 'budget', label: 'Budget and scenarios' }]}
       onChange=${function (v) { MC.nav.go('missions', v === 'budget' ? 'budget' : null); }} /></div>`;
   }

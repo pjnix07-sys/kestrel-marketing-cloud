@@ -280,6 +280,7 @@
     var def = (defaultFocus()[route]) || {}, out = [];
     Object.keys(focus || {}).sort().forEach(function (k) {
       if (SKIP_KEYS[k]) return;
+      if (k === 'tab' && focus[k] === 'overview') return;   /* P8-A: the Results default tab is not an address part */
       var v = focus[k], d = def[k], ok = false;
       if (typeof v === 'string') ok = v.length > 0 && v.length <= 120;
       else if (typeof v === 'number') ok = isFinite(v);
