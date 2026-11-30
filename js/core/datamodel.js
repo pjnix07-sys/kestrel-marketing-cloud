@@ -807,6 +807,13 @@
     'sample-email': [{ id: 'e1', type: 'delivered', at: '2026-11-28T08:00:00Z' }, { id: 'e2', type: 'opened', at: '2026-11-28T08:09:00Z' }, { id: 'e3', type: 'clicked', at: '2026-11-28T08:11:00Z' }],
     'sample-sms': [{ id: 's1', type: 'delivered', at: '2026-11-27T17:00:00Z' }, { id: 's2', type: 'reply', at: '2026-11-27T17:05:00Z' }]
   };
+  // Schema discovery for a source (M-8, S3): fields with types, the key and the cursor it would use. A real workspace asks the backend (POST /api/connections/:id/discover); the sample reads its held sample rows.
+  DM.discover = function (w, srcId) {
+    var rows = DM.sampleRowsFor(srcId), inf = DM.infer(rows), cursor = null;
+    inf.fields.forEach(function (f) { if (!cursor && f.type === 'datetime' && /(updated|modified|changed|at)$/i.test(f.key)) cursor = f.key; });
+    return { rows: inf.rows, fields: inf.fields.map(function (f) { return { key: f.key, type: f.type, fill: f.fill, sample: f.sample, label: f.suggestLabel }; }), primaryKey: inf.primaryKey, cursor: cursor,
+      text: inf.rows ? 'Read ' + plural(inf.rows, 'sample row') + ': ' + plural(inf.fields.length, 'field') + (inf.primaryKey ? ', key ' + inf.primaryKey : ', no unique key found') + (cursor ? ', cursor ' + cursor : ', no cursor, so each run reads everything') + '.' : 'The source returned no rows to learn from.' };
+  };
   // The contract the Architect proposes for a source (never applied by itself); { rules, rows, needsDecision, ruleCount }.
   DM.proposedContract = function (w, srcId) {
     var rows = DM.sampleRowsFor(srcId), c = DM.contractFrom(rows);

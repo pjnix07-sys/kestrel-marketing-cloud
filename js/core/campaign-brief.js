@@ -43,7 +43,7 @@
     return {
       name: '', goal: { type: 'revenue', target: 20000 }, productFocus: null, segmentId: null, budget: 5000,
       startDay: t + 2, endDay: t + 16, channels: ['email', 'push', 'social'], tone: 'practical', offer: 'none', notes: '',
-      sendKind: 'oneoff', holdoutPct: hold, holdoutReason: '', rollout: null
+      sendKind: 'oneoff', holdoutPct: hold, holdoutReason: '', rollout: null, objective: 'sales'
     };
   };
 
@@ -149,6 +149,17 @@
       if (hold !== base || hold === 0) out.push({ type: 'cdepth/setHoldout', payload: hold === 0 ? { id: id, pct: 0, reason: String(brief.holdoutReason || '').trim() } : { id: id, pct: hold } });
     }
     if (shows.holdout && brief.rollout && hasOwned) out.push({ type: 'campaign/setRollout', payload: { id: id, pct: brief.rollout.pct, hours: brief.rollout.hours } });
+    /* PAD-1 stub: a paid channel in the plan becomes a paid object (objective, ad set, daily budget, learning state) the Campaign Manager can then edit */
+    var c = w && w.campaigns && w.campaigns.byId[id];
+    if (c && kind !== 'transactional' && MC.chx && MC.chx.OBJECTIVES && MC.chx.OBJECTIVES[brief.objective || 'sales']) {
+      var days = Math.max(1, Math.round((c.endTick - c.startTick) / 24));
+      [['social', 'meta', 'social'], ['web', 'google', 'search']].forEach(function (x) {
+        if ((brief.channels || []).indexOf(x[0]) < 0) return;
+        var spend = c.budget && c.budget.byChannel ? c.budget.byChannel[x[0]] || 0 : 0, daily = Math.max(1, Math.round(spend / days));
+        out.push({ type: 'chx/put', payload: { obj: { kind: 'paid', campaignId: id, name: (c.name + ' ' + (x[0] === 'web' ? 'search ads' : 'social ads')).slice(0, 80), platform: x[1], format: x[2], objective: brief.objective || 'sales',
+          budgetMode: 'daily', budget: daily, state: 'draft', ratios: [], keywords: '', negatives: '', groups: [{ id: 'g1', name: x[2] === 'search' ? 'Ad group 1' : 'Ad set 1', audienceId: c.segmentId || '', budget: daily, placements: 'auto' }] } } });
+      });
+    }
     return out;
   };
 })();

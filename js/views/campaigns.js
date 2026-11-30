@@ -1585,6 +1585,26 @@
     return K && K.sampleText ? K.sampleText(getWorld(), text, like) : text;
   }
   function SampleNote() { return h`<p className="cm-muted cm-small cm-sample" id="cmp-sample-note">${(MC.content && MC.content.SAMPLE_LABEL) || 'Preview as Sam (sample)'}</p>`; }
+
+  /* P9-D (G-5): "Test this" on any channel with two or more live versions. The Experiment Lead writes the test card (split, deciding result, power)
+     and saves it as a draft in Campaigns, Experiments; nothing starts until you start it there. */
+  function TestThis(p) {
+    var c = p.campaign, ch = p.channel, X = MC.experiments, st = R().useState(null), msg = st[0], setMsg = st[1];
+    var xs = useSel(R().useCallback(function (w) { return w.experiments; }, []));
+    var live = (p.variants || EMPTY).filter(function (v) { return v.status === 'live'; });
+    if (!X || !has(X, 'cardFor') || !isOwned(ch) || live.length < 2) return null;
+    var running = xs && xs.order ? xs.order.some(function (id) { var x = xs.byId[id]; return x && x.target && x.target.campaignId === c.id && x.target.channel === ch && (x.status === 'running' || x.status === 'draft'); }) : false;
+    function go1() {
+      var primary = ['click_rate', 'conversion_rate', 'open_rate'].filter(function (m) { return X.METRICS && X.METRICS[m] && X.METRICS[m].channels.indexOf(ch) >= 0; })[0] || 'click_rate';
+      var card = X.cardFor(getWorld(), { campaignId: c.id, channel: ch, kind: 'variants', primary: primary });
+      if (!card.ok) { setMsg({ tone: 'crit', text: card.error }); return; }
+      var r = dispatch('experiment/create', card.payload);
+      if (!r.ok) { setMsg({ tone: 'crit', text: r.error }); return; }
+      setMsg({ tone: 'good', text: 'Experiment Lead drafted the test: ' + (card.power && card.power.ok && X.powerText ? X.powerText(card.power, primary === 'open_rate' ? 'delivered messages' : 'sends') : 'it needs more sending to plan a length.') + ' It is a draft; start it in Experiments.' });
+    }
+    return h`<span className="cm-testthis"><${Btn} kind="ghost" size="sm" id=${'cmp-test-' + ch} disabled=${running} onClick=${go1}>${running ? 'Test set up' : 'Test this'}<//>
+      ${msg ? h`<span className=${cx('cm-small', msg.tone === 'crit' && 'cm-crit')} role="status" id=${'cmp-test-' + ch + '-msg'}>${msg.text} <${Link} onClick=${function () { setFocus({ mode: 'experiments', id: null }); }}>Open Experiments<//></span>` : null}</span>`;
+  }
   function ContentTab(p) {
     var React = R();
     var c = p.campaign;
@@ -1599,7 +1619,7 @@
         var vs = list.filter(function (v) { return v.channel === ch; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
         var share = (c.alloc && c.alloc[ch]) || EMPTY_OBJ;
         return h`<${Panel} key=${ch} id=${'cmp-content-' + ch} title=${chLabel(ch)}
-            actions=${c.status !== 'completed' ? h`<${Btn} kind="ghost" size="sm" id=${'cmp-content-' + ch + '-new'} onClick=${function () { go('content', { variantId: null, channel: ch }); }}>New variant<//>` : null}>
+            actions=${c.status !== 'completed' ? h`<span className="cm-row"><${TestThis} campaign=${c} channel=${ch} variants=${vs} /><${Btn} kind="ghost" size="sm" id=${'cmp-content-' + ch + '-new'} onClick=${function () { go('content', { variantId: null, channel: ch }); }}>New variant<//></span>` : null}>
           ${vs.length ? h`<ul className="cm-vlist">${vs.map(function (v) {
             var aId = agentIdOf(v.author);
             return h`<li key=${v.id} className="cm-vrow">
@@ -2130,6 +2150,11 @@
             options=${kinds.map(function (k) { return { value: k.id, label: k.label }; })} />` : null}
         <p className="cm-muted cm-small" id="brief-kind-says">${CB ? CB.kindsText(kind) : ''}</p>
       </div>
+      ${(b.channels || EMPTY).some(function (c) { return c === 'social' || c === 'web'; }) && kind !== 'transactional' && MC.chx && MC.chx.OBJECTIVES ? h`<div className="cm-form-grid" id="cmp-paid">
+        <${Field} id="brief-objective" label="What the ads are for" hint=${'Ad platforms need about ' + ((MC.chx.LEARN && MC.chx.LEARN.needed) || 50) + ' results per ad set to learn, and a big edit while one is learning restarts it. The ad set is saved as a draft with your channel budget.'}>
+          <${Sel} id="brief-objective" value=${b.objective || 'sales'} options=${Object.keys(MC.chx.OBJECTIVES).map(function (k) { return { value: k, label: MC.chx.OBJECTIVES[k] }; })} onChange=${function (v) { patch('objective', v); }} />
+        <//>
+      </div>` : null}
       ${shows.holdout ? h`<div className="cm-form-grid" id="cmp-measure">
         <${Field} id="brief-hold" label="Held out, never messaged (%)" hint="Default 5 to 10. It is how we show what this send added." error=${p.showErrors ? errs.holdout : null}>
           <${NI} id="brief-hold" value=${fin(b.holdoutPct) ? b.holdoutPct : 5} min=${0} max=${30} step=${1} onChange=${function (v) { patch('holdoutPct', fin(v) ? v : 0); }} />

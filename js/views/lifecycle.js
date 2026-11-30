@@ -104,7 +104,7 @@
       ${findings.length ? h`<ul className="lc-findings" id="lc-findings">${findings.map(function (f) {
         return h`<li key=${f.id} className=${cx('lc-finding', 'is-' + f.severity)}><span className=${cx('lc-tag', f.severity === 'block' ? 'is-block' : 'is-warn')}>${f.severity === 'block' ? 'Fix before going live' : 'Worth a look'}</span>
           <span>${f.text}${f.fix ? ' ' + f.fix : ''}</span>${f.stepId && p.onShow ? h` <button type="button" className="lc-link" onClick=${function () { p.onShow(f.stepId); }}>Show</button>` : null}</li>`; })}</ul>`
-        : h`<p className="lc-muted" id="lc-clear">Nothing stands in the way: every email has an unsubscribe link, every path leads somewhere, and people can leave.</p>`}
+        : ovl.length ? null : h`<p className="lc-muted" id="lc-clear">Nothing stands in the way: every email has an unsubscribe link, every path leads somewhere, and people can leave.</p>`}
       ${blocks.length && !live ? h`<p className="lc-muted">Scheduling is held until the items above are fixed.</p>` : null}
       ${mf ? h`<div className="lc-midflow" id="lc-midflow"><p className="lc-sentence"><strong>If you save now:</strong> ${mf.sentence}</p>
         ${mf.leave.length || mf.move.length ? h`<label className="lc-check"><input type="checkbox" id="lc-move-removed" checked=${!!p.moveRemoved} onChange=${function (e) { p.onMove(e.target.checked); }} />

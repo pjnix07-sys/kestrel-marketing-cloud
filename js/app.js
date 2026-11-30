@@ -670,7 +670,7 @@
   function ApprovalsPanel(pp) {
     var props = useSel(selProposals);
     var hideIds = (pp && pp.hideIds) || null;
-    var only = (pp && pp.only) || 'needs';   /* P9-A (N-1): 'needs' = suggestion rows grouped by agent; 'past' = Applied by agents and History */
+    var only = (pp && pp.only) || 'needs', sfx = only === 'past' ? '-past' : '';   /* unique ids: the list is on the page twice (suggestions, past) */   /* P9-A (N-1): 'needs' = suggestion rows grouped by agent; 'past' = Applied by agents and History */
     var tabSt = useState(only === 'past' ? 'applied' : 'needs'), tab = tabSt[0], setTab = tabSt[1];
     var agSt = useState(''), agentF = agSt[0], setAgentF = agSt[1];
     var rkSt = useState(''), riskF = rkSt[0], setRiskF = rkSt[1];
@@ -722,21 +722,21 @@
       ${Tabs && tabs ? html`<${Tabs} id="approvals-tabs" label="Past agent changes" tabs=${tabs} value=${tab} onChange=${switchTab} panelId="approvals-panel" />` : null}
       <div id="approvals-panel" role=${tabs ? 'tabpanel' : null} aria-labelledby=${tabs ? 'approvals-tabs-' + tab : null} className="app-approvals-panel">
         ${tab === 'history' && base.length ? html`<div className="app-filters" role="group" aria-label="Filter decisions">
-          <label className="k-sr" htmlFor="approvals-status">Decision</label>
-          <span className="k-select-wrap k-select-wrap--sm"><select id="approvals-status" className="k-select" value=${histF}
+          <label className="k-sr" htmlFor=${'approvals-status' + sfx}>Decision</label>
+          <span className="k-select-wrap k-select-wrap--sm"><select id=${'approvals-status' + sfx} className="k-select" value=${histF}
               onChange=${function (ev) { setHistF(ev.target.value); }}>
             ${HISTORY_FILTERS.map(function (f) { return html`<option key=${f.value} value=${f.value}>${f.label}</option>`; })}
           </select></span>
         </div>` : null}
         ${base.length > 1 && tab !== 'history' ? html`<div className="app-filters" role="group" aria-label="Filter proposals">
-          <label className="k-sr" htmlFor="approvals-agent">Agent</label>
-          <span className="k-select-wrap k-select-wrap--sm"><select id="approvals-agent" className="k-select" value=${agentF}
+          <label className="k-sr" htmlFor=${'approvals-agent' + sfx}>Agent</label>
+          <span className="k-select-wrap k-select-wrap--sm"><select id=${'approvals-agent' + sfx} className="k-select" value=${agentF}
               onChange=${function (ev) { setAgentF(ev.target.value); }}>
             <option value="">All agents</option>
             ${agentIds.map(function (a) { return html`<option key=${a} value=${a}>${agentName(a)}</option>`; })}
           </select></span>
-          <label className="k-sr" htmlFor="approvals-risk">Risk</label>
-          <span className="k-select-wrap k-select-wrap--sm"><select id="approvals-risk" className="k-select" value=${riskF}
+          <label className="k-sr" htmlFor=${'approvals-risk' + sfx}>Risk</label>
+          <span className="k-select-wrap k-select-wrap--sm"><select id=${'approvals-risk' + sfx} className="k-select" value=${riskF}
               onChange=${function (ev) { setRiskF(ev.target.value); }}>
             <option value="">Any risk</option>
             ${RISKS.map(function (r) { return html`<option key=${r.value} value=${r.value}>${r.label}</option>`; })}

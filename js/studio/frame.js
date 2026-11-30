@@ -15,12 +15,12 @@
     var kind = p.kind, dark = !!p.dark, place = p.placement || (kind === 'inapp' ? 'center' : 'top');
     if (kind === 'inapp') {
       return h`<div className=${cx('cf', 'cf-inapp', dark && 'is-dark')} role="group" aria-label="In-app message on a phone, the app dimmed behind it">
-        <div className="cf-phone"><div className="cf-status" aria-hidden="true"><span>9:41</span><span>5G</span></div><${Dim} /><div className=${cx('cf-scrim', 'is-' + place)}><div className="cf-card"><span className="cf-close" aria-hidden="true" title="The close control people tap">&times;</span>${p.children}</div></div></div>
+        <div className="cf-phone"><div className="cf-status" aria-hidden="true"><span>9:41</span><span>5G</span></div><${Dim} /><div className=${cx('cf-scrim', 'is-' + place)}><div className="cf-card"><span className="cf-close" aria-hidden="true" title="The close control people tap">${'\u00d7'}</span>${p.children}</div></div></div>
         <p className="cf-note">${p.note || 'The app is dimmed behind the message. People close it with the x. A simulated preview; nothing is sent.'}</p></div>`;
     }
     if (kind === 'web') {
       return h`<div className=${cx('cf', 'cf-web', dark && 'is-dark')} role="group" aria-label="Web pop-up in a browser, the page dimmed behind it">
-        <div className="cf-browser"><div className="cf-chrome" aria-hidden="true"><span></span><span></span><span></span><em>${p.host || 'fernway.co'}</em></div><${Dim} /><div className=${cx('cf-scrim', 'is-' + place)}><div className="cf-card cf-card--wide"><span className="cf-close" aria-hidden="true" title="The close control people click">&times;</span>${p.children}</div></div></div>
+        <div className="cf-browser"><div className="cf-chrome" aria-hidden="true"><span></span><span></span><span></span><em>${p.host || 'fernway.co'}</em></div><${Dim} /><div className=${cx('cf-scrim', 'is-' + place)}><div className="cf-card cf-card--wide"><span className="cf-close" aria-hidden="true" title="The close control people click">${'\u00d7'}</span>${p.children}</div></div></div>
         <p className="cf-note">${p.note || 'The page is dimmed behind the pop-up. It shows ' + (place === 'bottom' ? 'at the bottom' : place === 'top' ? 'at the top' : 'in the middle') + ' and closes with the x. A simulated preview.'}</p></div>`;
     }
     if (kind === 'email') {

@@ -405,7 +405,7 @@
     describe: function (world, p) { return 'You saved the current ' + p.source + ' fields as the baseline'; }
   });
   C().define('connection/driftResolve', {
-    by: ['user'],
+    by: ['user', 'agent:architect'],   /* P9-E (G-7): the Architect proposes the decision; a person approves */
     label: 'Decide a changed field',
     validate: function (world, p, ctx) {
       if (ctx.user && !C().can(ctx.by, 'settings')) return 'Only an admin can decide what happens to a changed field.';

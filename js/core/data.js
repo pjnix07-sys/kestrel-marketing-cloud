@@ -539,6 +539,20 @@
     });
     world.campaigns = { byId: cById, order: order, all: all };
     world.variants = { byId: vById };
+    /* P9-D (M-12): one running and one decided test, so stages, method and the decision can be seen in the sample. Data only: no sim input. */
+    var nowT = D.seedTarget || 0;
+    if (cById['c-lhw'] && cById['c-trs'] && vById['v-lhw-email-a'] && vById['v-lhw-email-b'] && vById['v-trs-email-a'] && vById['v-trs-email-b']) {
+      world.experiments = { order: ['x-s1', 'x-s2'], byId: {
+        'x-s1': { id: 'x-s1', question: 'Does a shorter subject line get more clicks on the win-back email?', kind: 'variants', hypothesis: 'A shorter subject gets more people to open and click.',
+          target: { campaignId: 'c-lhw', channel: 'email' }, variants: ['v-lhw-email-a', 'v-lhw-email-b'], control: 'v-lhw-email-a', split: { 'v-lhw-email-a': 0.5, 'v-lhw-email-b': 0.5 },
+          primary: 'click_rate', guardrails: [], mde: 0.2, alpha: 0.05, power: 0.8, plan: null, status: 'running', createdTick: nowT - 24 * 6, createdBy: 'agent:optimizer', startTick: nowT - 24 * 5, endTick: null, priorAlloc: null, decision: null, ver: 2 },
+        'x-s2': { id: 'x-s2', question: 'Does the shorter subject line get more clicks?', kind: 'variants', hypothesis: 'Under 40 characters gets more clicks.',
+          target: { campaignId: 'c-trs', channel: 'email' }, variants: ['v-trs-email-a', 'v-trs-email-b'], control: 'v-trs-email-a', split: { 'v-trs-email-a': 0.5, 'v-trs-email-b': 0.5 },
+          primary: 'click_rate', guardrails: [], mde: 0.1, alpha: 0.05, power: 0.8, plan: null, status: 'decided', createdTick: nowT - 24 * 30, createdBy: 'agent:optimizer', startTick: nowT - 24 * 28, endTick: nowT - 24 * 14, priorAlloc: null,
+          decision: { kind: 'ship', variantId: 'v-trs-email-b', tick: nowT - 24 * 14, reason: 'Clicks were higher with the shorter subject and the range stayed above zero.', by: 'user' },
+          result: { state: 'winner', headline: 'The shorter subject got more clicks.', tick: nowT - 24 * 14, n: 2400, effect: { value: 0.12, lo: 0.04, hi: 0.2 }, method: 'fixed', srm: false }, ver: 3 }
+      } };
+    }
   }
 
   /* ---------------- seeded content: blocks and messages (docs/CONTENT.md) ----------------

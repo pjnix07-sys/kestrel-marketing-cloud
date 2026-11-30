@@ -74,6 +74,50 @@
     trace.push({ step: 'decide', text: 'Suggested a sensitivity label for ' + a.name + ' and left the decision to you.' });
   }
 
+  /* P9-E (G-7): three standing proposals. Each is a reviewable diff a person approves; none applies itself. */
+  function contractProposal(world, src, out, trace) {
+    var d = DM(), cv = d.contractView(world, src.id); if (cv.state !== 'proposed') return;
+    var rules = Object.keys(cv.rules);
+    out.push({
+      kind: 'set-contract', risk: 'low', mustQueue: true, horizon: 72, target: { kind: 'source', id: src.id },
+      title: 'Hold back bad rows from ' + src.name,
+      rationale: 'I read ' + plural(cv.rows, 'row') + ' from ' + src.name + ' and wrote down what a good row looks like: ' + plural(rules.length, 'rule') + '. Rows that break a rule wait in the reject queue instead of reaching audiences. ' + (cv.needsDecision.length ? 'These columns mix types, so I marked them for you to decide: ' + cv.needsDecision.join(', ') + '.' : 'Every column kept one type.'),
+      evidence: [{ label: 'Source', value: src.name }, { label: 'Rows read', value: String(cv.rows) }, { label: 'Rules', value: rules.join(', ') }, { label: 'Enforcement', value: 'Quarantine: invalid rows are held, the rest goes in' }, { label: 'Brain', value: 'Rules (works without Claude)' }],
+      impact: { metric: 'rows checked at the door', unit: '#', delta: cv.rows, lo: 1, hi: cv.rows, horizonDays: 3 },
+      actions: [{ type: 'contract/set', payload: { source: src.id, enforcement: 'quarantine', rules: cv.rules } }],
+      diff: rules.map(function (k) { var r = cv.rules[k]; return { label: k, before: 'No rule', after: r.type + (r.required ? ', always present' : '') + (r.unique ? ', unique' : '') }; })
+    });
+    trace.push({ step: 'decide', text: 'Wrote a contract for ' + src.name + ' from the rows it sends and left the yes to you.' });
+  }
+  function retentionProposal(world, out, trace) {
+    var d = DM(), cur = (world.admin && world.admin.retention) || {}; if (Object.keys(cur).length) return;
+    var rows = d.retention(world), pol = {}; rows.forEach(function (r) { pol[r.key] = r.suggest; });
+    out.push({
+      kind: 'set-retention', risk: 'medium', mustQueue: true, horizon: 168, target: { kind: 'workspace', id: 'retention' },
+      title: 'Stop keeping records forever',
+      rationale: 'No retention limit is set, so every event, send and error is kept until someone deletes it. I suggest limits that keep a year of events and half a year of sends. The dry run shows what each limit would delete today. Consent records are never deleted.',
+      evidence: rows.map(function (r) { return { label: r.label, value: r.suggest + ' days' + (r.wouldRemoveAtSuggest === null ? '' : ', would delete ' + r.wouldRemoveAtSuggest + ' today') }; }).concat([{ label: 'Brain', value: 'Rules (works without Claude)' }]),
+      impact: { metric: 'kinds of record with a limit', unit: '#', delta: rows.length, lo: rows.length, hi: rows.length, horizonDays: 7 },
+      actions: [{ type: 'admin/retention', payload: { policy: pol } }],
+      diff: rows.map(function (r) { return { label: r.label, before: 'Kept forever', after: 'Kept ' + r.suggest + ' days' }; })
+    });
+    trace.push({ step: 'decide', text: 'Proposed retention limits with a dry run; nothing is deleted until you approve.' });
+  }
+  function driftProposal(world, src, out, trace) {
+    var dr = (src.drift || [])[0]; if (!dr) return;
+    var renamed = dr.kind === 'renamed';
+    out.push({
+      kind: 'resolve-drift', risk: 'medium', mustQueue: true, horizon: 72, target: { kind: 'source', id: src.id },
+      title: renamed ? src.name + ' renamed “' + dr.field + '” to “' + dr.to + '”' : src.name + ' ' + (dr.kind === 'gone' ? 'stopped sending “' + dr.field + '”' : 'started sending “' + dr.field + '”'),
+      rationale: renamed ? 'The old field and the new one look like the same thing (same position, similar values). If I map the new name to where the old one went, ' + ((dr.usedBy || []).length ? (dr.usedBy || []).join(' and ') + ' keep' : 'everything that reads it keeps') + ' working.' : 'I would ' + (dr.kind === 'gone' ? 'leave it out and tell you what read it' : 'add it as an Unreviewed field you can label') + '.',
+      evidence: [{ label: 'Source', value: src.name }, { label: 'Change', value: dr.kind }, { label: 'Read by', value: (dr.usedBy || []).length ? dr.usedBy.join(', ') : 'nothing yet' }, { label: 'Brain', value: 'Rules (works without Claude)' }],
+      impact: { metric: 'fields kept working', unit: '#', delta: Math.max(1, (dr.usedBy || []).length), lo: 1, hi: Math.max(1, (dr.usedBy || []).length), horizonDays: 3 },
+      actions: [{ type: 'connection/driftResolve', payload: renamed ? { id: dr.id, decision: 'map', to: dr.to } : { id: dr.id, decision: dr.kind === 'gone' ? 'ignore' : 'accept' } }],
+      diff: [{ label: dr.field, before: dr.kind === 'new' ? 'Not in the model' : 'Mapped', after: renamed ? 'Mapped to ' + dr.to : dr.kind === 'gone' ? 'Left out' : 'Accepted as Unreviewed' }]
+    });
+    trace.push({ step: 'decide', text: 'Proposed how to handle the change in ' + src.name + '.' });
+  }
+
   function decide(obs, ctx) {
     var proposals = [], trace = [], d = DM(), world = ctx.world;
     trace.push({ step: 'observe', text: d ? 'Compared what flows in with the model: ' + plural(obs.coverage.length, 'field') + ' not modelled, ' + plural(obs.unreviewed.length, 'field') + ' waiting for a label.' : 'The data model is not available.' });
@@ -81,6 +125,9 @@
     var seen = {};
     obs.coverage.forEach(function (c) { if (!seen[c.source]) { seen[c.source] = 1; mappingProposal(world, c, proposals, trace); } });
     obs.unreviewed.slice(0, 2).forEach(function (f) { labelProposal(world, f, proposals, trace); });
+    d.sources(world).filter(function (x) { return x.status !== 'Broken'; }).slice(0, 4).forEach(function (x) { driftProposal(world, x, proposals, trace); });
+    var cp = 0; d.sources(world).forEach(function (x) { if (cp < 1 && x.status !== 'Broken' && d.contractView(world, x.id).state === 'proposed') { contractProposal(world, x, proposals, trace); cp++; } });
+    retentionProposal(world, proposals, trace);
     if (!proposals.length) trace.push({ step: 'decide', text: 'The model covers what arrives and every field has a label; nothing to propose.' });
     return { proposals: proposals, insights: [], trace: trace };
   }
@@ -91,7 +138,7 @@
     autonomy: { 'default': 'suggest', allowed: ['off', 'suggest'] },   /* never autopilot: building the model is always a request */
     autopilotMaxRisk: 'low',
     params: {},
-    emits: ['map/set', 'label/set', 'model/define-object', 'model/add-field', 'model/relate', 'model/publish', 'contract/set', 'identity/rule'],
+    emits: ['map/set', 'label/set', 'admin/retention', 'connection/driftResolve', 'model/define-object', 'model/add-field', 'model/relate', 'model/publish', 'contract/set', 'identity/rule'],
     guardrails: ['consent'],
     notifyDefault: 'changes',
     materiality: { metric: 'fields modelled', min: 1 },
@@ -150,8 +197,8 @@
     return { state: 'ok', sentence: 'Every source with fields has a saved mapping.', route: R('data', { tab: 'sources' }) };
   } });
   duty({ id: 'contracts', label: 'Contract upkeep', check: function (world) {
-    var d = DM(), none = d.sources(world).filter(function (s) { return !d.slice(world).contracts[s.id]; });
-    if (none.length) return { state: 'watch', sentence: plural(none.length, 'source runs', 'sources run') + ' on the default contract (Quarantine, no rules yet). I can generate one from observed data.', route: R('data', { tab: 'quality' }) };
+    var d = DM(), none = d.sources(world).filter(function (s) { return d.contractView(world, s.id).state === 'proposed'; });
+    if (none.length) return { state: 'watch', sentence: 'I have written rules for ' + plural(none.length, 'source') + ' from the rows they send. They are not enforced until you accept them.', route: R('data', { tab: 'quality' }) };
     return { state: 'ok', sentence: 'Every source has a contract.', route: R('data', { tab: 'quality' }) };
   } });
   duty({ id: 'labels', label: 'Label hygiene', check: function (world) {

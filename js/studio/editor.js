@@ -177,7 +177,7 @@
     var ls = React.useState('add'), left = ls[0], setLeft = ls[1];
     var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     var diffs = React.useState({}), diffOn = diffs[0], setDiffOn = diffs[1];
-    var sv = React.useState(init.id ? Mo().toJSON(init) : ''), savedJson = sv[0], setSavedJson = sv[1];
+    var sv = React.useState(init.id || init.site ? Mo().toJSON(init) : ''), savedJson = sv[0], setSavedJson = sv[1];
     var cl = React.useState(false), confirmClose = cl[0], setConfirmClose = cl[1];
     var md = React.useState(null), modal = md[0], setModal = md[1];
     var pv = React.useState(false), previewing = pv[0], setPreviewing = pv[1];

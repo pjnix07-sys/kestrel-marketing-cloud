@@ -415,6 +415,7 @@
       <div className="hm-main">${main.map(function (id) { return sections[id](); })}</div>
       ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}
       </div>
+      ${/* P9-A (N-14): the one global sample-workspace affordance; pages no longer each explain it */ (MC.uiStore.getState().workspace || 'sample') === 'sample' ? html`<p className="hm-quiet hm-sample" id="home-sample">You are looking at the sample workspace, a made-up outdoor retailer. <a href="#settings/workspace" onClick=${function (e) { e.preventDefault(); go('settings', 'workspace'); }}>Try it with your data</a></p>` : null}
     </section>`;
   }
 

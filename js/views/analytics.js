@@ -873,7 +873,8 @@
   function rankHeadline(rk, nActive, f) {
     var b = rk.best;
     if (!b) return html`<p className="an-headline">No channel has enough spend to rank yet (it takes ${moneyC(rk.floor.spend)} and ${rk.floor.conversions} orders).</p>`;
-    return html`<p className="an-headline">${b.label || chLabel(b.ch)} returns <strong className="num">${ratio(b.roas)}</strong> on <span className="num">${moneyC(b.cost)}</span> of spend, the best of the ${rk.ranked.length} channel${rk.ranked.length === 1 ? '' : 's'} with enough spend to rank${rk.unranked.length ? '; ' + rk.unranked.length + ' too small to rank' : ''}.</p>`;
+    /* P9-D (S-10): one measure per sentence. The credited return is named as credited, and what the campaigns added is the holdout figure. */
+    return html`<p className="an-headline">${b.label || chLabel(b.ch)} has the highest credited return of the ${rk.ranked.length} channel${rk.ranked.length === 1 ? '' : 's'} with enough spend to rank: <strong className="num">${ratio(b.roas)}</strong>${rk.unranked.length ? ' (' + rk.unranked.length + ' too small to rank)' : ''}. <span className="an-muted">That is last-touch credit on <span className="num">${moneyC(b.cost)}</span> of spend; what the campaigns added is the held-out figure at the top.</span></p>`;
   }
   function ChannelsSummary(p) {
     var React = R(), H = hooks(), f = p.f;

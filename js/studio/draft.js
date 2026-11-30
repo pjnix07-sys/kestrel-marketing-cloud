@@ -34,28 +34,30 @@
     return null;
   }
   function sceneFor(p) { for (var i = 0; i < SCENES.length; i++) if (SCENES[i][0].test(p.text)) return SCENES[i][1]; return 'scene-trail'; }
+  function when(p) { return p.ends ? cap(p.ends) : ''; }
+  // Three honest wordings of the same brief. 0: the topic leads and the offer has its own banner; 1: the offer leads; 2: the date leads.
   function headlineOf(p, style) {
-    var topic = cap(p.topic || p.text), off = p.offer ? p.offer.replace(/\boff\b/i, 'off') : '';
-    if (style === 1) return clip(off ? topic + ': ' + off : topic, 60);
-    if (style === 2) return clip(off ? cap(off) + (p.ends ? ' until ' + p.ends : ' on ' + p.topic) : topic + (p.ends ? ', until ' + p.ends : ''), 60);
-    return clip(off ? cap(off) + ' on ' + (p.topic || 'everything') : topic, 60);
+    var topic = cap(p.topic || p.text), off = p.offer ? cap(p.offer) : '';
+    if (style === 1) return clip(off ? off + ' on ' + (p.topic || 'everything') : topic, 60);
+    if (style === 2) return clip(p.ends ? (off ? off + ' until ' + when(p) : topic + ' until ' + when(p)) : topic, 60);
+    return clip(topic, 60);
   }
-  function subOf(p, w) { var bits = []; if (p.offer && p.topic) bits.push(cap(p.topic)); if (p.ends) bits.push('Ends ' + p.ends); return bits.length ? bits.join('. ') + '.' : ''; }
+  function subOf(p, style) { return p.ends && style !== 2 ? 'Ends ' + when(p) + '.' : ''; }
   function emailLike(w, kind, p, style, o) {
-    var K = M(), t = K.brandTokens(w), d = K.create(kind, t, { name: clip(p.text, 40) }), head = headlineOf(p, style), sub = subOf(p, w), link = o.link || '{link}', B = S.builtins ? S.builtins : null;
+    var K = M(), t = K.brandTokens(w), d = K.create(kind, t, { name: clip(p.text, 40) }), head = headlineOf(p, style), sub = subOf(p, style), link = o.link || '{link}', B = S.builtins ? S.builtins : null;
     function add(n) { d = K.insert(d, 'root', (d.root.children || []).length, n); }
     if (kind === 'email' && S.builtin) add(S.builtin('header').build(t, w));
     var kids = [K.make('image', { props: { imageId: sceneFor(p), alt: 'Photo for ' + (p.topic || 'this message') } }, t), K.make('heading', { props: { html: esc(head), level: 1 } }, t)];
     if (sub) kids.push(K.make('text', { props: { html: esc(sub) } }, t));
-    if (p.offer) kids.push(K.make('offer', { props: { text: cap(p.offer) + (p.topic ? ' on ' + p.topic : ''), code: '', ends: p.ends ? 'Ends ' + p.ends : '' } }, t));
+    if (p.offer && style !== 1) kids.push(K.make('offer', { props: { text: cap(p.offer) + (p.topic ? ' on ' + p.topic : ''), code: '', ends: p.ends ? 'Ends ' + when(p) : '' } }, t));
     kids.push(K.make('button', { props: { label: clip(p.offer ? 'Shop the sale' : 'See ' + (p.topic || 'more'), 28), href: link } }, t));
     add(K.make('section', { name: 'Message', style: { padding: kind === 'inapp' ? '24px' : '32px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: kids }, t));
     if (kind === 'email' && S.builtin) add(S.builtin('footer').build(t, w));
-    if (kind === 'email') d.settings.preheader = clip(p.offer ? cap(p.offer) + (p.topic ? ' on ' + p.topic : '') + (p.ends ? '. Ends ' + p.ends + '.' : '.') : cap(p.topic) + ' from ' + brand(w), 90);
+    if (kind === 'email') d.settings.preheader = clip(p.offer ? cap(p.offer) + (p.topic ? ' on ' + p.topic : '') + (p.ends ? '. Ends ' + when(p) + '.' : '.') : cap(p.topic) + ' from ' + brand(w), 90);
     void B; return d;
   }
   function pageDoc(w, p, style, o) {
-    var K = M(), t = K.brandTokens(w), d = K.create('page', t, { name: clip(p.text, 40) }), head = headlineOf(p, style), sub = subOf(p, w);
+    var K = M(), t = K.brandTokens(w), d = K.create('page', t, { name: clip(p.text, 40) }), head = headlineOf(p, style), sub = subOf(p, style);
     var kids = [K.make('heading', { props: { html: esc(head), level: 1 }, style: { fontSize: 44, color: '#FFFFFF', align: 'center' }, bind: {} }, t)];
     if (sub) kids.push(K.make('text', { props: { html: esc(sub) }, style: { color: '#FFFFFF', align: 'center', fontSize: 18 }, bind: {} }, t));
     kids.push(K.make('button', { props: { label: clip(p.offer ? 'Shop the sale' : 'See ' + (p.topic || 'more'), 28), href: o.link || '{link}' }, style: { background: '#FFFFFF', color: t.colors.brand, align: 'center' }, bind: {} }, t));
@@ -69,11 +71,11 @@
     if (MC.channels && MC.channels.isChannelKind(kind)) {
       var link = D.siteLink(w), br = brand(w), f = {};
       var main = p.offer ? cap(p.offer) + (p.topic ? ' on ' + p.topic : '') : cap(p.topic || p.text);
-      if (kind === 'sms') f = { text: clip(br + ': ' + main + (p.ends ? ', ends ' + p.ends : '') + '. {link}', 140), link: link };
-      else if (kind === 'push') f = { title: clip(main, 38), body: clip(p.ends ? 'Ends ' + p.ends + '. Tap to see it.' : 'Tap to see what is new.', 110), deepLink: link };
-      else if (kind === 'social') f = { network: 'instagram', text: clip(main + (p.ends ? '. Ends ' + p.ends + '.' : '.') + ' Link in bio. #' + (p.topic || 'new').split(' ')[0].replace(/[^A-Za-z0-9]/g, ''), 220), ratio: '4:5', imageId: sceneFor(p) };
-      else if (kind === 'ad-search') f = MC.channels.rsaDraft(br, clip(p.topic || main, 22), clip(p.offer ? cap(p.offer) : (p.ends ? 'Ends ' + p.ends : cap(p.topic)), 22), link);
-      else if (kind === 'ad-display') f = { placement: 'feed', primaryText: clip(main + (p.ends ? '. Ends ' + p.ends + '.' : ''), 120), headline: clip(cap(p.topic || main), 38), description: clip(p.offer ? cap(p.offer) : '', 30), cta: 'Shop now', ratio: '4:5', overlay: { text: '', y0: 14, y1: 40 } };
+      if (kind === 'sms') f = { text: clip(br + ': ' + main + (p.ends ? ', ends ' + when(p) : '') + '. {link}', 140), link: link };
+      else if (kind === 'push') f = { title: clip(main, 38), body: clip(p.ends ? 'Ends ' + when(p) + '. Tap to see it.' : 'Tap to see what is new.', 110), deepLink: link };
+      else if (kind === 'social') f = { network: 'instagram', text: clip(main + (p.ends ? '. Ends ' + when(p) + '.' : '.') + ' Link in bio. #' + (p.topic || 'new').split(' ')[0].replace(/[^A-Za-z0-9]/g, ''), 220), ratio: '4:5', imageId: sceneFor(p) };
+      else if (kind === 'ad-search') f = MC.channels.rsaDraft(br, clip(p.topic || main, 22), clip(p.offer ? cap(p.offer) : (p.ends ? 'Ends ' + when(p) : cap(p.topic)), 22), link);
+      else if (kind === 'ad-display') f = { placement: 'feed', primaryText: clip(main + (p.ends ? '. Ends ' + when(p) + '.' : ''), 120), headline: clip(cap(p.topic || main), 38), description: clip(p.offer ? cap(p.offer) : '', 30), cta: 'Shop now', ratio: '4:5', overlay: { text: '', y0: 14, y1: 40 } };
       design = MC.channels.create(kind, w, f, clip(p.text, 40));
       return { design: design, question: null, alternatives: [], notes: notes };
     }

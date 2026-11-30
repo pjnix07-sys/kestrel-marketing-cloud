@@ -768,7 +768,8 @@
       <button type="button" className="pf-back" id="pf-back" onClick=${back}>Back to profiles</button>
       <header className="pf-head">
         <div><h1 id="page-title" tabIndex="-1" className="pf-h1">${H.name}</h1>
-          <p className="pf-sub" id="pf-sentence"><span className=${cx('pf-status', 'is-' + stt.tone)} id="pf-status"><strong>${stt.word}</strong>, ${stt.reason}.</span> ${sentence}${pred.enough && H.predicted.buy !== null ? ' ' + (PF.predictions(m).rows[1].value || '') + ' chance of buying soon.' : ''}</p>
+          <p className="pf-sub" id="pf-sentence"><span className=${cx('pf-status', 'is-' + stt.tone)} id="pf-status"><strong>${stt.word}</strong></span> <span id="pf-why">${stt.reason.charAt(0).toUpperCase() + stt.reason.slice(1)}. ${sentence}</span></p>
+          <p className="pf-sub" id="pf-predict">${pred.enough ? 'Likely to buy soon: ' + (pred.rows[1].value || 'not enough history') + '. Predicted lifetime value: ' + (pred.rows[2].value || 'not enough history') + '.' : 'Next order and value: not enough history. They have ' + plural(H.value.orders, 'order') + ' and the models need at least 2.'}</p>
           <p className="pf-muted" id="pf-reach">${[PF.reachable(m), H.contact, H.where, H.tier ? H.tier + ' tier' : null, fin(H.tenureDays) && H.tenureDays > 0 ? 'customer for ' + plural(Math.round(H.tenureDays / 30), 'month') : null].filter(Boolean).join(' · ')}</p></div>
         <${Actions} m=${m} world=${w} idx=${idx} />
       </header>

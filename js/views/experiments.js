@@ -188,7 +188,7 @@
     return h`<section className=${cx('xp-card', 'is-' + x.status)} aria-labelledby=${'xp-t-' + x.id} id=${'xp-' + x.id}>
       <header className="xp-head">
         <h3 id=${'xp-t-' + x.id} className="xp-title">${x.question}</h3>
-        <p className="xp-status"><strong>${word}</strong>${x.status === 'running' ? ', ' + (r.elapsedDays || 0) + ' full ' + ((r.elapsedDays || 0) === 1 ? 'day' : 'days') + ' of data' : ''} <span className="xp-dim">&middot; ${c ? c.name : ''}${x.target.channel ? ', ' + MC.CH.LABEL[x.target.channel] : ', holdout'}</span></p>
+        <p className="xp-status"><strong>${word}</strong>${x.status === 'running' ? ', ' + (r.elapsedDays || 0) + ' full ' + ((r.elapsedDays || 0) === 1 ? 'day' : 'days') + ' of data' : ''} <span className="xp-dim">· ${c ? c.name : ''}${x.target.channel ? ', ' + MC.CH.LABEL[x.target.channel] : ', holdout'}</span></p>
       </header>
       ${x.hypothesis ? h`<p className="xp-line">${x.hypothesis}</p>` : null}
       <${Stages} w=${w} x=${x} />

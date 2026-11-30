@@ -97,7 +97,7 @@
     var nCamp = groups ? groups.filter(function (g) { return g.id !== 'none'; }).length : 0;
     var sentence = !every.length ? 'Nothing here yet. Make a message, a design or a page with New.'
       : view === 'parts' ? plural(rows.length, 'part') + (filtered ? ' shown of ' + pool.length : '') + '. Headlines, offers, buttons and pictures the messages are built from. Open one to see where it is used.'
-      : plural(rows.length, 'thing') + (filtered ? ' shown of ' + pool.length : '') + ' you ship' + (nCamp && !filtered ? ', in ' + plural(nCamp, 'campaign') : '') + (!filtered && tot ? ' (' + plural(tot.messages, 'message') + ' with ' + plural(tot.channelVersions, 'channel version') + ')' : '') + '. Open one to change it, or press New to make something.';
+      : plural(rows.length, 'thing') + (filtered ? ' shown of ' + pool.length : '') + ' you ship' + (nCamp && !filtered ? ', in ' + plural(nCamp, 'campaign') : '') + (!filtered && tot ? ' (' + plural(tot.messages, 'message') + ', ' + plural(tot.channelVersions, 'channel version') + '; ' + plural(tot.blocks, 'block') + ' are under Parts)' : '') + '. Open one to change it, or press New to make something.';
     var old = LBr.oldLandingPages ? LBr.oldLandingPages(w) : [];
     function migrate() { var r = LBr.migrateLandingPages(); setMsg(r.errors.length ? r.errors.join(' ') : (r.moved === 1 ? 'The landing page is now a one-page site.' : r.moved + ' landing pages are now one-page sites.')); bump(function (n) { return n + 1; }); }
     function cardOf(it) { return layout === 'list' && view === 'ship' ? h`<${Row} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} pick=${bsel} />` : h`<${Card} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} folders=${folders} pick=${bsel} />`; }
@@ -130,7 +130,7 @@
         ${folders.length ? h`<ul className="ch-folder-list">${folders.map(function (fd) { return h`<li key=${fd.id}><button type="button" className="ct-link" onClick=${function () { set({ show: fd.id }); }}>${fd.name}</button><button type="button" className="ct-link" aria-label=${'Remove folder ' + fd.name} onClick=${function () { dispatch('p8b/folderRemove', { id: fd.id }); if (memo.show === fd.id) set({ show: 'all' }); }}>Remove</button></li>`; })}</ul>` : h`<p className="ct-meta">Folders hold designs. Move a design into one from its card.</p>`}<//>
       ${!rows.length && typeInfo && memo.type !== 'all' && !memo.q && !memo.status && !memo.owner && memo.show === 'all' ? h`<div className="ct-empty" id="ch-type-unavailable"><p>No ${typeInfo.plural.toLowerCase()} yet. ${typeInfo.blurb}</p>${p.onNew ? h`<p className="ct-actions"><${Btn} size="sm" kind="primary" id="ch-type-new" disabled=${!rl.edit} onClick=${function () { p.onNew(typeInfo.id); }}>New ${typeInfo.label.toLowerCase()}<//></p>` : null}</div>` : null}
       ${groups ? groups.map(function (g) {
-        return h`<section key=${g.id} className="ch-group" aria-labelledby=${'ch-g-' + g.id}><h3 className="ch-group-h" id=${'ch-g-' + g.id}>${g.name} <span className="ch-group-n">${g.meta}${DOT}${plural(g.items.length, 'item')}</span></h3>
+        return h`<section key=${g.id} className="ch-group" aria-labelledby=${'ch-g-' + g.id}><h3 className="ch-group-h" id=${'ch-g-' + g.id}>${g.name} <span className="ch-group-n">${g.meta} ${DOT} ${plural(g.items.length, 'item')}</span></h3>
           <ul className="ch-grid" aria-label=${g.name + ' items'}>${g.items.map(cardOf)}</ul></section>`;
       }) : (layout === 'list' && view === 'ship' && rows.length ? h`<div className="ch-table" role="table" aria-label="Library items"><div className="ch-trow ch-thead" role="row"><span role="columnheader">Name</span><span role="columnheader">Type</span><span role="columnheader">Status</span><span role="columnheader">Owner</span><span role="columnheader">Changed</span><span role="columnheader"><span className="ct-sr">Open</span></span></div>
           <ul className="ch-grid is-list" aria-label="Library items">${rows.map(cardOf)}</ul></div>` : (rows.length ? h`<ul className="ch-grid" aria-label="Library items">${rows.map(cardOf)}</ul>` : null))}
@@ -397,27 +397,27 @@
       else { setMsg({ tone: 'good', text: 'Saved. Every version already matches.' }); bump(function (x) { return x + 1; }); }
     }
     function undoIt() { (undo || []).forEach(function (a) { dispatch(a.type, a.payload); }); setUndo(null); setMsg({ tone: 'good', text: 'The channel versions are as they were. The master edit stays in its history.' }); }
-    return h`<div className="ch-ad" id="ch-ad">
+    return h`<div className="ch-ma" id="ch-ma">
       <nav className="ch-crumbs" aria-label="Where you are"><button type="button" className="ct-link" id="ch-crumb-lib" onClick=${p.onBack}>Content</button><span aria-hidden="true">/</span><button type="button" className="ct-link" onClick=${p.onBack}>Library</button><span aria-hidden="true">/</span><span aria-current="page">${title}</span></nav>
-      <header className="ch-ad-head"><div><h2 className="ct-msgname" id="ch-ad-title">${title}</h2>
-        <p className="ct-meta" id="ch-ad-sentence">${dirty ? (nChanged ? 'Your edit changes ' + plural(nChanged, 'message version') + (todo.length ? ' and ' + plural(todo.length, 'channel design') : '') + '. Nothing is saved until you press Save.' : 'Your edit does not change any version yet.') : 'Edit the master once. Each channel version below inherits it unless it has its own words.'}</p></div>
-        <p className="ct-actions"><button type="button" className="ct-link" id="ch-ad-compose" onClick=${function () { p.onOpenMessage(m.id); }}>Review, comments and publish</button></p></header>
-      ${siblings.length > 1 ? h`<div className="ch-segs" role="tablist" aria-label="Versions of this message">${siblings.map(function (x) { var q = SET.exec(x.name); return h`<button key=${x.id} type="button" role="tab" aria-selected=${x.id === m.id ? 'true' : 'false'} id=${'ch-ad-v-' + x.id} className=${cx('ch-seg', x.id === m.id && 'is-on')} onClick=${function () { p.onAdapt(x.id); }}><b>${q ? q[3] : ''}</b> ${q ? q[2] : x.name}</button>`; })}</div>` : null}
-      <div className="ch-ad-grid">
-        <section className="ch-ad-master" aria-label="The master"><h3 className="ct-h">Master</h3>
+      <header className="ch-ma-head"><div><h2 className="ct-msgname" id="ch-ma-title">${title}</h2>
+        <p className="ct-meta" id="ch-ma-sentence">${dirty ? (nChanged ? 'Your edit changes ' + plural(nChanged, 'message version') + (todo.length ? ' and ' + plural(todo.length, 'channel design') : '') + '. Nothing is saved until you press Save.' : 'Your edit does not change any version yet.') : 'Edit the master once. Each channel version below inherits it unless it has its own words.'}</p></div>
+        <p className="ct-actions"><button type="button" className="ct-link" id="ch-ma-compose" onClick=${function () { p.onOpenMessage(m.id); }}>Review, comments and publish</button></p></header>
+      ${siblings.length > 1 ? h`<div className="ch-segs" role="tablist" aria-label="Versions of this message">${siblings.map(function (x) { var q = SET.exec(x.name); return h`<button key=${x.id} type="button" role="tab" aria-selected=${x.id === m.id ? 'true' : 'false'} id=${'ch-ma-v-' + x.id} className=${cx('ch-seg', x.id === m.id && 'is-on')} onClick=${function () { p.onAdapt(x.id); }}><b>${q ? q[3] : ''}</b> ${q ? q[2] : x.name}</button>`; })}</div>` : null}
+      <div className="ch-ma-grid">
+        <section className="ch-ma-master" aria-label="The master"><h3 className="ct-h">Master</h3>
           ${MASTER_SLOTS.filter(function (s) { return m.slots && m.slots[s[0]]; }).map(function (s) {
             var b = K.block(w, m.slots[s[0]]), cur = draft[s[0]] !== undefined ? draft[s[0]] : blockText(b), used = K.usedCount ? K.usedCount(w, b.id) : 1;
-            return h`<div key=${s[0]} className=${cx('ct-slot', draft[s[0]] !== undefined && 'is-dirty')}><label htmlFor=${'ch-ad-f-' + s[0]} className="ct-k">${s[1]}</label>
-              <textarea id=${'ch-ad-f-' + s[0]} className="ct-ta" rows=${s[2]} maxLength=${s[0] === 'body' ? 600 : 160} value=${cur} disabled=${!rl.edit} onChange=${function (e) { edit(s[0], e.target.value); }}></textarea>
+            return h`<div key=${s[0]} className=${cx('ct-slot', draft[s[0]] !== undefined && 'is-dirty')}><label htmlFor=${'ch-ma-f-' + s[0]} className="ct-k">${s[1]}</label>
+              <textarea id=${'ch-ma-f-' + s[0]} className="ct-ta" rows=${s[2]} maxLength=${s[0] === 'body' ? 600 : 160} value=${cur} disabled=${!rl.edit} onChange=${function (e) { edit(s[0], e.target.value); }}></textarea>
               ${used > 1 ? h`<p className="ct-meta">Also used in ${plural(used - 1, 'other place')}. Saving changes it everywhere.</p>` : null}</div>`;
           })}
-          <p className="ct-actions"><${Btn} kind="primary" id="ch-ad-save" disabled=${!dirty || !rl.edit} onClick=${saveAll}>${dirty ? 'Save and update every version' + (todo.length ? ' (' + todo.length + ' designs)' : '') : 'Save and update every version'}<//>
-            ${dirty ? h`<${Btn} kind="ghost" id="ch-ad-discard" onClick=${discard}>Discard<//>` : null}${undo ? h`<${Btn} kind="secondary" id="ch-ad-undo" onClick=${undoIt}>Undo the channel versions<//>` : null}</p>
-          ${msg ? h`<p className=${cx('ct-meta', msg.tone === 'crit' && 'ct-warn')} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-ad-msg">${msg.text}</p>` : null}
+          <p className="ct-actions"><${Btn} kind="primary" id="ch-ma-save" disabled=${!dirty || !rl.edit} onClick=${saveAll}>${dirty ? 'Save and update every version' + (todo.length ? ' (' + todo.length + ' designs)' : '') : 'Save and update every version'}<//>
+            ${dirty ? h`<${Btn} kind="ghost" id="ch-ma-discard" onClick=${discard}>Discard<//>` : null}${undo ? h`<${Btn} kind="secondary" id="ch-ma-undo" onClick=${undoIt}>Undo the channel versions<//>` : null}</p>
+          ${msg ? h`<p className=${cx('ct-meta', msg.tone === 'crit' && 'ct-warn')} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-ma-msg">${msg.text}</p>` : null}
         </section>
-        <section className="ch-ad-vers" aria-label="Versions" id="ch-ad-versions"><h3 className="ct-h">Versions</h3>
-          <ul className="ch-ad-list">${rows.map(function (r) {
-            return h`<li key=${r.ch} className=${cx('ch-ad-row', r.diffs.length && 'is-changing')} data-channel=${r.ch} data-changes=${r.diffs.length}>
+        <section className="ch-ma-vers" aria-label="Versions" id="ch-ma-versions"><h3 className="ct-h">Versions</h3>
+          <ul className="ch-ma-list">${rows.map(function (r) {
+            return h`<li key=${r.ch} className=${cx('ch-ma-row', r.diffs.length && 'is-changing')} data-channel=${r.ch} data-changes=${r.diffs.length}>
               <div className="ch-adapt-h"><b>${r.label}</b>${r.diffs.length ? h`<${Pill} tone="warn">Will change<//>` : h`<${Pill} tone="good">Up to date<//>`}
                 ${r.own.length ? h`<${Pill} tone="neutral">Own words: ${r.own.join(', ')}<//>` : h`<${Pill} tone="neutral">Inherits everything<//>`}</div>
               ${r.diffs.length ? h`<ul className="ch-adapt-ch">${r.diffs.map(function (d) { return h`<li key=${d.f}><span className="ct-k">${FIELD_NAME[d.f] || d.f}</span> <${Diff} a=${d.a} b=${d.b} /></li>`; })}</ul>` : h`<p className="ct-meta">${clip(r.text, 110)}</p>`}</li>`;
@@ -431,6 +431,26 @@
   var SET = /^(.+?):\s*(.+?)\s*\(([A-Z])\)$/;
 
   /* ======================= Brand kit v2 ======================= */
+  /* S-3: an asset picker with thumbnails (not a native select). Also exported as MC.views.assetPicker for the studio. */
+  function AssetPicker(p) {
+    var st = React.useState(false), open = st[0], setOpen = st[1], w = world(), al = w && MC.assets && MC.assets.list ? MC.assets.list(w) : [], imgs = (al && al.rows) || al || [];
+    var cur = imgs.filter(function (r) { return r.id === p.value; })[0];
+    return h`<div className="ch-ap"><span className="ct-k">${p.label}</span>
+      <button type="button" className="ch-ap-btn" id=${p.id} aria-expanded=${open ? 'true' : 'false'} disabled=${p.disabled} onClick=${function () { setOpen(!open); }}>${cur ? h`<span className="ch-ap-th"><${Scene} imageId=${cur.id} title=${cur.alt || cur.name || ''} style=${{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 }} /></span>` : null}<span>${cur ? (cur.name || cur.id) : 'None. Choose a picture'}</span></button>
+      ${open ? h`<ul className="ch-ap-grid" role="listbox" aria-label=${p.label}>
+        <li><button type="button" role="option" aria-selected=${!p.value ? 'true' : 'false'} className="ch-ap-opt" onClick=${function () { p.onChange(''); setOpen(false); }}><span className="ch-ap-th"></span><span>None</span></button></li>
+        ${imgs.map(function (r) { return h`<li key=${r.id}><button type="button" role="option" aria-selected=${r.id === p.value ? 'true' : 'false'} className=${cx('ch-ap-opt', r.id === p.value && 'is-on')} onClick=${function () { p.onChange(r.id); setOpen(false); }}><span className="ch-ap-th"><${Scene} imageId=${r.id} title=${r.alt || r.name || ''} style=${{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 }} /></span><span>${clip(r.name || r.alt || r.id, 28)}</span></button></li>`; })}</ul>` : null}</div>`;
+  }
+  function StudioBrand() {   /* M-4b: the studio reads these from the brand book; edit them there, not in the inspector */
+    var w = world(), M0 = MC.studio && MC.studio.model, t = w && M0 && M0.brandTokens ? M0.brandTokens(w) : null;
+    if (!t) return null;
+    var cols = t.colors || {}, fonts = t.fonts || {};
+    var fl = Object.keys(fonts).map(function (k) { return k + ': ' + str(fonts[k]).split(',')[0]; });
+    return h`<div className="ch-kit-studio" id="ch-kit-studio"><h3 className="ct-h">What the studio takes from the brand book</h3>
+      <p className="ct-meta">Colours${fl.length ? ' and fonts' : ''} in every design start from the brand book above. Change them there and the studio follows; a design that picks its own colour is flagged as off brand.</p>
+      <ul className="ch-swatches">${Object.keys(cols).slice(0, 8).map(function (k) { return h`<li key=${k}><span className="ch-sw" style=${{ background: cols[k] }}></span>${k} <span className="ct-meta">${cols[k]}</span></li>`; })}</ul>
+      ${fl.length ? h`<p className="ct-meta">${fl.join(' · ')}</p>` : null}</div>`;
+  }
   function KitPanel() {
     var w = useSel(function (x) { return x; }), rl = role(), ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     if (!w || !MC.channels) return null;
@@ -453,13 +473,15 @@
           <label htmlFor=${'ch-voice-ex-' + c[0]}>${c[1]}: an example that sounds right</label><input id=${'ch-voice-ex-' + c[0]} className="ct-input" value=${v.examples || ''} disabled=${!rl.brand} onChange=${function (e) { upd(['voice', c[0]], { banned: v.banned || '', examples: e.target.value }); }} /></div>`;
       })}<//>
       <${D} id="ch-kit-legal" summary="Legal footers per region">${Object.keys(d.legal).map(function (rg) { return h`<div className="ch-voice" key=${rg}><label htmlFor=${'ch-legal-' + rg}>Footer for ${rg}</label><textarea id=${'ch-legal-' + rg} className="sx-in ch-ta" rows="2" value=${d.legal[rg]} disabled=${!rl.brand} onChange=${function (e) { upd(['legal', rg], e.target.value); }}></textarea></div>`; })}<//>
-      <${D} id="ch-kit-logos" summary="Logos and image style"><div className="ch-voice">${['light', 'dark', 'mark'].map(function (k) { return h`<label key=${k} className="ct-filter"><span>Logo: ${k === 'mark' ? 'mark only' : k + ' background'}</span><select className="ct-select" value=${d.logos[k] || ''} disabled=${!rl.brand} onChange=${function (e) { upd(['logos', k], e.target.value); }}><option value="">None</option>${imgs.map(function (r) { return h`<option key=${r.id} value=${r.id}>${r.name || r.id}</option>`; })}</select></label>`; })}
+      <${D} id="ch-kit-logos" summary="Logos and image style"><div className="ch-voice">${['light', 'dark', 'mark'].map(function (k) { return h`<${AssetPicker} key=${k} id=${'ch-logo-' + k} label=${'Logo: ' + (k === 'mark' ? 'mark only' : k + ' background')} value=${d.logos[k] || ''} disabled=${!rl.brand} onChange=${function (v) { upd(['logos', k], v); }} />`; })}
         <label htmlFor="ch-kit-notes">Image style notes</label><textarea id="ch-kit-notes" className="sx-in ch-ta" rows="2" value=${d.imageNotes || ''} disabled=${!rl.brand} onChange=${function (e) { upd(['imageNotes'], e.target.value); }}></textarea></div><//>
+      <${StudioBrand} />
       <p className="ct-actions"><${Btn} kind="primary" size="sm" id="ch-kit-save" disabled=${!rl.brand || !draft} onClick=${save}>Save the kit<//></p>
       ${msg ? h`<p className=${cx('ct-meta', msg.tone === 'crit' && 'ct-warn')} role="status" id="ch-kit-msg">${msg.text}</p>` : null}
     </section>`;
   }
 
+  MC.views.assetPicker = AssetPicker;
   Library.NewPicker = NewPicker; Library.AdaptPanel = AdaptPanel; Library.AdaptView = AdaptView; Library.KitPanel = KitPanel; Library.memo = memo;
   MC.views.contentHub = Library;
 })();

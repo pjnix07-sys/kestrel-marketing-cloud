@@ -125,16 +125,17 @@
     var hs = [], byKey = {};
     hs0.forEach(function (h) {
       var k = (h.from || '') + '|' + (h.to || '') + '|' + (h.reason || '');
-      if (byKey[k]) { byKey[k].n++; if (h.tick < byKey[k].first) byKey[k].first = h.tick; return; }
+      if (byKey[k]) { byKey[k].n++; if (h.tick < byKey[k].first) byKey[k].first = h.tick; if (h.tick > byKey[k].tick) { var f0 = byKey[k].first, n0 = byKey[k].n; byKey[k] = Object.assign({}, h, { n: n0, first: f0 }); hs[hs.indexOf(hs.filter(function (x) { return (x.from || '') + '|' + (x.to || '') + '|' + (x.reason || '') === k; })[0])] = byKey[k]; } return; }
       byKey[k] = Object.assign({}, h, { n: 1, first: h.tick }); hs.push(byKey[k]);
     });
     var shown = hs.slice(0, 5);
     return html`<section className="tb-sec" aria-labelledby="tb-hand-h">
       <h3 id="tb-hand-h" className="tb-h">Hand-offs this week</h3>
       ${shown.length ? html`<ul className="tb-hands" id="tb-handoffs">${shown.map(function (h, i) {
+        var st = TM.handoffState(w, h);
         var from = h.from && TM.role(h.from) ? TM.role(h.from).title : (TM.name(h.fromAgent) || 'A teammate'), to = h.to && TM.role(h.to) ? TM.role(h.to).title : null;
         return html`<li key=${i} className="tb-hand"><span className="tb-hand-who">${from}${to ? html` <span aria-hidden="true">→</span><span className="tb-sr"> to </span> ${to}` : ''}</span>
-          <span className="tb-hand-r"><${Jump} to=${h.objectRoute}>${h.reason}<//></span> <span className="tb-hand-t num">${h.n > 1 ? h.n + ' times, since ' + ago(h.first, now) : ago(h.tick, now)}</span></li>`;
+          <span className="tb-hand-r"><${Jump} to=${h.objectRoute}>${h.reason}<//></span> <span className="tb-hand-t num">${h.n > 1 ? h.n + ' times, since ' + ago(h.first, now) : ago(h.tick, now)}</span> <span className=${'tb-hand-state is-' + st.state} data-state=${st.state}>${st.text}</span></li>`;
       })}</ul>${hs.length > shown.length ? html`<p className="tb-none">${plural(hs.length - shown.length, 'more hand-off')} this week.</p>` : null}`
         : html`<p className="tb-none">No hand-offs yet this week. They appear when one teammate passes work to another.</p>`}
     </section>`;

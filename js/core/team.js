@@ -340,16 +340,32 @@
         if (b.kind !== 'handoff' || !(b.tick >= sinceTick)) return;
         var to = null;
         TM.agentsOfName(b.text).forEach(function (a) { if (ROLE_OF[a] !== ROLE_OF[b.agentId]) to = ROLE_OF[a]; });
-        out.push({ tick: b.tick, from: ROLE_OF[b.agentId] || null, fromAgent: b.agentId, to: to, reason: b.text, objectRoute: 'missions/' + m.id });
+        out.push({ tick: b.tick, from: ROLE_OF[b.agentId] || null, fromAgent: b.agentId, to: to, reason: b.text, objectRoute: 'missions/' + m.id, objectKind: 'mission', objectId: m.id });
       });
     });
     var G = MC.gates && MC.gates.handoffs ? tryDo(function () { return MC.gates.handoffs(world, sinceTick); }, null) : null;
     (G || EMPTY).forEach(function (h) {
       if (!h) return;
-      out.push({ tick: h.tick, from: ROLE_OF[h.from] || h.from, fromAgent: h.from, to: ROLE_OF[h.to] || h.to, reason: h.reason, objectRoute: h.objectRoute || null });
+      out.push({ tick: h.tick, from: ROLE_OF[h.from] || h.from, fromAgent: h.from, to: ROLE_OF[h.to] || h.to, reason: h.reason, objectRoute: h.objectRoute || null, objectKind: h.objectKind || null, objectId: h.objectId || null });
     });
     out.sort(function (a, b) { return (b.tick - a.tick) || (a.reason < b.reason ? -1 : (a.reason > b.reason ? 1 : 0)); });
     return out;
+  };
+
+  /* P9-E (AGT-4): a hand-off is open until the thing it was about is settled. Pure read: a later passing verdict on the object, or a finished goal, resolves it. */
+  TM.handoffState = function (world, h) {
+    var now = tickOf(world);
+    if (h && h.objectKind === 'mission' && world.missions && world.missions.byId[h.objectId]) {
+      var m = world.missions.byId[h.objectId];
+      if (m.status === 'done' || m.status === 'completed' || m.status === 'archived') return { state: 'resolved', text: 'Resolved: the goal is finished' };
+      return { state: 'open', text: 'Open ' + Math.max(0, Math.round((now - h.tick) / 24)) + ' days, goal still running' };
+    }
+    if (h && h.objectKind && h.objectId && MC.gates && MC.gates.verdict) {
+      var v = tryDo(function () { return MC.gates.verdict(world, h.objectKind, h.objectId); }, null);
+      if (v && v.tick >= h.tick && v.verdict === 'pass') return { state: 'resolved', text: 'Resolved: the reviewer passed the new version' };
+    }
+    var days = Math.max(0, Math.round((now - h.tick) / 24));
+    return { state: 'open', text: 'Open ' + (days === 0 ? 'today' : days + (days === 1 ? ' day' : ' days')) + ', waiting for ' + ((h.to && BYROLE[h.to]) ? BYROLE[h.to].title : 'a teammate') };
   };
 
   /* ======================= reversion rule: surfaced as a decision ======================= */

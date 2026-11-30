@@ -179,7 +179,7 @@
       describe: function () { return 'You removed a custom role'; }
     });
     d('admin/retention', {
-      label: 'Data retention',
+      label: 'Data retention', by: ['user', 'agent:architect'],   /* P9-E: the Architect may propose it; a person approves */
       validate: function (w, p, ctx) {
         var e = admErr(ctx, 'change retention'); if (e) return e;
         if (!isObj(p) || !isObj(p.policy)) return 'Send the retention policy.';

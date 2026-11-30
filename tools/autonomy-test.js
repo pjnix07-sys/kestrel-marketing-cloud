@@ -169,7 +169,7 @@ const adv = (MC, n) => { for (let i = 0; i < n; i++) MC.engine.advance(MC.store.
   check('Map needs a target; analysts cannot decide', !dsp(base, 'connection/driftResolve', { id: did, decision: 'map' }, 'admin').ok && !dsp(base, 'connection/driftResolve', { id: did, decision: 'accept' }, 'analyst').ok);
   check('baseline is a logged action', dsp(base, 'connection/baseline', { source: 'shop', fields: [{ name: 'email' }] }, 'admin').ok && base.autonomy.baselineFor(base.store.getState(), 'shop').length === 1);
   const sc = base.autonomy.sampleConnections(cw);
-  check('the sample has a worked drift example, a delayed source and a failing one', sc.length === 3 && base.autonomy.drift(sc[0].id, sc[0].baseline, sc[0].current, {}).open.length === 1 && H(sc[1]).word === 'Delayed' && H(sc[2]).word === 'Needs attention');
+  check('the sample has a worked drift example, a delayed source and a failing one', sc.length === 4 /* P9-E: product feed */ && base.autonomy.drift(sc[0].id, sc[0].baseline, sc[0].current, {}).open.length === 1 && H(sc[1]).word === 'Delayed' && H(sc[2]).word === 'Needs attention');
 
   console.log('autonomy-test: ' + (fails ? fails + ' FAILED, ' : 'all ') + passes + ' pass');
   process.exit(fails ? 1 : 0);

@@ -40,7 +40,7 @@
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
   M.KINDS = ['email', 'page', 'web', 'inapp', 'sms', 'push', 'social', 'ad-search', 'ad-display'];   /* P8-B: sms, push, social, ad-search, ad-display are word-first channels (js/core/channels.js); their content is design.fields */
-  M.KIND_LABEL = { email: 'Email', page: 'Landing page', web: 'Web pop-up', inapp: 'In-app message', sms: 'Text message (SMS)', push: 'Push notification', social: 'Social post', 'ad-search': 'Search ad (Google)', 'ad-display': 'Display ad (Meta)' };
+  M.KIND_LABEL = { email: 'Email', page: 'Page', web: 'Web pop-up', inapp: 'In-app message', sms: 'Text message (SMS)', push: 'Push notification', social: 'Social post', 'ad-search': 'Search ad (Google)', 'ad-display': 'Display ad (Meta)' };
   M.isChannelKind = function (k) { return ['sms', 'push', 'social', 'ad-search', 'ad-display'].indexOf(k) >= 0; };
   M.DEVICES = ['desktop', 'tablet', 'phone'];
   M.DEVICE_LABEL = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };

@@ -136,3 +136,4 @@ a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-ask
   .app-main .k-tab { padding-block: 10px; }
   .app-main .mc-details-sum { display: flex; align-items: center; }
 }
+@media (max-width: 759.98px) { .app-main .ch-toggle { min-height: 44px !important; height: auto !important; } }

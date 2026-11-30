@@ -800,10 +800,12 @@
     React.useEffect(function () {
       var prev = document.activeElement, el = ref.current;
       if (el) { var f = el.querySelector('button:not([disabled]), textarea, input, select'); if (f) f.focus(); }
-      return function () { var b = document.getElementById('ct-new'); if (b && b.focus) b.focus(); else if (prev && prev.focus) prev.focus(); };
+      function esc(e) { if (e.key === 'Escape') p.onClose(); }
+      document.addEventListener('keydown', esc);
+      return function () { document.removeEventListener('keydown', esc); var b = document.getElementById('ct-new'); if (b && b.focus) b.focus(); else if (prev && prev.focus) prev.focus(); };
     }, []);
     function key(e) {
-      if (e.key === 'Escape') { e.stopPropagation(); p.onClose(); return; }
+      if (e.key === 'Escape') return;
       if (e.key !== 'Tab' || !ref.current) return;
       var f = [].slice.call(ref.current.querySelectorAll('button:not([disabled]), textarea, input, select, a[href]')).filter(function (x) { return x.offsetParent !== null; });
       if (!f.length) return;
@@ -846,7 +848,7 @@
       }
       if (focus.home && Object.keys(focus).every(function (k) { return k === 'home' || focus[k] == null; })) { memo.tab = 'library'; setTab0('library'); setSub(null); return; }   /* P8: the rail brings Content back to its Library */
       if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('all'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
-      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); }
+      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub(focus.tab === 'adapt' ? 'adapt' : 'message'); }
       else if (focus.tab === 'sites' || (focus.siteId && !focus.tab)) { memo.tab = 'library'; setTab0('library'); setSub('site'); }   /* P8-E: a site opens from the Library (MC.views.sites) */
       else if (focus.tab === 'forms' || focus.formId || focus.new) { memo.tab = 'library'; setTab0('library'); setSub('form'); }   /* P8-C: a form opens from the Library (MC.views.forms) */
       else if (focus.tab === 'landing') { memo.tab = 'library'; setTab0('library'); setSub('page'); }
@@ -860,8 +862,8 @@
       if (r.kind === 'message') openMessage(r.id);
       else { setTab('library'); if (MC.views.contentHub) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.openBlock = r.id; } setKick(function (k) { return k + 1; }); setFocus({ blockId: r.id, n: Date.now() }); }
     }
-    function openMessage(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); setFocus({ messageId: id, variantId: null }); }
-    function openAdapt(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('adapt'); setFocus({ messageId: id, variantId: null }); }   /* P9-B (M-2): master and adapt has its own view, not the Compose page */
+    function openMessage(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); setFocus({ messageId: id, variantId: null, tab: null }); }
+    function openAdapt(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('adapt'); setFocus({ messageId: id, variantId: null, tab: 'adapt' }); }   /* P9-B (M-2): master and adapt has its own view, not the Compose page */
     function openPage(id) { setSub('page'); }
     function toggleBlock(id) { var hm = MC.views.contentHub.memo; hm.openBlock = hm.openBlock === id ? null : id; setKick(function (k) { return k + 1; }); }
 
