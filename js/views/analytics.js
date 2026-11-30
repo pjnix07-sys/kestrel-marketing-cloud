@@ -818,7 +818,11 @@
     if (n) {
       hero = moneyC(total); cap = 'credited to your goals so far';
       if (okr.length) {
-        hero = moneyC(incMid); cap = (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ', measured against held-out people (range ' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
+        // A range that reaches zero is not a result: lead with "Not proven yet" and the range, never a bare signed figure.
+        var spans = incLo <= 0 && incHi >= 0;
+        hero = spans ? 'Not proven yet' : moneyC(incMid);
+        cap = spans ? 'what your campaigns added, measured against held-out people: somewhere between ' + moneyC(incLo) + ' and ' + moneyC(incHi) + ' (best estimate ' + moneyC(incMid) + ')'
+          : (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ', measured against held-out people (range ' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
         proof = incLo <= 0 && incHi >= 0 ? 'The range includes zero, so what the campaigns added cannot be proven yet.' : 'The range stays above zero, so the campaigns provably added revenue.';
         creditedBeside = 'Credited to your goals: ' + moneyC(total) + ' (last-touch, which also counts orders that would have happened anyway).';
       } else creditedBeside = 'Not enough held-out people yet to say how much of this the campaigns added. Credited is last-touch and also counts orders that would have happened anyway.';

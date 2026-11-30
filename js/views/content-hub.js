@@ -71,7 +71,7 @@
     var all = MC.library.items(w), counts = MC.library.counts(all), folders = MC.library.folders(w);
     var f = { type: memo.type, q: memo.q, status: memo.status, owner: memo.owner, show: memo.show === 'recent' || memo.show === 'templates' ? memo.show : 'all', folder: memo.show.indexOf('fd-') === 0 ? memo.show : '' };
     var rows = MC.library.filter(all, f);
-    var types = MC.library.TYPES.filter(function (t) { return counts[t.id] > 0 || t.id === 'form' || t.id === 'site' || (MC.contentTypes && MC.contentTypes.isRegistered(t.id)); }).sort(function (a, b) { return a.order - b.order; });
+    var types = MC.library.TYPES.filter(function (t) { return counts[t.id] > 0 || t.id === 'form' || t.id === 'site' || t.id === 'page' || t.id === 'ad' || (MC.contentTypes && MC.contentTypes.isRegistered(t.id)); }).sort(function (a, b) { return a.order - b.order; });
     var typeInfo = memo.type !== 'all' ? MC.library.type(memo.type) : null;
     var unavailable = typeInfo && !counts[memo.type] && (memo.type === 'form' || memo.type === 'site') ;
     var filtered = !!(memo.q || memo.status || memo.owner || memo.show !== 'all' || memo.type !== 'all');
