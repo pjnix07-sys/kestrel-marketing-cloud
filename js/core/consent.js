@@ -15,11 +15,11 @@
   var MC = window.MC = window.MC || {};
   var CS = MC.consent = MC.consent || {};
 
-  var CHANNELS = ['email', 'sms', 'push'], SOURCES = ['manual', 'import', 'preference_centre', 'one_click', 'body_link', 'double_opt_in', 'sms_stop', 'undo'];
+  var CHANNELS = ['email', 'sms', 'push'], SOURCES = ['manual', 'import', 'preference_centre', 'one_click', 'body_link', 'double_opt_in', 'sms_stop', 'undo', 'form' /* P8-C */];
   var STATES = ['granted', 'withdrawn', 'none'], MAX_LOG = 5000, FREQ = { all: 0, weekly: 168, monthly: 720 };
   CS.CHANNELS = CHANNELS; CS.SOURCES = SOURCES;
   CS.SOURCE_TEXT = { manual: 'Edited by hand', import: 'Imported with proof', preference_centre: 'Preference page', one_click: 'One-click unsubscribe', body_link: 'Unsubscribe link in a message',
-    double_opt_in: 'Confirmed by email', sms_stop: 'Replied STOP', undo: 'Change reversed', onfile: 'Imported with the customer list' };
+    double_opt_in: 'Confirmed by email', sms_stop: 'Replied STOP', form: 'Signed up on a form' /* P8-C */, undo: 'Change reversed', onfile: 'Imported with the customer list' };
   CS.DEFAULT_TOPICS = [{ id: 'offers', label: 'Offers and sales' }, { id: 'new', label: 'New arrivals' }, { id: 'stories', label: 'Stories and guides' }];
   CS.FREQ = [{ id: 'all', label: 'Every message' }, { id: 'weekly', label: 'At most one a week' }, { id: 'monthly', label: 'At most one a month' }];
 
@@ -86,6 +86,18 @@
       return !!MC.guardrails.ruleHit(ctx, [r], P, i, t, ci);
     }
     return false;
+  };
+
+  // P8-C: a form submit records consent through the same ledger a person's own edit would (the proof is the wording they saw). Used by forms/submit.
+  CS.applyRecord = function (w, i, ch, state, source, proof, tick, by) {
+    var P = w.profiles, bit = MC.CH.BIT[ch], cur = sliceOf(w), log = cur.log.slice();
+    if (state === 'granted') { P.consent[i] |= bit; P.unsub[i] &= ~bit; }
+    else if (state === 'withdrawn') { P.consent[i] |= bit; P.unsub[i] |= bit; }
+    else { P.consent[i] &= ~bit; P.unsub[i] &= ~bit; }
+    log.push({ id: 'c' + ((cur.ver || 0) + 1), person: P.id[i], channel: ch, purpose: 'marketing', state: state, source: source, proof: String(proof || '').slice(0, 300) || CS.SOURCE_TEXT[source], tick: tick, by: by || null });
+    if (log.length > MAX_LOG) log = log.slice(log.length - MAX_LOG);
+    w.consent = Object.assign({}, cur, { log: log, ver: (cur.ver || 0) + 1 });
+    if (MC.util && MC.util.bump) MC.util.bump(w, 'profiles');
   };
 
   /* ---------------- actions ---------------- */

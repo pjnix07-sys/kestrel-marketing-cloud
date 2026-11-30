@@ -1,5 +1,5 @@
 // MC.team tests (Node, loads like tools/lifecycle-test.js). Usage: node tools/team-test.js
-// Agents v2 lane A1: the 11 roles, names, duties (register, pending drain, evaluated from the world), authority words, scorecard,
+// Agents v2 lane A1: the 12 roles, names, duties (register, pending drain, evaluated from the world), authority words, scorecard,
 // hand-offs, the weekly brief (logged action, deterministic, once a week), the daily brief and the reversion decision.
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -21,11 +21,11 @@ const st = MC => MC.store.getState();
 function adv(MC, n) { let w = st(MC); for (let i = 0; i < n; i++) w = MC.engine.advance(w); return w; }
 
 (async () => {
-  const IDS = ['lead', 'planner', 'lifecycle', 'audience', 'copy', 'designer', 'reviewer', 'experiments', 'pacer', 'analyst', 'steward'];
+  const IDS = ['lead', 'planner', 'lifecycle', 'audience', 'copy', 'designer', 'reviewer', 'experiments', 'pacer', 'analyst', 'architect', 'steward'];
   // a duty registered before MC.team loads is drained from MC._pendingDuties
   const MC = await boot("window.MC = { _pendingDuties: [['steward', { id: 'early', label: 'Early duty', check: function () { return { state: 'ok', sentence: 'Registered early.', route: 'settings' }; } }]] };");
   let w = st(MC);
-  check('eleven roles in order', JSON.stringify(MC.team.roles().map(r => r.id)) === JSON.stringify(IDS), MC.team.roles().map(r => r.id).join());
+  check('twelve roles in order (P8-D adds architect)', JSON.stringify(MC.team.roles().map(r => r.id)) === JSON.stringify(IDS), MC.team.roles().map(r => r.id).join());
   check('every role has title, job, owns, skills, agents', MC.team.roles().every(r => r.title && r.job && r.owns.length && r.skills.length && r.agents.length));
   check('agent ids map to roles (guard and sendtime are lifecycle skills)', MC.team.roleOf('guard') === 'lifecycle' && MC.team.roleOf('sendtime') === 'lifecycle' && MC.team.roleOf('scout') === 'audience' && MC.team.roleOf('optimizer') === 'experiments' && MC.team.roleOf('nobody') === null);
   check('names are role titles everywhere', MC.team.name('guard') === 'Lifecycle Manager' && MC.team.name('scout') === 'Audience Strategist' && MC.team.name('optimizer') === 'Experiment Lead' && MC.team.name('user') === 'You'

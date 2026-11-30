@@ -605,7 +605,7 @@
           ${MC.ui.PreviewButton ? h`<p className="ct-preview-cta"><${MC.ui.PreviewButton} id="ct-preview-devices" kind="primary" messageId=${msgId} channel=${CHANNELS.filter(function (c) { return renders[c] && !renders[c].error; })[0] || 'email'} world=${dw} label="Preview on devices" />
             <span className="ct-meta"> See it as customers will on phone, tablet and desktop, in every channel, with what to fix.</span></p>` : null}
           ${MC.ui.MessageStudio ? h`<${MC.ui.MessageStudio} messageId=${msgId} />` : null}
-          ${MC.ui.DesignButton ? h`<p className="ct-preview-cta"><${MC.ui.DesignButton} id="ct-design" kind="email" messageId=${msgId} channel="email" label="Design this email" /><span className="ct-meta"> Open the visual editor: drag blocks, edit code, or ask an agent.</span></p>` : null}
+          ${MC.ui.DesignButton ? h`<p className="ct-preview-cta"><${MC.ui.DesignButton} id="ct-design" kind="email" messageId=${msgId} channel="email" label="Design" /><span className="ct-meta"> Opens the Design studio: drag blocks, edit code, or ask an agent.</span></p>` : null}
           <${MC.ui.Details} id="ct-versions-details" summary="Preview by channel (each channel gets its own version, rendered from this message)">
             <div className="ct-chans">${CHANNELS.map(function (ch) { return h`<${ChannelCard} key=${ch} ch=${ch} r=${renders[ch]} w=${dw} />`; })}</div>
           <//>
@@ -746,7 +746,9 @@
   }
 
   /* ================= View ================= */
-  var TABS = [['library', 'Library'], ['compose', 'Compose'], ['calendar', 'Calendar'] /* P7B-W4 */, ['kits', 'Kits'] /* P7B-W4 */, ['brand', 'Brand'], ['assets', 'Assets'], ['landing', 'Landing pages'], ['intelligence', 'Intelligence']];
+  /* P8-B: Content is one Library. Tabs: Library, Brand, Assets, Insights. Old links keep working: compose opens the message, calendar and kits open under the Library, landing opens the page type, intelligence is Insights. */
+  var TABS = [['library', 'Library'], ['brand', 'Brand'], ['assets', 'Assets'], ['insights', 'Insights']];
+  var TAB_ALIAS = { compose: 'library', calendar: 'library', kits: 'library', landing: 'library', intelligence: 'insights' };
 
   // Landing pages (js/views/landing.js, css/views/landing.css) load the first time the tab opens.
   var landingLoad = null;
@@ -796,68 +798,91 @@
     var React = R();
     var focus = MC.hooks.useUi(function (s) { return s.focus && s.focus.content; }) || {};
     var ready = useSel(function (w) { return !!(w && w.content && w.content.messages); });
-    var ts = React.useState(memo.tab), tab = ts[0], setTab0 = ts[1];
+    var ts = React.useState(memo.tab === 'compose' || memo.tab === 'landing' || memo.tab === 'calendar' || memo.tab === 'kits' ? 'library' : (memo.tab === 'intelligence' ? 'insights' : memo.tab)), tab = ts[0], setTab0 = ts[1];
     var ms = React.useState(memo.msgId), msgId0 = ms[0], setMsg0 = ms[1];
+    var ss = React.useState(memo.sub || null), sub = ss[0], setSub0 = ss[1];   // 'message' | 'page' | null: a message or a page opened from the Library
     var cr = React.useState(null), creating = cr[0], setCreating = cr[1];   // 'message' | 'block' | null (Phase 5 lane I)
+    var nw = React.useState(null), picker = nw[0], setPicker = nw[1];   // P8-B: the New picker { start? } | null
+    var ds = React.useState(null), libType = ds[0], setLibType = ds[1];
+    var dm = React.useState(null), detailsOpen = dm[0], setDetailsOpen = dm[1];   // 'calendar' | 'kits' opened by an old link
     var wide = MC.hooks.useMedia ? MC.hooks.useMedia('(min-width: 720px)') : true;
-    var fkey = [focus.messageId, focus.variantId, focus.tab, focus.blockId, focus.n].join('|');
+    var fkey = [focus.messageId, focus.variantId, focus.tab, focus.blockId, focus.n, focus.create, focus.type].join('|');
     var kk = React.useState(0), kick = kk[0], setKick = kk[1];
     var seen = React.useRef('');
-    // Links from the rest of the app arrive as focus: a message, or a channel version (variant).
+    function setSub(v) { memo.sub = v; setSub0(v); }
+    // Links from the rest of the app arrive as focus: a message, a channel version (variant), a tab, a block, or "create".
     React.useEffect(function () {
-      if (!ready || seen.current === fkey || (!focus.messageId && !focus.variantId && !focus.tab && !focus.blockId)) return;
+      if (!ready || seen.current === fkey || (!focus.messageId && !focus.variantId && !focus.tab && !focus.blockId && !focus.create && !focus.type)) return;
       seen.current = fkey;
       var w = world(), id = focus.messageId;
       if (!id && focus.variantId && w && w.variants.byId[focus.variantId]) id = w.variants.byId[focus.variantId].messageId || null;
-      if (focus.blockId) { memo.q = ''; memo.show = 'all'; memo.kind = ''; memo.angle = ''; memo.tone = ''; memo.review = ''; memo.channel = ''; memo.tab = 'library'; setTab0('library'); setKick(function (k) { return k + 1; }); }
-      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'compose'; setTab0('compose'); }
-      else if (focus.tab && TABS.some(function (t) { return t[0] === focus.tab; })) { memo.tab = focus.tab; setTab0(focus.tab); }
+      if (focus.create) {
+        var c = focus.create, reg = MC.contentTypes && MC.contentTypes.get(c);
+        memo.tab = 'library'; setTab0('library'); setSub(null);
+        if (c === 'block') setCreating('block');
+        else if (reg && typeof reg.create === 'function') { try { reg.create(); } catch (e) { /* the owner reports */ } }
+        else setPicker(c === 'picker' || c === 'message' ? {} : { start: c });
+        return;
+      }
+      if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('all'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
+      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); }
+      else if (focus.tab === 'landing') { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('page'); }
+      else if (focus.tab === 'calendar' || focus.tab === 'kits') { memo.tab = 'library'; setTab0('library'); setSub(null); setDetailsOpen(focus.tab); }
+      else if (focus.tab && (TAB_ALIAS[focus.tab] || TABS.some(function (t) { return t[0] === focus.tab; }))) { var tt = TAB_ALIAS[focus.tab] || focus.tab; memo.tab = tt; setTab0(tt); setSub(null); }
+      if (focus.type) setLibType(focus.type);
     }, [fkey, ready]);
-    function setTab(t) { memo.tab = t; setTab0(t); }
+    function setTab(t) { memo.tab = t; setTab0(t); setSub(null); }
     function created(r) {
       setCreating(null);
       if (r.kind === 'message') openMessage(r.id);
-      else { memo.q = ''; memo.show = 'all'; memo.kind = ''; setTab('library'); setFocus({ blockId: r.id, n: Date.now() }); }
+      else { setTab('library'); if (MC.views.contentHub) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.openBlock = r.id; } setKick(function (k) { return k + 1; }); setFocus({ blockId: r.id, n: Date.now() }); }
     }
-    function openMessage(id) { memo.msgId = id; setMsg0(id); setTab('compose'); setFocus({ messageId: id, variantId: null }); }
+    function openMessage(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); setFocus({ messageId: id, variantId: null }); }
+    function openPage(id) { setSub('page'); }
+    function toggleBlock(id) { var hm = MC.views.contentHub.memo; hm.openBlock = hm.openBlock === id ? null : id; setKick(function (k) { return k + 1; }); }
 
     var firstMsg = useSel(function (w) { return w.content && w.content.messages.order[0] || null; });
     var msgId = msgId0 || firstMsg;
     var msgs = useSel(function (w) { return w.content ? w.content.messages : null; });
     var review = useSel(function (w) { return w.content && w.content.messages ? w.content.messages.order.filter(function (id) { var m = w.content.messages.byId[id]; return m && m.review === 'in_review'; }).length : 0; });
     var nMsgs = msgs ? msgs.order.length : 0;
-    var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'No messages yet. Write one in Compose, or ask for one from Goals.'
-      : plural(nMsgs, 'message', 'messages') + ' you can reuse across channels' + (review ? '; ' + review + ' waiting for review.' : '; none waiting for review.');
+    var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'Nothing here yet. Press New to make a message, a design or a page.'
+      : 'Everything you make, in one place: ' + plural(nMsgs, 'message', 'messages') + (review ? '; ' + review + ' waiting for review.' : '; none waiting for review.');
     function onKey(e, i) {
       var j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1;
       if (j < 0) return;
       e.preventDefault(); setTab(TABS[j][0]);
       var el = document.getElementById('ct-tab-' + TABS[j][0]); if (el) el.focus();
     }
+    var Hub = MC.views.contentHub;
+    var libProps = { onOpenMessage: function (id, mode) { openMessage(id); if (mode === 'adapt') window.setTimeout(function () { var el = document.getElementById('ch-adapt'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 250); }, onOpenPage: openPage, onToggleBlock: toggleBlock,
+      onOpenAssets: function (id) { setTab('assets'); }, openBlock: Hub && Hub.memo ? Hub.memo.openBlock : null, type: libType, typeKey: fkey + '|' + kick };
+    function back() { setSub(null); setLibType(null); }
+    var CD = MC.views.contentDepth;
     return h`<section className="v-content">
       <header className="ct-header">
         <div><h1 id="page-title" tabIndex="-1" className="ct-title">Content</h1>
         <p className="ct-sub" id="ct-sentence">${sentence}</p></div>
-        <div className="ct-actions">${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}<${Btn} kind="primary" id="ct-new-message" onClick=${function () { setCreating(creating === 'message' ? null : 'message'); }}>New message<//>
-          <${Btn} kind="secondary" id="ct-new-block" onClick=${function () { setCreating(creating === 'block' ? null : 'block'); }}>New block<//></div>
+        <div className="ct-actions">${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}<${Btn} kind="primary" id="ct-new" aria-expanded=${picker ? 'true' : 'false'} onClick=${function () { setPicker(picker ? null : {}); }}>New<//></div>
         <div className="ct-tabs" role="tablist" aria-label="Content sections">${TABS.map(function (t, i) {
           return h`<button key=${t[0]} id=${'ct-tab-' + t[0]} type="button" role="tab" aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="ct-panel" tabIndex=${tab === t[0] ? 0 : -1}
             className=${cx('ct-tab', tab === t[0] && 'is-on')} onKeyDown=${function (e) { onKey(e, i); }} onClick=${function () { setTab(t[0]); }}>${t[1]}</button>`;
         })}</div>
       </header>
+      ${picker && Hub ? h`<${Hub.NewPicker} start=${picker.start || null} onClose=${function () { setPicker(null); }} onCreate=${function (k) { setPicker(null); setCreating(k); }} onPageCreated=${function (id) { if (MC.views.landingPages && MC.views.landingPages.select) MC.views.landingPages.select(id); setTab('library'); setSub('page'); }} />` : null}
       ${creating ? h`<${CreateMount} what="Create" kind=${creating} onClose=${function () { setCreating(null); }} onDone=${created} />` : null}
       <div id="ct-panel" role="tabpanel" aria-labelledby=${'ct-tab-' + tab}>
-        ${!ready ? h`<p className="ct-empty">Loading content${ELL}</p>`
-          : tab === 'library' ? h`<div>${/* P7B-W4 */ MC.views.contentDepth && MC.views.contentDepth.Tools ? h`<${MC.views.contentDepth.Tools} />` : null}<${Library} onOpenMessage=${openMessage} openBlock=${focus.blockId || null} openKey=${fkey + '|' + kick} /></div>`
-          : tab === 'calendar' ? (MC.views.contentDepth ? h`<${MC.views.contentDepth.Calendar} />` : null)
-          : tab === 'kits' ? (MC.views.contentDepth ? h`<${MC.views.contentDepth.Kits} />` : null)
-          : tab === 'compose' ? h`<div>
+        ${!ready || !Hub ? h`<p className="ct-empty">Loading content${ELL}</p>`
+          : tab === 'library' && sub === 'message' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p>
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
-              <${Compose} msgId=${msgId} /></div>`
+              <${Compose} msgId=${msgId} /><${Hub.AdaptPanel} messageId=${msgId} /></div>`
+          : tab === 'library' && sub === 'page' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p><${LandingMount} /></div>`
+          : tab === 'library' ? h`<div>${/* P7B-W4 */ CD && CD.Tools ? h`<${CD.Tools} />` : null}<${Hub} ...${libProps} />
+              ${CD && MC.ui.Details ? h`<${MC.ui.Details} id="ct-more-calendar" summary="Content calendar" open=${detailsOpen === 'calendar' ? true : null}><${CD.Calendar} /><//>
+              <${MC.ui.Details} id="ct-more-kits" summary="Kits" open=${detailsOpen === 'kits' ? true : null}><${CD.Kits} /><//>` : null}</div>`
           : tab === 'assets' ? h`<${CreateMount} what="Assets" />`
-          : tab === 'brand' ? (MC.views.brandBook ? h`<${MC.views.brandBook} />` : h`<p className="ct-empty">The brand book is not available.</p>`)
-          : tab === 'landing' ? h`<${LandingMount} />`
+          : tab === 'brand' ? h`<div>${MC.views.brandBook ? h`<${MC.views.brandBook} />` : h`<p className="ct-empty">The brand book is not available.</p>`}<${Hub.KitPanel} /></div>`
           : h`<${Intelligence} />`}
       </div>
     </section>`;

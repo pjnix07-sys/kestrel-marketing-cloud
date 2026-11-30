@@ -778,8 +778,10 @@
     </div>`;
   }
 
+  // P8-A: one body, two homes. part 'sending' (Settings, "Sending and domains"): sending mode, legal footer, domains, send a test, data
+  // requests. part 'consent' (Audiences, "Consent and subscriptions"): consent by channel, ledger, history, suppressions, preference topics.
   function Compliance(p) {
-    var React = R(), ws = p.workspace, api = p.api, sample = isSample(ws);
+    var React = R(), ws = p.workspace, api = p.api, sample = isSample(ws), part = p.part || 'sending', showC = part !== 'sending', showS = part !== 'consent';
     var facts = useSampleFacts(ws);
     var cons = useLoad(function () { return sample ? null : api.get('/api/consent?limit=500'); }, [ws.id, ws.kind]);
     var sup = useLoad(function () { return sample ? null : api.get('/api/suppressions'); }, [ws.id, ws.kind]);
@@ -803,21 +805,22 @@
       : 'No consent records yet. Import customers with their consent, and agents can message them.';
     var suppressions = sample ? [] : (sup.data || []);
     function refresh() { cons.reload(); sup.reload(); }
-    return html`<div className="sd" data-section="compliance">
-      <${Head} id="sd-compliance-h" title="Compliance and sending" lead=${lead} />
+    var sendLead = 'How messages go out: sending mode, your legal footer, sending domains, test sends and data requests. Consent and subscriptions live in Audiences.';
+    return html`<div className="sd" data-section=${showC && !showS ? 'consent' : 'compliance'}>
+      <${Head} id=${showC && !showS ? 'sd-consent-h' : 'sd-compliance-h'} title=${showC && !showS ? 'Consent and subscriptions' : 'Sending and domains'} lead=${showC && !showS ? lead : sendLead} />
       ${sample ? html`<${SampleNote} />` : null}
       ${!sample && (cons.loading || sup.loading) ? html`<${Wake} api=${api} />` : null}
       <${Err} text=${cons.error || sup.error} />
-      <${Block} id="sd-mode-h" title="Sending mode"><${SendingMode} api=${api} sample=${sample} wsId=${ws.id} /><//>
-      <${Block} id="sd-cs-h" title="Consent by channel"><${ConsentSummary} rows=${rows} /><//>
-      ${MC.views && MC.views.ConsentLedger ? html`<${Block} id="sd-ledger-h" title="Consent ledger and preferences" lead="Who agreed, where it came from, and the proof."><${MC.views.ConsentLedger} /><//>` : null}
-      <${Block} id="sd-ch-h" title="Consent history" lead="Look up when and how one person gave or withdrew consent."><${ConsentLog} api=${api} disabled=${sample} /><//>
-      <${Block} id="sd-sup-h" title="Suppressions" lead="Addresses agents will never message. STOP replies, bounces and complaints land here on their own."><${Suppressions} api=${api} sample=${sample} wsId=${ws.id} onChange=${refresh} /><//>
-      <${Block} id="sd-legal-h" title="Legal footer and address"><${Legal} workspace=${ws} api=${api} sample=${sample} /><//>
-      <${Block} id="sd-topics-h" title="Preference topics" lead="What people can choose to hear about instead of leaving entirely."><${Topics} api=${api} sample=${sample} wsId=${ws.id} /><//>
-      <${Block} id="sd-dom-h" title="Sending domains" lead="Email lands in the inbox only when SPF and DKIM are verified."><${Domains} api=${api} sample=${sample} wsId=${ws.id} /><//>
-      <${Block} id="sd-ts-h" title="Send a test" lead="Check a real message arrives. Suppressed addresses are refused."><${TestSend} api=${api} sample=${sample} suppressions=${suppressions} /><//>
-      <${Block} id="sd-dsar-h" title="Data requests" lead="Export or erase everything held about one person."><${Dsar} api=${api} sample=${sample} onChange=${refresh} /><//>
+      ${showS ? html`<${Block} id="sd-mode-h" title="Sending mode"><${SendingMode} api=${api} sample=${sample} wsId=${ws.id} /><//>` : null}
+      ${showC ? html`<${Block} id="sd-cs-h" title="Consent by channel"><${ConsentSummary} rows=${rows} /><//>` : null}
+      ${showC && MC.views && MC.views.ConsentLedger ? html`<${Block} id="sd-ledger-h" title="Consent ledger and preferences" lead="Who agreed, where it came from, and the proof."><${MC.views.ConsentLedger} /><//>` : null}
+      ${showC ? html`<${Block} id="sd-ch-h" title="Consent history" lead="Look up when and how one person gave or withdrew consent."><${ConsentLog} api=${api} disabled=${sample} /><//>` : null}
+      ${showC ? html`<${Block} id="sd-sup-h" title="Suppressions" lead="Addresses agents will never message. STOP replies, bounces and complaints land here on their own."><${Suppressions} api=${api} sample=${sample} wsId=${ws.id} onChange=${refresh} /><//>` : null}
+      ${showS ? html`<${Block} id="sd-legal-h" title="Legal footer and address"><${Legal} workspace=${ws} api=${api} sample=${sample} /><//>` : null}
+      ${showC ? html`<${Block} id="sd-topics-h" title="Preference topics" lead="What people can choose to hear about instead of leaving entirely."><${Topics} api=${api} sample=${sample} wsId=${ws.id} /><//>` : null}
+      ${showS ? html`<${Block} id="sd-dom-h" title="Sending domains" lead="Email lands in the inbox only when SPF and DKIM are verified."><${Domains} api=${api} sample=${sample} wsId=${ws.id} /><//>` : null}
+      ${showS ? html`<${Block} id="sd-ts-h" title="Send a test" lead="Check a real message arrives. Suppressed addresses are refused."><${TestSend} api=${api} sample=${sample} suppressions=${suppressions} /><//>` : null}
+      ${showS ? html`<${Block} id="sd-dsar-h" title="Data requests" lead="Export or erase everything held about one person."><${Dsar} api=${api} sample=${sample} onChange=${refresh} /><//>` : null}
       ${sample ? html`<${SampleNote}>Writes are off in the sample workspace.<//>` : null}
     </div>`;
   }
@@ -826,9 +829,10 @@
   var DEFS = [
     { id: 'connections', label: 'Connections', order: 30, Component: Connections },
     { id: 'data', label: 'Data', order: 40, Component: Data },
-    { id: 'compliance', label: 'Compliance and sending', order: 60, Component: Compliance }
+    { id: 'compliance', label: 'Sending and domains', order: 60, Component: Compliance }
   ];
-  MC.settingsData = { sections: DEFS, parseCsv: parseCsv, parseSeed: parseSeed };
+  MC.settingsData = { sections: DEFS, parseCsv: parseCsv, parseSeed: parseSeed, Connections: Connections, Data: Data /* P8-D: the Data area reuses these two */,
+    ConsentPanel: function (q) { return Compliance(Object.assign({}, q, { part: 'consent' })); } };   // P8-A: mounted by Audiences -> Consent and subscriptions
   function register() {
     if (MC.settings && typeof MC.settings.register === 'function') { DEFS.forEach(function (d) { MC.settings.register(d); }); return true; }
     return false;

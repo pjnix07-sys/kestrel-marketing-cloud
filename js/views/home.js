@@ -49,11 +49,12 @@
     if (band === 'on') return { text: 'On pace', tone: 'work' };
     return { text: 'Too early', tone: 'work' };
   }
-  // "7 waiting: 1 decision, 6 suggestions" - one vocabulary for the queue.
+  // P8-A: one vocabulary. Decisions (goal questions and content reviews) block work and need a person; suggestions are agent proposals you can
+  // take or leave. "2 decisions and 16 suggestions waiting". The rail badge is the decisions.
   function queueWords(snap) {
-    var d = snap ? (snap.missionAsks || EMPTY).length : 0, s = snap ? (snap.proposals || EMPTY).length : 0, r = snap && snap.reviews ? snap.reviews : 0, n = d + s + r;
-    if (!n) return 'nothing waiting on you';
-    return n + ' waiting: ' + [d ? plural(d, 'decision', 'decisions') : '', s ? plural(s, 'suggestion', 'suggestions') : '', r ? plural(r, 'review', 'reviews') : ''].filter(Boolean).join(', ');
+    var d = snap ? (snap.missionAsks || EMPTY).length + (snap.reviews || 0) : 0, s = snap ? (snap.proposals || EMPTY).length : 0;
+    if (!d && !s) return 'nothing waiting on you';
+    return [d ? plural(d, 'decision', 'decisions') : '', s ? plural(s, 'suggestion', 'suggestions') : ''].filter(Boolean).join(' and ') + ' waiting';
   }
   function verdictText(m, r) {
     if (!r || m.status === 'stopped') return '';
@@ -223,6 +224,7 @@
     var n = asks.length + props.length + reviews;   // the one count (MC.metrics.asks): decisions, suggestions and content reviews
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
       <h2 id="hm-dec-h" className="hm-h">Waiting on you${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
+      ${n ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}.</p>` : null}
       ${n ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}
         ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} world=${w} />`; })}
@@ -245,9 +247,9 @@
       return html`<a href=${'#' + (route === 'agents' ? 'team' : route)} onClick=${function (e) { e.preventDefault(); if (m) go('missions', decodeURIComponent(m[1])); else go(route, typeof r === 'object' ? r.focus : undefined); }}>${text}</a>`;
     }
     return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief" data-section="team">
-      <h2 id="hm-team-h" className="hm-h">What the team did and needs from you <a className="hm-all" href="#team" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
+      <h2 id="hm-team-h" className="hm-h">What the team did <a className="hm-all" href="#agents" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
       ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`}
-      ${d.need.length ? html`<ul className="act-list" aria-label="Needs you">${d.need.map(function (x, i) { return html`<li key=${'n' + i}><strong>Needs you:</strong> ${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">Nothing needs you from the team.</p>`}
+      ${/* P8-A: the queue is shown once (Waiting on you), so the brief lists what was done only */ ''}
     </section>`;
   }
 
@@ -335,6 +337,23 @@
     return html`<${Ch} actual=${fc.actual} forecast=${fc.points} goal=${fc.goal ? { value: fc.goal, label: 'Monthly plan ' + money(fc.goal, true) } : null} cumulative=${true} height=${220} yFormat="moneyCompact" label="Revenue" />`;
   }
 
+  // "2 goals in progress: 1 is behind pace and 1 is on pace." (statusOf is the one status vocabulary shared with Goals)
+  function goalSentence(w, goals) {
+    var fin0 = goals.filter(function (m) { return m.status === 'done'; }).length;
+    goals = goals.filter(function (m) { return m.status !== 'done'; });
+    var by = {}, order = ['Behind', 'On pace', 'Ahead', 'Too early', 'Needs your decision', 'Paused'], n = goals.length, parts = [];
+    if (!n) return fin0 ? (fin0 === 1 ? 'Your goal is finished.' : 'All ' + fin0 + ' of your goals are finished.') + ' Give the agents the next one.' : 'No goals in progress.';
+    goals.forEach(function (m) { var t = statusOf(m).text; by[t] = (by[t] || 0) + 1; });
+    order.forEach(function (k) { if (by[k]) parts.push(by[k] + ' ' + (k === 'Needs your decision' ? 'waiting on your decision' : k === 'Too early' ? 'too early to call' : k === 'Paused' ? 'paused' : (by[k] === 1 ? 'is ' : 'are ') + k.toLowerCase().replace('on pace', 'on pace'))); });
+    if (n === 1) return 'Your goal is ' + ({ 'Behind': 'behind pace', 'On pace': 'on pace', 'Ahead': 'ahead of pace', 'Too early': 'too early to call', 'Needs your decision': 'waiting on your decision', 'Paused': 'paused' }[statusOf(goals[0]).text] || 'in progress') + '.';
+    return n + ' goals in progress' + (fin0 ? ', ' + fin0 + ' finished' : '') + (parts.length ? ': ' + parts.join(', ').replace(/, ([^,]*)$/, ' and $1') : '') + '.';
+  }
+  function creditedLine(w, total) {
+    var inc = 0, lo = 0, hi = 0, k = 0;
+    try { w.campaigns.order.forEach(function (cid) { var c = w.campaigns.byId[cid]; if (!c || c.status === 'draft' || c.status === 'scheduled') return; var r = MC.metrics.reconcile(w, { campaignId: cid }); if (r && r.ready && r.incremental != null) { inc += r.incremental; lo += r.incrementalLo; hi += r.incrementalHi; k++; } }); } catch (e) { k = 0; }
+    return money(total, true) + ' credited to your goals so far' + (k ? (lo > 0 ? '; about ' + money(inc, true) + ' of it was added by the campaigns (range ' + money(lo, true) + ' to ' + money(hi, true) + ')' : '; the holdout cannot yet prove how much of it the campaigns added (range ' + money(lo, true) + ' to ' + money(hi, true) + ')') : '') + '.';
+  }
+
   /* ======================= the page ======================= */
   function Home() {
     useStoreTick();
@@ -351,9 +370,8 @@
     var waiting = snap ? snap.count : 0;
     goals.forEach(function (m) { try { var r = MC.metrics.mission(w, m.id); if (r) total += r.revenue || 0; } catch (e) { /* skip */ } });
     var facts = recentFacts(w, goals, 6), Btn = ui('Button');
-    var hero = goals.length
-      ? money(total, true) + ' from your goals so far' + (waiting ? ' ' + DOT + ' ' + queueWords(snap) : ' ' + DOT + ' nothing waiting on you')
-      : 'No goals yet';
+    // P8-A (HOME-1): one plain sentence about the state of your goals. The queue and the revenue are their own labelled blocks below.
+    var hero = goals.length ? goalSentence(w, goals) : 'No goals yet. Give the agents one and they get started.';
     var newBtn = Btn ? html`<${Btn} kind="primary" onClick=${openGoalDrawer}>New goal<//>` : html`<button type="button" onClick=${openGoalDrawer}>New goal</button>`;
     var arrBtn = html`<button type="button" className="hm-arrange-btn" id="home-arrange-btn" aria-expanded=${arranging ? 'true' : 'false'} aria-controls="home-arrange" onClick=${function () { setArranging(!arranging); }}>Arrange Home</button>`;
     var sections = {
@@ -372,6 +390,7 @@
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
+          ${goals.length ? html`<p className="hm-rev-line" id="home-credited">${creditedLine(w, total)} <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
           <${RevenueChart} world=${w} />
         </section>`;
       },
@@ -392,6 +411,7 @@
         </div>
         <div className="hm-head-actions">${arrBtn}${newBtn}</div>
       </header>
+      ${/* P8-A (HOME-5): the one-line getting-started note sits below the title, and goes once three steps are done (Help keeps the list) */ MC.help && MC.help.HomeChecklist ? html`<${MC.help.HomeChecklist} />` : null}
       ${arranging ? html`<${Arrange} world=${w} onClose=${function () { setArranging(false); }} />` : null}
       <div className="hm-grid">
       <div className="hm-main">${main.map(function (id) { return sections[id](); })}</div>

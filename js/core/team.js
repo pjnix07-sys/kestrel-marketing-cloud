@@ -1,4 +1,4 @@
-/* Marketing Cloud - MC.team (Agents v2, lane A1): the team of 11 roles above the agents.
+/* Marketing Cloud - MC.team (Agents v2, lane A1): the team of 12 roles above the agents.
    A role is a job on a marketing team: what it owns, its standing duties (checked against the world, in plain sentences),
    its on-request skills and the agent ids that do the work. Agent ids never change (saved worlds and replay depend on them);
    roles are a layer on top, and MC.team.name(agentId) is the one helper for the name a person sees.
@@ -18,7 +18,7 @@
   function list(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function tryDo(fn, dflt) { try { var r = fn(); return r === undefined ? dflt : r; } catch (e) { return dflt; } }
 
-  /* ======================= the eleven roles ======================= */
+  /* ======================= the twelve roles (P8-D added the Data Architect) ======================= */
   // classes: the autonomy-dial action classes (guardrails POLICY_KEYS) this role acts under.
   var ROLES = [
     { id: 'lead', title: 'Planner', job: 'Team lead. Turns a goal into a plan, assigns the steps and re-plans when results drift.',
@@ -61,9 +61,14 @@
       agents: ['analyst'], classes: [],
       owns: [{ label: 'Results and reports', route: 'analytics' }],
       skills: ['Why did Tuesday drop?', 'Build me a report'] },
-    { id: 'steward', title: 'Data & Deliverability Steward', job: 'Watches data freshness, consent and sender health.',
+    /* P8-D: the 12th role. Builds and changes the model; the Steward (below) watches it. */
+    { id: 'architect', title: 'Data Architect', job: 'Builds the data model: infers it from a source, proposes mappings and changes as diffs, and explains where a number comes from.',
+      agents: ['architect'], classes: [],
+      owns: [{ label: 'The data model', route: 'data' }, { label: 'Mappings and identity rules', route: 'data' }],
+      skills: ['Add a loyalty tier from Shopify tags', 'Where does this number come from?', 'What breaks if I remove this field?'] },
+    { id: 'steward', title: 'Data & Deliverability Steward', job: 'Watches data health: freshness, rejects, duplicates and consent, and sender health.',
       agents: ['steward'], classes: ['send'],
-      owns: [{ label: 'Data and sender health', route: 'settings' }],
+      owns: [{ label: 'Data and sender health', route: 'data' }],
       skills: ['Is our data fresh?', 'Why are bounces up?'] }
   ];
   var BYROLE = {}, ROLE_OF = {}, ROLE_NAME = {};

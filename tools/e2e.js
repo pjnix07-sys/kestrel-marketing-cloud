@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y, p8a (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -2887,11 +2887,161 @@ async function secW2() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== P8A: navigation and consolidation (docs/PRODUCT.md section 2, Phase 8) ============================== */
+async function secP8A() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    const hash = () => page.evaluate(() => window.location.hash);
+    /* --- the rail --- */
+    const rail = await page.$$eval('nav.rail a.rail-item', els => els.map(e => ({ id: e.id, name: e.getAttribute('aria-label') })));
+    await check('p8a rail: Home, Goals, Approvals, Campaigns, Audiences, Data, Content, Results, Agents, Settings (no Plan)', JSON.stringify(rail.map(r => r.id)) === JSON.stringify(['rail-home', 'rail-missions', 'rail-approvals', 'rail-campaigns', 'rail-audiences', 'rail-data', 'rail-content', 'rail-analytics', 'rail-agents', 'rail-settings']), rail.map(r => r.id).join(), page);
+    await page.click('#app-new'); await page.waitForSelector('#app-new-menu .app-new-item');
+    const items = await page.$$eval('#app-new-menu .app-new-item', els => els.map(e => ({ id: e.id, text: e.innerText.replace(/\s+/g, ' '), off: e.disabled })));
+    await check('p8a new: the picker lists Goal (default), Campaign, Message, Landing page, Form, Audience, Report', items.length === 7 && /^Goal \(default\)/.test(items[0].text) && ['Campaign', 'Message', 'Landing page', 'Form', 'Audience', 'Report'].every((n, i) => items[i + 1].text.indexOf(n) === 0), items.map(i => i.text).join(' | '), page);
+    await check('p8a new: a type with no creator yet says so and is disabled, never a dead click', items.every(i => !i.off || /Not available yet/.test(i.text)), JSON.stringify(items.filter(i => i.off)), page);
+    await page.click('#app-new-goal'); await page.waitForSelector('#goal-drawer', { timeout: 5000 }).catch(() => {});
+    await check('p8a new: Goal opens the goal drawer', await has('#goal-drawer [id=gi-text], #goal-drawer #app-goal-text'), '', page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    /* --- one vocabulary in the address --- */
+    for (const [from, to, route] of [['missions', '#goals', 'missions'], ['team', '#agents', 'agents'], ['analytics', '#results', 'analytics'], ['plan', '#goals/budget', 'missions']]) {
+      await go('home'); await page.waitForTimeout(250);
+      await page.evaluate(h => { window.location.hash = h; }, from); await page.waitForTimeout(500);
+      const r = await page.evaluate(() => MC.uiStore.getState().route);
+      await check('p8a address: the old #' + from + ' opens the page and becomes ' + to, r === route && (await hash()) === to, r + ' ' + (await hash()), page);
+    }
+    await page.click('#app-new'); await page.click('#app-new-audience'); await page.waitForTimeout(500);
+    await check('p8a new: Audience opens the builder', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.audiences.tab)) === 'audiences:builder', '', page);
+    await page.click('#app-new'); await page.click('#app-new-report'); await page.waitForTimeout(500);
+    await check('p8a new: Report opens Results, Reports', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.analytics.tab)) === 'analytics:reports', '', page);
+    /* --- Plan is Goals, Budget and scenarios --- */
+    await go('plan');
+    await page.waitForSelector('#pl-sub', { timeout: 15000 }).catch(() => {});
+    await check('p8a goals: Budget and scenarios shows the quarter, one h1, no second calendar', (await page.locator('h1').count()) === 1 && (await has('#pl-q-h')) && !(await has('#pl-cal-h')) && (await has('#pl-cal-link')), (await text('h1')), page);
+    await page.click('#mr-view-list').catch(() => {}); await page.waitForTimeout(400);
+    await check('p8a goals: the switch goes back to the goal list', (await page.evaluate(() => !MC.uiStore.getState().goalsView)) && /Goals/.test(await text('h1')), String(await page.evaluate(() => MC.uiStore.getState().goalsView)), page);
+    /* --- one Approvals --- */
+    await go('approvals'); await page.waitForTimeout(500);
+    const cnt = await page.evaluate(() => { const a = MC.metrics.asks(MC.store.getState()); return { d: a.decisions, s: a.suggestions, total: a.count, label: document.getElementById('rail-approvals').getAttribute('aria-label') }; });
+    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Approvals, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
+    const lede = await text('.app-page-lede');
+    await check('p8a approvals: the page says decisions and suggestions separately', /decision/.test(lede) && (cnt.s === 0 || /suggestion/.test(lede)), lede, page);
+    const tabs = await page.$$eval('#desk-tabs [role=tab]', els => els.map(e => e.innerText.replace(/\d+/g, '').trim()));
+    await check('p8a approvals: tabs are Decisions and Rules and cover (Inbox moved to Settings, Notifications)', JSON.stringify(tabs) === JSON.stringify(['Decisions', 'Rules and cover']), tabs.join(), page);
+    const roster = await page.evaluate(() => MC.team.roles().map(r => r.title).concat(['Planner', 'Lead']));
+    const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
+    await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
+    /* --- one Agents --- */
+    await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });
+    const atabs = await page.$$eval('.tm-subnav-btn', els => els.map(e => e.innerText.trim()));
+    await check('p8a agents: three tabs (Team, Activity, Guardrails); Approvals is not a tab', JSON.stringify(atabs) === JSON.stringify(['Team', 'Activity', 'Guardrails']), atabs.join(), page);
+    const cards = await page.$$eval('#team-board .tb-card h3', els => els.map(e => e.innerText.trim()));
+    const nRoles = await page.evaluate(() => MC.team.roles().length);
+    await check('p8a agents: one card per role (' + nRoles + '), each role once, skills inside', cards.length === nRoles && nRoles >= 11 && new Set(cards).size === nRoles && !(await text('#team-board')).includes('Not on a mission'), cards.join(), page);
+    await go('agents', { tab: 'approvals' }); await page.waitForTimeout(500);
+    await check('p8a agents: the old Approvals tab link goes to the Approvals page', (await page.evaluate(() => MC.uiStore.getState().route)) === 'approvals', '', page);
+    await go('agents', { tab: 'guardrails' }); await page.waitForTimeout(500);
+    await check('p8a agents: Guardrails is the one home of autonomy', (await text('#agents-panel')).length > 200, '', page);
+    /* --- one calendar --- */
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 15000 });
+    await check('p8a calendar: layers for holds, key dates, goal deadlines and peak events', (await page.locator('#cpd-layers .cpd-layer').count()) === 4, '', page);
+    await page.click('#cpd-holds summary'); await page.fill('#cpd-h-label', 'Brand shoot day'); await page.selectOption('#cpd-h-kind', 'key').catch(() => {});
+    await page.click('#cpd-h-add'); await page.waitForTimeout(400);
+    const hold = await page.evaluate(() => MC.plan.state(MC.store.getState()).holds.filter(h => h.label === 'Brand shoot day').length);
+    await check('p8a calendar: a key date added on the calendar is a logged plan action', hold === 1, String(hold), page);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'calendar' }));
+    /* the one answer for a campaign's end date: List and Calendar say the same */
+    await go('campaigns', { mode: 'list' }); await page.waitForSelector('#cmp-table', { timeout: 15000 });
+    const listRows = await page.$$eval('#cmp-table tbody tr', rs => rs.map(r => r.innerText.replace(/\s+/g, ' ')));
+    await go('campaigns', { mode: 'calendar' }); await page.waitForSelector('#cpd-cal', { timeout: 15000 });
+    const bars = await page.$$eval('.cpd-cal-item', bs => [...new Set(bs.map(b => b.getAttribute('aria-label')))]);
+    const bad = [];
+    for (const b of bars) {
+      const m = /^(.*?), (completed|live|draft|scheduled|paused), (\w+ \d+)(?: to (\w+ \d+)|, always on)/.exec(b); if (!m) continue;
+      const row = listRows.find(r => r.indexOf(m[1]) >= 0); if (!row) continue;
+      const want = m[4] ? m[3] + ' – ' + m[4] : 'From ' + m[3] + ', always on';
+      if (row.indexOf(want) < 0) bad.push(m[1] + ': list "' + row.slice(0, 80) + '" vs calendar "' + want + '"');
+    }
+    await check('p8a campaigns: the List and the Calendar give every campaign the same dates', bars.length > 0 && !bad.length, bad.join(' | '), page);
+    /* --- experiments are set up in Campaigns; Results reads them --- */
+    await go('campaigns', { mode: 'experiments' }); await page.waitForSelector('#xp-ask-input', { timeout: 15000 }).catch(() => {});
+    await check('p8a experiments: Campaigns, Experiments has the write-a-test box', await has('#xp-ask-input'), '', page);
+    await go('analytics', { tab: 'experiments' }); await page.waitForSelector('#results-experiments', { timeout: 15000 }).catch(() => {});
+    await check('p8a experiments: Results shows a read-only summary and library (no test authoring)', (await has('#results-experiments.xp--read')) && !(await has('#xp-ask-input')) && !(await has('[id^=xp-ship-]')), '', page);
+    /* --- Results: the honest figure first, promoted tabs --- */
+    await go('analytics', { tab: 'overview' }); await page.waitForSelector('#analytics-hero', { timeout: 15000 });
+    const hero = await text('.an-answer');
+    await check('p8a results: the hero leads with what the holdout can prove (with its range); credited sits beside it, labelled', /range/.test(hero) && /Credited|credited/.test(hero) && /holdout|held-out/.test(hero), hero.replace(/\s+/g, ' ').slice(0, 260), page);
+    const rtabs = await page.$$eval('#analytics-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
+    await check('p8a results: Funnels, Cohorts and Alerts are tabs; Experiments is a tab', JSON.stringify(rtabs) === JSON.stringify(['Overview', 'Reports', 'Dashboards', 'Funnels', 'Cohorts', 'Alerts', 'Experiments']), rtabs.join(), page);
+    for (const t of ['funnels', 'cohorts', 'alerts']) {
+      await go('analytics', { tab: t }); await page.waitForSelector('#analytics-tab-panel .ex', { timeout: 15000 }).catch(() => {});
+      await check('p8a results: the ' + t + ' tab shows its own panel without a second tab strip', (await has('#analytics-tab-panel .ex')) && !(await has('#ex-tabs')), '', page);
+    }
+    await go('analytics', { tab: 'overview' }); await page.waitForSelector('#analytics-why', { timeout: 15000 });
+    await page.click('#analytics-why'); await page.waitForSelector('#analytics-tab-panel .ex', { timeout: 15000 }).catch(() => {});
+    await check('p8a results: "Why did this move?" is an action on the chart and opens the answer', (await hash()) === '#results/why' && (await has('#an-why-back')), await hash(), page);
+    /* --- Home --- */
+    await go('home'); await page.waitForSelector('.hm-hero', { timeout: 15000 });
+    const hm = await page.evaluate(() => ({ hero: document.querySelector('.hm-hero').innerText.trim(), q: document.querySelectorAll('.v-home [data-section=waiting], .v-home .hm-side').length, firstH: document.querySelector('main h1').textContent, banner: document.querySelectorAll('#hp-home').length }));
+    await check('p8a home: one plain sentence (no joined facts), the queue once, the title first', hm.hero.indexOf('·') < 0 && !/\$/.test(hm.hero) && hm.q === 1 && hm.firstH === 'Home', JSON.stringify(hm), page);
+    /* --- Settings --- */
+    await go('settings');
+    await page.waitForSelector('.st-nav-list', { timeout: 15000 });
+    const nav = await page.$$eval('.st-nav-list li:not(.st-nav-out) a', els => els.map(e => e.innerText.trim()));
+    const want = ['Workspace', 'Appearance and detail', 'People and access', 'Sending and domains', 'Notifications', 'Developers', 'Audit log', 'Usage'];
+    await check('p8a settings: workspace administration only (the eight sections, then Reset)', want.every(n => nav.includes(n)) && !nav.some(n => /Connections|^Data$|Autonomy|Agents and safety|Compliance|Measurement|Deliverability/.test(n)), nav.join(' | '), page);
+    await go('settings', 'notifications'); await page.waitForSelector('#st-inbox', { timeout: 15000 }).catch(() => {});
+    await check('p8a settings: Notifications holds the Inbox and digest', await has('#st-inbox #inbox-panel'), '', page);
+    await go('settings', 'autonomy'); await page.waitForTimeout(700);
+    await check('p8a settings: the old autonomy section opens Agents, Guardrails (autonomy lives once)', (await page.evaluate(() => MC.uiStore.getState().route + ':' + MC.uiStore.getState().focus.agents.tab)) === 'agents:guardrails', '', page);
+    await go('audiences', { tab: 'consent' }); await page.waitForSelector('#aud-consent .sd', { timeout: 20000 }).catch(() => {});
+    await check('p8a audiences: Consent and subscriptions (consent by channel, suppressions, preference topics) is a tab of Audiences', (await has('#aud-consent #sd-cs-h')) && (await has('#aud-consent #sd-sup-h')) && (await has('#aud-consent #sd-topics-h')) && !(await has('#aud-consent #sd-dom-h')), '', page);
+    await go('settings', 'compliance'); await page.waitForSelector('#sd-mode-h', { timeout: 15000 }).catch(() => {});
+    await check('p8a settings: Sending and domains keeps sending mode and domains, not consent', (await has('#sd-mode-h')) && (await has('#sd-dom-h')) && !(await has('#sd-cs-h')), '', page);
+    /* --- Data --- */
+    await go('data'); await page.waitForTimeout(800);
+    await check('p8a data: the Data rail item opens a page with a heading (the area itself, or a plain placeholder until it ships)', (await text('h1')).trim() === 'Data', await text('h1'), page);
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8a: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  /* --- phone: bottom bar, More sheet with the New list, first decision above the filters, tab cues --- */
+  const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(pctx, 'approvals');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const geo = await page.evaluate(() => { const c = document.querySelector('.app-ask, .app-prop-list li'), f = document.querySelector('#desk-filter-d'); const r = e => e ? e.getBoundingClientRect() : null; return { card: r(c) && r(c).top, filt: f ? f.open : null, viewport: window.innerHeight, over: document.documentElement.scrollWidth - window.innerWidth, summ: !!document.querySelector('#desk-filter-d summary') }; });
+    await check('p8a phone: Approvals shows the first decision on screen and the filters are folded away', geo.card !== null && geo.card < geo.viewport - 80 && geo.summ && geo.filt === false && geo.over <= 2, JSON.stringify(geo), page);
+    await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
+    const sheet = await page.$$eval('#app-menu .app-new-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').split(' ')[0]));
+    const nav = await page.$$eval('#app-menu a.app-menu-item', els => els.map(e => e.innerText.trim().replace(/\s*\(\d+\)$/, '')));
+    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 7 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview' })); await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
+    await page.waitForTimeout(500);
+    const cue = await page.evaluate(() => { const t = document.getElementById('analytics-tabs'); return { more: t.getAttribute('data-more'), sw: t.scrollWidth, cw: t.clientWidth }; });
+    await check('p8a phone: a Results tab strip that scrolls shows its cue', cue.sw <= cue.cw || cue.more === '1', JSON.stringify(cue), page);
+    for (const r of ['home', 'missions', 'campaigns', 'audiences', 'analytics', 'agents', 'data', 'settings']) {
+      await page.evaluate(x => MC.nav.go(x), r); await page.waitForTimeout(700);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      await check('p8a phone: ' + r + ' fits at 390 px', over <= 2, 'overflow ' + over, page);
+    }
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p8a phone: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(pctx); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A] /* P8A */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

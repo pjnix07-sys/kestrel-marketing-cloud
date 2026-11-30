@@ -801,3 +801,18 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .pol-foot { padding-top: 2px; }
 .pol-pop { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .pol-pop-title { margin: 0; font-size: 15px; font-weight: 700; }
+
+/* =========================== Phase 8 lane P8A: New picker, tab cue, Data placeholder =========================== */
+.app-new { display: flex; flex-direction: column; gap: 2px; }
+.app-new-item { align-items: flex-start; min-height: 44px; }
+.app-new-item.is-default .app-new-t > span:first-child { font-weight: 700; }
+.app-new-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.app-new-n { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.app-new-item:disabled .app-new-n { color: var(--ink-3); }
+.app-data-soon { max-width: 640px; }
+/* a tab strip that scrolls shows a chevron at its right edge while more tabs are out of sight (js/app.js tabCues) */
+.k-tabs[data-more="1"]::after, .ct-tabs[data-more="1"]::after {
+  content: "\203A"; position: sticky; right: 0; margin-left: auto; align-self: stretch; display: flex; align-items: center; padding: 0 8px;
+  background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 700; flex: 0 0 auto;
+}
+@media (max-width: 759.98px) { .k-tabs, .ct-tabs { scrollbar-width: auto; } }

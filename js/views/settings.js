@@ -140,6 +140,27 @@
   };
   S.subscribe = function (fn) { regSubs.push(fn); return function () { var i = regSubs.indexOf(fn); if (i >= 0) regSubs.splice(i, 1); }; };
   S.go = function (id) { go('settings', id); };
+  /* P8-A: Settings is workspace administration only: Workspace, Appearance and detail, People and access, Sending and domains,
+     Notifications, Developers, Audit log, Usage (then Reset). Other sections still exist but sit inside one of these (GROUPS),
+     moved to the area that owns them (MOVED: a link opens that area), or are hidden once the Data area exists. */
+  S.GROUPS = { workspace: ['measurement', 'retention', 'export'], people: ['roles', 'security'], compliance: ['deliverability'], usage: ['limits'] };
+  S.MOVED = {   // old section id -> where it lives now ({ route, focus, label })
+    agents: { route: 'agents', focus: { tab: 'guardrails' }, label: 'Agents, Guardrails' },
+    autonomy: { route: 'agents', focus: { tab: 'guardrails' }, label: 'Agents, Guardrails' },
+    consent: { route: 'audiences', focus: { tab: 'consent' }, label: 'Audiences, Consent and subscriptions' }
+  };
+  S.dataAreaReady = function () { return !!MC.datamodel; };   // P8D's model loads eagerly; until it does, Connections and Data stay here
+  S.MOVED_TO_DATA = { connections: 'sources', data: 'sources' };
+  S.visible = function () {
+    var kids = {}; Object.keys(S.GROUPS).forEach(function (k) { S.GROUPS[k].forEach(function (c) { kids[c] = k; }); });
+    return S.list().filter(function (x) {
+      if (kids[x.id] || S.MOVED[x.id]) return false;
+      if (S.MOVED_TO_DATA[x.id] && S.dataAreaReady()) return false;
+      return true;
+    });
+  };
+  S.loadData = function () { return loadDataSections(); };
+  S.workspace = function () { return currentWorkspace(); };
   S.Section = Section; S.WakeNote = WakeNote;   // shared frame and note for sections in other files
   S.ORDER = { workspace: 10, appearance: 20, connections: 30, data: 40, people: 50, compliance: 60, measurement: 70, usage: 80, notifications: 90, agents: 100, reset: 110 };
 
@@ -971,6 +992,7 @@
     return html`<${Section} id="notifications" title="Notifications" sample=${ws.kind === 'sample'}
         lede=${ws.kind === 'sample' ? 'Choose how much each agent tells you as it works.' : 'Where decisions, failures and cap breaches go.'}>
       ${ws.kind === 'sample' ? html`<${SampleNotifications} />` : html`<div className="st-block"><${RealNotifications} key=${ws.id} workspace=${ws} /></div>`}
+      ${/* P8-A: the approvals Inbox lives here: mentions, replies, snoozed items and the digest */ MC.views && MC.views.Inbox ? html`<div className="st-block" id="st-inbox"><h3 className="st-h3">Your inbox and digest</h3><${MC.views.Inbox} /></div>` : null}
     <//>`;
   }
 
@@ -1138,9 +1160,14 @@
     var wsId = useUi(selWorkspace), want = useUi(function (s) { return s.settingsSection || null; });
     useEffect(function () { loadDataSections(); }, []);
     useEffect(function () { return function () { if (MC.real && MC.real.refreshSettings && MC.real.isReal()) MC.real.refreshSettings(); }; }, []);   // sending mode / seed list may have changed
-    var ws = currentWorkspace(), list = S.list();
+    var ws = currentWorkspace(), list = S.visible();
     var wantId = String(want || '').split('?')[0];   // Phase 7 N3: a section link may carry filters after a ? (audit?actor=agent); they are read where they are used
+    var parentOf = {}; Object.keys(S.GROUPS).forEach(function (k) { S.GROUPS[k].forEach(function (c) { parentOf[c] = k; }); });
+    var moved = S.MOVED[wantId] || (S.MOVED_TO_DATA[wantId] && S.dataAreaReady() ? { route: 'data', focus: { tab: S.MOVED_TO_DATA[wantId] }, label: 'Data' } : null);
+    useEffect(function () { if (moved) go(moved.route, moved.focus); }, [wantId, !!moved]);   // old links open the area that owns it now
+    if (parentOf[wantId]) wantId = parentOf[wantId];
     var cur = list.filter(function (x) { return x.id === wantId; })[0] || list[0];
+    var kids = cur && S.GROUPS[cur.id] ? S.list().filter(function (x) { return S.GROUPS[cur.id].indexOf(x.id) >= 0; }) : [];
     function pick(id) { go('settings', id); }
     // A deep link to a section that isn't registered yet (its file is still loading) waits; once everything is in, fall back.
     var Comp = cur ? cur.Component : null;
@@ -1156,7 +1183,8 @@
             var on = cur && x.id === cur.id;
             return html`<li key=${x.id}><a href=${'#settings/' + x.id} id=${'st-nav-' + x.id} className=${cx('st-nav-link', on && 'is-on')} aria-current=${on ? 'page' : null}
               onClick=${function (e) { e.preventDefault(); pick(x.id); }}>${x.label}</a></li>`;
-          })}</ul>
+          })}
+          <li className="st-nav-out"><a href="#agents" id="st-nav-agents-out" className="st-nav-link" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'guardrails' }); }}>What agents may do alone: Agents, Guardrails</a></li></ul>
         </nav>
         <div className="st-pick">
           <label className="k-sr" htmlFor="st-pick-sel">Settings section</label>
@@ -1164,6 +1192,7 @@
         </div>
         <div className="st-body">
           ${Comp ? html`<${Boundary} key=${cur.id + ':' + ws.id}><${Comp} workspace=${ws} api=${MC.api} /><//>` : null}
+          ${kids.map(function (k) { var KC = k.Component; return html`<div key=${k.id} className="st-kid" id=${'st-kid-' + k.id}><${Details} id=${'st-kid-d-' + k.id} summary=${k.label} open=${want === k.id}><${Boundary} key=${k.id + ':' + ws.id}><${KC} workspace=${ws} api=${MC.api} /><//><//></div>`; })}
         </div>
       </div>
     </section>`;

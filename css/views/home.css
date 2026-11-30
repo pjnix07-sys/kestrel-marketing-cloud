@@ -115,3 +115,6 @@
 .v-home > * { min-width: 0; }
 .hm-arr { box-sizing: border-box; width: 100%; }
 .hm-arr-pin select { flex: 1 1 160px; width: 100%; }
+
+/* P8-A: revenue read-out sits in its own labelled block */
+.v-home .hm-rev-line { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }

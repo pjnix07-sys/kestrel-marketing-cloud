@@ -260,8 +260,8 @@
   }
   function Btn(p) {
     var K = kit('Button');
-    if (K) return html`<${K} kind=${p.kind || 'secondary'} size=${p.size || 'sm'} onClick=${p.onClick} disabled=${p.disabled} title=${p.title} type="button" icon=${p.icon}>${p.children}<//>`;
-    return html`<button type="button" className=${'an-btn an-btn-' + (p.kind || 'secondary')} onClick=${p.onClick} disabled=${p.disabled} title=${p.title}>${p.children}</button>`;
+    if (K) return html`<${K} id=${p.id} kind=${p.kind || 'secondary'} size=${p.size || 'sm'} onClick=${p.onClick} disabled=${p.disabled} title=${p.title} type="button" icon=${p.icon}>${p.children}<//>`;
+    return html`<button type="button" id=${p.id} className=${'an-btn an-btn-' + (p.kind || 'secondary')} onClick=${p.onClick} disabled=${p.disabled} title=${p.title}>${p.children}</button>`;
   }
   function Pill(p) {
     var K = kit('Pill');
@@ -550,7 +550,7 @@
     var splitOpts = [{ value: 'total', label: 'Total + forecast' }, { value: 'campaign', label: 'By campaign' }, { value: 'channel', label: 'By channel' }];
     return html`<${Card} id="analytics-performance" title=${metricLabel(metric) + ' over time'}
         sub=${metricLabel(metric) + ' for ' + campaignNames(campaigns, f.campaignIds) + (f.channel && f.channel !== 'all' ? ' on ' + chLabel(f.channel) : '') + ', ' + rangeLabel(f.range) + '.'}
-        actions=${html`<${Seg} id="analytics-split" label="Split by" value=${split} options=${splitOpts} onChange=${setSplit} />`}>
+        actions=${html`<span className="an-actions"><${Seg} id="analytics-split" label="Split by" value=${split} options=${splitOpts} onChange=${setSplit} /><${Btn} kind="secondary" size="sm" id="analytics-why" onClick=${function () { if (MC.uiStore && MC.uiStore.setFocus) MC.uiStore.setFocus('explore', { tab: 'why', wMetric: metric }); pickTab('why'); }}>Why did this move?<//></span>`}>
       <p className="an-headline an-read">
         ${isRatio(metric) ? 'Average on complete days' : 'Complete days in range'} <strong className="num">${last == null ? DASH : vf(last)}</strong>.
         ${points.length ? html` Forecast for the next 14 days <strong className="num">${vf(nextVal)}</strong>${!isRatio(metric) ? html` (<span className="num">${vf(nxt.lo) + EN + vf(nxt.hi)}</span>, 80% range)` : null}.` : null}
@@ -810,9 +810,18 @@
     // The one sentence under the hero: a campaign whose credited revenue the holdout contradicts (clearly, else by sign), biggest first.
     var over = flat.filter(function (r) { return r.verdict === 'credited looks too high'; })[0] || flat.filter(function (r) { return r.ready && r.liftPct < 0; })[0] || null;
     var Det = kit('Details');
-    var sentence, hero, cap;
+    var sentence, hero, cap, proof = null, creditedBeside = null;
+    // P8-A (RES-1): lead with the honest figure. Where a holdout can say how much the campaigns added, that is the number (with its
+    // range); credited revenue sits beside it, labelled. When the range reaches zero the page says the effect cannot be proven yet.
+    var okr = flat.filter(function (r) { return r.ready && fin(r.incremental); }), incMid = 0, incLo = 0, incHi = 0;
+    okr.forEach(function (r) { incMid += r.incremental; incLo += r.incrementalLo; incHi += r.incrementalHi; });
     if (n) {
       hero = moneyC(total); cap = 'credited to your goals so far';
+      if (okr.length) {
+        hero = moneyC(incMid); cap = (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ', measured against held-out people (range ' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
+        proof = incLo <= 0 && incHi >= 0 ? 'The range includes zero, so what the campaigns added cannot be proven yet.' : 'The range stays above zero, so the campaigns provably added revenue.';
+        creditedBeside = 'Credited to your goals: ' + moneyC(total) + ' (last-touch, which also counts orders that would have happened anyway).';
+      } else creditedBeside = 'Not enough held-out people yet to say how much of this the campaigns added. Credited is last-touch and also counts orders that would have happened anyway.';
       var parts = [];
       function part(k, one, many) { if (c[k]) parts.push(c[k] === n ? null : c[k] + ' ' + (c[k] === 1 ? one : many)); }
       var all = { behind: 'behind pace', ok: 'on track', early: 'too early to call', met: 'met', missed: 'ended short of target' };
@@ -829,7 +838,9 @@
     }
     return html`<section className="an-answer" aria-labelledby="analytics-answer">
       <p id="analytics-answer" className="an-answer-line">${sentence}</p>
-      <p className="an-answer-hero"><strong className="num an-hero-num">${hero}</strong><span className="an-answer-cap">${cap}</span></p>
+      <p className="an-answer-hero"><strong className="num an-hero-num" id="analytics-hero">${hero}</strong><span className="an-answer-cap">${cap}</span></p>
+      ${proof ? html`<p className="an-note an-proof" id="analytics-proof">${proof}</p>` : null}
+      ${creditedBeside ? html`<p className="an-note an-credited" id="analytics-credited">${creditedBeside}</p>` : null}
       ${over ? html`<p className="an-note an-reconcile">${over.text}</p>` : null}
       ${flat.length && Det ? html`<${Det} id="analytics-reconcile" summary="Credited revenue against the holdout, by campaign">
         <p className="an-note">${(MC.metrics && MC.metrics.DEFINITIONS.reconcile) || ''}</p>
@@ -1496,21 +1507,30 @@
     </section>`;
   }
   // The five Results tabs. The tab and, for Reports, the report itself live in the URL (#analytics/<tab>) so a reload or a shared link restores them.
-  var TAB_IDS = ['overview', 'reports', 'dashboards', 'experiments', 'explore'];
-  var TABS = [{ id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports' }, { id: 'dashboards', label: 'Dashboards' }, { id: 'experiments', label: 'Experiments' }, { id: 'explore', label: 'Explore' }];
+  // P8-A: Funnels, Cohorts and Alerts are tabs of their own (they were behind Explore); Experiments is a read-only summary and library
+  // (tests are set up in Campaigns). 'explore' and 'why' stay valid addresses: "Why did this move?" is an action on the charts.
+  var TAB_IDS = ['overview', 'reports', 'dashboards', 'funnels', 'cohorts', 'alerts', 'experiments', 'explore', 'why'];
+  var TABS = [{ id: 'overview', label: 'Overview' }, { id: 'reports', label: 'Reports' }, { id: 'dashboards', label: 'Dashboards' }, { id: 'funnels', label: 'Funnels' }, { id: 'cohorts', label: 'Cohorts' }, { id: 'alerts', label: 'Alerts' }, { id: 'experiments', label: 'Experiments' }];
   function pickTab(id) {
     if (MC.uiStore && MC.uiStore.setFocus) MC.uiStore.setFocus('analytics', { tab: id });
-    try { window.history.replaceState(null, '', '#analytics' + (id === 'overview' ? '' : '/' + id)); } catch (e) { /* no history */ }
+    try { window.history.replaceState(null, '', '#results' + (id === 'overview' ? '' : '/' + id)); } catch (e) { /* no history */ }
   }
   function ResultsTabs(p) {
     var Tabs = kit('Tabs');
     return Tabs ? html`<${Tabs} id="analytics-tabs" className="an-tabs" label="Results sections" tabs=${TABS} value=${p.tab} onChange=${pickTab} panelId="analytics-tab-panel" />`
       : html`<div className="an-tabs" role="group" aria-label="Results sections">${TABS.map(function (x) { return html`<button key=${x.id} type="button" className=${'an-link' + (x.id === p.tab ? ' is-on' : '')} onClick=${function () { pickTab(x.id); }}>${x.label}</button>`; })}</div>`;
   }
-  var TAB_VIEW = { reports: 'reports', dashboards: 'dashboards', experiments: 'experiments', explore: 'explore' };
-  var TAB_WORDS = { experiments: 'Experiments are not available in this build yet.', explore: 'Explore is not available in this build yet.' };
+  var TAB_VIEW = { reports: 'reports', dashboards: 'dashboards', experiments: 'experiments' };
+  var EXPLORE_ONLY = { funnels: 'funnel', cohorts: 'cohorts', alerts: 'alerts', why: 'why', explore: 'funnel' };
+  var TAB_WORDS = { experiments: 'Experiments are not available in this build yet.', funnels: 'Funnels are not available in this build yet.', cohorts: 'Cohorts are not available in this build yet.', alerts: 'Alerts are not available in this build yet.' };
   function TabMount(p) {
-    var View = p.tab === 'explore' && MC.explore && typeof MC.explore.Mount === 'function' ? MC.explore.Mount : (MC.views && MC.views[TAB_VIEW[p.tab]]);   // Explore loads its own view (lane M4)
+    var ex = EXPLORE_ONLY[p.tab];
+    if (ex) {
+      var M = MC.explore && typeof MC.explore.Mount === 'function' ? MC.explore.Mount : null;   // Explore loads its own view (lane M4); it mounts just the panel for this tab
+      if (!M) return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;
+      return html`<div>${p.tab === 'why' ? html`<p className="an-muted"><button type="button" className="an-link" id="an-why-back" onClick=${function () { pickTab('overview'); }}>Back to Overview</button></p>` : null}<${M} only=${ex} focus=${p.focus} /></div>`;
+    }
+    var View = MC.views && MC.views[TAB_VIEW[p.tab]];
     if (typeof View !== 'function') return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;
     return html`<${View} focus=${p.focus} />`;
   }

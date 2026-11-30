@@ -40,6 +40,7 @@
 <link rel="stylesheet" href="css/views/content-depth.css?v=2026.11.29-2"><!-- P7B-W4 -->
 <!-- Phase 5b lane S1: content studio -->
 <link rel="stylesheet" href="css/studio/studio.css?v=2026.11.29-2">
+<link rel="stylesheet" href="css/studio/channels.css?v=2026.11.29-2"><!-- P8-B: the Design studio for SMS, push, social and ads -->
 <!-- Phase 7 lane N5: query editor, lifecycle depth, consent and deliverability -->
 <link rel="stylesheet" href="css/views/query.css?v=2026.11.29-2">
 <link rel="stylesheet" href="css/views/lifecycle.css?v=2026.11.29-2">
@@ -75,6 +76,8 @@
 <script src="js/core/insight.js?v=2026.11.29-2"></script>
 <script src="js/core/copy.js?v=2026.11.29-2"></script>
 <script src="js/core/content.js?v=2026.11.29-2"></script>
+<script src="js/core/library.js?v=2026.11.29-2"></script><!-- P8-B: MC.contentTypes.register(...) for Library types (forms, sites), MC.library.items -->
+<script src="js/core/channels.js?v=2026.11.29-2"></script><!-- P8-B: channel constraints, lint, adapt (MC.channels) -->
 <script src="js/core/data.js?v=2026.11.29-2"></script>
 <script src="js/core/guardrails.js?v=2026.11.29-2"></script>
 <script src="js/core/ledger.js?v=2026.11.29-2"></script>
@@ -124,6 +127,7 @@
 <!-- Phase 7 lane N2: comments, mentions, inbox, approval rules and cover (MC.collab; collab/* actions) -->
 <script src="js/core/collab.js?v=2026.11.29-2"></script>
 <script src="js/core/admin.js?v=2026.11.29-2"></script><!-- P7B-W6: MC.admin, admin/* actions -->
+<script src="js/core/datamodel.js?v=2026.11.29-2"></script><!-- P8-D: MC.datamodel (data model, mappings, identity, quality, governance, destinations; model/* actions) -->
 <script src="js/core/prefs.js?v=2026.11.29-2"></script><!-- AV2-A4: preference memory -->
 <script src="js/core/agent-config.js?v=2026.11.29-2"></script><!-- P7B-W5: per-role instructions, sandbox, schedules, cost -->
 <script src="js/core/ask.js?v=2026.11.29-2"></script><!-- AV2-A4: ask a role anywhere -->
@@ -185,10 +189,12 @@
 <script src="js/agents/reviewer.js?v=2026.11.29-2"></script><!-- AV2-A3 -->
 <script src="js/agents/designer.js?v=2026.11.29-2"></script><!-- AV2-A3 -->
 <script src="js/agents/content-depth.js?v=2026.11.29-2"></script><!-- P7B-W4 -->
+<script src="js/agents/content-hub.js?v=2026.11.29-2"></script><!-- P8-B: Designer, Copy Drafter and Reviewer skills and duties for every channel -->
 <script src="js/agents/analyst.js?v=2026.11.29-2"></script>
 <script src="js/agents/planner.js?v=2026.11.29-2"></script>
 <script src="js/agents/lifecycle.js?v=2026.11.29-2"></script><!-- AV2-A2 -->
 <script src="js/agents/steward.js?v=2026.11.29-2"></script><!-- AV2-A2 -->
+<script src="js/agents/architect.js?v=2026.11.29-2"></script><!-- P8-D: Data Architect -->
 <script src="js/agents/campaign-depth.js?v=2026.11.29-2"></script><!-- P7B-W2: duties, skills and offer decisions for the Campaign Manager, Budget Pacer, Steward -->
 <script src="js/agents/lead.js?v=2026.11.29-2"></script>
 <script src="js/views/home.js?v=2026.11.29-2"></script>
@@ -198,6 +204,7 @@
 <script src="js/studio/canvas.js?v=2026.11.29-2"></script>
 <script src="js/studio/layers.js?v=2026.11.29-2"></script>
 <script src="js/studio/inspector.js?v=2026.11.29-2"></script>
+<script src="js/studio/channels.js?v=2026.11.29-2"></script><!-- P8-B: channel studio (SMS, push, social, ads) -->
 <script src="js/studio/editor.js?v=2026.11.29-2"></script>
 <!-- Phase 7 N1: command palette (replaces the search dialog) and Help -->
 <script src="js/ui/palette.js?v=2026.11.29-2"></script>

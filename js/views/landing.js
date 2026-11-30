@@ -173,7 +173,7 @@
   /* ---------------- links and tracking ---------------- */
   function LinksPanel(p) {
     var React = R(), w = p.world, cids = w.campaigns.order.filter(function (id) { return w.campaigns.byId[id]; });
-    var cs = React.useState(memo.camp || cids[0] || ''), cid = cs[0], setCid = cs[1];
+    var cs = React.useState(p.campaignId || memo.camp || cids[0] || ''), cid = cs[0], setCid = cs[1];
     var conv = LK().convention(w);
     var ds = React.useState(conv.domain || ''), dom = ds[0], setDom = ds[1];
     var ms = React.useState(''), msg = ms[0], setMsg = ms[1];
@@ -237,10 +237,12 @@
       ${sel ? h`<${PageEditor} key=${sel.id} world=${w} page=${sel} />` : null}
       ${/* Phase 5 lane K (D8): who changed this page, with restore */ ''}
       ${sel && MC.views.History ? h`<${MC.views.History} kind="page" id=${sel.id} label="Version history" />` : null}
-      ${Det ? h`<${Det} id="lp-links" summary="Links and tracking"><${LinksPanel} world=${w} /><//>` : null}
-      ${Det ? h`<${Det} id="lp-channels" summary="Channels and what is not connected yet"><${ChannelsPanel} /><//>` : null}
+      ${/* P8-B: links and tracking moved to each campaign's readiness; the channel catalogue moved to Data */ ''}
+      <p className="lp-meta" id="lp-moved">Link tags are checked in each campaign’s readiness. The list of channels you can connect is in <button type="button" className="ct-link" onClick=${function () { MC.nav.go('data', { tab: 'sources' }); }}>Data</button>.</p>
     </div>`;
   }
 
+  LandingPages.select = function (id) { memo.sel = id; };   // P8-B: the Content Library opens a page by id
   MC.views.landingPages = LandingPages;
+  MC.views.linksAndTracking = function LinksAndTracking(p) { var w = MC.hooks.useSelect(function (x) { return x; }); return w && w.campaigns ? h`<${LinksPanel} world=${w} campaignId=${p.campaignId} />` : null; };   // P8-B
 })();

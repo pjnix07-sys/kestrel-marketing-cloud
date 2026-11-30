@@ -74,3 +74,10 @@
 .of-cal-bar.is-clash { border-color: var(--crit); background: var(--warn-soft); }
 .of-cal-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--ink); }
 .of-cal-note { grid-column: 2; color: var(--ink-3); font-size: 12px; }
+
+/* P8-A: calendar layers and the add form */
+.cpd-layers { margin: 8px 0 12px; }
+.cpd-layers-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; }
+.cpd-layer { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 13px; }
+.cpd-cal-mark.is-key, .cpd-cal-mark.is-shipping, .cpd-cal-mark.is-payday { border-style: dotted; }
+.cpd-cal-mark.is-goal { border-color: var(--ink); font-weight: 600; }

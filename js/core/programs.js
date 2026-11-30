@@ -35,9 +35,10 @@
     replenish: { label: 'Is due to reorder', ev: 'order', unit: 'days', def: 45, category: true, moment: 'repeat' },
     vip: { label: 'Reaches the Summit tier', ev: 'vip', unit: 'hours', def: 1, moment: 'vip' },
     birthday: { label: 'Has a birthday', ev: 'birthday', unit: 'hours', def: 0, moment: 'birthday' },
-    no_order: { label: 'Has not ordered for a while', ev: null, unit: 'days', def: 120, moment: 'lapsed' }
+    no_order: { label: 'Has not ordered for a while', ev: null, unit: 'days', def: 120, moment: 'lapsed' },
+    form_submitted: { label: 'Submits a form', ev: 'form_submitted', unit: 'hours', def: 0, moment: 'signup', form: true }   /* P8-C: always scoped to one form (trigger.formId), never unscoped */
   };
-  PR.TRIGGER_ORDER = ['signup', 'browse_abandoned', 'checkout_abandoned', 'first_order', 'order', 'replenish', 'vip', 'birthday', 'no_order'];
+  PR.TRIGGER_ORDER = ['signup', 'browse_abandoned', 'checkout_abandoned', 'first_order', 'order', 'replenish', 'vip', 'birthday', 'no_order', 'form_submitted'];
 
   // The customer's lifecycle, in order. `group` splits the map into the path and the moments that can happen any time.
   PR.MOMENTS = [
@@ -83,6 +84,7 @@
     if (def.unit === 'hours') trigger.hours = isNum(tr.hours) ? tr.hours : def.def;
     else trigger.days = isNum(tr.days) ? tr.days : def.def;
     if (def.category) trigger.category = CATS.indexOf(tr.category) >= 0 ? tr.category : null;
+    if (def.form) trigger.formId = typeof tr.formId === 'string' && /^[\w-]{1,40}$/.test(tr.formId) ? tr.formId : null;   /* P8-C */
     var re = isObj(p.reentry) ? p.reentry : {};
     var mode = ['never', 'days', 'always'].indexOf(re.mode) >= 0 ? re.mode : 'never';
     return {
@@ -102,6 +104,7 @@
     if (def.unit === 'hours' && p.trigger.hours !== undefined && !(isInt(p.trigger.hours) && p.trigger.hours >= 0 && p.trigger.hours <= 720)) return 'The wait must be 0 to 720 hours.';
     if (def.unit === 'days' && p.trigger.days !== undefined && !(isInt(p.trigger.days) && p.trigger.days >= 1 && p.trigger.days <= 730)) return 'The wait must be 1 to 730 days.';
     if (p.trigger.category !== undefined && p.trigger.category !== null && CATS.indexOf(p.trigger.category) < 0) return 'Pick a product category from the list.';
+    if (def.form && !(typeof p.trigger.formId === 'string' && /^[\w-]{1,40}$/.test(p.trigger.formId))) return 'Pick the form that starts this program.';   /* P8-C: no unscoped form triggers */
     if (p.reentry !== undefined) {
       if (!isObj(p.reentry) || ['never', 'days', 'always'].indexOf(p.reentry.mode) < 0) return 'Re-entry is never, after some days, or every time.';
       if (p.reentry.mode === 'days' && !(isInt(p.reentry.days) && p.reentry.days >= 1 && p.reentry.days <= 730)) return 'Re-entry days must be 1 to 730.';
@@ -145,6 +148,7 @@
       case 'replenish': t = plural(tr.days, 'day', 'days') + ' after an order of ' + (tr.category ? CAT_LABEL[tr.category] + ' gear' : 'any category') + ', if they have not reordered'; break;
       case 'vip': t = 'Someone reaches the Summit tier'; break;
       case 'birthday': t = 'It is their birthday'; break;
+      case 'form_submitted': t = 'Someone submits ' + (tr.formId ? 'the form “' + (MC.forms && MC.forms.form && MC.store && MC.store.getState && MC.forms.form(MC.store.getState(), tr.formId) ? MC.forms.form(MC.store.getState(), tr.formId).name : tr.formId) + '”' : 'a form') + (wait ? ', ' + hoursText(wait) + ' later' : ''); break;   /* P8-C */
       default: t = 'No order in ' + plural(tr.days, 'day', 'days');
     }
     var re = p.reentry;
@@ -322,6 +326,7 @@
         if (def.first && !(x & 1)) return;
         if (tr.type === 'order' || tr.type === 'replenish' || tr.type === 'first_order') { /* every order counts */ }
         if (def.category && tr.category && Math.floor(x / 2) !== CATS.indexOf(tr.category)) return;
+        if (def.form && !(MC.forms && tr.formId && MC.forms.num({ id: tr.formId }) === x)) return;   /* P8-C */
         var od = T().dayOf(te), lo2 = P.lastOrder[j];
         if ((tr.type === 'checkout_abandoned' || tr.type === 'browse_abandoned') && lo2 !== NEVER() && lo2 >= od) return;
         if (tr.type === 'replenish' && lo2 !== NEVER() && lo2 > od) return;

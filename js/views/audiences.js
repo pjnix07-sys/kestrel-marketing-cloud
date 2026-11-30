@@ -1484,8 +1484,25 @@
     </div>`;
   }
 
+  /* ---------------- P8-A: Consent and subscriptions (moved here from Settings -> Compliance) ----------------
+     The body is the settings-data component (consent by channel, ledger, history, suppressions, preference topics); it loads on first open. */
+  function ConsentTab() {
+    var React = R(), st = React.useState(0), bump = st[1], ws = React.useState(null), wsv = ws[0], setWs = ws[1];
+    React.useEffect(function () {
+      var dead = false;
+      Promise.resolve(MC.loadView ? MC.loadView('settings') : null).then(function () { return MC.settings && MC.settings.loadData ? MC.settings.loadData() : null; })
+        .then(function () { if (!dead) { setWs(MC.settings && MC.settings.workspace ? MC.settings.workspace() : null); bump(function (n) { return n + 1; }); } }, function () { /* shown below */ });
+      return function () { dead = true; };
+    }, []);
+    var P = MC.settingsData && MC.settingsData.ConsentPanel;
+    return h`<div className="aud-consent" id="aud-consent">
+      <p className="aud-lede">Who agreed to hear from you, on which channel, and what they chose. Agents only message people who opted in.</p>
+      ${P && wsv ? h`<${P} workspace=${wsv} api=${MC.api} />` : h`<p className="aud-empty">Loading consent${ELL}</p>`}
+    </div>`;
+  }
+
   /* ---------------- View ---------------- */
-  var TABS = [{ id: 'segments', label: 'Segments' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }, { id: 'insight', label: 'Insight' }];   // Insight: Phase 7 N5 (predictive, lookalike, composition, compare)
+  var TABS = [{ id: 'segments', label: 'Segments' }, { id: 'builder', label: 'Builder' }, { id: 'profiles', label: 'Profiles' }, { id: 'overlap', label: 'Overlap' }, { id: 'insight', label: 'Insight' }, { id: 'consent', label: 'Consent and subscriptions' } /* P8-A */];   // Insight: Phase 7 N5 (predictive, lookalike, composition, compare)
   var TAB_IDS = TABS.map(function (t) { return t.id; });
   // Per-session conveniences that outlive a route change (never written to the world).
   var viewMemo = { segFilter: null, overlap: ['s-pnw', 's-lapsed', 's-highltv'] };
@@ -1541,6 +1558,7 @@
     else if (tab === 'profiles') body = h`<${ProfilesTab} segFilter=${segFilter} setSegFilter=${setSegFilter} openIdx=${openIdx} onOpen=${openProfile} />`;
     else if (tab === 'overlap') body = h`<${OverlapTab} chosen=${overlap} setChosen=${setOverlap} />`;
     else if (tab === 'insight') body = MC.views.AudienceInsight ? h`<${MC.views.AudienceInsight} />` : null;
+    else if (tab === 'consent') body = h`<${ConsentTab} />`;
     else body = h`<${SegmentsTab} onTab=${jumpTab}
       onProfilesFor=${function (id) { setSegFilter(id); jumpTab('profiles'); }}
       onOverlapWith=${function (id) { var next = overlap.indexOf(id) >= 0 ? overlap : [id].concat(overlap).slice(0, MAX_OVERLAP); setOverlap(next); jumpTab('overlap'); }} />`;
@@ -1555,7 +1573,7 @@
         </div>
         ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}
         ${pending ? h`<button type="button" className="aud-scout-flag" onClick=${function () { jumpTab('segments'); }}>
-          ${plural(pending, 'segment suggestion', 'segment suggestions')} from Segment Scout</button>` : null}
+          ${plural(pending, 'segment suggestion', 'segment suggestions')} from ${MC.team && MC.team.name ? MC.team.name('scout') : 'the Audience Strategist'}</button>` : null}
       </header>
       <div className="aud-tabs-wrap">
         <${Tabs} id="aud-tabs" label="Audience sections" tabs=${tabs} value=${tab} onChange=${setTab} />

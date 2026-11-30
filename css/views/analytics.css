@@ -272,3 +272,7 @@
 .an-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .an-reconcile { max-width: 62ch; margin: 4px 0 8px; }
 .an-reconcile-list { margin: 6px 0 0; padding-left: 18px; }
+
+/* P8-A: the honest figure first, credited beside it */
+.v-analytics .an-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.v-analytics .an-proof, .v-analytics .an-credited { flex: 1 1 100%; margin: 4px 0 0; }

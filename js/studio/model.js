@@ -39,8 +39,9 @@
   function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
-  M.KINDS = ['email', 'page', 'web', 'inapp'];
-  M.KIND_LABEL = { email: 'Email', page: 'Landing page', web: 'Web banner', inapp: 'In-app message' };
+  M.KINDS = ['email', 'page', 'web', 'inapp', 'sms', 'push', 'social', 'ad-search', 'ad-display'];   /* P8-B: sms, push, social, ad-search, ad-display are word-first channels (js/core/channels.js); their content is design.fields */
+  M.KIND_LABEL = { email: 'Email', page: 'Landing page', web: 'Web pop-up', inapp: 'In-app message', sms: 'Text message (SMS)', push: 'Push notification', social: 'Social post', 'ad-search': 'Search ad (Google)', 'ad-display': 'Display ad (Meta)' };
+  M.isChannelKind = function (k) { return ['sms', 'push', 'social', 'ad-search', 'ad-display'].indexOf(k) >= 0; };
   M.DEVICES = ['desktop', 'tablet', 'phone'];
   M.DEVICE_LABEL = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };
   M.LIMITS = { nodes: 400, depth: 8, html: 200000, text: 20000 };
@@ -463,7 +464,7 @@
     var out = [], ids = {}, total = 0;
     function add(level, code, id, text) { var o = { level: level, code: code, text: text }; if (id) o.nodeId = id; out.push(o); }
     if (!isObj(doc) || !isObj(doc.root)) { add('error', 'doc', null, 'This is not a design.'); return out; }
-    if (M.KINDS.indexOf(doc.kind) < 0) add('error', 'kind', null, 'The design needs a kind: email, page, web or in-app.');
+    if (M.KINDS.indexOf(doc.kind) < 0) add('error', 'kind', null, 'The design needs a kind: email, page, pop-up, in-app, SMS, push, social or ad.');
     var w = doc.settings && doc.settings.width;
     if (typeof w !== 'number' || w < 240 || w > 1600) add('error', 'width', null, 'The width has to be between 240 and 1600 pixels.');
     else if (doc.kind === 'email' && w > 700) add('warn', 'width', null, 'Emails wider than 600 pixels get cut off in many inboxes.');
@@ -500,6 +501,7 @@
       (n.children || []).forEach(function (c) { go(c, n, depth + 1); });
     })(doc.root, null, 0);
     if (h1 > 1) add('warn', 'h1', null, 'There is more than one main heading; keep one.');
+    if (M.isChannelKind(doc.kind) && MC.channels && MC.channels.validate) MC.channels.validate(doc).forEach(function (i) { add('error', i.code, null, i.text); });   /* P8-B: what a platform rejects outright blocks the save */
     if (total > M.LIMITS.nodes) add('error', 'size', null, 'This design has more than ' + M.LIMITS.nodes + ' blocks.');
     return out;
   };

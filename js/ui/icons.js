@@ -92,7 +92,8 @@
     push: 'M7 3h10v18H7zM11 18h2M14.5 7.5h.01',
     social: c(6, 12, 2.5) + c(18, 6, 2.5) + c(18, 18, 2.5) + 'M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6',
     web: c(12, 12, 9) + 'M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z',
-    ads: 'M4 9v6h3l6 4V5L7 9zM17 9.5a3.5 3.5 0 0 1 0 5'
+    ads: 'M4 9v6h3l6 4V5L7 9zM17 9.5a3.5 3.5 0 0 1 0 5',
+    database: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6'   /* P8-D: Data */
   };
   Object.keys(P).forEach(function (k) { if (!MC.icons[k]) MC.icons[k] = P[k]; });
 
@@ -101,7 +102,7 @@
     close: 'x', cross: 'x', fail: 'x-circle', pass: 'check-circle', warning: 'warn', alert: 'warn', approvals: 'inbox',
     planner: 'flag', optimizer: 'split', sendtime: 'clock', pacer: 'gauge', guard: 'shield', scout: 'target',
     analyst: 'trend', 'copy-agent': 'edit', settings: 'gauge', delete: 'trash', back: 'arrow-left', forward: 'arrow-right',
-    system: 'monitor', light: 'sun', dark: 'moon', journey: 'flow', budget: 'dollar', segment: 'users', steward: 'shield' /* AV2-A2 */
+    system: 'monitor', light: 'sun', dark: 'moon', journey: 'flow', budget: 'dollar', segment: 'users', steward: 'shield' /* AV2-A2 */, architect: 'database' /* P8-D */, data: 'database' /* P8-D */
   };
   Object.keys(ALIAS).forEach(function (k) { if (!MC.icons[k]) MC.icons[k] = P[ALIAS[k]]; });
 

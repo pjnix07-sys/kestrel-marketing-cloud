@@ -146,7 +146,7 @@
   // One line on Home until the checklist is complete or hidden; the full list is in Help.
   H.HomeChecklist = function HomeChecklist() {
     var cl = useChecklist(), Btn = ui('Button');
-    if (!cl || cl.dismissed || cl.complete) return null;
+    if (!cl || cl.dismissed || cl.complete || cl.done >= 3) return null;   // P8-A: gone after three steps; Help keeps the list
     var next = cl.items.filter(function (i) { return !i.done && !i.waived; })[0];
     return html`<section className="hp-home" aria-label="Getting started" id="hp-home">
       <p className="hp-home-t"><strong>Getting started: ${cl.done} of ${cl.total} done.</strong> Next: ${next ? next.label.toLowerCase() : ''}.</p>

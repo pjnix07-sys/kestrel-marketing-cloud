@@ -179,6 +179,10 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
   require('./pages').mount(app, { pool });
   // ---- one-click unsubscribe and the preference page (Phase 7 lane N5, RFC 8058): public, signed links, see server/src/unsub.js
   require('./unsub').mount(app, { pool, key });
+  // ---- forms (P8-C): the public form page, its script, the embed loader and the one public write (POST /f/:ws/:slug/submit); owner API mounted below
+  const forms = require('./forms').create({ pool, key, box, connectors, credsOf: c => (c.secret_enc && box ? box.decrypt(c.secret_enc) : {}), dp, production });
+  app.decorate('forms', forms);
+  forms.mountPublic(app);
   // ---- image assets (Phase 5 lane I): public GET /a/:ws/:id (see server/src/assets.js); uploads are in the token scope below
   require('./assets').mountPublic(app, { pool });
 
@@ -488,6 +492,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       const del = {};
       for (const t of ['events', 'orders', 'sends', 'consent_log']) del[t] = (await pool.query(`DELETE FROM ${t} WHERE workspace_id=$1 AND profile_id = ANY($2::uuid[])`, [req.ws, ids])).rowCount;
       if (e) del.consent_log += (await pool.query('DELETE FROM consent_log WHERE workspace_id=$1 AND lower(address)=$2', [req.ws, e])).rowCount;
+      const fs8 = (await pool.query("UPDATE form_submissions SET status='deleted', answers='{}', hidden='{}', meta='{}', email_norm=NULL, effects='{}', consent='[]', profile_id=NULL WHERE workspace_id=$1 AND (profile_id = ANY($2::uuid[]) OR ($3::text IS NOT NULL AND email_norm=$3))", [req.ws, ids, e])).rowCount;   /* P8-C: form answers go with the person */
+      if (fs8) del.form_submissions = fs8;
       del.profiles = (await pool.query('DELETE FROM profiles WHERE workspace_id=$1 AND id = ANY($2::uuid[])', [req.ws, ids])).rowCount;
       const ctx = ctxFor(req); // keep a do-not-contact record so erased people are not re-imported and mailed
       if (e) await ctx.suppress({ channel: 'email', address: e, reason: 'dsar-erase' });
@@ -526,6 +532,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey: key });
     require('./admin').mount(api, { pool, box, connectors, err, A, adm, makeCtxFor: ctxFor });   /* P7B-W6 */
     DP.mountApi(api, { pool, box, dp, err, A, needKey });   // Phase 7 lane N3: /api/keys and /api/webhooks
+    forms.mountApi(api, { err, A });   /* P8-C: forms, submissions, analytics */
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
     require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)
     // Audit log: filter by actor, action prefix, text and dates; format=csv exports exactly the filtered rows.

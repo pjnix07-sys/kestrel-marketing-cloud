@@ -437,7 +437,8 @@
       props.forEach(function (p) { if (p.missionId) byMission[p.missionId] = (byMission[p.missionId] || 0) + 1; });
       // Content waiting for review is part of the same queue (Phase 5 lane K, js/core/history.js).
       var reviews = MC.history && MC.history.reviewCount ? MC.history.reviewCount(w) : 0;
-      return { count: ma.length + props.length + reviews, missionAsks: ma, proposals: props, reviews: reviews, byMission: byMission };
+      /* P8-A: one vocabulary. decisions = goal questions + content reviews (what blocks work and needs a person); suggestions = agent proposals (counted apart, labelled). count stays the total. */
+      return { count: ma.length + props.length + reviews, decisions: ma.length + reviews, suggestions: props.length, missionAsks: ma, proposals: props, reviews: reviews, byMission: byMission };
     });
   };
 })();

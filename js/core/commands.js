@@ -24,8 +24,9 @@
   K.GOTO = [
     { id: 'home', label: 'Home', route: 'home', key: 'h', words: 'home overview today' },
     { id: 'missions', label: 'Goals', route: 'missions', key: 'g', words: 'goals goal missions outcomes' },
-    { id: 'plan', label: 'Plan', route: 'plan', key: 'p', words: 'plan calendar budget scenarios quarter' },
+    { id: 'plan', label: 'Goals: Budget and scenarios', route: 'plan', key: 'p', words: 'plan budget scenarios quarter envelope' },   /* P8-A: Plan is inside Goals */
     { id: 'approvals', label: 'Approvals', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
+    { id: 'data', label: 'Data', route: 'data', key: 'd', words: 'data model sources connections identity quality destinations governance fields' },   /* P8-A */
     { id: 'campaigns', label: 'Campaigns', route: 'campaigns', key: 'c', words: 'campaigns sends journeys programs offers' },
     { id: 'audiences', label: 'Audiences', route: 'audiences', key: 'u', words: 'audiences segments customers people profiles' },
     { id: 'content', label: 'Content', route: 'content', key: 'o', words: 'content messages blocks brand assets landing pages copy' },
@@ -38,6 +39,11 @@
     ['analytics', { tab: 'dashboards' }, 'Results: Dashboards', 'dashboards dashboard tiles'],
     ['analytics', { tab: 'experiments' }, 'Results: Experiments', 'experiments tests ab holdout'],
     ['analytics', { tab: 'explore' }, 'Results: Explore', 'explore funnels cohorts why'],
+    ['analytics', { tab: 'funnels' }, 'Results: Funnels', 'funnels steps drop off conversion'],   /* P8-A */
+    ['analytics', { tab: 'cohorts' }, 'Results: Cohorts', 'cohorts retention repeat'],
+    ['analytics', { tab: 'alerts' }, 'Results: Alerts', 'alerts anomalies watch'],
+    ['audiences', { tab: 'consent' }, 'Audiences: Consent and subscriptions', 'consent subscriptions suppressions preference topics unsubscribe'],
+    ['campaigns', { mode: 'experiments' }, 'Campaigns: Experiments', 'experiments tests ab set up'],
     ['audiences', { tab: 'builder' }, 'Audiences: Builder', 'builder build audience segment rules'],
     ['audiences', { tab: 'profiles' }, 'Audiences: Customers', 'customers profiles people search'],
     ['audiences', { tab: 'overlap' }, 'Audiences: Overlap', 'overlap compare'],
@@ -53,7 +59,7 @@
     ['settings', { section: 'notifications' }, 'Settings: Notifications', 'notifications alerts email digest'],
     ['settings', { section: 'appearance' }, 'Settings: Appearance and detail', 'appearance theme dark light detail simple'],
     ['settings', { section: 'measurement' }, 'Settings: Measurement', 'measurement attribution metrics definitions'],
-    ['settings', { section: 'agents' }, 'Settings: Agents and safety', 'agents safety autonomy policy']
+    ['settings', { section: 'compliance' }, 'Settings: Sending and domains', 'sending domains footer test send dsar']
   ];
   // [id, keys shown, what it does, where]. Chords: press the first key, then the second within a second and a half.
   K.SHORTCUTS = [
@@ -76,7 +82,7 @@
   function helpOf(w) { var h = w && w.help; return { pins: (h && h.pins) || [], setup: (h && h.setup) || { dismissed: false, waived: {} }, walk: (h && h.walk) || {} }; }
   K.helpOf = helpOf;
   function putHelp(world, patch) { world.help = assign({}, helpOf(world), patch); }
-  var ROUTES_OK = ['home', 'missions', 'plan', 'approvals', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'settings'];
+  var ROUTES_OK = ['home', 'missions', 'plan', 'approvals', 'campaigns', 'audiences', 'content', 'analytics', 'agents', 'settings', 'data'];   /* P8-A: + data */
   function cleanFocus(f) {
     var o = {};
     if (!isObj(f)) return o;
@@ -307,8 +313,9 @@
     });
     return out;
   };
-  K.HASH_OF = { agents: 'team' };
-  K.routeOfHash = function (seg) { return seg === 'team' ? 'agents' : seg; };
+  K.HASH_OF = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
+  var OLD_HASH = { team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
+  K.routeOfHash = function (seg) { return OLD_HASH[seg] || seg; };
   // Splits '#campaigns/x?mode=detail' -> {path:'campaigns/x', route:'campaigns', query:'mode=detail'}.
   K.splitHash = function (h) {
     h = String(h || '').replace(/^#/, '');

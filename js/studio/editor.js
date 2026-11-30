@@ -43,6 +43,14 @@
     { id: 'products', label: 'Two products', note: 'Two columns, each with a product and a button.', build: function (t) {
       var c = function () { return Mo().make('column', { style: { width: '50%' }, children: [Mo().make('product', {}, t), Mo().make('button', { props: { label: 'View', href: '{link}' } }, t)] }, t); };
       return Mo().make('section', { name: 'Products', style: { padding: '16px 32px 24px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: [Mo().make('columns', { children: [c(), c()] }, t)] }, t); } },
+    { id: 'story', label: 'Picture and words', note: 'A picture beside a short paragraph. Good for what it is and why.', build: function (t) {   /* P8-B */
+      return Mo().make('section', { name: 'Picture and words', style: { padding: '24px 32px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: [Mo().make('columns', { children: [
+        Mo().make('column', { style: { width: '45%' }, children: [Mo().make('image', {}, t)] }, t),
+        Mo().make('column', { style: { width: '55%' }, children: [Mo().make('heading', { props: { html: 'Why it is worth the pack space', level: 2 } }, t), Mo().make('text', { props: { html: 'Two plain sentences about what it does for the person using it.' } }, t)] }, t)] }, t)] }, t); } },
+    { id: 'cta', label: 'Call to action', note: 'One line and one button to close the page.', build: function (t) {   /* P8-B */
+      return Mo().make('section', { name: 'Call to action', style: { padding: '40px 32px', background: t.colors.brand }, bind: { background: 'colors.brand' }, children: [
+        Mo().make('heading', { props: { html: 'Ready when you are', level: 2 }, style: { color: '#FFFFFF', align: 'center' }, bind: {} }, t),
+        Mo().make('button', { props: { label: 'Shop now', href: '{link}' }, style: { background: '#FFFFFF', color: t.colors.brand, align: 'center' }, bind: {} }, t)] }, t); } },
     { id: 'footer', label: 'Legal footer', note: 'Address, legal line and unsubscribe. Locked by the brand.', build: function (t, w) {
       return Mo().make('section', { name: 'Footer', lock: 'brand', style: { padding: '20px 32px', background: '#F4F6F0' }, children: [
         Mo().make('text', { props: { html: Mo().sanitiseInline(footerText(w) + ' <a href="{unsubscribe}">Unsubscribe</a>') }, style: { fontSize: 12, color: t.colors.muted, align: 'center', padding: '0' }, bind: { color: 'colors.muted' } }, t)] }, t); } }
@@ -155,6 +163,7 @@
     var init = React.useMemo(function () {
       var d = null;
       if (p.designId) { var rec = world.content && world.content.designs && world.content.designs.byId[p.designId]; if (rec) d = M.fromJSON(clone(rec)); }
+      if (!d && p.design) d = M.fromJSON(clone(p.design));   /* P8-B: a design made elsewhere (a template, a described brief) */
       if (!d && p.messageId && !p.pageId) d = S.fromMessage(world, p.messageId, p.channel, M.brandTokens(world), p.name ? { name: p.name } : null);   // Phase 6 M5: the message's own blocks
       if (!d) d = S.starter(p.kind || 'email', M.brandTokens(world), world, { name: p.name || '' });
       return d;
@@ -172,6 +181,7 @@
     var md = React.useState(null), modal = md[0], setModal = md[1];
     var pv = React.useState(false), previewing = pv[0], setPreviewing = pv[1];
     var cm = React.useState(false), codeMode = cm[0], setCodeMode = cm[1];
+    var sm0 = React.useState(init.kind === 'page' && !p.full), simple = sm0[0], setSimple = sm0[1];   /* P8-B: pages open in Simple (sections only, brand-locked); the full canvas is one click away */
     var is = React.useState(false), issuesOpen = is[0], setIssuesOpen = is[1];
     var ns = React.useState(window.innerWidth < 900), narrow = ns[0], setNarrow = ns[1];
     var ts = React.useState('canvas'), mtab = ts[0], setMtab = ts[1];
@@ -353,7 +363,8 @@
     var modules = world.content && world.content.modules ? world.content.modules.order.map(function (id) { return world.content.modules.byId[id]; }) : [];
     function usesOf(m) { var n = 0, dsl = world.content.designs || { order: [], byId: {} }; dsl.order.forEach(function (id) { var seen = false; M.walk(dsl.byId[id], function (x) { if (x.module === m.id) seen = true; }); if (seen) n++; }); return n; }
     var palette = h`<div className="st-pal-wrap">
-      ${PALETTE.map(function (g) { return h`<section key=${g.group} aria-label=${g.group}><h3 className="st-sec-h">${g.group}</h3><div className="st-pal-grid">${g.items.map(function (it) { var b = buildNew(it); return h`<${PaletteItem} key=${it.id} item=${it} disabled=${!role.edit || narrow} build=${b} onClick=${function () { addNew(it, b); }} />`; })}</div></section>`; })}
+      ${simple ? h`<p className="st-f-note" id="st-simple-note">Simple mode: add and arrange whole sections. Text, pictures and buttons inside them stay editable.</p>` : null}
+      ${(simple ? [] : PALETTE).map(function (g) { return h`<section key=${g.group} aria-label=${g.group}><h3 className="st-sec-h">${g.group}</h3><div className="st-pal-grid">${g.items.map(function (it) { var b = buildNew(it); return h`<${PaletteItem} key=${it.id} item=${it} disabled=${!role.edit || narrow} build=${b} onClick=${function () { addNew(it, b); }} />`; })}</div></section>`; })}
       <section aria-label="Sections"><h3 className="st-sec-h">Sections</h3><div className="st-pal-list">
         ${BUILTIN.map(function (b) { var it = { id: 'b-' + b.id, type: 'section', label: b.label, icon: 'layers', note: b.note }; var build = function () { return b.build(doc.tokens, world); };
           return h`<${PaletteItem} key=${b.id} item=${it} disabled=${!role.edit || narrow} build=${build} onClick=${function () { addNew(it, build); }} />`; })}
@@ -390,7 +401,8 @@
         <div className="st-actions">
           ${lintRes || warn.length ? h`<button type="button" className=${cx('st-chip', (lintRes ? lintRes.counts.error : warn.some(function (i) { return i.level === 'error'; })) && 'is-bad')} id="st-issues" aria-expanded=${issuesOpen ? 'true' : 'false'} onClick=${function () { setIssuesOpen(!issuesOpen); }}>${lintRes ? (lintRes.issues.length ? lintRes.issues.length + ' to check' : 'Checks') : warn.length + ' to check'}</button>` : null}
           <${Btn} size="sm" id="st-preview" onClick=${function () { setPreviewing(true); }}>Preview<//>
-          ${narrow ? null : h`<${Btn} size="sm" id="st-code" disabled=${!Code} title=${Code ? 'Edit the HTML and CSS' : 'Code editing is not available yet'} onClick=${function () { if (Code) setCodeMode(true); }}>Code<//>`}
+          ${doc.kind === 'page' ? h`<${Btn} size="sm" id="st-simple" aria-pressed=${simple ? 'true' : 'false'} title=${simple ? 'Show every block, layer and the code editor' : 'Go back to sections only'} onClick=${function () { setSimple(!simple); if (!simple) setLeft('add'); }}>${simple ? 'Full canvas' : 'Simple mode'}<//>` : null}
+          ${narrow || simple ? null : h`<${Btn} size="sm" id="st-code" disabled=${!Code} title=${Code ? 'Edit the HTML and CSS' : 'Code editing is not available yet'} onClick=${function () { if (Code) setCodeMode(true); }}>Code<//>`}
           <${Btn} size="sm" kind="primary" id="st-save" disabled=${!role.edit} onClick=${save}>${dirty ? 'Save' : 'Saved'}<//>
         </div>
       </header>
@@ -415,7 +427,7 @@
         <button role="tab" type="button" aria-selected=${mtab === 'settings' ? 'true' : 'false'} className=${cx('st-mtab', mtab === 'settings' && 'is-on')} onClick=${function () { setMtab('settings'); }}>Settings</button></div>` : null}
       <div className=${cx('st-work', narrow && 'is-narrow')}>
         ${narrow ? null : h`<aside className="st-left" aria-label="Blocks and layers"><div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
-          <button role="tab" type="button" id="st-tab-layers" aria-selected=${left === 'layers' ? 'true' : 'false'} className=${cx('st-tab', left === 'layers' && 'is-on')} onClick=${function () { setLeft('layers'); }}>Layers</button></div>
+${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-selected=${left === 'layers' ? 'true' : 'false'} className=${cx('st-tab', left === 'layers' && 'is-on')} onClick=${function () { setLeft('layers'); }}>Layers</button>`}</div>
           <div className="st-left-body">${left === 'add' ? palette : layers}</div></aside>`}
         ${narrow && mtab === 'settings' ? null : h`<main className=${cx('st-center', narrow && 'is-readonly')} aria-label="Canvas">
           ${editingNode && !narrow ? h`<${FormatBar} rich=${editingNode.type === 'text' || editingNode.type === 'heading'} onDone=${function () { var el = document.querySelector('[data-st-edit]'); if (el) el.blur(); else setEditing(null); }} />` : null}
@@ -473,7 +485,10 @@
     var prev = document.activeElement;
     var rt = window.ReactDOM.createRoot(host);
     mount = { host: host, root: rt, prev: prev };
-    rt.render(h`<${Boundary}><${Studio} key=${opts.designId || opts.kind || 'new'} ...${opts} /><//>`);
+    /* P8-B: word-first channels (SMS, push, social, ads) open the channel studio (js/studio/channels.js) */
+    var w0 = MC.store && MC.store.getState && MC.store.getState(), rec0 = opts.designId && w0 && w0.content && w0.content.designs && w0.content.designs.byId[opts.designId];
+    var kind0 = rec0 ? rec0.kind : (opts.design && opts.design.kind) || opts.kind, Comp = S.ChannelStudio && MC.channels && MC.channels.isChannelKind(kind0) ? S.ChannelStudio : Studio;
+    rt.render(h`<${Boundary}><${Comp} key=${opts.designId || opts.kind || 'new'} ...${opts} kind=${kind0 || opts.kind} /><//>`);
   };
   S.close = function () {
     if (!mount) return;
