@@ -17,8 +17,18 @@
     { type: 'branch', label: 'Multi-way branch', hint: 'The first rule that fits decides the path.' },
     { type: 'split', label: 'Random split', hint: 'Send people down different paths by percent.' },
     { type: 'update', label: 'Update profile', hint: 'Add or remove a tag.' },
-    { type: 'exit', label: 'Exit', hint: 'People leave the journey here.' }
+    { type: 'exit', label: 'Exit', hint: 'People leave the journey here.' },
+    /* P8-F: five more step types (docs/research/channels-lifecycle-refresh.md JRN-1, 4, 5, 6) */
+    { type: 'goal', label: 'Goal check', hint: 'People who reached the goal leave; everyone else carries on.' },
+    { type: 'best', label: 'Send in the best channel', hint: 'Email, SMS, push or in-app, chosen for each person, with a fallback.' },
+    { type: 'engage', label: 'Split by engagement', hint: 'Highly engaged, active, going quiet or lapsed: a path for each.' },
+    { type: 'sync', label: 'Add to an ad audience', hint: 'Add or remove people from a Google or Meta audience.' },
+    { type: 'webhook', label: 'Call a webhook', hint: 'Tell another system this person reached this step.' }
   ];
+  J.ENGAGE = ['high', 'medium', 'low', 'lapsed'];
+  J.ENGAGE_LABEL = { high: 'Highly engaged', medium: 'Active', low: 'Going quiet', lapsed: 'Lapsed' };
+  J.BEST_CHANNELS = ['email', 'sms', 'push', 'inapp'];
+  J.SYNC_PLATFORMS = { google: 'Google Customer Match', meta: 'Meta Custom Audiences' };
   J.EVENTS = { order: 'places an order', open: 'opens a message', click: 'clicks a message' };
   J.EVENT_DID = { order: 'ordered', open: 'opened a message', click: 'clicked a message' };
   J.RULES = [
@@ -89,6 +99,11 @@
       case 'split': return 'a ' + (s.split || []).map(function (b) { return b.pct; }).join('/') + ' split';
       case 'update': return s.op === 'untag' ? 'removing the tag “' + (s.tag || '') + '”' : 'tagging “' + (s.tag || '') + '”';
       case 'exit': return 'the exit';
+      case 'goal': return 'a goal check (' + (J.EVENT_DID[s.event] || 'ordered') + ')';
+      case 'best': return 'a message in their best channel';
+      case 'engage': return 'a split by how engaged they are';
+      case 'sync': return (s.op === 'remove' ? 'removing them from' : 'adding them to') + ' a ' + (J.SYNC_PLATFORMS[s.platform] || 'ad platform') + ' audience';
+      case 'webhook': return 'a webhook call';
       default: return 'a step';
     }
   };
@@ -103,6 +118,11 @@
     if (s.type === 'update') return 'Update profile';
     if (s.type === 'entry') return 'Entry';
     if (s.type === 'exit') return 'Exit';
+    if (s.type === 'goal') return 'Goal';
+    if (s.type === 'best') return 'Send · best channel';
+    if (s.type === 'engage') return 'Engagement split';
+    if (s.type === 'sync') return 'Ad audience';
+    if (s.type === 'webhook') return 'Webhook';
     return s.type || 'Step';
   };
 
@@ -122,6 +142,8 @@
     } else if (s.type === 'branch') {
       (s.cases || []).forEach(function (c, i) { add('cs:' + i, c.label || ('If they ' + ruleText(c.rule)), c.next); });
       add('else', 'Otherwise', s.else);
+    } else if (s.type === 'engage') {   /* P8-F */
+      J.ENGAGE.forEach(function (k) { add('eg:' + k, J.ENGAGE_LABEL[k], s.paths && s.paths[k]); });
     } else if (s.type === 'waitUntil') {
       add('next', 'Happened', s.next);
       add('timeout', 'Timed out', s.timeout === undefined ? s.next : s.timeout);
@@ -140,7 +162,8 @@
   J.setEdge = function (s, key, to) {
     var n = clone(s), v = to === '' ? undefined : to, m;
     function put(o, k) { if (v === undefined) delete o[k]; else o[k] = v; }
-    if ((m = /^br:(\w+)$/.exec(key))) { n.branches = n.branches || {}; put(n.branches, m[1]); if (!Object.keys(n.branches).length) delete n.branches; }
+    if ((m = /^eg:(\w+)$/.exec(key))) { n.paths = n.paths || {}; put(n.paths, m[1]); if (!Object.keys(n.paths).length) delete n.paths; }   /* P8-F */
+    else if ((m = /^br:(\w+)$/.exec(key))) { n.branches = n.branches || {}; put(n.branches, m[1]); if (!Object.keys(n.branches).length) delete n.branches; }
     else if ((m = /^sp:(\d+)$/.exec(key))) put(n.split[+m[1]], 'next');
     else if ((m = /^cs:(\d+)$/.exec(key))) put(n.cases[+m[1]], 'next');
     else if (key === 'else') put(n, 'else');
@@ -178,6 +201,12 @@
     else if (type === 'split') { s.label = 'Split 50/50'; s.split = [{ id: 'a', label: 'Path A', pct: 50, next: next }, { id: 'b', label: 'Path B', pct: 50, next: next }]; }
     else if (type === 'update') { s.label = 'Tag people'; s.op = 'tag'; s.tag = opts.tag || 'journey-touched'; s.next = next; }
     else if (type === 'exit') { s.label = 'Exit'; }
+    /* P8-F */
+    else if (type === 'goal') { s.label = 'Ordered yet?'; s.event = 'order'; s.next = next; }
+    else if (type === 'best') { s.label = 'Send in their best channel'; s.order = ['email', 'sms', 'push']; s.rule = 'recent'; s.next = next; }
+    else if (type === 'engage') { s.label = 'Split by engagement'; s.paths = {}; if (next) J.ENGAGE.forEach(function (k) { s.paths[k] = next; }); }
+    else if (type === 'sync') { s.label = 'Add to Google audience'; s.platform = 'google'; s.op = 'add'; s.audienceId = opts.audienceId || ''; s.next = next; }
+    else if (type === 'webhook') { s.label = 'Call a webhook'; s.url = opts.url || 'https://example.com/hooks/journey'; s.next = next; }
     return s;
   };
   function indexOfId(steps, id) { for (var i = 0; i < steps.length; i++) if (steps[i].id === id) return i; return -1; }
@@ -272,6 +301,16 @@
         }
       } else if (s.type === 'send') {
         if (s.onCap !== undefined && ['wait', 'skip', 'drop'].indexOf(s.onCap) < 0) return 'Send step ' + nm + ' needs to wait, skip or leave when a person is at a cap.';   // Phase 7 N5
+      } else if (s.type === 'goal') {   /* P8-F */
+        if (!J.EVENTS[s.event]) return 'Goal step ' + nm + ' needs an order, a click or an open.';
+      } else if (s.type === 'best') {
+        if (!Array.isArray(s.order) || !s.order.length || s.order.length > 4 || s.order.some(function (c, q) { return J.BEST_CHANNELS.indexOf(c) < 0 || s.order.indexOf(c) !== q; })) return 'The best-channel step ' + nm + ' needs one to four different channels, in the order to try them.';
+        if (s.onCap !== undefined && ['wait', 'skip', 'drop'].indexOf(s.onCap) < 0) return 'Send step ' + nm + ' needs to wait, skip or leave when a person is at a cap.';
+      } else if (s.type === 'sync') {
+        if (!J.SYNC_PLATFORMS[s.platform]) return 'The ad audience step ' + nm + ' needs Google or Meta.';
+        if (s.op !== 'add' && s.op !== 'remove') return 'The ad audience step ' + nm + ' needs to add or remove people.';
+      } else if (s.type === 'webhook') {
+        if (!/^https:\/\/[^\s]{3,300}$/.test(String(s.url || ''))) return 'The webhook step ' + nm + ' needs a secure (https) web address.';
       } else if (s.type === 'update') {
         if (s.op !== 'tag' && s.op !== 'untag') return 'Update step ' + s.id + ' needs to add or remove a tag.';
         if (!J.TAG_RE.test(String(s.tag || ''))) return 'Update step ' + s.id + ' needs a tag name (letters, numbers, dashes).';
@@ -350,6 +389,10 @@
       if (o.maxH !== n.maxH && n.type === 'waitUntil') bits.push('longest wait ' + dur(o.maxH) + ' to ' + dur(n.maxH));
       if (!sameJson(o.rule, n.rule)) bits.push('rule now ' + ruleText(n.rule));
       if (o.op !== n.op || o.tag !== n.tag) bits.push('now ' + J.describe(n));
+      if (n.type === 'best' && !sameJson(o.order, n.order)) bits.push('order now ' + (n.order || []).join(', then '));   /* P8-F */
+      if (n.type === 'sync' && (o.platform !== n.platform || o.audienceId !== n.audienceId || o.op !== n.op)) bits.push('now ' + J.describe(n));
+      if (n.type === 'webhook' && o.url !== n.url) bits.push('web address changed');
+      if (n.type === 'goal' && o.event !== n.event) bits.push('goal now ' + (J.EVENT_DID[n.event] || n.event));
       if (n.type === 'split' && !sameJson((o.split || []).map(function (b) { return [b.id, b.pct]; }), (n.split || []).map(function (b) { return [b.id, b.pct]; }))) bits.push('split now ' + (n.split || []).map(function (b) { return b.pct; }).join('/'));
       if (n.type === 'branch' && !sameJson((o.cases || []).map(function (c) { return [c.id, c.rule]; }), (n.cases || []).map(function (c) { return [c.id, c.rule]; }))) bits.push('rules changed');
       if (bits.length) out.push({ op: 'change', id: o.id, text: 'Changes ' + nm + ': ' + bits.join('; ') });
@@ -406,6 +449,9 @@
       } else if (s.type === 'branch') {
         var open = (s.cases || []).filter(function (c) { return !c.next; }).length;
         if (open) add('emptyBranch', 'block', s.id, '“' + nm + '” has ' + open + ' rule' + (open === 1 ? '' : 's') + ' that lead nowhere.', 'Link each rule to a step or to the exit.');
+      } else if (s.type === 'engage') {   /* P8-F */
+        var openE = J.ENGAGE.filter(function (k) { return !(s.paths && s.paths[k]); }).length;
+        if (openE) add('emptyBranch', 'block', s.id, '“' + nm + '” has ' + openE + ' engagement path' + (openE === 1 ? '' : 's') + ' that lead nowhere.', 'Link each path to a step or to the exit.');
       } else if (s.type === 'split') {
         var openS = (s.split || []).filter(function (b) { return !b.next; }).length;
         if (openS) add('emptyBranch', 'block', s.id, '“' + nm + '” has ' + openS + ' path' + (openS === 1 ? '' : 's') + ' that lead nowhere.', 'Link each path to a step or to the exit.');

@@ -180,7 +180,7 @@
   }
   function firstDay(exp) { return isNum(exp.startTick) ? T().dayOf(exp.startTick) + 1 : null; }
   // Per-variant facts from the first full day after the test started to today.
-  X.counts = function (w, exp, ids) {
+  X.counts = function (w, exp, ids, win) {   /* P8-G: win {from, to} (days) restricts the count to a slice, for the exploratory cuts */
     var f = F(), days = (w.metrics && w.metrics.days) || [], d0 = firstDay(exp), out = {}, cid = exp.target.campaignId;
     ids = ids || exp.variants;
     ids.forEach(function (id) { out[id] = { sent: 0, deliv: 0, open: 0, click: 0, conv: 0, unsub: 0, rev: 0, byDay: {} }; });
@@ -188,6 +188,7 @@
     for (var i = 0; i < days.length; i++) {
       var e = days[i];
       if (!e || e.day < d0) continue;
+      if (win && (e.day < win.from || e.day > win.to)) continue;
       var cd = e.c && e.c[cid];
       if (!cd || !cd.v) continue;
       ids.forEach(function (id) {
@@ -388,6 +389,109 @@
       return r;
     });
   };
+
+  /* ======================= P8-G: the lifecycle, the stated method, exploratory cuts and the Learnings library ======================= */
+  // One method, stated in plain words wherever a readout appears (docs/research/platform-analytics-agents-refresh.md RES-5; the tension "fixed horizon or sequential" is settled as fixed horizon).
+  X.METHOD = {
+    id: 'fixed', name: 'Fixed horizon',
+    short: 'Check at the planned end date. Looking earlier is safe, but nothing is called before then.',
+    long: 'Fixed horizon: the sample is worked out before the test starts from the baseline rate and the smallest change worth finding, with a 5% chance of a false alarm and an 80% chance of finding a real change of that size. Nothing is called until every variant reaches that sample, so looking early can not create a false winner. The ranges are 95% on the relative change. Guardrails use a stricter 99% range and block a winner. Cuts by audience or period are exploratory and never decide.'
+  };
+  X.methodText = function (w, x, r) {
+    if (!x || x.kind === 'holdout') return 'Compared against people held out from every message; no verdict is shown under 100 held-out people.';
+    if (!r) return X.METHOD.short;
+    if (r.elapsedDays < 1) return 'First day: the ranges are not shown yet and there is no winner language. Check at the planned end date' + (r.daysLeft ? ' (about ' + r.daysLeft + (r.daysLeft === 1 ? ' day' : ' days') + ' from now).' : '.');
+    if (!r.enough) return 'Safe to look at any time, but nothing is called before the planned sample: ' + num(r.minN) + ' of ' + num(r.perArm || 0) + ' per variant so far' + (r.daysLeft ? ', about ' + r.daysLeft + (r.daysLeft === 1 ? ' day' : ' days') + ' to go' : '') + '.';
+    return 'The planned sample is reached, so this is the end-date reading.';
+  };
+
+  // The five stages of a test, in the order a test lives them: Hypothesis, Power, Launch checks, Monitor, Decide.
+  X.STAGES = [{ id: 'hypothesis', label: 'Hypothesis' }, { id: 'power', label: 'Power' }, { id: 'launch', label: 'Launch checks' }, { id: 'monitor', label: 'Monitor' }, { id: 'decide', label: 'Decide' }];
+  X.launchChecks = function (w, x) {
+    var c = camp(w, x.target.campaignId), out = [];
+    out.push({ id: 'campaign', label: 'The campaign is live', pass: !!c && (x.kind === 'holdout' ? c.status !== 'draft' : c.status === 'live'), text: c ? c.name + ' is ' + c.status + '.' : 'The campaign is gone.' });
+    if (x.kind === 'variants') {
+      var live = (x.variants || []).every(function (id) { var v = w.variants && w.variants.byId[id]; return v && v.status === 'live'; });
+      out.push({ id: 'variants', label: 'Every variant is live', pass: live, text: live ? x.variants.length + ' variants can take traffic.' : 'A variant is not live, so it can not take traffic.' });
+      out.push({ id: 'power', label: 'The planned sample can be reached', pass: !!(x.plan && x.plan.perArm > 0), text: x.plan && x.plan.perArm ? num(x.plan.perArm) + ' per variant' + (x.plan.days ? ', about ' + x.plan.days + ' days' : '') + '.' : 'There is not enough sending yet to plan a sample.' });
+    }
+    out.push({ id: 'clear', label: 'No other test on this channel', pass: !X.list(w).some(function (y) { return y.id !== x.id && y.status === 'running' && y.kind === 'variants' && x.kind === 'variants' && y.target.campaignId === x.target.campaignId && y.target.channel === x.target.channel; }), text: 'One test at a time per channel.' });
+    return out;
+  };
+  // [{id, label, state: done|now|next, text}]
+  X.stages = function (w, x) {
+    var st = x.status, checks = st === 'draft' ? X.launchChecks(w, x) : null, ready = checks ? checks.every(function (k) { return k.pass; }) : true;
+    function state(i) {
+      var at = st === 'draft' ? (x.hypothesis && (x.plan || x.kind === 'holdout') ? 2 : 1) : (st === 'running' ? 3 : 4);
+      return i < at ? 'done' : (i === at ? 'now' : 'next');
+    }
+    var texts = [x.hypothesis || x.question,
+      x.kind === 'holdout' ? 'Compared with people held out.' : (x.plan && x.plan.perArm ? num(x.plan.perArm) + ' per variant for a ' + pct(x.mde, 0) + ' change.' : 'Not enough sending to plan yet.'),
+      st === 'draft' ? (ready ? 'All clear to start.' : checks.filter(function (k) { return !k.pass; }).map(function (k) { return k.label; }).join('; ') + '.') : 'Passed.',
+      st === 'running' ? 'Watching the split, the guardrails and the sample.' : 'Ran ' + (x.startTick !== null && x.endTick ? Math.max(1, Math.round((x.endTick - x.startTick) / 24)) + ' days.' : 'to the end.'),
+      x.decision ? ({ ship: 'Shipped', stop: 'Stopped', conclude: 'Concluded', abandon: 'Abandoned', keep: 'Kept running' }[x.decision.kind] || 'Decided') + '.' : 'Ship, conclude, defer or abandon.'];
+    return X.STAGES.map(function (s, i) { return { id: s.id, label: s.label, state: state(i), text: texts[i] }; });
+  };
+  X.DECISIONS = [
+    { id: 'ship', label: 'Ship the winner', plain: 'Send everyone in the channel to the winning version.' },
+    { id: 'conclude', label: 'Conclude, no change', plain: 'The test answered the question; keep what runs now.' },
+    { id: 'keep', label: 'Defer, keep running', plain: 'Not enough yet; leave it running and look again later.' },
+    { id: 'abandon', label: 'Abandon', plain: 'Stop it; the result can not be trusted or the question no longer matters.' }
+  ];
+  var DECISION_WORD = { ship: 'Shipped the winner', stop: 'Stopped', conclude: 'Concluded, no change', abandon: 'Abandoned', keep: 'Kept running' };
+  X.decisionWord = function (k) { return DECISION_WORD[k] || 'Decided'; };
+
+  // Cuts: slices of one test's run. Labelled exploratory everywhere; they never decide and every cut looked at is counted.
+  X.CUTS = [{ id: 'first-half', label: 'First half of the run' }, { id: 'second-half', label: 'Second half of the run' }, { id: 'latest-week', label: 'Latest 7 days' }];
+  X.cutWindow = function (w, x, cutId) {
+    var d0 = firstDay(x), last = Math.floor(w.meta.tick / 24) - 1;
+    if (d0 === null || last < d0) return null;
+    var n = last - d0 + 1, mid = d0 + Math.floor(n / 2) - 1;
+    if (cutId === 'first-half') return n >= 2 ? { from: d0, to: mid } : null;
+    if (cutId === 'second-half') return n >= 2 ? { from: mid + 1, to: last } : null;
+    if (cutId === 'latest-week') return { from: Math.max(d0, last - 6), to: last };
+    return null;
+  };
+  X.cut = function (w, x, cutId) {
+    if (!x || x.kind !== 'variants') return { ok: false, text: 'A holdout test has no cuts.' };
+    var win = X.cutWindow(w, x, cutId);
+    if (!win) return { ok: false, text: 'Not enough days of data to cut this way yet.' };
+    var counts = X.counts(w, x, null, win), r = X.readoutFrom({ control: x.control, variants: x.variants, split: x.split, primary: x.primary, guardrails: [], mde: x.mde, alpha: x.alpha, perArm: 1e12 }, counts, { names: namesOf(w, x) });
+    return { ok: true, cut: cutId, window: win, readout: r, rows: r.compare.map(function (c) { return { id: c.id, name: c.name, rel: c.rel, ahead: c.ahead }; }), n: r.minN };
+  };
+  X.cutsLooked = function (x) { return (x && x.cuts ? x.cuts : []).length; };
+  X.cutLabel = function (x) {
+    var n = X.cutsLooked(x);
+    return 'Exploratory: more cuts means more false alarms. ' + (n === 1 ? '1 cut' : n + ' cuts') + ' looked at; a cut never decides the test.';
+  };
+  // Day-by-day exposure per variant (cumulative sends) and whether the split is uneven: the time views of RES-7.
+  X.exposure = function (w, x) {
+    if (!x || x.kind !== 'variants' || !isNum(x.startTick)) return null;
+    var counts = X.counts(w, x), d0 = firstDay(x), last = Math.floor(w.meta.tick / 24) - 1, rows = [], cum = {};
+    x.variants.forEach(function (id) { cum[id] = 0; });
+    for (var d = d0; d <= last; d++) {
+      var row = { day: d };
+      x.variants.forEach(function (id) { cum[id] += (counts[id] && counts[id].byDay[d]) || 0; row[id] = cum[id]; });
+      rows.push(row);
+    }
+    var r = X.readout(w, x);
+    return { rows: rows, uneven: !!(r && r.srm && r.srm.flagged), ids: x.variants.slice(), names: namesOf(w, x) };
+  };
+
+  // Learnings: every finished test leaves a decision, the effect with its range and how many were behind it. Newest first.
+  X.learnings = function (w) {
+    return X.list(w).filter(function (x) { return (x.status === 'decided' || x.status === 'stopped') && x.decision; }).map(function (x) {
+      var res = x.result || {}, e = res.effect, c = camp(w, x.target.campaignId), win = x.decision.variantId && w.variants && w.variants.byId[x.decision.variantId];
+      return { id: x.id, question: x.question, hypothesis: x.hypothesis, campaign: c ? c.name : '', channel: x.target.channel, kind: x.kind,
+        decision: x.decision.kind, decisionWord: X.decisionWord(x.decision.kind), reason: x.decision.reason || '', tick: x.decision.tick, by: x.decision.by || null,
+        effect: e || null, effectText: e ? sg(e.value, 1) + ' (range ' + sg(e.lo, 1) + ' to ' + sg(e.hi, 1) + ')' : 'no effect read', n: res.n || 0, headline: res.headline || '',
+        winner: win ? 'Variant ' + win.name : null, method: res.method || 'fixed' };
+    }).sort(function (a, b) { return (b.tick - a.tick) || (a.id < b.id ? 1 : -1); });
+  };
+  X.learningLine = function (l) {
+    return l.decisionWord + ': ' + l.question + ' ' + l.effectText + (l.n ? ', ' + num(l.n) + ' per variant' : '') + (l.reason ? '. ' + l.reason : '.');
+  };
+
 
   /* ======================= from a sentence ======================= */
   var WORDS = {

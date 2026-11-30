@@ -1149,7 +1149,7 @@
   var ROLE = {
     lead: 'Turns your goal into a plan, assigns the steps, re-plans when results drift.'
   };
-  var STATE_WORD = { work: 'Working', wait: 'Needs your decision', watch: 'Watching', idle: 'Idle', off: 'Off', paused: 'Paused' };
+  var STATE_WORD = { work: 'Working', wait: 'Waiting on you', watch: 'Working, monitoring', idle: 'Idle, nothing due', off: 'Off', paused: 'Paused' };   /* P8-G (AGT-3): one status vocabulary */
 
   function Mark(p) {
     return html`<svg className="tm-mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"

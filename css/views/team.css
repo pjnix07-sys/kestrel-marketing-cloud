@@ -46,3 +46,4 @@ p.tb-k { margin: 0 0 3px; }
 .tb-more { display: grid; gap: 10px; font-size: 14px; line-height: 1.45; padding: 6px 0 2px; }
 .tb-more p { margin: 0; }
 @media (max-width: 520px) { .tb-duty { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.tb-sess { margin: 0; }   /* P8-G */
