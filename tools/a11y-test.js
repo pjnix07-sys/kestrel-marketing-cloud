@@ -39,7 +39,7 @@ const ROUTES = [
   ['campaign-detail', 'campaigns', "(function(){var w=MC.store.getState();var id=w.campaigns.order[0];MC.uiStore.setFocus('campaigns',{mode:'detail',id:id,tab:'overview'});})()"],
   ['audience-detail', 'audiences', "(function(){var w=MC.store.getState();var id=w.segments.order[0];MC.uiStore.setFocus('audiences',{tab:'segments',segmentId:id});})()"],
   ['results-reports', 'analytics', "(function(){var b=document.getElementById('analytics-tabs-reports');if(b)b.click();})()"],
-  ['results-explore', 'analytics', "(function(){var b=document.getElementById('analytics-tabs-explore');if(b)b.click();})()"],
+  ['results-funnels', 'analytics', "(function(){var b=document.getElementById('analytics-tabs-funnels');if(b)b.click();})()"],
   ['asks-drawer', 'home', "(function(){MC.uiStore.set({drawer:'approvals'});})()"],
   ['goal-drawer', 'home', "(function(){MC.uiStore.set({drawer:'goal'});})()"],
   ['help-drawer', 'home', "(function(){MC.uiStore.set({drawer:'help',helpTab:'shortcuts',helpTerm:null});})()"]
