@@ -24,8 +24,8 @@
   function isReal(world) { return !!(world && world.meta && world.meta.real); }
 
   /* ======================= the model ======================= */
-  O.TYPES = ['percent', 'amount', 'freeship', 'gift'];
-  O.TYPE_LABEL = { percent: 'Percent off', amount: 'Amount off', freeship: 'Free shipping', gift: 'Free gift' };
+  O.TYPES = ['percent', 'amount', 'freeship', 'gift', 'bogo', 'threshold', 'tiered' /* P8-F */];
+  O.TYPE_LABEL = { percent: 'Percent off', amount: 'Amount off', freeship: 'Free shipping', gift: 'Free gift', bogo: 'Buy some, get some free', threshold: 'Spend over an amount', tiered: 'Tiers by spend' /* P8-F */ };
   O.STATUSES = ['draft', 'active', 'archived'];
   // The offers messages and the sample simulator know today (campaign.offer enum) and the offer each one stands for.
   O.TIERS = {
@@ -37,15 +37,21 @@
   O.TIER_ORDER = ['none', 'freeship', 'pct15', 'pct25', 'gift'];
   var DEFAULT_SETTINGS = { marginFloorPct: 30, typicalMarginPct: null, shippingCost: 8, giftCost: 12 };
 
+  /* P8-F: any offer can go on a message. The simulator keeps its four tested depths and buckets everything else to the nearest one
+     (O.enumFor); O.exact says whether that bucket is the offer itself, and the forecast says so when it is not. */
+  O.exact = function (offer) {
+    if (!offer) return true;
+    return offer.type === 'freeship' || offer.type === 'gift' || (offer.type === 'percent' && (offer.value === 15 || offer.value === 25) && !offer.firstOrder);
+  };
   O.enumFor = function (offer) {
     if (!offer) return 'none';
     if (offer.type === 'freeship') return 'freeship';
     if (offer.type === 'gift') return 'gift';
-    if (offer.type === 'percent') return offer.value === 15 ? 'pct15' : (offer.value === 25 ? 'pct25' : null);
-    return null;
+    var eq = O.equivPct(offer, 80);
+    return eq < 20 ? 'pct15' : 'pct25';
   };
-  O.sendable = function (offer) { return O.enumFor(offer) !== null; };
-  O.TIER_NOTE = 'Messages can say 15% off, 25% off, free shipping or a free gift today. Other offers work for codes; pick one of those to put it on a campaign.';
+  O.sendable = function (offer) { return !!offer; };
+  O.TIER_NOTE = 'Any offer can go on a message. Depths the simulator has not tested (anything but 15% or 25% off, free shipping or a free gift) are modelled as the nearest tested depth, and the forecast range is wider.';
 
   O.settings = function (world) { return assign({}, DEFAULT_SETTINGS, (world && world.offers && world.offers.settings) || {}); };
   O.get = function (world, id) { return (world && world.offers && world.offers.byId && world.offers.byId[id]) || null; };
@@ -63,7 +69,7 @@
     var caps = isObj(s.caps) ? s.caps : {};
     return {
       name: typeof s.name === 'string' ? s.name.trim() : '',
-      type: type, value: type === 'freeship' || type === 'gift' ? 0 : (isNum(s.value) ? s.value : 0),
+      type: type, value: type === 'freeship' || type === 'gift' || type === 'bogo' || type === 'tiered' ? 0 : (isNum(s.value) ? s.value : 0),
       minSpend: isNum(s.minSpend) ? s.minSpend : 0,
       segmentId: typeof s.segmentId === 'string' && s.segmentId ? s.segmentId : null,
       startTick: isNum(s.startTick) ? s.startTick : null, endTick: isNum(s.endTick) ? s.endTick : null,
@@ -74,6 +80,12 @@
       channels: Array.isArray(s.channels) && s.channels.length ? s.channels.filter(function (c) { return MC.CH && MC.CH.ALL.indexOf(c) >= 0; }).sort() : null,
       budgetCap: isNum(s.budgetCap) && s.budgetCap > 0 ? s.budgetCap : null, priority: isNum(s.priority) && s.priority >= 1 && s.priority <= 9 ? Math.round(s.priority) : 5,
       stackable: s.stackable === true, exclusive: s.exclusive === true,
+      /* P8-F: buy some get some, spend thresholds, tiers, first order only */
+      buy: isNum(s.buy) && s.buy >= 1 && s.buy <= 5 ? Math.round(s.buy) : 2, get: isNum(s.get) && s.get >= 1 && s.get <= 5 ? Math.round(s.get) : 1,
+      getPct: isNum(s.getPct) && s.getPct >= 10 && s.getPct <= 100 ? Math.round(s.getPct) : 100,
+      thresholdKind: s.thresholdKind === 'percent' ? 'percent' : 'amount', tierKind: s.tierKind === 'amount' ? 'amount' : 'percent',
+      tiers: Array.isArray(s.tiers) ? s.tiers.filter(function (t) { return t && isNum(t.spend) && isNum(t.off); }).map(function (t) { return { spend: t.spend, off: t.off }; }).sort(function (a, b) { return a.spend - b.spend; }).slice(0, 4) : [],
+      firstOrder: s.firstOrder === true, product: typeof s.product === 'string' ? s.product.trim().slice(0, 60) : '',
       codes: { mode: mode, shared: typeof codes.shared === 'string' ? codes.shared : null, prefix: typeof codes.prefix === 'string' ? codes.prefix : null,
         count: isNum(codes.count) ? codes.count : null, where: codes.where === 'shopify' || codes.where === 'server' ? codes.where : 'sample', tick: isNum(codes.tick) ? codes.tick : null,
         note: typeof codes.note === 'string' ? codes.note.slice(0, 200) : '' }
@@ -85,11 +97,14 @@
     if (!o) return 'No offer';
     if (o.type === 'percent') return o.value + '% off';
     if (o.type === 'amount') return '$' + o.value + ' off';
+    if (o.type === 'bogo') return 'Buy ' + (o.buy || 2) + ' get ' + (o.get || 1) + (o.getPct === undefined || o.getPct >= 100 ? ' free' : ' at ' + o.getPct + '% off');
+    if (o.type === 'threshold') return (o.thresholdKind === 'percent' ? o.value + '%' : '$' + o.value) + ' off orders over $' + (o.minSpend || 0);
+    if (o.type === 'tiered') return (o.tiers || []).map(function (t) { return (o.tierKind === 'amount' ? '$' + t.off : t.off + '%') + ' off $' + t.spend; }).join(', ') || 'Tiered offer';
     return o.type === 'freeship' ? 'Free shipping' : 'Free gift';
   };
   O.describe = function (o) {
     var bits = [O.label(o)];
-    if (o.minSpend > 0) bits.push('over ' + money(o.minSpend));
+    if (o.minSpend > 0 && o.type !== 'threshold') bits.push('over ' + money(o.minSpend));
     return bits.join(' ');
   };
 
@@ -109,6 +124,16 @@
     if (O.TYPES.indexOf(s.type) < 0) return 'Pick an offer type.';
     if (n.type === 'percent' && !(n.value >= 1 && n.value <= 70 && Math.floor(n.value) === n.value)) return 'A percent offer is a whole number from 1 to 70.';
     if (n.type === 'amount' && !(n.value > 0 && n.value <= 1000)) return 'An amount offer is above $0 and up to $1,000.';
+    /* P8-F */
+    if (n.type === 'bogo') { if (!(isNum(s.buy) && s.buy >= 1 && s.buy <= 5 && isNum(s.get) && s.get >= 1 && s.get <= 5)) return 'Buy 1 to 5 and get 1 to 5.'; if (s.getPct !== undefined && !(isNum(s.getPct) && s.getPct >= 10 && s.getPct <= 100)) return 'The free items are 10 to 100 percent off.'; }
+    if (n.type === 'threshold') {
+      if (!(n.minSpend > 0)) return 'Say how much a person must spend.';
+      if (n.thresholdKind === 'percent' ? !(n.value >= 1 && n.value <= 70) : !(n.value > 0 && n.value < n.minSpend)) return n.thresholdKind === 'percent' ? 'A percent threshold offer is 1 to 70.' : 'The amount off must be above $0 and less than the spend it needs.';
+    }
+    if (n.type === 'tiered') {
+      if (!(n.tiers.length >= 2 && n.tiers.length <= 4) || (Array.isArray(s.tiers) && s.tiers.length !== n.tiers.length)) return 'A tiered offer has 2 to 4 tiers, each with a spend and a discount.';
+      for (var q = 0; q < n.tiers.length; q++) { var t = n.tiers[q]; if (!(t.spend > 0) || !(t.off > 0) || (n.tierKind === 'percent' ? t.off > 70 : t.off >= t.spend) || (q && t.spend === n.tiers[q - 1].spend)) return 'Each tier needs a higher spend than the one before and a sensible discount.'; }
+    }
     if (!(n.minSpend >= 0 && n.minSpend <= 10000)) return 'Minimum spend is $0 to $10,000.';
     if (n.segmentId && !(world.segments && world.segments.byId[n.segmentId])) return 'Pick an audience that exists.';
     if (n.startTick !== null && n.endTick !== null && n.endTick <= n.startTick) return 'The end must come after the start.';
@@ -147,20 +172,103 @@
   }
   function discountFrac(tier) { var t = O.TIERS[tier]; return t && t.type === 'percent' ? t.value / 100 : 0; }
   // What one order gives away: list-price share for percent, the amount, the shipping cost, the gift cost.
+  /* P8-F: the order an offer is worked out on: a bundle is several items, a threshold needs its minimum, a tiered offer uses its middle tier. */
+  O.orderPrice = function (offer, b) {
+    var p = b.price;
+    if (!offer) return p;
+    if (offer.type === 'bogo') return (offer.buy + offer.get) * p;
+    if (offer.type === 'threshold') return Math.max(p, offer.minSpend || 0);
+    if (offer.type === 'tiered' && offer.tiers && offer.tiers.length) return Math.max(p, offer.tiers[offer.tiers.length >> 1].spend);
+    return p;
+  };
+  // The discount as a share of the order, so any offer can be compared with the tested depths.
+  O.equivPct = function (offer, price) {
+    if (!offer) return 0;
+    var p = price || 80;
+    if (offer.type === 'percent') return offer.value;
+    if (offer.type === 'amount') return Math.min(70, offer.value / p * 100);
+    if (offer.type === 'bogo') return (offer.get * (offer.getPct || 100) / 100) / (offer.buy + offer.get) * 100;
+    if (offer.type === 'threshold') return offer.thresholdKind === 'percent' ? offer.value : Math.min(70, offer.value / Math.max(p, offer.minSpend || p) * 100);
+    if (offer.type === 'tiered' && offer.tiers && offer.tiers.length) { var t = offer.tiers[offer.tiers.length >> 1]; return offer.tierKind === 'percent' ? t.off : Math.min(70, t.off / t.spend * 100); }
+    return 0;
+  };
   O.givenPerOrder = function (world, offer, basis) {
     var st = O.settings(world), b = basis || O.basis(world);
     if (!offer) return 0;
     if (offer.type === 'percent') return b.price * offer.value / 100;
     if (offer.type === 'amount') return Math.min(offer.value, b.price);
+    if (offer.type === 'bogo' || offer.type === 'threshold' || offer.type === 'tiered') return O.orderPrice(offer, b) * O.equivPct(offer, b.price) / 100;
     return offer.type === 'freeship' ? st.shippingCost : st.giftCost;
   };
   // guardrail(world, offer, productId?) -> { ok, afterPct, floorPct, given, assumed }
   O.guardrail = function (world, offer, productId) {
     var st = O.settings(world), b = O.basis(world, productId), g = O.givenPerOrder(world, offer, b);
-    var after = b.price > 0 ? (b.margin * b.price - g) / (b.price - (offer && (offer.type === 'percent' || offer.type === 'amount') ? g : 0)) : b.margin;
+    var op = O.orderPrice(offer, b), reduces = offer && offer.type !== 'freeship' && offer.type !== 'gift';
+    var after = op > 0 ? (b.margin * op - g) / (op - (reduces ? g : 0)) : b.margin;
     if (offer && (offer.type === 'freeship' || offer.type === 'gift')) after = (b.margin * b.price - g) / b.price;
     var afterPct = Math.round(after * 100);
     return { ok: afterPct >= st.marginFloorPct, afterPct: afterPct, floorPct: st.marginFloorPct, given: g, beforePct: Math.round(b.margin * 100), assumed: b.assumed };
+  };
+
+  /* ======================= P8-F: previews, worked examples, and what the send path uses ======================= */
+  // One plain sentence: "Buy 2 get 1 free on trail socks; once per customer".
+  O.sentence = function (o) {
+    if (!o) return '';
+    var s = O.label(o) + (o.product ? ' on ' + o.product : '');
+    if (o.minSpend > 0 && o.type !== 'threshold' && o.type !== 'tiered') s += ' over ' + money(o.minSpend);
+    if (o.firstOrder) s += ' for a first order';
+    var pp = o.caps && o.caps.perPerson;
+    return s + '; ' + (pp === 1 ? 'once per customer' : 'up to ' + pp + ' times per customer');
+  };
+  // worked(world, offer) -> { orderPrice, pays, saves, afterPct, floorOk, text } on the typical order, with a price.
+  O.worked = function (world, o) {
+    var b = O.basis(world), op = O.orderPrice(o, b), g = O.givenPerOrder(world, o, b), gr = O.guardrail(world, o);
+    var pays = o.type === 'freeship' || o.type === 'gift' ? op : op - g, what;
+    if (o.type === 'bogo') what = 'On ' + (o.buy + o.get) + ' items at ' + money(b.price) + ' (' + money(op) + '), the ' + (o.get === 1 ? 'free one' : o.get + ' free ones') + (o.getPct < 100 ? ' at ' + o.getPct + '% off' : '') + ' take ' + money(g) + ' off, so they pay ' + money(pays) + '.';
+    else if (o.type === 'freeship') what = 'On a ' + money(op) + ' order, shipping (about ' + money(g) + ') is on you.';
+    else if (o.type === 'gift') what = 'On a ' + money(op) + ' order, the gift costs you about ' + money(g) + '.';
+    else if (o.type === 'tiered') what = 'On a ' + money(op) + ' order (the middle tier), they save ' + money(g) + ' and pay ' + money(pays) + '.';
+    else what = 'On a ' + money(op) + ' order they save ' + money(g) + ' and pay ' + money(pays) + '.';
+    return { orderPrice: op, pays: pays, saves: g, afterPct: gr.afterPct, floorPct: gr.floorPct, floorOk: gr.ok, text: what + ' Margin after the offer: about ' + gr.afterPct + '%' + (gr.ok ? '.' : ', under your ' + gr.floorPct + '% floor.') };
+  };
+  // Lift on the odds of ordering after a click, by depth: the simulator's tested points joined by lines.
+  var LIFT_PTS = [[0, 0], [15, 0.30], [25, 0.45], [70, 0.60]];
+  O.liftAt = function (pct) {
+    for (var i = 1; i < LIFT_PTS.length; i++) if (pct <= LIFT_PTS[i][0]) { var a = LIFT_PTS[i - 1], c = LIFT_PTS[i]; return a[1] + (c[1] - a[1]) * (pct - a[0]) / (c[0] - a[0]); }
+    return LIFT_PTS[LIFT_PTS.length - 1][1];
+  };
+  function fxOf(world, o) {
+    var K = MC.sim && MC.sim.CONST || { offerLift: { freeship: 0.15, gift: 0.10 } };
+    if (o.type === 'freeship') return { lift: K.offerLift.freeship, disc: 0 };
+    if (o.type === 'gift') return { lift: K.offerLift.gift, disc: 0 };
+    var eq = O.equivPct(o, 80), lift = O.liftAt(eq) * (o.firstOrder ? 0.9 : 1) * (o.type === 'threshold' ? 0.9 : 1);
+    return { lift: lift, disc: Math.min(0.6, eq / 100) };
+  }
+  // sendEffect(world, campaign) -> null (the old four-value path is exact) or { lift, disc, offers: [ids], winner } after stacking rules:
+  // overlapping active offers on the same people, channel and dates either add (both stackable, stacking allowed) or the winner alone applies.
+  O.sendEffect = function (world, c) {
+    if (!c || !c.offerId) return null;
+    var o = O.get(world, c.offerId);
+    if (!o) return null;
+    var sig = world.meta.tick + '|' + O.stacking(world) + '|' + ((world.offers && world.offers.order) || []).map(function (id) { var x = world.offers.byId[id]; return id + (x ? x.ver + x.status : ''); }).join(',');
+    var cache = world._ofx;
+    if (!cache || cache.sig !== sig) cache = world._ofx = { sig: sig, v: {} };
+    var key = c.id;
+    if (cache.v[key] !== undefined) return cache.v[key];
+    var set = [o];
+    O.list(world).forEach(function (x) {
+      if (x.id === o.id || x.status !== 'active' || o.status === 'archived' || !O.overlaps(o, x)) return;
+      var r = O.stack(world, o, x);
+      if (r.together) set.push(x); else if (r.winner && r.winner.id === x.id) set = [x];
+    });
+    var out = null;
+    if (!(set.length === 1 && set[0].id === o.id && O.exact(o))) {
+      var lift = 0, disc = 0;
+      set.forEach(function (x) { var f = fxOf(world, x); lift += f.lift; disc += f.disc; });
+      out = { lift: Math.min(0.8, lift), disc: Math.min(0.6, disc), offers: set.map(function (x) { return x.id; }), winner: set.length === 1 ? set[0].id : null };
+    }
+    cache.v[key] = out;
+    return out;
   };
 
   /* ======================= codes ======================= */
@@ -225,6 +333,7 @@
     var b = O.basis(world), st = O.settings(world);
     if (offer.type === 'percent') { var d = offer.value / 100; return direct / (1 - d) * d; }
     if (offer.type === 'amount') return conv * offer.value;
+    if (offer.type === 'bogo' || offer.type === 'threshold' || offer.type === 'tiered') return conv * O.givenPerOrder(world, offer, b);
     if (offer.type === 'freeship') return conv * st.shippingCost;
     return conv * st.giftCost + 0 * b.price;
   }
@@ -345,6 +454,16 @@
       if (key !== 'none') { var gr = O.guardrail(world, offer, c.productFocus); row.margin = gr.afterPct; row.floorOk = gr.ok; }
       res.options.push(row);
     });
+    /* P8-F: an offer depth the simulator has not tested is modelled as the nearest tested depth, with a wider range */
+    var co = c.offerId ? O.get(world, c.offerId) : null;
+    if (co && !O.exact(co)) {
+      var nk = O.enumFor(co), nm = M.mult[nk];
+      if (nm) {
+        var sp = 1.6, g2 = O.givenPerOrder(world, co, b), mid = nm.mid, lo = Math.max(1, mid - (mid - nm.lo) * sp), hi = mid + (nm.hi - mid) * sp;
+        res.custom = { key: 'custom', label: O.label(co), nearest: nk, widen: sp, orders: { mid: base.mid * mid, lo: base.lo * lo, hi: base.hi * hi }, extra: { mid: base.mid * (mid - 1), lo: base.lo * (lo - 1), hi: base.hi * (hi - 1) }, given: g2,
+          note: 'Modelled as ' + (O.TIERS[nk] ? O.TIERS[nk].label : nk) + ', the nearest depth tested, so the range is ' + Math.round((sp - 1) * 100) + '% wider.' };
+      }
+    }
     res.ok = true;
     var curRow = res.options.filter(function (x) { return x.key === cur; })[0];
     var best = null;

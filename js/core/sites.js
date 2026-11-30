@@ -4,7 +4,7 @@
    grid, offer, questions, form and sign-off sections as a landing page, plus component and collection-list sections).
    world.sites = { byId, order, ver }   the whole site is in the replay digest. Pure helpers here; every change is a logged catalog action:
      site/create {site, restoreId?} | site/update {id, patch} | site/pageAdd {id, page, restore?, index?} | site/pageUpdate {id, pageId, patch}
-     site/pageMove {id, pageId, parent, index} | site/pageRemove {id, pageId} | site/review {id} | site/stage {id, snapshot, token}
+     site/pageMove {id, pageId, parent, index} | site/seoFill {id, pages} | site/pageRemove {id, pageId} | site/review {id} | site/stage {id, slug, snapshot, token}
      site/publish {id, slug, snapshot, note?} | site/restore {id, slug, version, snapshot} | site/unpublish {id, slug}
      site/schedule {id, slug, atTick, atMs, snapshot} (atTick null cancels) | site/remove {id}
      site/testStart {id, pageId, name, headline, cta?, split?} | site/testDecide {id, testId, winner} | site/testStop {id, testId}
@@ -29,7 +29,7 @@
   SS.MOTION_LABEL = { '': 'None', fade: 'Fade in', slide: 'Slide in' };
   SS.STYLES = ['primary', 'outline', 'quiet'];
   var PLACE = 'https://s.invalid';
-  var CTRL = /[\u0000-\u001f\u007f  ]/g;
+  var CTRL = /[\u0000-\u001f\u007f\u2028\u2029]/g;
 
   function str(x) { return typeof x === 'string' ? x : (x === undefined || x === null ? '' : String(x)); }
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -503,7 +503,7 @@
   function snapBase(s) { return { pages: s.pages, parts: s.parts, components: s.components, collections: s.collections, redirects: s.redirects }; }
   void snapBase;
   SS.publishPayload = function (w, id, note) { var s = SS.site(w, id); return s ? { id: id, slug: s.slug, snapshot: SS.bundle(w, s), note: clean(note, 80) } : null; };
-  SS.stagePayload = function (w, id) { var s = SS.site(w, id); return s ? { id: id, snapshot: SS.bundle(w, s), token: token(s, s.ver, w.meta.tick) } : null; };
+  SS.stagePayload = function (w, id) { var s = SS.site(w, id); return s ? { id: id, slug: s.slug, snapshot: SS.bundle(w, s), token: token(s, s.ver, w.meta.tick) } : null; };
   SS.restorePayload = function (w, id, version) {
     var s = SS.site(w, id), v = s && (s.versions || []).filter(function (x) { return x.n === version; })[0];
     return v ? { id: id, slug: s.slug, version: version, snapshot: clone(v.bundle) } : null;
@@ -622,9 +622,10 @@
         np.updatedTick = ctx.tick; np.updatedBy = actorOf(ctx);
         var byId = assign({}, s.pages.byId); byId[pg.id] = np;
         var s2 = assign({}, s, { pages: { byId: byId, order: s.pages.order } });
-        if (pt.slug !== undefined && SS.effective(w, s).live) {   // an address that was live keeps working: the old path redirects to the new one (and every page below it)
+        var liveHas = livePaths(w, s);
+        if (pt.slug !== undefined && liveHas) {   // an address that was live keeps working: the old path redirects to the new one (and every page below it)
           SS.tree(s).filter(function (e) { return e.page.id === pg.id || isUnder(s, e.page, pg.id); }).forEach(function (e) {
-            var from = e.path, to = SS.pathOf(s2, e.page.id); if (from === to) return;
+            var from = e.path, to = SS.pathOf(s2, e.page.id); if (from === to || !liveHas[from]) return;
             redirects = redirects.filter(function (r) { return r.from !== from && r.from !== to; });
             redirects.push({ id: SS.nextId('rd', usedIds(redirects)), from: from, to: to, auto: true });
           });
@@ -641,6 +642,8 @@
       },
       describe: function (w, p) { var s = st(w, p.id), pg = s && SS.page(s, p.pageId); return 'You edited the page “' + (pg ? pg.title : '') + '” on the site “' + name(w, p.id) + '”'; }
     });
+    // The addresses that are live now, or null when the site is not live: only those need an old-address redirect.
+    function livePaths(w, s) { var l = SS.effective(w, s).live; if (!l || !l.bundle) return null; var o = {}; l.bundle.pages.forEach(function (p) { o[p.path] = 1; }); return o; }
     function isUnder(s, page, ancestorId) { var cur = page, g = 0; while (cur && cur.parent && g++ < 9) { if (cur.parent === ancestorId) return true; cur = SS.page(s, cur.parent); } return false; }
     Cat.define('site/pageMove', {
       by: ['user', 'agent:*'], label: 'Move site page',
@@ -660,8 +663,9 @@
         order.splice(at, 0, pg.id);
         var byId = assign({}, s.pages.byId); byId[pg.id] = assign({}, pg, { parent: parent, updatedTick: ctx.tick, updatedBy: actorOf(ctx) });
         var s2 = assign({}, s, { pages: { byId: byId, order: order } }), redirects = (s.redirects || []).slice();
-        if (SS.effective(w, s).live && (pg.parent || null) !== parent) SS.tree(s).filter(function (e) { return e.page.id === pg.id || isUnder(s, e.page, pg.id); }).forEach(function (e) {
-          var from = e.path, to = SS.pathOf(s2, e.page.id); if (from === to) return; redirects = redirects.filter(function (r) { return r.from !== from && r.from !== to; }); redirects.push({ id: SS.nextId('rd', usedIds(redirects)), from: from, to: to, auto: true });
+        var liveHas = livePaths(w, s);
+        if (liveHas && (pg.parent || null) !== parent) SS.tree(s).filter(function (e) { return e.page.id === pg.id || isUnder(s, e.page, pg.id); }).forEach(function (e) {
+          var from = e.path, to = SS.pathOf(s2, e.page.id); if (from === to || !liveHas[from]) return; redirects = redirects.filter(function (r) { return r.from !== from && r.from !== to; }); redirects.push({ id: SS.nextId('rd', usedIds(redirects)), from: from, to: to, auto: true });
         });
         putSite(w, stamp(s, ctx, { pages: { byId: byId, order: order }, redirects: redirects.slice(-SS.LIMITS.redirects), ver: bump(s, true) }));
       },
@@ -673,6 +677,23 @@
         return acts.reverse();
       },
       describe: function (w, p) { var s = st(w, p.id), pg = s && SS.page(s, p.pageId); return 'You moved the page “' + (pg ? pg.title : '') + '” on the site “' + name(w, p.id) + '”'; }
+    });
+    // The Copy Drafter's search text for several pages at once; it fills blanks only, so nothing a person wrote is overwritten.
+    Cat.define('site/seoFill', {
+      by: ['user', 'agent:*'], label: 'Write search text for pages',
+      validate: function (w, p, ctx) {
+        var e = roleErr(ctx, 'copy', 'edit sites'); if (e) return e; var s = isObj(p) && st(w, p.id); if (!s) return 'That site no longer exists.';
+        if (!Array.isArray(p.pages) || !p.pages.length || p.pages.length > 200) return 'Pick the pages to write for.';
+        var any = false; for (var i = 0; i < p.pages.length; i++) { var x = p.pages[i], pg = isObj(x) && SS.page(s, x.pageId); if (!pg) return 'A page no longer exists.'; if (!clean(x.description, 300)) return 'Write a description for each page.'; if (!pg.seo.description || !pg.seo.title) any = true; }
+        return any ? null : 'Every page already has its search text.';
+      },
+      reduce: function (w, p, ctx) {
+        var s = st(w, p.id), byId = assign({}, s.pages.byId);
+        p.pages.forEach(function (x) { var pg = byId[x.pageId]; byId[x.pageId] = assign({}, pg, { seo: assign({}, pg.seo, { title: pg.seo.title || clean(x.title, 120), description: pg.seo.description || clean(x.description, 300) }), updatedTick: ctx.tick, updatedBy: actorOf(ctx) }); });
+        putSite(w, stamp(s, ctx, { pages: { byId: byId, order: s.pages.order }, ver: bump(s, true) }));
+      },
+      inverse: function (w, p) { var s = st(w, p.id); return s ? p.pages.map(function (x) { var pg = SS.page(s, x.pageId); return pg ? { type: 'site/pageUpdate', payload: { id: p.id, pageId: x.pageId, patch: { seo: clone(pg.seo) } } } : null; }).filter(Boolean) : []; },
+      describe: function (w, p) { return 'The Copy Drafter wrote search text for ' + plural(p.pages.length, 'page') + ' on the site “' + name(w, p.id) + '”'; }
     });
     Cat.define('site/pageRemove', {
       by: ['user'], label: 'Remove site page',
@@ -828,7 +849,7 @@
       var U = Cat.UNDO_TABLE;
       U['site/create'] = ['create', 'removes the new site']; U['site/update'] = ['content', 'puts the site settings back the way they were'];
       U['site/pageAdd'] = ['create', 'removes the new page']; U['site/pageUpdate'] = ['content', 'puts the page back the way it was']; U['site/pageMove'] = ['content', 'puts the page back where it was'];
-      U['site/pageRemove'] = ['create', 'brings the page back'];
+      U['site/pageRemove'] = ['create', 'brings the page back']; U['site/seoFill'] = ['content', 'puts the search text back the way it was'];
       U['site/review'] = ['check', 'the check stays on record; change the site and check again']; U['site/stage'] = ['content', 'the preview link stays; the next preview replaces it'];
       U['site/publish'] = ['content', 'puts the earlier published version back, or takes the site down if it was the first']; U['site/restore'] = ['content', 'puts the version that was live back'];
       U['site/unpublish'] = ['content', 'puts the site back live']; U['site/schedule'] = ['content', 'puts the earlier schedule back, or cancels it']; U['site/remove'] = ['create', 'brings the site back'];

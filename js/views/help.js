@@ -234,13 +234,41 @@
     </div>`;
   }
 
+  /* P8-G (HELP-1): Help is one scroll, not five tabs: on this screen (its three jobs), Try this (buttons that do it), the glossary with search, the
+     getting-started checklist, walkthroughs and the keyboard shortcuts at the bottom. helpTab and helpTerm still say where to scroll to. */
+  function TryThis() {
+    var route = MC.hooks.useUi(function (s) { return s.route; }), Btn = ui('Button');
+    var h = K.HELP[route] || K.HELP.home;
+    function run(j) {
+      setUi({ drawer: null });
+      if (j.act === 'new-goal') setUi({ drawer: 'goal' });
+      else if (j.act && j.act.indexOf('palette:') === 0) setUi({ drawer: 'search', paletteQuery: j.act.slice(8) });
+      else if (j.go) goTo(j.go.route, j.go.focus || null, j.go.scroll);
+    }
+    return html`<section className="hp-sec" id="hp-sec-screen" aria-labelledby="hp-screen-h">
+      <h3 className="hp-h" id="hp-screen-h">On this screen: ${h.title}</h3>
+      <p className="hp-lead">${h.purpose}</p>
+      <h4 className="hp-h2">Try this</h4>
+      <ol className="hp-jobs" id="hp-try">${h.jobs.map(function (j, i) { return html`<li key=${i}><span>${j.text}</span> ${Btn ? html`<${Btn} kind="secondary" size="sm" className="hp-try" onClick=${function () { run(j); }}>Do it<//>` : html`<button type="button" className="hp-link hp-try" onClick=${function () { run(j); }}>Do it</button>`}</li>`; })}</ol>
+      ${h.terms && h.terms.length ? html`<ul className="hp-chips" aria-label="Words used on this screen">${h.terms.map(function (id) { var e = G.get(id); return e ? html`<li key=${id}><button type="button" className="hp-chip" onClick=${function () { setUi({ helpTerm: id }); var el = document.getElementById('hp-term-' + id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }}>${e.term}</button></li>` : null; })}</ul>` : null}
+      <p className="hp-note">Anything you type in the palette that is not a command goes to the Planner. Press <${Kbd}>Ctrl K<//> or <${Kbd}>/<//> to open it.</p>
+    </section>`;
+  }
   H.Panel = function Panel() {
-    var tab = MC.hooks.useUi(function (s) { return s.helpTab || 'screen'; }), Tabs = ui('Tabs');
-    var t = TABS.some(function (x) { return x.id === tab; }) ? tab : 'screen';
+    var tab = MC.hooks.useUi(function (s) { return s.helpTab || 'screen'; }), term = MC.hooks.useUi(function (s) { return s.helpTerm; }), D = ui('Details');
+    useEffect(function () {
+      var id = { shortcuts: 'hp-sec-keys', glossary: 'hp-sec-gl', walk: 'hp-sec-walk', start: 'hp-sec-start' }[tab];
+      if (!id) return;
+      var t = window.setTimeout(function () { var el = document.getElementById(id); if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } } }, 60);
+      return function () { window.clearTimeout(t); };
+    }, [tab, term]);
     return html`<div className="hp" id="help-panel">
-      ${Tabs ? html`<${Tabs} id="hp-tabs" size="sm" label="Help sections" tabs=${TABS} value=${t} onChange=${function (v) { setUi({ helpTab: v }); }} panelId="hp-body" />` : null}
-      <div id="hp-body" role="tabpanel" aria-labelledby=${'hp-tabs-' + t} className="hp-body">
-        ${t === 'screen' ? html`<${ScreenTab} />` : t === 'shortcuts' ? html`<${ShortcutsTab} />` : t === 'glossary' ? html`<${GlossaryTab} />` : t === 'walk' ? html`<${WalkTab} />` : html`<${H.Checklist} hideable=${true} />`}
+      <div className="hp-body hp-scroll" id="hp-body">
+        <${TryThis} />
+        <section className="hp-sec" id="hp-sec-start" aria-label="Getting started"><${H.Checklist} hideable=${true} /></section>
+        <section className="hp-sec" id="hp-sec-gl" aria-labelledby="hp-gl-h"><h3 className="hp-h" id="hp-gl-h">Words</h3><${GlossaryTab} /></section>
+        <section className="hp-sec" id="hp-sec-keys" aria-labelledby="hp-keys-h"><h3 className="hp-h" id="hp-keys-h">Keyboard shortcuts</h3><${ShortcutsTab} /></section>
+        <section className="hp-sec" id="hp-sec-walk" aria-label="Walkthroughs">${D ? html`<${D} id="hp-walk-d" summary="Walkthroughs by role" open=${tab === 'walk' ? true : null}><${WalkTab} /><//>` : html`<${WalkTab} />`}</section>
       </div>
     </div>`;
   };

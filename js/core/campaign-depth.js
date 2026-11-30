@@ -214,11 +214,12 @@
       if (!c) return 'That campaign no longer exists.';
       if (c.status !== 'draft' && c.status !== 'scheduled') return 'The holdout can only change before a campaign starts, so nobody who was messaged is moved into it.';
       if (!(isInt(p.pct) && p.pct >= 0 && p.pct <= 30)) return 'A holdout is 0 to 30 percent.';
+      if (p.pct === 0 && !(typeof p.reason === 'string' && p.reason.trim().length >= 5)) return 'No holdout means nothing can show what this campaign added. Say why (at least a few words).';   /* P8-F: CMP-2 */
       return null;
     },
-    reduce: function (w, p, ctx) { H.putIn(w, 'campaigns', H.stamp(camp(w, p.id), ctx, { holdoutPct: p.pct })); },
-    inverse: function (w, p) { var c = camp(w, p.id); return c ? [{ type: 'cdepth/setHoldout', payload: { id: p.id, pct: CD.holdoutPct(w, c) } }] : []; },
-    describe: function (w, p) { var c = camp(w, p.id); return 'You set the holdout on “' + (c ? c.name : p.id) + '” to ' + p.pct + '%'; }
+    reduce: function (w, p, ctx) { var nc = H.stamp(camp(w, p.id), ctx, { holdoutPct: p.pct, holdoutReason: p.pct === 0 ? p.reason.trim().slice(0, 200) : null }); if (nc.holdoutReason === null) delete nc.holdoutReason; H.putIn(w, 'campaigns', nc); },
+    inverse: function (w, p) { var c = camp(w, p.id); return c ? [{ type: 'cdepth/setHoldout', payload: { id: p.id, pct: CD.holdoutPct(w, c), reason: c.holdoutReason || 'restored by undo' } }] : []; },
+    describe: function (w, p) { var c = camp(w, p.id); return 'You set the holdout on “' + (c ? c.name : p.id) + '” to ' + (p.pct === 0 ? 'none: ' + String(p.reason || '').trim() : p.pct + '%'); }
   });
 
   /* ======================= bulk edit: dates, budget, tags (one undo) ======================= */

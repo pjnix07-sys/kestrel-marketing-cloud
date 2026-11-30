@@ -324,7 +324,7 @@
     by: ['user', 'agent:designer', 'agent:planner', 'agent:pacer', 'agent:lifecycle', 'agent:copy', 'agent:audience'], label: 'Save channel item',
     entity: function (p) { return p && p.obj && p.obj.campaignId ? { kind: 'campaign', id: p.obj.campaignId } : undefined; },
     validate: function (w, p, ctx) {
-      var e = roleErr(ctx, 'edit', 'change channels'); if (e) return e;
+      var e = roleErr(ctx, 'schedule', 'change channels'); if (e) return e;
       if (!isObj(p) || !isObj(p.obj)) return 'Describe the item.';
       var o = p.obj, prev = o.id ? X.get(w, o.id) : null;
       if (o.id && !prev) return 'That item no longer exists.';
@@ -342,7 +342,7 @@
     },
     reduce: function (w, p, ctx) {
       var o = clone(p.obj), prev = o.id ? X.get(w, o.id) : null, s = slice(w);
-      if (!prev) { o.id = nextId(w, o.kind); put(w, { seq: s.seq + 1 }); o.createdTick = ctx.tick; o.stats = o.stats || null; }
+      if (!prev) { o.id = nextId(w, o.kind); put(w, { seq: s.seq + 1 }); o.createdTick = ctx.tick; o.stats = o.stats || null; ctx.created.push(o.id); }
       else {
         o.createdTick = prev.createdTick; o.stats = prev.stats;
         if (o.kind === 'paid') o.groups.forEach(function (g) {
@@ -375,7 +375,7 @@
   });
   C.define('chx/remove', {
     by: ['user'], label: 'Remove channel item',
-    validate: function (w, p, ctx) { var e = roleErr(ctx, 'edit', 'change channels'); if (e) return e; var o = X.get(w, p && p.id); if (!o) return 'That item no longer exists.'; if (o.kind === 'post' && o.status === 'published') return 'A published post can’t be removed here.'; return null; },
+    validate: function (w, p, ctx) { var e = roleErr(ctx, 'schedule', 'change channels'); if (e) return e; var o = X.get(w, p && p.id); if (!o) return 'That item no longer exists.'; if (o.kind === 'post' && o.status === 'published') return 'A published post can’t be removed here.'; return null; },
     reduce: function (w, p) { delObj(w, p.id); },
     inverse: function (w, p) { var o = X.get(w, p.id); return o ? [{ type: 'chx/restore', payload: { obj: clone(o) } }] : []; },
     describe: function (w, p) { var o = X.get(w, p.id); return 'You removed ' + (o ? (X.KINDS[o.kind] || 'an item').toLowerCase() + ' “' + str(o.title || o.name || o.text).slice(0, 40) + '”' : 'an item'); }
@@ -384,7 +384,7 @@
   C.define('chx/setState', {
     by: ['user', 'agent:pacer', 'agent:planner'], label: 'Change channel item state',
     validate: function (w, p, ctx) {
-      var e = roleErr(ctx, 'edit', 'change channels'); if (e) return e;
+      var e = roleErr(ctx, 'schedule', 'change channels'); if (e) return e;
       var o = X.get(w, p && p.id); if (!o) return 'That item no longer exists.';
       if (o.kind === 'post') {
         if (['draft', 'scheduled'].indexOf(p.state) < 0) return 'A post is a draft or scheduled.';
@@ -450,7 +450,7 @@
     by: ['user', 'agent:audience', 'agent:lifecycle'], label: 'Sync an audience to an ad platform',
     entity: function (p) { return p && p.audienceId ? { kind: 'segment', id: p.audienceId } : undefined; },
     validate: function (w, p, ctx) {
-      var e = roleErr(ctx, 'edit', 'sync audiences'); if (e) return e;
+      var e = roleErr(ctx, 'schedule', 'sync audiences'); if (e) return e;
       if (!isObj(p) || !(w.segments && w.segments.byId[p.audienceId])) return 'Pick an audience that exists.';
       if (!X.PLATFORMS[p.platform]) return 'Pick Google or Meta.';
       if (!arr(p.keys).length || arr(p.keys).some(function (k) { return k !== 'email' && k !== 'phone'; })) return 'Pick email, phone or both.';
@@ -602,7 +602,7 @@
   };
   C.define('chx/retryHook', {
     by: ['user'], label: 'Retry failed calls',
-    validate: function (w, p, ctx) { var e = roleErr(ctx, 'edit', 'retry calls'); if (e) return e; return X.hookQueue(w, p && p.campaignId).some(function (q) { return q.stepId === p.stepId; }) ? null : 'Nothing is waiting to retry on that step.'; },
+    validate: function (w, p, ctx) { var e = roleErr(ctx, 'schedule', 'retry calls'); if (e) return e; return X.hookQueue(w, p && p.campaignId).some(function (q) { return q.stepId === p.stepId; }) ? null : 'Nothing is waiting to retry on that step.'; },
     reduce: function (w, p) { var hooks = assign({}, slice(w).hooks), k = X.hookKey(p.campaignId, p.stepId), q = X.hookQueue(w, p.campaignId).filter(function (x) { return x.stepId === p.stepId; })[0]; hooks[k] = { n: (hooks[k] ? hooks[k].n : 0) + (q ? q.left : 0) }; put(w, { hooks: hooks }); },
     inverse: function (w, p) { var k = X.hookKey(p.campaignId, p.stepId), cur = slice(w).hooks[k]; return [{ type: 'chx/restoreHook', payload: { key: k, n: cur ? cur.n : 0 } }]; },
     describe: function () { return 'You retried the failed calls on a journey step'; }

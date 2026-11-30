@@ -1151,6 +1151,9 @@
     var d0 = fin(p.startDay) ? p.startDay : (pts.length ? pts[0].x : 0);
     var d1 = fin(p.byDay) && p.byDay > d0 ? p.byDay : (pts.length ? Math.max(pts[pts.length - 1].x, d0) + 7 : d0 + 7);
     var fc = p.forecast && fin(p.forecast.y) ? p.forecast : null;
+    /* P8-G: nothing is drawn past the deadline (a goal created the day before it ends used to run the line out of its card) */
+    var inRange = pts.filter(function (q) { return q.x <= d1; });
+    if (inRange.length) pts = inRange;
     var last = pts.length ? pts[pts.length - 1] : null;
     var compactMode = !!p.compact;
     var H = fin(p.height) ? p.height : (compactMode ? 120 : 240);

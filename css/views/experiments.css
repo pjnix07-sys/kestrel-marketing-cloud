@@ -45,3 +45,20 @@
 .xp-list { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-2); }
 .xp-attr { padding-top: var(--space-2); }
 @media (max-width: 600px) { .xp-facts div { grid-template-columns: 1fr; gap: 2px; } .xp-table { display: block; overflow-x: auto; } .xp-new, .xp-card { padding: var(--space-3); } }
+/* P8-G: lifecycle stages, method line, cuts, learnings */
+.xp-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); font-size: var(--text-xs); }
+.xp-stage { display: grid; gap: 2px; padding-top: 6px; border-top: 3px solid var(--line); color: var(--ink-3); min-width: 0; overflow-wrap: anywhere; }
+.xp-stage strong { color: var(--ink); font-size: var(--text-sm); }
+.xp-stage.is-done { border-top-color: var(--ink); }
+.xp-stage.is-now { border-top-color: var(--signal); color: var(--ink); }
+.xp-method { margin: 0; font-size: var(--text-sm); color: var(--ink); max-width: 76ch; }
+.xp-cuts { display: flex; flex-direction: column; gap: var(--space-2); }
+.xp-learnings { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.xp-learning { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+@media (max-width: 700px) { .xp-stages { grid-template-columns: minmax(0, 1fr); } .xp-stage { border-top: 0; border-left: 3px solid var(--line); padding: 0 0 0 8px; } .xp-stage.is-done { border-left-color: var(--ink); } .xp-stage.is-now { border-left-color: var(--signal); } }
+/* P8-G: metric definition card */
+.md { position: relative; display: inline-block; }
+.md-name { font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 24px; }
+.md-card { position: absolute; z-index: 30; left: 0; top: 100%; width: min(320px, 80vw); display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--ink); box-shadow: var(--shadow-pop); font-size: var(--text-sm); font-weight: 400; text-align: left; }
+.md-card em { font-style: normal; font-weight: 700; color: var(--ink-3); }
+.an-defs { font-size: var(--text-sm); margin-left: 8px; }

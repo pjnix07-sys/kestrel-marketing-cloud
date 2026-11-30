@@ -186,12 +186,14 @@
   function Holdout(p) {
     var c = p.campaign, w = world(), info = MC.cdepth.holdoutInfo(w, c.id), editable = c.status === 'draft' || c.status === 'scheduled';
     var st = R().useState(info.pct), v = st[0], setV = st[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], NumberInput = ui('NumberInput');
-    function save() { var r = act('cdepth/setHoldout', { id: c.id, pct: Math.round(+v) }, 'Holdout set to ' + Math.round(+v) + '%.'); setMsg(r.ok ? { tone: 'good', text: 'Saved.' } : { tone: 'crit', text: r.error }); }
+    var rs = R().useState(c.holdoutReason || ''), why = rs[0], setWhy = rs[1], TI = ui('TextInput');   /* P8-F: no holdout needs a reason */
+    function save() { var r = act('cdepth/setHoldout', { id: c.id, pct: Math.round(+v), reason: Math.round(+v) === 0 ? why : undefined }, 'Holdout set to ' + Math.round(+v) + '%.'); setMsg(r.ok ? { tone: 'good', text: 'Saved.' } : { tone: 'crit', text: r.error }); }
     return h`<${Sec} id="cpd-holdout" title="Holdout" lede="A share of the audience is never messaged by this campaign, so what it added can be measured against them.">
       <p className="cpd-note" id="cpd-hold-sum">${info.text}</p>
       ${info.lift ? h`<p className="cpd-note num">Measured so far: ${info.lift.liftPct > 0 ? '+' : ''}${(Math.round(info.lift.liftPct * 10) / 10)}% revenue per person, range ${Math.round(info.lift.lo * 10) / 10}% to ${Math.round(info.lift.hi * 10) / 10}%.</p>` : null}
       <div className="cpd-grid"><${Field} id="cpd-hold" label="Held out of this campaign (%)" hint=${editable ? '0 to 30. A larger holdout reads results sooner and sends to fewer people.' : 'It can only change before the campaign starts.'}><${NumberInput} id="cpd-hold" value=${v} min=${0} max=${30} disabled=${!editable} onChange=${function (x) { setV(x == null ? 0 : x); setMsg(null); }} /><//>
-        <div className="cpd-actions cpd-end"><${Btn} kind="secondary" size="sm" id="cpd-hold-save" disabled=${!editable || Math.round(+v) === info.pct} onClick=${save}>Save holdout<//></div></div>
+        ${Math.round(+v) === 0 && editable ? h`<${Field} id="cpd-hold-why" label="Why no holdout?" hint="It is recorded in Activity."><${TI} id="cpd-hold-why" value=${why} onChange=${setWhy} /><//>` : null}
+        <div className="cpd-actions cpd-end"><${Btn} kind="secondary" size="sm" id="cpd-hold-save" disabled=${!editable || (Math.round(+v) === info.pct && !(Math.round(+v) === 0 && why && why !== c.holdoutReason))} onClick=${save}>Save holdout<//></div></div>
       <${Msg} msg=${msg} />
     <//>`;
   }

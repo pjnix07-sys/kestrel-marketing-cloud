@@ -951,7 +951,8 @@
       setMsg(r && r.ok === false ? { tone: 'crit', text: r.error || 'Couldn’t save.' } : { tone: 'good', text: 'Saved. Sends follow it from the next hour.' });
     }
     function setCamp(id, v) {
-      var cap = v === 'default' ? null : (v === 'exempt' ? { exempt: true } : { perDay: Number(v) });
+      var why = v === 'exempt' ? (window.prompt('Why should this campaign ignore the daily cap? (recorded with your name)') || '') : '';   /* P8-F: an exemption needs a reason */
+      var cap = v === 'default' ? null : (v === 'exempt' ? { exempt: true, reason: why } : { perDay: Number(v) });
       var r = dispatch('campaign/setCap', { id: id, cap: cap });
       setMsg(r && r.ok === false ? { tone: 'crit', text: r.error || 'Couldn’t save.' } : { tone: 'good', text: 'Saved.' });
     }

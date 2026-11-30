@@ -86,12 +86,14 @@
   function draftOf(o) {
     var n = o ? MC.offers.norm(o) : MC.offers.norm({ type: 'percent', value: 15, status: 'active' });
     return { name: n.name, type: n.type, value: n.value, minSpend: n.minSpend, segmentId: n.segmentId || '', start: dateStr(n.startTick), end: n.endTick === null ? '' : dateStr(n.endTick - 1), perPerson: n.caps.perPerson, total: n.caps.total === null ? '' : n.caps.total, stock: n.stock, status: n.status,
-      channels: n.channels || [], budgetCap: n.budgetCap === null ? '' : n.budgetCap, priority: n.priority, stackable: n.stackable, exclusive: n.exclusive /* P7B-W2 */ };
+      channels: n.channels || [], budgetCap: n.budgetCap === null ? '' : n.budgetCap, priority: n.priority, stackable: n.stackable, exclusive: n.exclusive /* P7B-W2 */,
+      buy: n.buy, get: n.get, getPct: n.getPct, thresholdKind: n.thresholdKind, tierKind: n.tierKind, tiers: n.tiers.length ? n.tiers : [{ spend: 75, off: 10 }, { spend: 150, off: 15 }, { spend: 250, off: 20 }], firstOrder: n.firstOrder, product: n.product /* P8-F */ };
   }
   function specOf(d) {
-    return { name: d.name, type: d.type, value: d.type === 'freeship' || d.type === 'gift' ? 0 : +d.value, minSpend: +d.minSpend || 0, segmentId: d.segmentId || null,
+    return { name: d.name, type: d.type, value: d.type === 'freeship' || d.type === 'gift' || d.type === 'bogo' || d.type === 'tiered' ? 0 : +d.value, minSpend: +d.minSpend || 0, segmentId: d.segmentId || null,
       startTick: tickOfDate(d.start, false), endTick: tickOfDate(d.end, true) === null ? null : tickOfDate(d.end, true) + 1, caps: { perPerson: +d.perPerson || 1, total: d.total === '' || d.total == null ? null : +d.total }, stock: d.stock, status: d.status,
-      channels: d.channels && d.channels.length ? d.channels.slice().sort() : null, budgetCap: d.budgetCap === '' || d.budgetCap == null ? null : +d.budgetCap, priority: +d.priority || 5, stackable: !!d.stackable, exclusive: !!d.exclusive /* P7B-W2 */ };
+      channels: d.channels && d.channels.length ? d.channels.slice().sort() : null, budgetCap: d.budgetCap === '' || d.budgetCap == null ? null : +d.budgetCap, priority: +d.priority || 5, stackable: !!d.stackable, exclusive: !!d.exclusive /* P7B-W2 */,
+      buy: +d.buy || 2, get: +d.get || 1, getPct: +d.getPct || 100, thresholdKind: d.thresholdKind, tierKind: d.tierKind, tiers: d.type === 'tiered' ? (d.tiers || []).map(function (t) { return { spend: +t.spend, off: +t.off }; }) : [], firstOrder: !!d.firstOrder, product: d.product || '' /* P8-F */ };
   }
   /* ---------------- P7B-W2: channel rules, stacking, discount budget, code lists, misuse signals, the offer calendar ---------------- */
   var CHS = function () { return MC.CH.ALL.map(function (c) { return { value: c, label: MC.CH.LABEL[c] || c }; }); };
@@ -201,13 +203,26 @@
         <${Field} id=${'of-n-' + (o ? o.id : 'new')} label="Name"><${TI} id=${'of-n-' + (o ? o.id : 'new')} value=${d.name} placeholder="Win-back, 15% off" onChange=${function (v) { set('name', v); }} /><//>
         <${Field} id=${'of-t-' + (o ? o.id : 'new')} label="What it gives">
           <${Select} id=${'of-t-' + (o ? o.id : 'new')} value=${d.type} disabled=${lockWhat} options=${MC.offers.TYPES.map(function (t) { return { value: t, label: MC.offers.TYPE_LABEL[t] }; })} onChange=${function (v) { set('type', v); }} /><//>
-        ${d.type === 'percent' || d.type === 'amount' ? h`<${Field} id=${'of-v-' + (o ? o.id : 'new')} label=${d.type === 'percent' ? 'Percent off' : 'Dollars off'} hint=${d.type === 'percent' && d.value !== 15 && d.value !== 25 ? MC.offers.TIER_NOTE : null}>
+        ${d.type === 'percent' || d.type === 'amount' ? h`<${Field} id=${'of-v-' + (o ? o.id : 'new')} label=${d.type === 'percent' ? 'Percent off' : 'Dollars off'} hint=${d.type === 'percent' && d.value !== 15 && d.value !== 25 ? 'Modelled as the nearest tested depth; the forecast range is wider.' : null}>
           <${NumberInput} id=${'of-v-' + (o ? o.id : 'new')} value=${d.value} min=${1} max=${d.type === 'percent' ? 70 : 1000} disabled=${lockWhat} onChange=${function (v) { set('value', v); }} /><//>` : null}
+        ${/* P8-F: the other offer types */ ''}
+        ${d.type === 'bogo' ? h`<${Field} id=${'of-by-' + (o ? o.id : 'new')} label="Buy"><${NumberInput} id=${'of-by-' + (o ? o.id : 'new')} value=${d.buy} min=${1} max=${5} disabled=${lockWhat} onChange=${function (v) { set('buy', v == null ? 1 : v); }} /><//>
+          <${Field} id=${'of-gt-' + (o ? o.id : 'new')} label="Get"><${NumberInput} id=${'of-gt-' + (o ? o.id : 'new')} value=${d.get} min=${1} max=${5} disabled=${lockWhat} onChange=${function (v) { set('get', v == null ? 1 : v); }} /><//>
+          <${Field} id=${'of-gp-' + (o ? o.id : 'new')} label="Free items are (% off)" hint="100 means free."><${NumberInput} id=${'of-gp-' + (o ? o.id : 'new')} value=${d.getPct} min=${10} max=${100} disabled=${lockWhat} onChange=${function (v) { set('getPct', v == null ? 100 : v); }} /><//>
+          <${Field} id=${'of-pd-' + (o ? o.id : 'new')} label="On which product" hint="For the preview sentence, for example trail socks."><${TI} id=${'of-pd-' + (o ? o.id : 'new')} value=${d.product} onChange=${function (v) { set('product', v); }} /><//>` : null}
+        ${d.type === 'threshold' ? h`<${Field} id=${'of-tk-' + (o ? o.id : 'new')} label="The reward is"><${Select} id=${'of-tk-' + (o ? o.id : 'new')} value=${d.thresholdKind} disabled=${lockWhat} options=${[{ value: 'amount', label: 'Dollars off' }, { value: 'percent', label: 'Percent off' }]} onChange=${function (v) { set('thresholdKind', v); }} /><//>
+          <${Field} id=${'of-v-' + (o ? o.id : 'new')} label=${d.thresholdKind === 'percent' ? 'Percent off' : 'Dollars off'} hint="Set the spend it needs under Minimum spend."><${NumberInput} id=${'of-v-' + (o ? o.id : 'new')} value=${d.value} min=${1} max=${d.thresholdKind === 'percent' ? 70 : 1000} disabled=${lockWhat} onChange=${function (v) { set('value', v); }} /><//>` : null}
+        ${d.type === 'tiered' ? h`<${Field} id=${'of-tt-' + (o ? o.id : 'new')} label="Each tier gives"><${Select} id=${'of-tt-' + (o ? o.id : 'new')} value=${d.tierKind} disabled=${lockWhat} options=${[{ value: 'percent', label: 'Percent off' }, { value: 'amount', label: 'Dollars off' }]} onChange=${function (v) { set('tierKind', v); }} /><//>
+          ${d.tiers.map(function (t, i) { return h`<fieldset key=${i} className="of-fieldset"><legend className="of-legend">Tier ${i + 1}</legend>
+            <${Field} id=${'of-ts-' + i} label="Spend over ($)"><${NumberInput} id=${'of-ts-' + i} value=${t.spend} min=${1} disabled=${lockWhat} onChange=${function (v) { set('tiers', d.tiers.map(function (x, j) { return j === i ? { spend: v == null ? 1 : v, off: x.off } : x; })); }} /><//>
+            <${Field} id=${'of-to-' + i} label=${d.tierKind === 'percent' ? 'Percent off' : 'Dollars off'}><${NumberInput} id=${'of-to-' + i} value=${t.off} min=${1} disabled=${lockWhat} onChange=${function (v) { set('tiers', d.tiers.map(function (x, j) { return j === i ? { spend: x.spend, off: v == null ? 1 : v } : x; })); }} /><//></fieldset>`; })}` : null}
         <${Field} id=${'of-m-' + (o ? o.id : 'new')} label="Minimum spend ($)" hint="0 means any order.">
           <${NumberInput} id=${'of-m-' + (o ? o.id : 'new')} value=${d.minSpend} min=${0} max=${10000} onChange=${function (v) { set('minSpend', v == null ? 0 : v); }} /><//>
         <${Field} id=${'of-s-' + (o ? o.id : 'new')} label="Who can use it">
           <${Select} id=${'of-s-' + (o ? o.id : 'new')} value=${d.segmentId} options=${[{ value: '', label: 'Everyone' }].concat(segs.map(function (s) { return { value: s.id, label: s.name }; }))} onChange=${function (v) { set('segmentId', v); }} /><//>
       </div>
+      <label className="of-check"><input type="checkbox" id=${'of-fo-' + (o ? o.id : 'new')} checked=${!!d.firstOrder} onChange=${function (e) { set('firstOrder', e.target.checked); }} /> First order only</label>
+      ${MC.views.OfferPreview ? h`<${MC.views.OfferPreview} offer=${spec} />` : null}
       ${lockWhat ? h`<p className="of-note">What it gives is fixed while a campaign uses it. Make a new offer to change that.</p>` : null}
       <p className=${cx('of-guard', guard.ok ? 'is-ok' : 'is-bad')} id=${'of-guard-' + (o ? o.id : 'new')}>${guard.ok ? 'Margin after this offer: about ' + guard.afterPct + '%, above your ' + guard.floorPct + '% floor.' : 'Margin after this offer: about ' + guard.afterPct + '%, under your ' + guard.floorPct + '% floor. Agents will not propose it; you can still use it.'}${guard.assumed ? ' Based on an assumed 40% margin; set yours below.' : ''}</p>
       <${MC.ui.Details} id=${'of-adv-' + (o ? o.id : 'new')} summary="Dates, limits and stock">

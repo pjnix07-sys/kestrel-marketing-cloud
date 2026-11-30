@@ -18,7 +18,7 @@
   function sg(x, d) { return (x > 0 ? '+' : (x < 0 ? '−' : '')) + Math.abs(x * 100).toFixed(d === undefined ? 0 : d) + '%'; }
   function Btn(p) { var B = ui('Button'); return h`<${B} ...${p}>${p.children}<//>`; }
   function Details(p) { var D = ui('Details'); return D ? h`<${D} ...${p}>${p.children}<//>` : h`<details><summary>${p.summary}</summary>${p.children}</details>`; }
-  var STATUS = { draft: 'Not started', running: 'Running', decided: 'Shipped', stopped: 'Stopped' };
+  var STATUS = { draft: 'Not started', running: 'Running', decided: 'Decided', stopped: 'Decided' };   /* P8-G: draft, running, decided */
   var STATE_WORD = { collecting: 'Collecting data', winner: 'Winner found', no_difference: 'No difference', control_best: 'Original is best', broken: 'On hold', harmed: 'Not safe', adds: 'Adds revenue', subtracts: 'Takes revenue', unclear: 'Too close to call' };
 
   // Re-renders on the clock, on test and setting changes and on campaign or variant edits; returns the live world.
@@ -34,6 +34,30 @@
       return r;
     };
   }
+
+
+  /* ---------------- P8-G (RES-2): a metric name that opens its definition card on hover or focus ----------------
+     MC.views.MetricName({ id }) shows the name as a button; hovering or focusing it shows: the plain sentence, the formula, where it comes from, the
+     as-of time and whether the definition changed. Definitions come from the metric dictionary (js/core/dictionary.js). */
+  MC.views.MetricName = function MetricName(p) {
+    var React = R(), st = React.useState(false), on = st[0], setOn = st[1];
+    var D = MC.dict, w = world(), d = D && D.get ? D.get(p.id, w) : null;
+    if (!d) return h`<span>${p.children}</span>`;
+    var lin = null; try { lin = D.lineage ? D.lineage(w, p.id) : null; } catch (e) { lin = null; }
+    var srcs = lin && lin.sources ? lin.sources.map(function (s) { return s.label || s.id; }).join(', ') : d.sources.join(', ');
+    var uid = 'md-' + p.id;
+    return h`<span className="md" onMouseEnter=${function () { setOn(true); }} onMouseLeave=${function () { setOn(false); }}>
+      <button type="button" className="md-name" aria-describedby=${on ? uid : undefined} aria-expanded=${on ? 'true' : 'false'} onFocus=${function () { setOn(true); }} onBlur=${function () { setOn(false); }}
+        onKeyDown=${function (e) { if (e.key === 'Escape') setOn(false); }} onClick=${function () { setOn(!on); }}>${p.children || d.name}</button>
+      ${on ? h`<span className="md-card" role="tooltip" id=${uid}>
+        <strong>${d.name}</strong>
+        <span>${d.definition}</span>
+        <span><em>Worked out as</em> ${d.formula}.</span>
+        <span><em>From</em> ${srcs}${lin && lin.asOf !== undefined && lin.asOf !== null ? '; as of ' + MC.fmt.stamp(lin.asOf) : '; as of ' + MC.fmt.stamp(w.meta.tick)}.</span>
+        ${d.version > 1 ? h`<span className="md-changed"><em>Definition changed</em> (version ${d.version}); reports built on it are marked.</span>` : null}
+      </span>` : null}
+    </span>`;
+  };
 
   /* ---------------- one test ---------------- */
   function RateChart(p) {
@@ -89,21 +113,71 @@
   }
 
   function Decision(p) {
-    var x = p.x, r = p.r, st = R().useState(null), msg = st[0], setMsg = st[1], rep = undoer(setMsg);
+    var x = p.x, r = p.r, st = R().useState(null), msg = st[0], setMsg = st[1], rep = undoer(setMsg), rs = R().useState(''), reason = rs[0], setReason = rs[1];
     if (x.status !== 'running') return null;
     var win = r.winner, rec = r.decision;
     var wn = win ? r.compare.filter(function (c) { return c.id === win; })[0] : null;
-    function decide(kind, text) { rep(run('experiment/decide', { id: x.id, decision: kind, variantId: kind === 'ship' ? win : undefined }), text); }
+    var TI = ui('TextInput');
+    /* P8-G: every end state records one sentence of reason; it goes to Learnings with the effect and the sample */
+    function decide(kind, text) {
+      if (kind !== 'keep' && reason.trim().length < 6) { setMsg({ tone: 'crit', text: 'Write one sentence on why, so the team can learn from it.' }); return; }
+      rep(run('experiment/decide', { id: x.id, decision: kind, variantId: kind === 'ship' ? win : undefined, reason: reason.trim() || undefined }), text);
+    }
     return h`<div className="xp-decide" role="group" aria-label="Decision">
-      <p className="xp-line"><strong>Your decision.</strong> ${rec === 'ship' ? 'The agent recommends shipping ' + (wn ? wn.name : 'the winner') + '.' : (rec === 'keep' ? 'The agent recommends keeping it running: not enough data to decide.' : 'The agent recommends stopping.')}</p>
+      <p className="xp-line"><strong>Your decision.</strong> ${rec === 'ship' ? 'The agent recommends shipping ' + (wn ? wn.name : 'the winner') + '.' : (rec === 'keep' ? 'The agent recommends keeping it running: not enough data to decide.' : 'The agent recommends concluding or stopping.')}</p>
+      <label className="xp-line" htmlFor=${'xp-reason-' + x.id}>Why, in one sentence</label>
+      ${TI ? h`<${TI} id=${'xp-reason-' + x.id} value=${reason} placeholder="For example: B won on clicks and unsubscribes did not move." onChange=${setReason} />` : h`<input id=${'xp-reason-' + x.id} value=${reason} onChange=${function (e) { setReason(e.target.value); }} />`}
       <div className="xp-actions">
-        ${win ? h`<${Btn} id=${'xp-ship-' + x.id} kind=${rec === 'ship' ? 'primary' : 'secondary'} onClick=${function () { decide('ship', 'Shipped. All traffic now goes to ' + (wn ? wn.name : 'the winner') + '. Can be undone.'); }}>Ship ${wn ? wn.name : 'winner'}<//>` : null}
-        <${Btn} id=${'xp-keep-' + x.id} kind=${rec === 'keep' ? 'primary' : 'secondary'} onClick=${function () { decide('keep', 'Kept running.'); }}>Keep running<//>
-        <${Btn} id=${'xp-stop-' + x.id} kind=${rec === 'stop' ? 'primary' : 'secondary'} onClick=${function () { decide('stop', 'Stopped. The earlier traffic split is back. Can be undone.'); }}>Stop<//>
+        ${win ? h`<${Btn} id=${'xp-ship-' + x.id} kind=${rec === 'ship' ? 'primary' : 'secondary'} onClick=${function () { decide('ship', 'Shipped. All traffic now goes to ' + (wn ? wn.name : 'the winner') + '. Saved to Learnings. Can be undone.'); }}>Ship ${wn ? wn.name : 'winner'}<//>` : null}
+        <${Btn} id=${'xp-conclude-' + x.id} kind=${rec === 'stop' ? 'primary' : 'secondary'} onClick=${function () { decide('conclude', 'Concluded with no change. Saved to Learnings. Can be undone.'); }}>Conclude, no change<//>
+        <${Btn} id=${'xp-keep-' + x.id} kind=${rec === 'keep' ? 'primary' : 'secondary'} onClick=${function () { decide('keep', 'Kept running.'); }}>Defer, keep running<//>
+        <${Btn} id=${'xp-stop-' + x.id} kind="secondary" onClick=${function () { decide('abandon', 'Abandoned. The earlier traffic split is back. Saved to Learnings. Can be undone.'); }}>Abandon<//>
       </div>
       <p className="xp-dim">${win ? 'Shipping sends everyone in this channel to the winner. ' : ''}Every choice can be undone from the activity list.</p>
       ${msg ? h`<p className=${cx('xp-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
     </div>`;
+  }
+
+  /* P8-G: the five stages of a test */
+  function Stages(p) {
+    var st = X().stages(p.w, p.x);
+    return h`<ol className="xp-stages" aria-label="Where this test is">${st.map(function (s) { return h`<li key=${s.id} className=${cx('xp-stage', 'is-' + s.state)} aria-current=${s.state === 'now' ? 'step' : undefined}><strong>${s.label}</strong><span>${s.text}</span></li>`; })}</ol>`;
+  }
+  /* P8-G: exploratory cuts, labelled and counted */
+  function Cuts(p) {
+    var x = p.x, w = p.w, sel = R().useState(null), cut = sel[0], setCut = sel[1], res = cut ? X().cut(w, x, cut) : null;
+    function look(id) { setCut(id); run('experiment/cut', { id: x.id, cut: id }); }
+    return h`<div className="xp-cuts" id=${'xp-cuts-' + x.id}>
+      <p className="xp-line"><strong>Cuts.</strong> <span id=${'xp-cutlabel-' + x.id}>${X().cutLabel(x)}</span></p>
+      <div className="xp-actions">${X().CUTS.map(function (c) { return h`<${Btn} key=${c.id} id=${'xp-cut-' + c.id + '-' + x.id} kind=${cut === c.id ? 'primary' : 'secondary'} onClick=${function () { look(c.id); }}>${c.label}<//>`; })}</div>
+      ${res ? (res.ok ? h`<ul className="xp-list">${res.rows.map(function (q) { return h`<li key=${q.id}>${q.name}: ${q.rel ? sg(q.ahead) + ' (range ' + sg(q.rel.lo) + ' to ' + sg(q.rel.hi) + ')' : 'too few events to compare'}, ${num(res.n)} per variant. Exploratory, never decides.</li>`; })}</ul>` : h`<p className="xp-dim">${res.text}</p>`) : null}
+    </div>`;
+  }
+  /* P8-G: cumulative exposure per variant, with the table view */
+  function Exposure(p) {
+    var ex = X().exposure(p.w, p.x);
+    if (!ex || ex.rows.length < 2) return null;
+    return h`<${Details} id=${'xp-exp-' + p.x.id} summary="Sends per variant over time">
+      <p className="xp-dim">${ex.uneven ? 'The split is uneven: a variant is getting a different share than planned.' : 'Cumulative sends per variant; an even split keeps the lines together.'}</p>
+      <table className="xp-table"><caption className="xp-sr">Cumulative sends per variant by day</caption><thead><tr><th scope="col">Day</th>${ex.ids.map(function (id) { return h`<th scope="col" className="r" key=${id}>${ex.names[id]}</th>`; })}</tr></thead>
+      <tbody>${ex.rows.slice(-10).map(function (r) { return h`<tr key=${r.day}><th scope="row">${MC.time && MC.time.dayLabel ? MC.time.dayLabel(r.day, { style: 'short' }) : 'Day ' + r.day}</th>${ex.ids.map(function (id) { return h`<td className="r num" key=${id}>${num(r[id])}</td>`; })}</tr>`; })}</tbody></table>
+    <//>`;
+  }
+
+  /* P8-G: Learnings, the library of what finished tests found */
+  function Learnings(p) {
+    var ls = X().learnings(p.w), qs = R().useState(''), q = qs[0], setQ = qs[1], TI = ui('TextInput');
+    var shown = q.trim() ? ls.filter(function (l) { return (l.question + ' ' + l.reason + ' ' + l.campaign + ' ' + l.decisionWord).toLowerCase().indexOf(q.trim().toLowerCase()) >= 0; }) : ls;
+    return h`<section className="xp-learn" id="xp-learnings" aria-labelledby="xp-learn-h">
+      <h3 id="xp-learn-h" className="xp-sub">Learnings</h3>
+      ${ls.length ? h`<div>
+        ${TI ? h`<label className="xp-sr" htmlFor="xp-learn-q">Search learnings</label><${TI} id="xp-learn-q" value=${q} placeholder="Search what the team learned" onChange=${setQ} />` : null}
+        <ul className="xp-learnings">${shown.map(function (l) { return h`<li key=${l.id} className="xp-learning" id=${'xp-learning-' + l.id}>
+          <p className="xp-line"><strong>${l.decisionWord}.</strong> ${l.question}</p>
+          <p className="xp-dim">Effect ${l.effectText}${l.n ? ', ' + num(l.n) + ' per variant' : ''}. ${l.campaign}${l.channel ? ', ' + MC.CH.LABEL[l.channel] : ''}. ${l.reason ? 'Why: ' + l.reason : ''}</p></li>`; })}</ul>
+        ${!shown.length ? h`<p className="xp-dim">Nothing matches.</p>` : null}</div>`
+        : h`<p className="xp-dim">Nothing learned yet. When a test is decided, what it found and why you decided are kept here, and the Planner cites them in later plans.</p>`}
+    </section>`;
   }
 
   function Card(p) {
@@ -117,6 +191,8 @@
         <p className="xp-status"><strong>${word}</strong>${x.status === 'running' ? ', ' + (r.elapsedDays || 0) + ' full ' + ((r.elapsedDays || 0) === 1 ? 'day' : 'days') + ' of data' : ''} <span className="xp-dim">&middot; ${c ? c.name : ''}${x.target.channel ? ', ' + MC.CH.LABEL[x.target.channel] : ', holdout'}</span></p>
       </header>
       ${x.hypothesis ? h`<p className="xp-line">${x.hypothesis}</p>` : null}
+      <${Stages} w=${w} x=${x} />
+      <p className="xp-method" id=${'xp-method-' + x.id}><strong>${X().METHOD.name}.</strong> ${X().methodText(w, x, r)}</p>
       ${x.status === 'draft' && p.readOnly ? h`<p className="xp-dim">A draft. Start or remove it in Campaigns, Experiments.</p>` : null}
       ${x.status === 'draft' && !p.readOnly ? h`<div className="xp-actions"><${Btn} id=${'xp-start-' + x.id} kind="primary" onClick=${function () { rep(run('experiment/start', { id: x.id }), 'Started. Can be undone: the earlier split comes back.'); }}>Start test<//>
           <${Btn} onClick=${function () { rep(run('experiment/restore', { id: x.id, exp: null }), 'Removed.'); }}>Remove<//></div>
@@ -125,15 +201,17 @@
       ${x.status === 'running' && r && !p.readOnly ? h`<${Decision} x=${x} r=${r} />` : null}
       ${x.status === 'running' && r && p.readOnly ? h`<p className="xp-dim">Decide, keep running or stop it in Campaigns, Experiments.</p>` : null}
       ${(x.status === 'decided' || x.status === 'stopped') ? h`<p className="xp-headline">${res && res.headline ? res.headline : 'Closed.'}</p>
-        <p className="xp-dim">${x.decision && x.decision.kind === 'ship' ? 'Shipped' : 'Stopped'} ${MC.fmt.stamp(x.endTick)}.</p>` : null}
+        <p className="xp-dim">${x.decision ? X().decisionWord(x.decision.kind) : 'Closed'} ${MC.fmt.stamp(x.endTick)}.${x.decision && x.decision.reason ? ' Why: ' + x.decision.reason : ''}</p>` : null}
+      ${x.status === 'running' && r && r.kind === 'variants' && !r.srm ? h`<p className="xp-guard">Split check: not enough sends yet to check the split (needs 200).</p>` : null}
+      ${x.status === 'running' && r && r.kind === 'variants' ? h`<${Cuts} x=${x} w=${w} /><${Exposure} x=${x} w=${w} />` : null}
       ${msg ? h`<p className=${cx('xp-msg', 'is-' + msg.tone)} role="status">${msg.text}</p>` : null}
       <${Details} id=${'xp-d-' + x.id} summary="Sample, method and where the numbers come from">
         <dl className="xp-facts">
-          <div><dt>Result that decides</dt><dd>${pm.name}${pm.def ? ': ' + pm.def : ''}${pm.fromDictionary ? ' (from the metric dictionary)' : ''}</dd></div>
+          <div><dt>Result that decides</dt><dd>${pm.dictId ? h`<${MC.views.MetricName} id=${pm.dictId}>${pm.name}<//>` : pm.name}${pm.def ? ': ' + pm.def : ''}${pm.fromDictionary ? ' (from the metric dictionary)' : ''}</dd></div>
           <div><dt>Smallest change worth finding</dt><dd>${pct(x.mde, 0)} better or worse than the one to beat</dd></div>
           ${x.plan && x.plan.perArm ? h`<div><dt>Sample needed</dt><dd>${num(x.plan.perArm)} per variant at 5% chance of a false alarm and 80% chance of finding a real ${pct(x.mde, 0)} change${x.plan.days ? '; about ' + x.plan.days + ' days when planned' : ''}</dd></div>` : null}
           <div><dt>Counted from</dt><dd>${x.startTick !== null && x.startTick !== undefined ? 'the first full day after ' + MC.fmt.stamp(x.startTick) : 'not started'}; as of ${MC.fmt.stamp(w.meta.tick)}</dd></div>
-          <div><dt>How it is read</dt><dd>Fixed sample: nothing is called until every variant reaches the planned sample, so looking early never creates a false winner. Ranges are 95% on the relative change${x.variants.length > 2 ? ', widened for comparing several variants with one' : ''}. Guardrails use a stricter 99% range and block a winner. Splits by audience are exploratory and never decide.</dd></div>
+          <div><dt>How it is read</dt><dd>${X().METHOD.long}${x.variants.length > 2 ? ' With several variants against one, the false-alarm rate is widened (Sidak).' : ''}</dd></div>
           ${x.status === 'running' && r.kind === 'variants' && r.srm ? h`<div><dt>Split check</dt><dd>${num(r.srm.total)} sends; chi-square ${r.srm.chi.toFixed(2)}, p ${r.srm.p.toFixed(4)}. Flagged below 0.001.</dd></div>` : null}
         </dl>
       <//>
@@ -242,6 +320,7 @@
       ${open.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} readOnly=${true} />`; })}
       ${done.length ? h`<section aria-labelledby="xp-lib-h"><h3 id="xp-lib-h" className="xp-sub">Library of finished tests</h3>${done.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} readOnly=${true} />`; })}</section>` : null}
       ${!list.length ? h`<p className="xp-dim">When a test finishes, what it found and what was decided are kept here.</p>` : null}
+      <${Learnings} w=${w} />
     </div>`;
     return h`<div className="xp" id="results-experiments">
       <p className="xp-lede">${running ? running + (running === 1 ? ' test is running. ' : ' tests are running. ') : ''}Ask a question. The agent writes the test, you start it, and at the end it brings you one decision. A test never names a winner before it has enough data.</p>
@@ -249,6 +328,7 @@
       ${open.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} />`; })}
       ${!list.length ? h`<p className="xp-dim">No tests yet. Ask a question above, for example whether a shorter subject line gets more clicks.</p>` : null}
       ${done.length ? h`<${Details} id="xp-done" summary=${'Finished tests (' + done.length + ')'}>${done.map(function (x) { return h`<${Card} key=${x.id} x=${x} w=${w} />`; })}<//>` : null}
+      <${Learnings} w=${w} />
     </div>`;
   }
   MC.views.experiments = View;

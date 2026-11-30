@@ -48,8 +48,10 @@
 <link rel="stylesheet" href="css/views/journey-canvas.css?v=2026.11.30-1"><!-- P7B-W3 -->
 <link rel="stylesheet" href="css/views/deliverability.css?v=2026.11.30-1">
 <link rel="stylesheet" href="css/views/campaign-depth.css?v=2026.11.30-1"><!-- P7B-W2 -->
+<link rel="stylesheet" href="css/views/chx.css?v=2026.11.30-1"><!-- P8-F -->
 <!-- Phase 7 lane N4: accessibility layer (focus, targets, high contrast, larger text, bulk bar); keep last so it can raise what views set -->
 <link rel="stylesheet" href="css/views/forms.css?v=2026.11.30-1"><!-- P8-C -->
+<link rel="stylesheet" href="css/views/sites.css?v=2026.11.30-1"><!-- P8-E -->
 <link rel="stylesheet" href="css/a11y.css?v=2026.11.30-1">
 </head>
 <body>
@@ -87,7 +89,9 @@
 <script src="js/core/programs.js?v=2026.11.30-1"></script>
 <script src="js/core/offers.js?v=2026.11.30-1"></script>
 <script src="js/core/campaign-depth.js?v=2026.11.30-1"></script><!-- P7B-W2: campaign depth (MC.cdepth; cdepth/* actions, blackout spend guardrail) -->
+<script src="js/core/chx.js?v=2026.11.30-1"></script><!-- P8-F: MC.chx (channel catalogue, in-app/web push/MMS/organic/paid objects, regional quiet hours, send kinds) -->
 <script src="js/core/landing.js?v=2026.11.30-1"></script>
+<script src="js/core/sites.js?v=2026.11.30-1"></script><!-- P8-E: MC.sites (sites, page tree, collections, publish history; site/* actions; world.sites) -->
 <script src="js/core/forms.js?v=2026.11.30-1"></script><!-- P8-C: MC.forms, MC.formlogic; form/* actions; world.forms -->
 <!-- Phase 5 lane I: image library (MC.assets; asset/add, asset/update, asset/remove) -->
 <script src="js/core/assets.js?v=2026.11.30-1"></script>
@@ -167,7 +171,8 @@
 <script src="js/views/lifecycle.js?v=2026.11.30-1"></script>
 <script src="js/views/journey-canvas.js?v=2026.11.30-1"></script><!-- P7B-W3: journey canvas and depth -->
 <script src="js/views/consent.js?v=2026.11.30-1"></script>
-<script src="js/views/forms.js?v=2026.11.30-1"></script><!-- P8-C: Forms page (builder, responses, results, share); registers the Form Library type -->
+<script src="js/views/forms.js?v=2026.11.30-1"></script>
+<script src="js/views/sites.js?v=2026.11.30-1"></script><!-- P8-E: Sites page (pages, shared parts, collections, search, publish, results) --><!-- P8-C: Forms page (builder, responses, results, share); registers the Form Library type -->
 <script src="js/views/deliverability.js?v=2026.11.30-1"></script>
 <script src="js/views/agent-config.js?v=2026.11.30-1"></script><!-- P7B-W5 -->
 <script src="js/views/session.js?v=2026.11.30-1"></script><!-- P8-G: the agent session component (goal step, Team board, customer) -->
@@ -182,6 +187,7 @@
 <!-- Phase 5 lane J: brand book, brand score and variant compare (MC.views.brandBook, MC.ui.BrandScore, MC.ui.VariantCompare) -->
 <script src="js/views/brand.js?v=2026.11.30-1"></script>
 <script src="js/views/campaign-depth.js?v=2026.11.30-1"></script><!-- P7B-W2: Set-up tab, bulk edit, templates and rules, deep calendar -->
+<script src="js/views/chx.js?v=2026.11.30-1"></script><!-- P8-F: channels and limits, audience reach and ad sync, journey step settings, offer preview -->
 <!-- P7B-W4: calendar, kits, snippets, feeds, find and replace; brands, evidence, compliance; folders, usage, replace -->
 <script src="js/views/content-depth.js?v=2026.11.30-1"></script>
 <script src="js/views/brand-depth.js?v=2026.11.30-1"></script>
@@ -201,8 +207,10 @@
 <script src="js/agents/lifecycle.js?v=2026.11.30-1"></script><!-- AV2-A2 -->
 <script src="js/agents/steward.js?v=2026.11.30-1"></script><!-- AV2-A2 -->
 <script src="js/agents/forms.js?v=2026.11.30-1"></script><!-- P8-C: form skills, duties and the consent gate for Designer, Reviewer, Steward, Lifecycle Manager, Analyst -->
+<script src="js/agents/sites.js?v=2026.11.30-1"></script><!-- P8-E: Designer, Copy Drafter, Reviewer, Experiment Lead and Analyst on sites -->
 <script src="js/agents/architect.js?v=2026.11.30-1"></script><!-- P8-D: Data Architect -->
 <script src="js/agents/campaign-depth.js?v=2026.11.30-1"></script><!-- P7B-W2: duties, skills and offer decisions for the Campaign Manager, Budget Pacer, Steward -->
+<script src="js/agents/chx.js?v=2026.11.30-1"></script><!-- P8-F: duties and skills for channels, quiet hours, staged rollouts, ad sync -->
 <script src="js/agents/lead.js?v=2026.11.30-1"></script>
 <script src="js/views/home.js?v=2026.11.30-1"></script>
 <!-- Phase 5b lane S1: content studio (S2 adds render, code, lint, sandbox) -->

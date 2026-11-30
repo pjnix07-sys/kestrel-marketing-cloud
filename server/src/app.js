@@ -177,6 +177,8 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
 
   // ---- public landing pages (Phase 4 lane C): no token; GET /p/:ws/:slug renders a published page with a strict CSP
   require('./pages').mount(app, { pool });
+  const sites = require('./sites').create({ pool });   /* P8-E: public sites at /s/:ws/:slug (owner stats in the token scope below) */
+  sites.mountPublic(app);
   // ---- one-click unsubscribe and the preference page (Phase 7 lane N5, RFC 8058): public, signed links, see server/src/unsub.js
   require('./unsub').mount(app, { pool, key });
   // ---- forms (P8-C): the public form page, its script, the embed loader and the one public write (POST /f/:ws/:slug/submit); owner API mounted below
@@ -536,6 +538,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     app.decorate('datamodel', dm); dm.mount(api, { A }); dm.sweepInterrupted().catch(() => {});
     DP.mountApi(api, { pool, box, dp, err, A, needKey });   // Phase 7 lane N3: /api/keys and /api/webhooks
     forms.mountApi(api, { err, A });   /* P8-C: forms, submissions, analytics */
+    sites.mountApi(api, { err });   /* P8-E: GET /api/sites/:slug/stats */
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes
     require('./assets').mountApi(api, { pool, err, A });   // Phase 5 lane I: image uploads (png/jpeg/webp/gif, 2 MB, magic bytes)
     // Audit log: filter by actor, action prefix, text and dates; format=csv exports exactly the filtered rows.

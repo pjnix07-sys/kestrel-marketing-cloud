@@ -442,7 +442,7 @@
   X.decisionWord = function (k) { return DECISION_WORD[k] || 'Decided'; };
 
   // Cuts: slices of one test's run. Labelled exploratory everywhere; they never decide and every cut looked at is counted.
-  X.CUTS = [{ id: 'first-half', label: 'First half of the run' }, { id: 'second-half', label: 'Second half of the run' }, { id: 'latest-week', label: 'Latest 7 days' }];
+  X.CUTS = [{ id: 'first-half', label: 'First half of the run' }, { id: 'second-half', label: 'Second half of the run' }, { id: 'latest-week', label: 'Latest 7 days' }, { id: 'first-3', label: 'First 3 days' }, { id: 'latest-3', label: 'Latest 3 days' }];
   X.cutWindow = function (w, x, cutId) {
     var d0 = firstDay(x), last = Math.floor(w.meta.tick / 24) - 1;
     if (d0 === null || last < d0) return null;
@@ -450,6 +450,8 @@
     if (cutId === 'first-half') return n >= 2 ? { from: d0, to: mid } : null;
     if (cutId === 'second-half') return n >= 2 ? { from: mid + 1, to: last } : null;
     if (cutId === 'latest-week') return { from: Math.max(d0, last - 6), to: last };
+    if (cutId === 'first-3') return n >= 3 ? { from: d0, to: d0 + 2 } : null;
+    if (cutId === 'latest-3') return n >= 3 ? { from: last - 2, to: last } : null;
     return null;
   };
   X.cut = function (w, x, cutId) {

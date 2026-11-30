@@ -294,6 +294,70 @@
   };
   PF.href = function (idx) { return '#audiences/profile/' + idx; };
 
+
+  /* ---------------- P8-G: the profile restructure (CUST-1 to CUST-6). Pure reads of the built model. ---------------- */
+  // The UI's four chips; PF.FILTERS stays the data-level kinds.
+  PF.VIEWS = [['all', 'Everything'], ['message', 'Messages'], ['order', 'Orders'], ['agent', 'Agents']];
+  PF.filterView = function (items, id) {
+    if (id === 'order') return items.filter(function (x) { return x.kind === 'activity' && x.sub === 'order'; });
+    return PF.filter(items, id);
+  };
+  // Status chip with its reason, from facts on the page.
+  PF.status = function (m) {
+    var H = m.header, v = H.value;
+    if (!v.orders) return { word: 'No orders yet', reason: 'has not bought', tone: 'new' };
+    if (fin(v.lastOrderDays) && v.lastOrderDays >= 120) return { word: 'Lapsed', reason: 'last order ' + plural(Math.round(v.lastOrderDays), 'day') + ' ago', tone: 'lapsed' };
+    if (fin(v.lastOrderDays) && v.lastOrderDays > 45) return { word: 'Cooling', reason: 'last order ' + plural(Math.round(v.lastOrderDays), 'day') + ' ago', tone: 'cooling' };
+    return { word: 'Active', reason: fin(v.lastOrderDays) ? 'ordered ' + plural(Math.round(v.lastOrderDays), 'day') + ' ago' : 'has ordered', tone: 'active' };
+  };
+  PF.reachable = function (m) {
+    var ok = m.header.consent.filter(function (c) { return c.state === 'yes' && c.channel !== 'social'; }).map(function (c) { return c.label; });
+    return ok.length ? ok.join(' and ') + (ok.length === 1 ? ' only' : '') : 'No channel they can be messaged on right now';
+  };
+  // Predictions only when the history supports them (two orders or more); otherwise "not enough history". Words, never an uncalibrated percentage.
+  PF.predictions = function (m) {
+    var H = m.header, enough = H.value.orders >= 2;
+    function band(x, lo, hi) { return !fin(x) ? null : (x >= hi ? 'High' : (x >= lo ? 'Medium' : 'Low')); }
+    var out = [
+      { id: 'churn', label: 'Chance they stop buying', value: enough ? band(H.predicted.churn, 0.3, 0.6) : null },
+      { id: 'buy', label: 'Likely to buy soon', value: enough ? band(H.predicted.buy, 0.15, 0.4) : null },
+      { id: 'ltv', label: 'Predicted lifetime value', value: enough && fin(H.value.ltv) ? '$' + Math.round(H.value.ltv) : null }
+    ];
+    return { enough: enough, rows: out, basis: enough ? 'Estimates from their orders and how people like them behaved. Bands, not exact chances.' : 'Not enough history: they have ' + plural(H.value.orders, 'order') + ' and the models need at least 2.' };
+  };
+  // First seen, last seen and count per kind of thing that happened (counts equal rows in the timeline).
+  PF.rollup = function (m) {
+    var by = {}, order = [];
+    m.timeline.forEach(function (x) {
+      var k = x.kind === 'message' ? 'Messages' : x.kind === 'agent' ? 'Agent actions' : x.kind === 'consent' ? 'Consent changes' : (x.sub === 'order' ? 'Orders' : (x.sub === 'browse' ? 'Browses' : (x.sub === 'checkout' ? 'Checkouts left' : 'Other activity')));
+      if (!by[k]) { by[k] = { label: k, n: 0, first: x.t, last: x.t }; order.push(k); }
+      var r = by[k]; r.n++; if (x.t < r.first) r.first = x.t; if (x.t > r.last) r.last = x.t;
+    });
+    return order.map(function (k) { return by[k]; });
+  };
+  // Runs of low-signal events (browses, left checkouts) collapse into one row with a count.
+  PF.group = function (items) {
+    var out = [], i = 0;
+    function low(x) { return x.kind === 'activity' && (x.sub === 'browse' || x.sub === 'checkout'); }
+    while (i < items.length) {
+      var x = items[i];
+      if (!low(x)) { out.push({ item: x }); i++; continue; }
+      var j = i; while (j < items.length && low(items[j]) && items[j].sub === x.sub) j++;
+      if (j - i >= 2) out.push({ group: items.slice(i, j), key: 'g' + x.id }); else out.push({ item: x });
+      i = j;
+    }
+    return out;
+  };
+  // Audiences the person is in, each with the rule that put them there; and the next scheduled message or why there is none.
+  PF.audiences = function (w, m) {
+    var S = MC.segments;
+    return (m.segments || []).map(function (sg) {
+      var seg = w.segments.byId[sg.id], rule = '';
+      try { rule = S && S.describe && seg && seg.rule ? S.describe(seg.rule, w) : ''; } catch (e) { rule = ''; }
+      return { id: sg.id, name: sg.name, rule: rule || (seg && seg.static ? 'A fixed list of people' : '') };
+    });
+  };
+
   /* ---------------- Next 14 days and "why didn't they get": adapters over MC.eligibility (lane E) ---------------- */
   // MC.eligibility.schedule(world, {personIdx}, 14) -> { ok, days:[{day, level, messages:[{tick, hour, channel, campaignId, name, maybe, shifted}]}], sentence, fixes }
   PF.nextDays = function (w, i, days) {
@@ -361,24 +425,32 @@
   function Timeline(p) {
     var React = R(), st = React.useState(memo.filter), f = st[0], setF = st[1], ms = React.useState(12), more = ms[0], setMore = ms[1];
     var qs = React.useState(''), q = qs[0], setQ = qs[1];   /* P7B-W6: search the whole stream */
-    var Seg = ui('Segmented'), all = p.items, shown = PF.filter(all, f), list;
+    var Seg = ui('Segmented'), all = p.items, shown = PF.filterView(all, f), list, ex = React.useState({}), opened = ex[0], setOpened = ex[1];
     var term = q.trim().toLowerCase();
     if (term) shown = shown.filter(function (x) { return (String(x.title) + ' ' + String(x.detail || '') + ' ' + stamp(x.t) + ' ' + (x.via || '')).toLowerCase().indexOf(term) >= 0; });
     list = shown.slice(0, more);
     var counts = {};
-    PF.FILTERS.forEach(function (x) { counts[x[0]] = PF.filter(all, x[0]).length; });
+    PF.VIEWS.forEach(function (x) { counts[x[0]] = PF.filterView(all, x[0]).length; });
     function pick(v) { memo.filter = v; setF(v); setMore(12); }
     return h`<section className="pf-card" aria-labelledby="pf-tl-h">
       <div className="pf-card-head"><h2 className="pf-h2" id="pf-tl-h">Timeline</h2>
         ${Seg ? h`<${Seg} id="pf-filter" label="Show" size="sm" value=${f} onChange=${pick}
-          options=${PF.FILTERS.filter(function (x) { return x[0] === 'all' || counts[x[0]]; }).map(function (x) { return { value: x[0], label: x[1] }; })} />` : null}</div>
+          options=${PF.VIEWS.filter(function (x) { return x[0] === 'all' || counts[x[0]]; }).map(function (x) { return { value: x[0], label: x[1] }; })} />` : null}</div>
       ${all.length > 3 ? h`<div className="pf-search"><label className="pf-label" htmlFor="pf-tl-q">Search this customer’s history</label>
         <input id="pf-tl-q" type="search" className="pf-input" placeholder="A campaign, an order, a word" value=${q} onChange=${function (e) { setQ(e.target.value); setMore(12); }} />
         ${term ? h`<p className="pf-muted" id="pf-tl-count" role="status">${plural(shown.length, 'match', 'matches')}</p>` : null}</div>` : null}
       ${!list.length ? h`<p className="pf-muted" id="pf-tl-empty">${term ? 'Nothing matches that.' : all.length ? 'Nothing of that kind yet.' : 'Nothing on record yet. When they get a message, order or browse, it shows up here.'}</p>`
-        : h`<ol className="pf-list" id="pf-timeline">${list.map(function (x) {
+        : h`<ol className="pf-list" id="pf-timeline">${(term ? list.map(function (x) { return { item: x }; }) : PF.group(list)).map(function (g) {
+          if (g.group) {
+            var first = g.group[0], last = g.group[g.group.length - 1], isOpen = !!opened[g.key];
+            return h`<li className="pf-item is-activity pf-group" key=${g.key} data-count=${g.group.length}><span className="pf-when num">${stamp(last.t)}</span>
+              <div className="pf-what"><p className="pf-title">${first.title} ${g.group.length} times<span className="pf-muted"> (${dayLabel(Math.floor(last.t / 24))}${Math.floor(last.t / 24) !== Math.floor(first.t / 24) ? ' to ' + dayLabel(Math.floor(first.t / 24)) : ''})</span></p>
+                <button type="button" className="pf-link" aria-expanded=${isOpen ? 'true' : 'false'} onClick=${function () { var o = Object.assign({}, opened); o[g.key] = !isOpen; setOpened(o); }}>${isOpen ? 'Hide each one' : 'Show each one'}</button>
+                ${isOpen ? h`<ul className="pf-list">${g.group.map(function (y) { return h`<li key=${y.id} className="pf-muted">${stamp(y.t)}</li>`; })}</ul>` : null}</div></li>`;
+          }
+          var x = g.item;
           if (x.kind === 'message' && !x.skipped) return h`<${MessageRow} key=${x.id} item=${x} person=${p.person} />`;
-          return h`<li className=${cx('pf-item', 'is-' + x.kind)} key=${x.id}><span className="pf-when num">${stamp(x.t)}</span>
+          return h`<li className=${cx('pf-item', 'is-' + x.kind, x.kind === 'agent' && 'is-quiet')} key=${x.id}><span className="pf-when num">${stamp(x.t)}</span>
             <div className="pf-what"><p className="pf-title">${x.title}</p>${x.detail ? h`<p className="pf-muted">${x.detail}</p>` : null}</div></li>`;
         })}</ol>`}
       ${shown.length > list.length ? h`<button type="button" className="pf-link" id="pf-more" onClick=${function () { setMore(more + 12); }}>Show ${Math.min(12, shown.length - list.length)} more</button>` : null}
@@ -583,11 +655,98 @@
     </section>`;
   }
 
+
+  /* P8-G: the person's actions, each with a preview and a statement of what undoes it */
+  function Actions(p) {
+    var React = R(), m = p.m, w = p.world, idx = p.idx, Btn = ui('Button'), TI = ui('TextInput');
+    var os = React.useState(null), open = os[0], setOpen = os[1], ns = React.useState(''), name = ns[0], setName = ns[1], cs = React.useState('sms'), ch = cs[0], setCh = cs[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    var P = w.profiles, id = P.id[idx], tick = w.meta.tick;
+    function save() {
+      var r = MC.store.dispatch({ type: 'segment/createStatic', payload: { name: name.trim() || (m.header.name + ' list'), source: 'csv', ids: [id] } });
+      setMsg(r && r.ok ? { ok: true, text: 'Saved as a fixed audience of 1 person. Undo removes it.' } : { ok: false, text: (r && r.error) || 'That did not work.' }); if (r && r.ok) setOpen(null);
+    }
+    function rest() {
+      var r = MC.store.dispatch({ type: 'profiles/suppress', payload: { channel: ch, idx: [idx], untilTick: tick + 24 * 30 } });
+      setMsg(r && r.ok ? { ok: true, text: 'Rested from ' + chLabel(ch) + ' for 30 days. Release on this page puts them back.' } : { ok: false, text: (r && r.error) || 'That did not work.' }); if (r && r.ok) setOpen(null);
+    }
+    if (m.erased || m.mergedInto) return null;
+    var chans = m.header.consent.filter(function (c) { return c.state === 'yes' && c.channel !== 'social'; });
+    return h`<section className="pf-actions" id="pf-actions" aria-label="Actions for this customer">
+      <div className="pf-row">
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" id="pf-act-aud" onClick=${function () { setOpen(open === 'aud' ? null : 'aud'); }}>Add to an audience<//>` : null}
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" id="pf-act-sup" disabled=${!chans.length} onClick=${function () { setOpen(open === 'sup' ? null : 'sup'); if (chans[0]) setCh(chans[0].channel); }}>Suppress a channel<//>` : null}
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" id="pf-act-jr" onClick=${function () { setOpen(open === 'jr' ? null : 'jr'); }}>Start a journey<//>` : null}
+        ${Btn ? h`<${Btn} kind="ghost" size="sm" id="pf-act-priv" onClick=${function () { var el = document.getElementById('pf-privacy'); if (el) { el.scrollIntoView({ block: 'center' }); } }}>Export or erase<//>` : null}
+      </div>
+      ${open === 'aud' ? h`<div className="pf-pre" id="pf-pre-aud"><p className="pf-sentence">Saves this one customer as a new fixed audience. 1 person; nothing is sent. Undo removes the audience.</p>
+        <label className="pf-label" htmlFor="pf-aud-name">Name</label>${TI ? h`<${TI} id="pf-aud-name" value=${name} placeholder=${m.header.name + ' list'} onChange=${setName} />` : null}
+        ${Btn ? h`<${Btn} kind="primary" size="sm" id="pf-aud-save" onClick=${save}>Save audience<//>` : null}</div>` : null}
+      ${open === 'sup' ? h`<div className="pf-pre" id="pf-pre-sup"><p className="pf-sentence">They stop getting messages on one channel for 30 days. Reversible: Release on this page brings them back at once.</p>
+        <label className="pf-label" htmlFor="pf-sup-ch">Channel</label><select id="pf-sup-ch" className="pf-select" value=${ch} onChange=${function (e) { setCh(e.target.value); }}>${chans.map(function (c) { return h`<option key=${c.channel} value=${c.channel}>${c.label}</option>`; })}</select>
+        ${Btn ? h`<${Btn} kind="primary" size="sm" id="pf-sup-go" onClick=${rest}>Rest them for 30 days<//>` : null}</div>` : null}
+      ${open === 'jr' ? h`<div className="pf-pre" id="pf-pre-jr"><p className="pf-sentence">Journeys take people in by their entry rule, not one by one. To bring this customer into one, add them to an audience that the journey uses, or open the journey to see its entry rule.</p>
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" onClick=${function () { goPage('campaigns', { mode: 'list' }); }}>Open Campaigns<//>` : null}</div>` : null}
+      <${Msg} msg=${msg} id="pf-act-msg" />
+    </section>`;
+  }
+
+  function Rollup(p) {
+    var rows = PF.rollup(p.m);
+    if (!rows.length) return null;
+    return h`<section className="pf-card" aria-labelledby="pf-ru-h" id="pf-rollup"><h2 className="pf-h2" id="pf-ru-h">What has happened</h2>
+      <table className="pf-table"><caption className="pf-sr">First seen, last seen and count for each kind of event</caption><thead><tr><th scope="col">Kind</th><th scope="col" className="r">Count</th><th scope="col">First</th><th scope="col">Latest</th></tr></thead>
+      <tbody>${rows.map(function (r) { return h`<tr key=${r.label}><th scope="row">${r.label}</th><td className="r num">${r.n}</td><td className="num">${dayLabel(Math.floor(r.first / 24))}</td><td className="num">${dayLabel(Math.floor(r.last / 24))}</td></tr>`; })}</tbody></table></section>`;
+  }
+
+  function AudiencesPanel(p) {
+    var m = p.m, w = p.world, auds = PF.audiences(w, m), nx = PF.nextDays(w, p.idx, 14), first = nx && nx.items.length ? nx.items[0] : null;
+    var rest = m.header.consent.filter(function (c) { return c.state === 'resting' || c.state === 'unsubscribed'; });
+    var nextText = first ? 'Next scheduled message: ' + first.name + ' (' + chLabel(first.channel) + ', ' + dayLabel(first.day) + ').' : (rest.length ? 'No message is scheduled: ' + rest.map(function (c) { return c.label + ' is ' + c.text.toLowerCase(); }).join('; ') + '.' : 'No message is scheduled for the next 14 days.');
+    return h`<div className="pf-panel" id="pf-panel-aud">
+      <section className="pf-card" aria-labelledby="pf-au-h" id="pf-audiences"><h2 className="pf-h2" id="pf-au-h">In these audiences and journeys</h2>
+        <p className="pf-sentence" id="pf-next-line">${nextText}</p>
+        ${auds.length ? h`<ul className="pf-list" aria-label="Audiences">${auds.slice(0, 12).map(function (a) { return h`<li key=${a.id} className="pf-item"><span className="pf-when">Audience</span><div className="pf-what"><p className="pf-title"><button type="button" className="pf-link" onClick=${function () { goPage('audiences', { tab: 'segments', segmentId: a.id }); }}>${a.name}</button></p>${a.rule ? h`<p className="pf-muted">Because: ${a.rule}</p>` : null}</div></li>`; })}</ul>` : h`<p className="pf-muted">Not in any audience right now.</p>`}
+        <${Programs} items=${m.programs} />
+      </section>
+      <section className="pf-card" aria-labelledby="pf-cs-h" id="pf-consent-card"><h2 className="pf-h2" id="pf-cs-h">Consent and preferences</h2><${Consent} consent=${m.header.consent} idx=${p.idx} />
+        ${ui('Details') ? h`<${ui('Details')} id="pf-consent-more" summary="The consent record and what they want to hear">${MC.views.PersonConsent ? h`<${MC.views.PersonConsent} idx=${p.idx} />` : h`<p className="pf-muted">No record kept yet.</p>`}<//>` : null}
+      </section>
+      <${NextDays} world=${w} idx=${p.idx} />
+      <${WhyNot} world=${w} idx=${p.idx} />
+    </div>`;
+  }
+
+  function PredictionsPanel(p) {
+    var pr = PF.predictions(p.m), H = p.m.header;
+    return h`<section className="pf-card" aria-labelledby="pf-pd-h" id="pf-panel-pred"><h2 className="pf-h2" id="pf-pd-h">Predictions</h2>
+      <dl className="pf-facts">${pr.rows.map(function (r) { return h`<div key=${r.id}><dt>${r.label}</dt><dd className="num">${r.value || 'Not enough history'}</dd></div>`; })}
+        <div><dt>Best channel</dt><dd>${H.predicted.channel && H.predicted.channel !== 'none' && pr.enough ? (BESTCH[H.predicted.channel] || H.predicted.channel) + (fin(H.predicted.hour) ? ', around ' + hour(H.predicted.hour) : '') : 'Not enough history'}</dd></div>
+        <div><dt>Content they respond to</dt><dd>${H.predicted.angle && pr.enough ? H.predicted.angle : 'Not enough history'}</dd></div></dl>
+      <p className="pf-muted">${pr.basis}</p></section>`;
+  }
+
+  function OrdersPanel(p) {
+    var items = p.m.timeline.filter(function (x) { return x.kind === 'activity' && x.sub === 'order'; }), v = p.m.header.value;
+    return h`<section className="pf-card" aria-labelledby="pf-or-h" id="pf-panel-orders"><h2 className="pf-h2" id="pf-or-h">Orders</h2>
+      <p className="pf-sentence">${v.orders ? plural(v.orders, 'order') + ', ' + money(v.spend) + ' in all' + (fin(v.aov) ? ', about ' + money(v.aov) + ' each' : '') + '.' : 'No orders yet.'}</p>
+      ${items.length ? h`<ol className="pf-list" id="pf-orders">${items.map(function (x) { return h`<li key=${x.id} className="pf-item"><span className="pf-when num">${stamp(x.t)}</span><div className="pf-what"><p className="pf-title">${x.title}</p>${x.detail ? h`<p className="pf-muted">${x.detail}</p>` : null}</div></li>`; })}</ol>` : (v.orders ? h`<p className="pf-muted">The order dates are not on record for this customer.</p>` : null)}
+    </section>`;
+  }
+
+  function AgentsPanel(p) {
+    var S = MC.sessions, A = MC.views.AgentSession;
+    return h`<div className="pf-panel" id="pf-panel-agents">
+      ${S && A ? h`<${A} id=${S.idOf.person(p.idx)} world=${p.world} />` : null}
+      <${WhyNot} world=${p.world} idx=${p.idx} />
+    </div>`;
+  }
+
   function ProfilePage(p) {
     var React = R(), idx = p.idx;
     MC.hooks.useSelect(function (w) { return w && w.meta ? w.meta.tick : 0; });
     MC.hooks.useSelect(function (w) { return w && w.rev ? w.rev.profiles : 0; });
     MC.hooks.useSelect(function (w) { return w && w.log ? w.log.length : 0; });
+    MC.hooks.useUi(function (u) { return (u.focus.audiences || {}).ptab || null; });   /* P8-G: the tab is in the address */
     var w = world(), m = w ? PF.build(w, idx) : { ok: false, error: 'Loading' + ELL };
     var Details = ui('Details');
     function back() { goPage('audiences', { profileIdx: null, tab: 'profiles' }); }
@@ -597,38 +756,35 @@
         <header className="pf-head"><h1 id="page-title" tabIndex="-1" className="pf-h1">Customer</h1><p className="pf-sub">${m.error}</p></header></section>`;
     }
     var H = m.header, person = { id: 'p' + idx, name: String(H.name).split(' ')[0], label: H.name, idx: idx };
-    var sentence = H.value.orders ? plural(H.value.orders, 'order') + ', ' + money(H.value.spend) + ' spent' + (fin(H.value.lastOrderDays) ? ', last ' + (H.value.lastOrderDays === 0 ? 'today' : plural(H.value.lastOrderDays, 'day') + ' ago') : '') + '.'
-      : 'No orders yet.';
-    var best = [H.predicted.angle ? 'responds to ' + H.predicted.angle.toLowerCase() + ' content' : null,
-      H.predicted.channel && H.predicted.channel !== 'none' ? 'best on ' + (BESTCH[H.predicted.channel] || H.predicted.channel) : null, fin(H.predicted.hour) && H.predicted.channel !== 'none' ? 'around ' + hour(H.predicted.hour) : null].filter(Boolean);
+    var stt = PF.status(m), pred = PF.predictions(m), Tabs = ui('Tabs');
+    var sentence = H.value.orders ? plural(H.value.orders, 'order') + ', ' + money(H.value.spend) + ' spent.' : 'No orders yet.';
+    var tabId = (MC.uiStore.getState().focus.audiences || {}).ptab || 'activity';
+    var TABS = [{ id: 'activity', label: 'Activity' }, { id: 'audiences', label: 'Audiences and journeys' }, { id: 'predictions', label: 'Predictions' }, { id: 'orders', label: 'Orders' }, { id: 'agents', label: 'Agents' }];
+    if (!TABS.some(function (t) { return t.id === tabId; })) tabId = 'activity';
+    function pickTab(v) { try { MC.uiStore.setFocus('audiences', { ptab: v }); } catch (e) { /* no ui */ } }
+    var body = tabId === 'audiences' ? h`<${AudiencesPanel} m=${m} world=${w} idx=${idx} />` : tabId === 'predictions' ? h`<${PredictionsPanel} m=${m} />` : tabId === 'orders' ? h`<${OrdersPanel} m=${m} />`
+      : tabId === 'agents' ? h`<${AgentsPanel} m=${m} world=${w} idx=${idx} />` : h`<div className="pf-panel"><${Rollup} m=${m} /><${Timeline} items=${m.timeline} person=${person} />${real() && !m.mergedInto && !m.erased ? h`<${ServerStream} id=${H.id} />` : null}</div>`;
     return h`<section className="v-profile" aria-labelledby="page-title">
       <button type="button" className="pf-back" id="pf-back" onClick=${back}>Back to profiles</button>
       <header className="pf-head">
         <div><h1 id="page-title" tabIndex="-1" className="pf-h1">${H.name}</h1>
-          <p className="pf-sub" id="pf-sentence">${sentence}${best.length ? ' Likely ' + best.join(', ') + '.' : ''}</p>
-          <p className="pf-muted">${[H.contact, H.where, H.tier ? H.tier + ' tier' : null, fin(H.tenureDays) && H.tenureDays > 0 ? 'customer for ' + plural(Math.round(H.tenureDays / 30), 'month') : null].filter(Boolean).join(' ' + DOT + ' ')}</p></div>
+          <p className="pf-sub" id="pf-sentence"><span className=${cx('pf-status', 'is-' + stt.tone)} id="pf-status"><strong>${stt.word}</strong>, ${stt.reason}.</span> ${sentence}${pred.enough && H.predicted.buy !== null ? ' ' + (PF.predictions(m).rows[1].value || '') + ' chance of buying soon.' : ''}</p>
+          <p className="pf-muted" id="pf-reach">${[PF.reachable(m), H.contact, H.where, H.tier ? H.tier + ' tier' : null, fin(H.tenureDays) && H.tenureDays > 0 ? 'customer for ' + plural(Math.round(H.tenureDays / 30), 'month') : null].filter(Boolean).join(' · ')}</p></div>
+        <${Actions} m=${m} world=${w} idx=${idx} />
       </header>
+      ${Tabs ? h`<${Tabs} id="pf-tabs" className="pf-tabs" label="Customer sections" tabs=${TABS} value=${tabId} onChange=${pickTab} panelId="pf-tab-panel" />` : null}
       <div className="pf-grid">
-        <div className="pf-main">
-          <${Timeline} items=${m.timeline} person=${person} />
-          ${real() && !m.mergedInto && !m.erased ? h`<${ServerStream} id=${H.id} />` : null}
-        </div>
+        <div className="pf-main" id="pf-tab-panel" role="tabpanel" aria-labelledby=${'pf-tabs-' + tabId}>${body}</div>
         <aside className="pf-side">
-          <section className="pf-card" aria-labelledby="pf-cs-h"><h2 className="pf-h2" id="pf-cs-h">Consent</h2><${Consent} consent=${H.consent} idx=${idx} /></section>
-          ${MC.views.PersonConsent ? h`<${MC.views.PersonConsent} idx=${idx} />` : null}
           <section className="pf-card" aria-labelledby="pf-val-h"><h2 className="pf-h2" id="pf-val-h">Value</h2>
             <dl className="pf-facts">
               <div><dt>Orders</dt><dd className="num">${MC.fmt && MC.fmt.num ? MC.fmt.num(H.value.orders) : H.value.orders}</dd></div>
               <div><dt>Spend</dt><dd className="num">${money(H.value.spend)}</dd></div>
-              <div><dt>Predicted lifetime value</dt><dd className="num">${money(H.value.ltv)}</dd></div>
-              <div><dt>Likely to buy soon</dt><dd className="num">${pct(H.predicted.buy)}</dd></div>
+              <div><dt>Predicted lifetime value</dt><dd className="num">${pred.rows[2].value || 'Not enough history'}</dd></div>
             </dl></section>
           ${m.mergedInto ? h`<section className="pf-card" id="pf-merged-into"><p className="pf-sentence">This record was merged into another customer. Their history shows there.</p>
             <button type="button" className="pf-link" onClick=${function () { var k = MC.admin.indexOf(w, m.mergedInto); if (k >= 0) goPage('audiences', { profileIdx: k, tab: 'profiles' }); }}>Open that customer</button></section>` : null}
           ${m.erased ? h`<section className="pf-card" id="pf-erased"><p className="pf-sentence">This customer was erased. Nothing about them is shown and no messages go to them.</p></section>` : null}
-          <${NextDays} world=${w} idx=${idx} />
-          <${WhyNot} world=${w} idx=${idx} />
-          <${Programs} items=${m.programs} />
           ${m.erased ? null : h`<${Identities} world=${w} id=${H.id} linked=${m.linked || []} />`}
           ${m.erased ? null : h`<${Notes} id=${H.id} notes=${m.notes || []} />`}
           ${h`<${Privacy} world=${w} id=${H.id} idx=${idx} erased=${m.erased} />`}
@@ -638,7 +794,7 @@
         <dl className="pf-facts">
           <div><dt>Customer ID</dt><dd className="num">${H.id}</dd></div>
           <div><dt>Top category</dt><dd>${H.value.topCategory || DASH}</dd></div>
-          <div><dt>Churn risk</dt><dd className="num">${pct(H.predicted.churn)}</dd></div>
+          <div><dt>Chance they stop buying</dt><dd className="num">${pred.rows[0].value || 'Not enough history'}</dd></div>
           <div><dt>Messages in the last 7 days</dt><dd className="num">${H.fatigue.sent7}</dd></div>
         </dl>
         ${m.engagement.length ? h`<h3 className="pf-h3">Lifetime engagement</h3><ul className="pf-list">${m.engagement.map(function (e) {

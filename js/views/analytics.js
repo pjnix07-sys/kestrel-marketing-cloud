@@ -842,7 +842,7 @@
     }
     return html`<section className="an-answer" aria-labelledby="analytics-answer">
       <p id="analytics-answer" className="an-answer-line">${sentence}</p>
-      <p className="an-answer-hero"><strong className="num an-hero-num" id="analytics-hero">${hero}</strong><span className="an-answer-cap">${cap}</span></p>
+      <p className="an-answer-hero"><strong className="num an-hero-num" id="analytics-hero">${hero}</strong><span className="an-answer-cap">${cap}</span> ${MC.views.MetricName ? html`<span className="an-defs"><${MC.views.MetricName} id=${hero === 'Not proven yet' || /^\$/.test(String(hero)) && /added by|change from/.test(cap) ? 'revenue_incremental' : 'revenue_credited'}>What this means<//></span>` : null}</p>
       ${proof ? html`<p className="an-note an-proof" id="analytics-proof">${proof}</p>` : null}
       ${creditedBeside ? html`<p className="an-note an-credited" id="analytics-credited">${creditedBeside}</p>` : null}
       ${over ? html`<p className="an-note an-reconcile">${over.text}</p>` : null}
@@ -859,7 +859,7 @@
     var rk = p.rank, M = MC.metrics, rows = rk.ranked.concat(rk.unranked), top = rk.best ? rk.best.roas : 0;
     return html`<div className="an-table-wrap k-scroll-x"><table className="an-rank num" id="analytics-return-rank">
       <caption className="an-sr">Return on spend by channel, ranked; channels with too little spend are not ranked</caption>
-      <thead><tr><th scope="col">Channel</th><th scope="col" className="an-r">Return</th><th scope="col" className="an-r">Spend</th><th scope="col" className="an-r">Orders</th><th scope="col" className="an-r">Revenue</th></tr></thead>
+      <thead><tr><th scope="col">Channel</th><th scope="col" className="an-r">${MC.views.MetricName ? html`<${MC.views.MetricName} id="roas">Return<//>` : 'Return'}</th><th scope="col" className="an-r">Spend</th><th scope="col" className="an-r">Orders</th><th scope="col" className="an-r">Revenue</th></tr></thead>
       <tbody>${rows.map(function (r, i) {
         var ranked = i < rk.ranked.length;
         return html`<tr key=${r.ch} className=${ranked ? '' : 'an-unranked'}>
@@ -1527,12 +1527,19 @@
   var TAB_VIEW = { reports: 'reports', dashboards: 'dashboards', experiments: 'experiments' };
   var EXPLORE_ONLY = { funnels: 'funnel', cohorts: 'cohorts', alerts: 'alerts', why: 'why', explore: 'funnel' };
   var TAB_WORDS = { experiments: 'Experiments are not available in this build yet.', funnels: 'Funnels are not available in this build yet.', cohorts: 'Cohorts are not available in this build yet.', alerts: 'Alerts are not available in this build yet.' };
+  /* P8-G (RES-3): one range for the page. Overview has it in its filter row; Funnels and Alerts read the same value (focus.analytics.range, kept in the address). */
+  function SharedRange() {
+    var Seg = kit('Segmented'), r = MC.hooks.useUi(function (s) { return (s.focus.analytics || {}).range; });
+    if (!Seg) return null;
+    return html`<div className="an-filter an-shared-range" id="analytics-shared-range"><span className="an-filter-label">Range</span>
+      <${Seg} id="analytics-range-shared" label="Date range" value=${String(r === 'all' ? 'all' : (Number(r) || 30))} options=${RANGES} onChange=${function (v) { MC.uiStore.setFocus('analytics', { range: rangeValue(v) }); }} /></div>`;
+  }
   function TabMount(p) {
     var ex = EXPLORE_ONLY[p.tab];
     if (ex) {
       var M = MC.explore && typeof MC.explore.Mount === 'function' ? MC.explore.Mount : null;   // Explore loads its own view (lane M4); it mounts just the panel for this tab
       if (!M) return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;
-      return html`<div>${p.tab === 'why' ? html`<p className="an-muted"><button type="button" className="an-link" id="an-why-back" onClick=${function () { pickTab('overview'); }}>Back to Overview</button></p>` : null}<${M} only=${ex} focus=${p.focus} /></div>`;
+      return html`<div>${p.tab === 'funnels' || p.tab === 'explore' ? html`<${SharedRange} />` : null}${p.tab === 'why' ? html`<p className="an-muted"><button type="button" className="an-link" id="an-why-back" onClick=${function () { pickTab('overview'); }}>Back to Overview</button></p>` : null}<${M} only=${ex} focus=${p.focus} /></div>`;
     }
     var View = MC.views && MC.views[TAB_VIEW[p.tab]];
     if (typeof View !== 'function') return html`<${Empty} title=${TAB_WORDS[p.tab] || 'This tab is loading.'} body="Use Overview in the meantime." />`;

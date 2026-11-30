@@ -1,0 +1,47 @@
+/* P8-F: channels and limits, ad sync, journey step settings, offer preview (js/views/chx.js). Flat surfaces, straight lines, tokens only. */
+.chx-wrap { display: flex; flex-direction: column; gap: var(--space-5); margin-top: var(--space-5); }
+.chx-sec { display: flex; flex-direction: column; gap: var(--space-3); }
+.chx-h3 { margin: 0; font-family: var(--font-display); font-size: 16px; color: var(--ink); }
+.chx-note { margin: 0; color: var(--ink-2); font-size: var(--text-sm); max-width: 80ch; }
+.chx-note.is-warn, .chx-bad { color: var(--warn-ink, var(--ink)); }
+.chx-note.is-warn { border-left: 0; background: var(--warn-soft); padding: var(--space-2); }
+.chx-sample { color: var(--ink-3); }
+.chx-bad { margin: 0; padding: var(--space-2) var(--space-3); background: var(--warn-soft); font-size: var(--text-sm); list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.chx-msg { margin: 0; font-size: var(--text-sm); }
+.chx-msg.is-good { color: var(--good); }
+.chx-msg.is-crit { color: var(--crit); }
+.chx-label { margin: 0; color: var(--ink-2); font-size: var(--text-sm); font-weight: 600; }
+.chx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-3); align-items: end; }
+.chx-group { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.chx-row { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+.chx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.chx-item { border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.chx-item-head { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: baseline; }
+.chx-k { color: var(--ink-3); font-size: 12px; }
+.chx-state { font-size: 12px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 8px; color: var(--ink-2); }
+.chx-state.is-active, .chx-state.is-live, .chx-state.is-published, .chx-state.is-sent { color: var(--good); border-color: var(--good); }
+.chx-state.is-paused, .chx-state.is-draft { color: var(--ink-2); }
+.chx-facts { margin: 0; font-size: var(--text-sm); color: var(--ink); }
+.chx-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.chx-table th, .chx-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.chx-table thead th { color: var(--ink-3); font-weight: 500; }
+.chx-table .num { text-align: right; white-space: nowrap; }
+.chx-bar { display: inline-block; width: 90px; height: 8px; background: var(--line); border-radius: 0; vertical-align: middle; margin-right: 6px; }
+.chx-bar > span { display: block; height: 100%; background: var(--chart-1, var(--accent)); }
+.chx-decision { border: 1px solid var(--line-strong); background: var(--warn-soft); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.chx-decision p { margin: 0; }
+.chx-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--space-4); margin: 0; font-size: var(--text-sm); }
+.chx-dl dt { color: var(--ink-3); }
+.chx-dl dd { margin: 0; }
+.chx-fs { border: 1px solid var(--line); padding: var(--space-3); margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.chx-new, .chx-form, .chx-paid, .chx-step { display: flex; flex-direction: column; gap: var(--space-3); }
+.chx-form { border: 1px solid var(--line-strong); padding: var(--space-4); background: var(--surface); }
+.chx-syncs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); }
+.chx-sync { border: 1px solid var(--line); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
+.chx-sync p { margin: 0; }
+.chx-pre { margin: 0; padding: var(--space-2); background: var(--surface-2, var(--surface)); border: 1px solid var(--line); font-size: 12px; overflow-x: auto; }
+.chx-sentence { margin: 0; font-weight: 600; color: var(--ink); }
+.chx-offer { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--line); }
+.chx-check { font-size: var(--text-sm); }
+@media (max-width: 640px) { .chx-grid, .chx-syncs { grid-template-columns: 1fr; } .chx-item { padding: var(--space-3); } .chx-table { display: block; overflow-x: auto; } }
+@media (max-width: 640px) { #chx-kind-seg { display: flex; flex-wrap: wrap; height: auto; } #chx-kind-seg > * { flex: 1 1 45%; } }

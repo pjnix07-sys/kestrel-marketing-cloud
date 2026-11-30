@@ -38,6 +38,7 @@
     ['analytics', { tab: 'reports' }, 'Results: Reports', 'reports report builder export'],
     ['analytics', { tab: 'dashboards' }, 'Results: Dashboards', 'dashboards dashboard tiles'],
     ['analytics', { tab: 'experiments' }, 'Results: Experiments', 'experiments tests ab holdout'],
+    ['analytics', { tab: 'experiments' }, 'Results: Learnings', 'learnings learned lessons decisions tests'],   /* P8-G */
     ['analytics', { tab: 'explore' }, 'Results: Explore', 'explore funnels cohorts why'],
     ['analytics', { tab: 'funnels' }, 'Results: Funnels', 'funnels steps drop off conversion'],   /* P8-A */
     ['analytics', { tab: 'cohorts' }, 'Results: Cohorts', 'cohorts retention repeat'],
@@ -579,6 +580,15 @@
       if (/(pause|stop).*(everything|all|sends)/.test(t)) out.push(item({ id: 'how:stop', kind: 'help', group: 'Help', title: 'Stop everything', score: 104, sub: 'Sends stop and agent changes are held until you resume.', run: { palette: 'stop everything' } }));
     }
 
+    /* P8-G: what finished tests taught (searchable by their question or reason) */
+    if (MC.experiments && MC.experiments.learnings && w && t.length >= 3) {
+      var lrn = []; try { lrn = MC.experiments.learnings(w); } catch (e4) { lrn = []; }
+      matchNamed(lrn, text, function (l) { return l.question + ' ' + l.reason + ' ' + l.campaign; }).slice(0, 3).forEach(function (l, i) {
+        out.push(item({ id: 'learning:' + l.id, kind: 'help', group: 'Learnings', title: 'What we learned: ' + l.question, score: 96 - i, sub: l.decisionWord + '. Effect ' + l.effectText + '.',
+          run: { go: { route: 'analytics', focus: { tab: 'experiments' }, scroll: 'xp-learning-' + l.id } } }));
+      });
+    }
+
     /* pages: go to, open, show */
     var pq = t.replace(/^(?:go to|goto|open|show|see|view|take me to)\s+(?:the\s+)?/, '');
     var wsq = words(pq);
@@ -623,6 +633,33 @@
     return { actions: acts, pages: out };
   };
 
+  /* ======================= P8-G (NAV-1): verbs on objects. Enter opens; Tab on an object row cycles its verbs. Every verb is a logged, undoable action
+     recorded as done by you from the palette (the note is kept in the audit log). ======================= */
+  var NOTE = 'From the palette';
+  K.verbs = function (w, kind, id) {
+    var out = [];
+    function v(o) { out.push(assign({ kind: 'action', group: 'Verb', reversible: true, score: 50 }, o)); }
+    if (!w) return out;
+    var role = null;
+    if (kind === 'campaign') {
+      var c = w.campaigns && w.campaigns.byId[id]; role = 'planner';
+      if (c && c.status === 'live') v({ id: 'pause', title: 'Pause', sub: 'Sends stop at once; nobody is dropped.', run: { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'paused', note: NOTE } }, say: 'Paused ' + c.name + '.' } });
+      else if (c && c.status === 'paused') v({ id: 'resume', title: 'Resume', sub: 'Sends restart from now.', run: { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'live', note: NOTE } }, say: 'Resumed ' + c.name + '.' } });
+    } else if (kind === 'mission') {
+      var m = w.missions && w.missions.byId[id]; role = 'lead';
+      if (m && (m.status === 'running' || m.status === 'waiting')) v({ id: 'pause', title: 'Pause', sub: 'Agents stop working on this goal until you resume it.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'paused' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: 'running' } }], say: 'Paused the goal.' } });
+      else if (m && m.status === 'paused') v({ id: 'resume', title: 'Resume', sub: 'Agents carry on from here.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'running' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: 'paused' } }], say: 'Resumed the goal.' } });
+    } else if (kind === 'agent') {
+      var a = w.agents && w.agents.byId[id]; role = MC.team && MC.team.roleOf ? MC.team.roleOf(id) : null;
+      if (a && id !== 'lead') v({ id: a.status === 'paused' ? 'resume' : 'pause', title: a.status === 'paused' ? 'Resume' : 'Pause', sub: a.status === 'paused' ? 'It runs on its schedule again.' : 'It stops running until you resume it.',
+        run: { dispatch: { type: 'agent/setStatus', payload: { id: id, status: a.status === 'paused' ? 'active' : 'paused' } }, say: (a.status === 'paused' ? 'Resumed ' : 'Paused ') + (MC.team ? MC.team.name(id) : id) + '.' } });
+    } else if (kind === 'segment') role = 'audience';
+    else if (kind === 'message' || kind === 'block') role = 'copy';
+    else if (kind === 'person') role = 'lifecycle';
+    if (role && MC.ask && MC.ask.roleName) v({ id: 'ask', title: 'Ask ' + MC.ask.roleName(role) + ' about this', sub: 'Opens Ask. You review the result before anything changes.', reversible: false, run: { ask: { text: '', roleId: role } } });
+    return out;
+  };
+
   /* ======================= run: execute a descriptor in the browser ======================= */
   // env: {go(route, focus), openGoal(text), openHelp(patch), preview(req), toast(t), setQuery(text), copy(text)} supplied by the palette.
   K.run = function (desc, env) {
@@ -631,7 +668,7 @@
     if (!desc) return { ok: false, message: 'Nothing to run.' };
     if (desc.dispatch) {
       var w = MC.store.getState(), act = desc.dispatch, inv = [];
-      try { inv = MC.catalog.inverse(w, act) || []; } catch (e) { inv = []; }
+      try { inv = desc.undoWith ? desc.undoWith : (MC.catalog.inverse(w, act) || []); } catch (e) { inv = []; }   /* P8-G: undoWith for actions with no catalog inverse */
       var r = MC.store.dispatch(act);
       if (!r || !r.ok) { var em = (r && r.error) || 'That didn\u2019t work.'; if (env.toast) env.toast({ text: em, tone: 'crit', actions: [] }); return { ok: false, message: em }; }
       var undo = MC.catalog.substituteCreated(inv, r.created || []);

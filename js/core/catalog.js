@@ -2743,7 +2743,7 @@
       if (p.cap === null) return null;
       if (!isObj(p.cap)) return 'Say how many messages a day, or exempt the campaign.';
       if (p.cap.transactional !== undefined) return p.cap.transactional === true ? null : 'Transactional must be on.';   // Phase 7 N5: an order or shipping message, explicitly never held back
-      if (p.cap.exempt !== undefined) return p.cap.exempt === true ? null : 'Exempt must be on.';
+      if (p.cap.exempt !== undefined) return p.cap.exempt !== true ? 'Exempt must be on.' : (typeof p.cap.reason === 'string' && p.cap.reason.trim().length >= 5 ? null : 'Exempting a campaign from caps needs a reason (at least a few words); it is recorded with who chose it.');   /* P8-F: CMP-4 */
       return rng('Daily cap', p.cap.perDay, 0, 10, true);
     },
     reduce: function (world, p, ctx) {
@@ -2758,7 +2758,7 @@
       return c ? [{ type: 'campaign/setCap', payload: { id: p.id, cap: c.cap ? U().clone(c.cap) : null } }] : [];
     },
     describe: function (world, p) {
-      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
+      return 'You ' + (p.cap === null ? 'cleared the daily cap on' : (p.cap.transactional ? 'marked as order or shipping (never held back by caps)' : p.cap.exempt ? 'exempted (' + String(p.cap.reason || '').trim() + ')' : 'set a daily cap of ' + p.cap.perDay + ' on')) + ' “' + cname(world, p.id) + '”';
     }
   });
 
@@ -3422,7 +3422,7 @@
   }
   function offerOf(world, id) { return offerSlice(world).byId[id] || null; }
   function oname(world, id) { var o = offerOf(world, id); return o ? o.name : id; }
-  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status', 'channels', 'budgetCap', 'priority', 'stackable', 'exclusive' /* P7B-W2 */];
+  var OFFER_KEYS = ['name', 'type', 'value', 'minSpend', 'segmentId', 'startTick', 'endTick', 'caps', 'stock', 'status', 'channels', 'budgetCap', 'priority', 'stackable', 'exclusive' /* P7B-W2 */, 'buy', 'get', 'getPct', 'thresholdKind', 'tiers', 'tierKind', 'firstOrder', 'product' /* P8-F */];
 
   C.define('offer/create', {
     by: ['user', 'agent:planner'],
