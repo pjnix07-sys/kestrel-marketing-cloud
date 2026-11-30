@@ -816,3 +816,4 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
   background: var(--paper); color: var(--ink); font-size: 20px; font-weight: 700; flex: 0 0 auto;
 }
 @media (max-width: 759.98px) { .k-tabs, .ct-tabs { scrollbar-width: auto; } }
+.k-tabs > .k-tab, .k-tabs > button { flex: 0 0 auto; }   /* P8-A: tabs scroll, they never squeeze into each other */

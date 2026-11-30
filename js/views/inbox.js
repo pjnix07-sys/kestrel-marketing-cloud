@@ -303,7 +303,8 @@
     var sort = vs && vs.sort ? vs.sort.key + ':' + vs.sort.dir : '';
     function setSort(v) { if (!VS) return; var sp = v ? v.split(':') : null; setVs(Object.assign({}, vs, { sort: sp ? { key: sp[0], dir: sp[1] } : null })); }
     function go(t) { setTab(t); tabToAddress(t); }
-    var tabs = [{ id: 'decisions', label: 'Decisions', count: all.length || undefined, countTone: all.length ? 'agent' : null }, { id: 'rules', label: 'Rules and cover' }];
+    var nDec = all.filter(function (d) { return d.type !== 'proposal'; }).length;
+    var tabs = [{ id: 'decisions', label: 'Decisions', count: nDec || undefined, countTone: nDec ? 'agent' : null }   /* P8-A: the tab counts decisions, like the rail; suggestions are labelled in the page */, { id: 'rules', label: 'Rules and cover' }];
     var Det = ui('Details');
     var barEl = VS && all.length > 1 ? h`<div className="desk-bar"><${VS.Bar} list="approvals" spec=${spec} rows=${all} shown=${shown} state=${vs} label="decisions" onState=${setVs} />
             <span className="desk-sort"><label htmlFor="desk-sort" className="rv-hint">Sort</label>

@@ -26,7 +26,7 @@ function act(MC, type, payload) { const r = MC.store.dispatch({ type, payload })
   const MC = await boot(), G = MC.gates;
   let w = st(MC);
   check('gates module and agents registered', !!G && !!MC.runtime.def('reviewer') && !!MC.runtime.def('designer'));
-  check('four rules registered', G.rules().map(r => r.id).sort().join() === 'copy,data-claim,journey,spend', G.rules().map(r => r.id).join());
+  check('the four original rules are registered (later lanes add form-consent, data-label, data-metric, data-impact)', ['copy', 'data-claim', 'journey', 'spend'].every(id => G.rules().some(r => r.id === id)) && G.rules().length >= 4, G.rules().map(r => r.id).join());
   check('names are plain job titles', G.name('reviewer') === 'Brand & Compliance Reviewer' && G.name('pacer') === 'Budget Pacer');
 
   // ---- rule: copy -> reviewer

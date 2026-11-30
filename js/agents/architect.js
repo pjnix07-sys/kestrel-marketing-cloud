@@ -48,7 +48,7 @@
       title: 'Map ' + src.name + ' fields into the model',
       rationale: arrives + '. I matched each to an attribute by name and then by a short synonym list, and tried the mapping on three sample rows. Nothing changes until you approve.',
       evidence: [{ label: 'Source', value: src.name }, { label: 'Fields mapped', value: fields.filter(function (f) { return f.to; }).length + ' of ' + fields.length },
-        { label: 'Least sure about', value: least.length ? least.join(', ') : 'nothing' }, { label: 'Sample row 1 after', value: JSON.stringify(pv[0] ? pv[0].after : {}) },
+        { label: 'Least sure about', value: least.length ? least.join(', ') : 'nothing' }, { label: 'Sample rows tried', value: pv.length + ' (values stay on this screen, never in a prompt)' },
         { label: 'Brain', value: 'Rules (works without Claude)' }],
       impact: { metric: 'fields modelled', unit: '#', delta: fields.filter(function (f) { return f.to; }).length, lo: Math.max(1, fields.length - 1), hi: fields.length, horizonDays: 3 },
       actions: [{ type: 'map/set', payload: { source: srcId, stream: stream.name, target: target, fields: fields.map(function (f) { return { from: f.from, to: f.to, transform: f.transform, confidence: f.confidence }; }), conflict: 'newest' } }],

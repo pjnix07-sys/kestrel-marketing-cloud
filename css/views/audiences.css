@@ -313,3 +313,7 @@
 .v-audiences .aud-upload { display: grid; gap: 12px; }
 .v-audiences .aud-up-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .v-audiences .aud-up-text { width: 100%; font-family: inherit; resize: vertical; }
+
+/* P8-A: Consent and subscriptions fills the panel (its own sentence above, the Settings body below) */
+.v-audiences .aud-consent { grid-column: 1 / -1; display: block; width: 100%; }
+.v-audiences .aud-consent > .aud-lede { margin: 8px 0 12px; color: var(--ink-2); }

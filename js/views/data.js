@@ -775,7 +775,7 @@
     var need = g.unreviewed.length + g.noPurpose.length;
     var lead = g.unreviewed.length ? plural(g.unreviewed.length, 'field is', 'fields are') + ' Unreviewed and cannot be used until you label ' + (g.unreviewed.length === 1 ? 'it' : 'them') + '.' : g.noPurpose.length ? plural(g.noPurpose.length, 'Personal field has', 'Personal fields have') + ' no purpose, so nothing may use ' + (g.noPurpose.length === 1 ? 'it' : 'them') + '.' : 'Every field has a label and a purpose. Agents read only the fields marked not sensitive or personal.';
     function save(a) {
-      var v = edit[a.ref] || {}, label = v.label || a.label, purposes = v.purposes || a.purposes;
+      var v = edit[a.ref] || {}, label = v.label || (a.label === 'unreviewed' ? 'public' : a.label), purposes = v.purposes || (a.purposes.length ? a.purposes : (label === 'personal' ? ['service'] : []));
       var r = dispatch('label/set', { ref: a.ref, label: label, purposes: purposes });
       setMsg(r.ok ? { text: a.name + ' is now ' + (d.LABELS.filter(function (l) { return l.id === label; })[0] || {}).label.toLowerCase() + '.', tone: '' } : { text: r.error, tone: 'bad' });
     }
@@ -792,7 +792,7 @@
       <${Msg} text=${msg.text} tone=${msg.tone} />
       ${queue.length ? h`<${Block} id="dm-review-h" title="Needs your review" lead="New fields start Unreviewed. Pick a label and the purposes the field may be used for. The Data Architect suggests; only you approve.">
         <ul className="dm-review" id="dm-review">${queue.slice(0, 8).map(function (a) {
-          var v = edit[a.ref] || {}, label = v.label || (a.label === 'unreviewed' ? 'public' : a.label), purposes = v.purposes || a.purposes;
+          var v = edit[a.ref] || {}, label = v.label || (a.label === 'unreviewed' ? 'public' : a.label), purposes = v.purposes || (a.purposes.length ? a.purposes : (label === 'personal' ? ['service'] : []));
           return h`<li key=${a.ref}><p><strong>${a.object} · ${a.name}</strong> <span className="dm-note">${a.type}${a.description ? ' · ' + a.description : ''}</span></p>
             <div className="dm-inline"><${Sel} id=${'dm-lb-' + a.ref} label=${'Label for ' + a.name} value=${label} options=${d.LABELS.filter(function (l) { return l.id !== 'unreviewed'; }).map(function (l) { return { value: l.id, label: l.label }; })} onChange=${function (x) { var n = Object.assign({}, edit); n[a.ref] = Object.assign({}, v, { label: x }); setEdit(n); }} />
               <${Sel} id=${'dm-pu-' + a.ref} label=${'Purpose for ' + a.name} value=${purposes[0] || ''} placeholder="Purpose" allowEmpty=${true} options=${d.PURPOSES.map(function (q) { return { value: q.id, label: q.label }; })} onChange=${function (x) { var n = Object.assign({}, edit); n[a.ref] = Object.assign({}, v, { label: label, purposes: x ? [x] : [] }); setEdit(n); }} />

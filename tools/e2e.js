@@ -1411,6 +1411,7 @@ async function secSettings() {
     await page.click('li.sd-conn[data-provider=twilio] button:has-text("Cancel")');
 
     /* real Home + empty states */
+    await page.evaluate(() => MC.nav.go('settings', 'workspace'));   /* P8-A: the setup banner is on the Settings page; Connections now open in Data */
     await page.click('#st-open-home');
     await page.waitForSelector('h1#page-title', { timeout: 15000 });
     await page.waitForTimeout(800);
@@ -2706,7 +2707,7 @@ async function secW5() {
     await page.evaluate(() => { MC.nav.go('home'); MC.nav.go('agents', { tab: 'board' }); }); await page.waitForSelector('#tb-' + role);
     await page.evaluate(r => { const d = document.querySelector('#tb-' + r + '-more'); d.open = true; }, role);
     const hasPanel = await page.locator('#ac-' + role).count();
-    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 11, 'panels ' + (await page.locator('#team-board .ac').count()));
+    await check('w5: each role card has "How it works for you" inside its Details', hasPanel === 1 && (await page.locator('#team-board [data-role] .ac').count()) === 12, 'panels ' + (await page.locator('#team-board .ac').count()));
     const T = '#ac-' + role + '-text';
     await page.fill(T, 'No discounts over 20%. Only suggest changes worth at least $100000. Keep subject lines short');
     const read = await page.$$eval('#ac-' + role + '-read li', els => els.map(e => ({ enf: e.dataset.enforced, t: e.textContent })));
@@ -2739,7 +2740,7 @@ async function secW5() {
     await check('w5: no forbidden words on the card (simulation, mission, sandbox is allowed)', !/\bsimulat|\bmissions?\b/i.test(document0(vis)), '', page);
     function document0(t) { return t; }
     await page.evaluate(() => MC.nav.go('settings', 'autonomy')); await page.waitForSelector('#ac-settings', { timeout: 8000 });
-    await check('w5: Settings, Autonomy and approvals lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 11 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
+    await check('w5: Settings, Autonomy and approvals lists every role and links the same panel', (await page.locator('#ac-settings .ac-sumlist li').count()) === 12 && /instructions on/.test(await page.innerText('#ac-settings .ac-sumlist')), '', page);
     const rv = await page.evaluate(async () => { MC.engine.setSpeed('pause'); MC.engine.step(30); const v = await MC.replay.verify({}); return { match: v.match, tick: v.tick, first: v.firstDivergence || null }; });
     await check('w5: replay from the action log matches with the new settings in the log', rv.match === true, JSON.stringify(rv), page);
     await check('w5: no console errors', w.take().length === 0, w.take().join(' / '), page);
