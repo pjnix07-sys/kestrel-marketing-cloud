@@ -467,7 +467,7 @@
     var label = p.item.label + (count ? ', ' + count + ' waiting' : '');
     return html`<a href=${'#' + hashFor(p.item.route)} id=${'rail-' + p.item.route}
         className=${cx('rail-item', on && 'is-on')} aria-label=${label} aria-current=${on ? 'page' : null}
-        onClick=${function (e) { e.preventDefault(); go(p.item.route); }}>
+        onClick=${function (e) { e.preventDefault(); go(p.item.route, p.item.route === 'content' ? { tab: 'library' } : undefined); /* P8: the rail returns Content to its Library, not the last site or form opened */ }}>
       <${Icon} name=${p.item.icon} size=${20} />
       ${count ? html`<span className="rail-badge num" aria-hidden="true">${count > 99 ? '99+' : count}</span>` : null}
       <${RailTip}>${p.item.label}${count ? ' (' + count + ')' : ''}<//>
