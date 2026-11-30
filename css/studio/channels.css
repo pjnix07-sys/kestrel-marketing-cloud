@@ -16,9 +16,9 @@
 .ch-pin { width: 108px; flex: none; }
 .ch-x { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); cursor: pointer; font-size: 16px; line-height: 1; }
 .ch-x:disabled { opacity: .4; cursor: default; }
-.ch-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.ch-bar span { display: block; height: 100%; background: var(--moss); }
-.ch-bar.is-warn span { background: var(--warn); } .ch-bar.is-error span { background: var(--crit); }
+.chn-meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.chn-meter span { display: block; height: 100%; background: var(--moss); }
+.chn-meter.is-warn span { background: var(--warn); } .chn-meter.is-error span { background: var(--crit); }
 .ch-bytes { display: flex; flex-direction: column; gap: 4px; }
 /* previews */
 .ch-pv { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); }

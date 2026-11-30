@@ -117,5 +117,3 @@ textarea.fm-in { resize: vertical; line-height: 1.4; padding: 8px 10px; }
 .fm-vis .k-btn:disabled { color: #6a7a70; }
 .fm-vis .fm-err { color: #a8261b; }
 .fm-vis :focus-visible { outline-color: #1f5c46; }
-/* css/studio/channels.css (P8B) defines .ch-bar for its own meter, which also matches the shared BarChart's class: undo it here so the chart draws */
-.fm-res .ch-bar { height: auto; background: none; border-radius: 0; overflow: visible; }
