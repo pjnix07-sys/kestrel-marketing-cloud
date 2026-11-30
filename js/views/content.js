@@ -826,7 +826,8 @@
       }
       if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('all'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
       else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); }
-      else if (focus.tab === 'landing') { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('page'); }
+      else if (focus.tab === 'forms' || focus.formId || focus.new) { memo.tab = 'library'; setTab0('library'); setSub('form'); }   /* P8-C: a form opens from the Library (MC.views.forms) */
+      else if (focus.tab === 'landing') { memo.tab = 'library'; setTab0('library'); setSub('page'); }
       else if (focus.tab === 'calendar' || focus.tab === 'kits') { memo.tab = 'library'; setTab0('library'); setSub(null); setDetailsOpen(focus.tab); }
       else if (focus.tab && (TAB_ALIAS[focus.tab] || TABS.some(function (t) { return t[0] === focus.tab; }))) { var tt = TAB_ALIAS[focus.tab] || focus.tab; memo.tab = tt; setTab0(tt); setSub(null); }
       if (focus.type) setLibType(focus.type);
@@ -877,6 +878,7 @@
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
               <${Compose} msgId=${msgId} /><${Hub.AdaptPanel} messageId=${msgId} /></div>`
+          : tab === 'library' && sub === 'form' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p>${MC.views.forms ? h`<${MC.views.forms} focus=${focus} />` : h`<p className="ct-empty">Forms are not available.</p>`}</div>`   /* P8-C */
           : tab === 'library' && sub === 'page' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p><${LandingMount} /></div>`
           : tab === 'library' ? h`<div>${/* P7B-W4 */ CD && CD.Tools ? h`<${CD.Tools} />` : null}<${Hub} ...${libProps} />
               ${CD && MC.ui.Details ? h`<${MC.ui.Details} id="ct-more-calendar" summary="Content calendar" open=${detailsOpen === 'calendar' ? true : null}><${CD.Calendar} /><//>

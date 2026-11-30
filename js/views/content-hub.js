@@ -252,7 +252,7 @@
     return out;
   }
   function Diff(p) { return h`<span className="ct-diff">${wordDiff(p.a, p.b).map(function (x, i) { return x.t === 'same' ? x.s : h`<${x.t === 'ins' ? 'ins' : 'del'} key=${i}>${x.s}<//>`; })}</span>`; }
-  var STATUS = { 'new': ['New', 'agent'], changed: ['Will change', 'warn'], same: ['Up to date', 'good'], edited: ['Edited by hand', 'neutral'] };
+  var STATUS = { 'new': ['New', 'agent'], changed: ['Will change', 'warn'], same: ['Up to date', 'good'], edited: ['Has a design', 'neutral'] };
   function AdaptPanel(p) {
     var w = useSel(function (x) { return x; }), rl = role(), us = React.useState(null), undo = us[0], setUndo = us[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     if (!w || !MC.channels) return null;
@@ -275,7 +275,7 @@
         return h`<li key=${i.channel} className="ch-adapt-row" data-channel=${i.channel} data-status=${i.status}><div className="ch-adapt-h"><b>${i.label}</b><${Pill} tone=${s[1]}>${s[0]}<//>${i.needsBrand ? h`<${Pill} tone="warn">Needs brand approval<//>` : null}
           ${i.designId ? h`<button type="button" className="ct-link" onClick=${function () { openStudio({ designId: i.designId }); }}>Design</button>` : null}</div>
           ${i.changes.length && i.status !== 'same' ? h`<ul className="ch-adapt-ch">${i.changes.slice(0, 5).map(function (c, k) { return h`<li key=${k} className=${c.locked ? 'is-locked' : ''}><span className="ct-k">${c.label}</span> ${c.locked ? h`<span className="ct-muted">Locked by the brand kit; kept as it is. Proposed: ${clip(c.after, 70)}</span>` : (c.before ? h`<${Diff} a=${c.before} b=${c.after} />` : h`<span>${clip(c.after, 120)}</span>`)}</li>`; })}</ul>` : null}
-          ${i.status === 'edited' ? h`<p className="ct-meta">The email design is edited by hand, so it is left alone. Open it to update it.</p>` : null}</li>`;
+          ${i.status === 'edited' ? h`<p className="ct-meta">The email already has a design, so it is left alone. Open it to update it.</p>` : null}</li>`;
       })}</ul>
       <p className="ct-actions"><${Btn} kind="primary" size="sm" id="ch-adapt-apply" disabled=${!todo.length || !rl.edit} onClick=${apply}>Apply all (${todo.length})<//>${undo ? h`<${Btn} kind="secondary" size="sm" id="ch-adapt-undo" onClick=${undoIt}>Undo<//>` : null}</p>
       ${msg ? h`<p className=${cx('ct-meta', msg.tone === 'crit' && 'ct-warn')} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-adapt-msg">${msg.text}</p>` : null}

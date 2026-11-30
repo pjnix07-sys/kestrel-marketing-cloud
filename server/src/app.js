@@ -531,6 +531,9 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
     });
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey: key });
     require('./admin').mount(api, { pool, box, connectors, err, A, adm, makeCtxFor: ctxFor });   /* P7B-W6 */
+    /* P8-D: data model, mappings, runs, quality, identity rules, governance, destinations */
+    const dm = require('./datamodel').create({ pool, box, connectors, err, dp, makeCtxFor: ws => makeCtx(pool, ws) });
+    app.decorate('datamodel', dm); dm.mount(api, { A }); dm.sweepInterrupted().catch(() => {});
     DP.mountApi(api, { pool, box, dp, err, A, needKey });   // Phase 7 lane N3: /api/keys and /api/webhooks
     forms.mountApi(api, { err, A });   /* P8-C: forms, submissions, analytics */
     require('./offers').mount(api, { pool, connectors, credsOf, err, A, shortErr });   // Phase 4 lane B: offer codes

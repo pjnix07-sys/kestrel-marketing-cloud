@@ -32,7 +32,7 @@ const check = (name, ok, d) => { n++; if (!ok) { fails++; console.log('FAIL', na
   check('MMS bills as at least three segments', CH.smsInfo({ text: 'hi', mms: true }).billed === 3);
   check('a missing opt-out is an error with a one-click fix', (() => { const x = CH.create('sms', w0, { text: 'Fernway: hello', optOut: '' }, 't'); const i = CH.lint(x, { world: w0 }).issues.find(i => i.id === 'sms-optout'); return i && i.severity === 'error' && CH.lint(CH.applyFix(x, i), { world: w0 }).issues.every(i => i.id !== 'sms-optout'); })());
   /* ---- push */
-  const emoji = '😀'.repeat(400);
+  const emoji = '😀'.repeat(1100);
   check('an emoji counts 4 bytes in the payload', CH.utf8Bytes('😀') === 4);
   const big = CH.create('push', w0, { title: 'T', body: emoji, deepLink: 'https://example.com' }, 'p');
   check('a push over 3,500 bytes warns, over 4,096 is an error that blocks the save', (() => { const mid = CH.create('push', w0, { title: 'T', body: 'x'.repeat(3600), deepLink: 'https://example.com' }, 'p'); return CH.pushInfo(mid.fields).level === 'warn' && CH.lint(mid, {}).issues.some(i => i.id === 'push-payload' && i.severity === 'warn') && CH.pushInfo(big.fields).level === 'error' && M.validate(big).some(i => i.level === 'error') && !D('studio/save', { design: big }).ok; })());

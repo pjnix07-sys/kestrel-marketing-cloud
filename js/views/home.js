@@ -223,7 +223,7 @@
     var reviews = snap ? (snap.reviews || 0) : 0;
     var n = asks.length + props.length + reviews;   // the one count (MC.metrics.asks): decisions, suggestions and content reviews
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
-      <h2 id="hm-dec-h" className="hm-h">Waiting on you${n ? html` <span className="hm-count">${n}</span>` : null}</h2>
+      <h2 id="hm-dec-h" className="hm-h">Waiting on you${asks.length + reviews ? html` <span className="hm-count">${asks.length + reviews}</span>` : null}</h2>
       ${n ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}.</p>` : null}
       ${n ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}

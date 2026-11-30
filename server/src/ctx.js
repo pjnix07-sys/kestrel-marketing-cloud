@@ -9,14 +9,29 @@ const CH_FIELD = { email: 'email', sms: 'phone' };
 function makeCtx(db, workspaceId, opts = {}) {
   const logs = [];
   const q = (t, p) => db.query(t, p);
+  let _rules = null;
+  const DEFAULT_RULES = [{ id: 'external_id', unique: true }, { id: 'email', unique: true }, { id: 'phone', unique: false }];
+  async function identityRules() {
+    if (_rules) return _rules;
+    try { const r = await q('SELECT rules FROM identity_rules WHERE workspace_id=$1', [workspaceId]); _rules = (r.rows[0] && r.rows[0].rules) || DEFAULT_RULES; } catch (e) { _rules = DEFAULT_RULES; }
+    return _rules;
+  }
   async function upsertProfile({ externalIds = {}, email, phone, attrs = {}, consent } = {}) {
     email = normEmail(email); phone = normPhone(phone);
     let row = null;
-    if (email) row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND lower(email)=$2 LIMIT 1', [workspaceId, email])).rows[0];
-    if (!row && phone) row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND phone=$2 LIMIT 1', [workspaceId, phone])).rows[0];
-    if (!row) for (const [k, v] of Object.entries(externalIds || {})) {
-      row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND external_ids->>$2=$3 LIMIT 1', [workspaceId, k, String(v)])).rows[0];
+    /* P8-D: identity rules decide who counts as the same person. Default: external ID and email are unique, phone is not, and shared-inbox
+       addresses (info@, support@) never link people. Rules live in identity_rules; unset means the default. */
+    const rules = await identityRules();
+    const uniq = id => (rules.find(r => r.id === id) || {}).unique === true;
+    const roleAddr = email && /^(info|support|sales|admin|hello|contact|help|billing|team|office|noreply|no-reply)@/i.test(email);
+    for (const r of rules) {
       if (row) break;
+      if (r.id === 'email' && email && uniq('email') && !roleAddr) row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND lower(email)=$2 LIMIT 1', [workspaceId, email])).rows[0];
+      else if (r.id === 'phone' && phone && uniq('phone')) row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND phone=$2 LIMIT 1', [workspaceId, phone])).rows[0];
+      else if (r.id === 'external_id' && uniq('external_id')) for (const [k, v] of Object.entries(externalIds || {})) {
+        row = (await q('SELECT * FROM profiles WHERE workspace_id=$1 AND external_ids->>$2=$3 LIMIT 1', [workspaceId, k, String(v)])).rows[0];
+        if (row) break;
+      }
     }
     if (row) {
       await q('UPDATE profiles SET email=COALESCE($3,email), phone=COALESCE($4,phone), external_ids=external_ids||$5::jsonb, attrs=attrs||$6::jsonb, consent=consent||$7::jsonb, updated_at=now() WHERE workspace_id=$1 AND id=$2',

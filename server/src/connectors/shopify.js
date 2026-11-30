@@ -141,6 +141,26 @@ const provider = {
     if (!r.ok && r.status !== 404) throw new Error('Shopify price rule delete returned ' + r.status);
   },
 
+  /* P8-D connector contract v2 */
+  rateLimit: { perSecond: 2 },
+  streams: [
+    { name: 'customers', target: 'people', primaryKey: 'id', cursor: 'updated_at', modes: ['full', 'incremental'], key: 'customers', path: 'customers.json', defaultMapping: [{ from: 'email', to: 'people.email', transform: 'email' }, { from: 'phone', to: 'people.phone', transform: 'phone' }, { from: 'first_name', to: 'people.name' }] },
+    { name: 'orders', target: 'orders', primaryKey: 'id', cursor: 'updated_at', modes: ['full', 'incremental'], key: 'orders', path: 'orders.json', defaultMapping: [{ from: 'total_price', to: 'orders.total', transform: 'number' }, { from: 'created_at', to: 'orders.placed_at', transform: 'date' }] },
+    { name: 'products', target: 'products', primaryKey: 'id', cursor: 'updated_at', modes: ['full', 'incremental'], key: 'products', path: 'products.json', defaultMapping: [{ from: 'title', to: 'products.name' }] },
+  ],
+  async discover(creds) { return { streams: provider.streams.map(s => ({ name: s.name, target: s.target, primaryKey: s.primaryKey, cursor: s.cursor, modes: s.modes })) }; },
+  // state: { since_id }. Pages by id so the cursor survives restarts; a 429 is thrown with retryAfter so the runner shows Delayed.
+  async read({ stream, state, limit, creds }) {
+    const s = provider.streams.find(x => x.name === stream); if (!s) throw new Error('Unknown stream ' + stream);
+    const lim = Math.min(limit || 250, 250), since = (state && state.since_id) || 0;
+    const q = s.name === 'orders' ? 'status=any&' : '';
+    const r = await http(provider, provider.base(creds) + '/admin/api/' + API + '/' + s.path + '?' + q + 'limit=' + lim + '&since_id=' + since, { headers: provider.headers(creds) });
+    if (r.status === 429) { const e = new Error('Shopify asked us to slow down'); e.status = 429; e.retryAfter = Number(hdr(r, 'retry-after')) || 2; throw e; }
+    if (!r.ok) throw new Error('Shopify ' + s.path + ' returned ' + r.status);
+    const rows = (r.json && r.json[s.key]) || [];
+    return { rows, nextState: rows.length ? { since_id: rows[rows.length - 1].id } : (state || {}), done: rows.length < lim };
+  },
+
   async sync(ctx, creds, config) {
     const counts = { customers: 0, orders: 0, products: 0 };
     for (const c of await provider.paged(creds, 'customers.json?limit=250', 'customers', CAP.customers)) { await provider.upsertCustomer(ctx, c); counts.customers++; }

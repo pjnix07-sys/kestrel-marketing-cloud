@@ -43,7 +43,7 @@
     var least = fields.filter(function (f) { return f.confidence < 0.9; }).map(function (f) { return f.from; });
     var arrives = src.drift.length ? plural(src.drift.length, 'field changed', 'fields changed') + ' at the source' : plural(fields.length, 'field arrives', 'fields arrive') + ' and ' + (fields.length === 1 ? 'is' : 'are') + ' not mapped';
     out.push({
-      kind: 'map-source', risk: 'high', mustQueue: true, horizon: 72,
+      kind: 'map-source', risk: 'medium', mustQueue: true, horizon: 72,
       target: { kind: 'source', id: srcId },
       title: 'Map ' + src.name + ' fields into the model',
       rationale: arrives + '. I matched each to an attribute by name and then by a short synonym list, and tried the mapping on three sample rows. Nothing changes until you approve.',
@@ -62,7 +62,7 @@
     var key = a.key, look = /(email|phone|name|address|birth|dob)/.test(key) ? 'personal' : /(health|card|salary|lat|lng)/.test(key) ? 'sensitive' : 'public';
     var purposes = look === 'personal' ? ['marketing_email'] : [];
     out.push({
-      kind: 'label-field', risk: 'high', mustQueue: true, horizon: 72,
+      kind: 'label-field', risk: 'medium', mustQueue: true, horizon: 72,
       target: { kind: 'field', id: a.ref },
       title: 'Review “' + a.name + '” as ' + (look === 'public' ? 'not sensitive' : look),
       rationale: 'New fields start Unreviewed and cannot be used until a person reviews them. I suggest ' + look + ' because of the field name (“' + a.key + '”) and its type. I never approve a label myself: the Brand & Compliance Reviewer checks it first.',
@@ -98,7 +98,7 @@
     horizon: 72,
     observe: observe,
     decide: decide,
-    risk: function () { return 'high'; }
+    risk: function () { return 'medium'; }
   });
 
   /* ---------------- review gates: a second pair of eyes (builder proposes, others check) ---------------- */

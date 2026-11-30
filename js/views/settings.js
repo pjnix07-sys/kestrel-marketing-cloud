@@ -1044,7 +1044,7 @@
   S.register({ id: 'appearance', label: 'Appearance and detail', order: S.ORDER.appearance, Component: AppearanceSection });
   S.register({ id: 'people', label: 'People and access', order: S.ORDER.people, Component: PeopleSection });
   S.register({ id: 'measurement', label: 'Measurement', order: S.ORDER.measurement, Component: MeasurementSection });
-  S.register({ id: 'usage', label: 'Usage', order: S.ORDER.usage, Component: UsageSection });
+  S.register({ id: 'usage', label: 'Usage', order: 105 /* P8-A: last of the eight */, Component: UsageSection });
   S.register({ id: 'notifications', label: 'Notifications', order: S.ORDER.notifications, Component: NotificationsSection });
   S.register({ id: 'agents', label: 'Agents and safety', order: S.ORDER.agents, Component: AgentsSection });
   S.register({ id: 'reset', label: 'Reset sample workspace', order: S.ORDER.reset, Component: ResetSection });

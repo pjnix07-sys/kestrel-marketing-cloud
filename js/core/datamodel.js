@@ -458,7 +458,7 @@
     n = n || 5;
     return (rows || []).slice(0, n).map(function (r) {
       var o = { before: {}, after: {} };
-      (fields || []).forEach(function (f) { o.before[f.from] = r[f.from]; if (f.to) o.after[f.to] = DM.transform(f.transform || 'none', r[f.from], f.opt); });
+      (fields || []).forEach(function (f) { o.before[f.from] = r[f.from]; if (f.to) o.after[String(f.to).split('.').pop()] = DM.transform(f.transform || 'none', r[f.from], f.opt); });
       return o;
     });
   };
@@ -1061,7 +1061,11 @@
     d('model/discard', {
       label: 'Discard model changes', by: ['user'],
       validate: function (w, p, ctx) { var e = adm(ctx, 'discard model changes'); if (e) return e; return DM.slice(w).draft ? null : 'There is nothing to discard.'; },
-      reduce: function (w) { put(w, { draft: null }); },
+      reduce: function (w) {
+        var s = DM.slice(w), rec = assign({}, s.records);
+        Object.keys((s.draft && s.draft.objects) || {}).forEach(function (k) { if (!s.published.objects[k]) delete rec[k]; });   // rows held for an object that never went live go with the draft
+        put(w, { draft: null, records: rec });
+      },
       inverse: function () { return []; },
       describe: function () { return 'You discarded the draft model changes'; }
     });

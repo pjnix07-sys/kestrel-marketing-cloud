@@ -12,7 +12,7 @@
 
   var DASH = '–', DOT = '·', MID = ' · ', ELL = '…', TIMES = '×';
   var EMPTY = [];
-  var TABS = ['board', 'roster', 'activity', 'approvals', 'guardrails', 'history'];
+  var TABS = ['board', 'roster', 'team', 'activity', 'approvals', 'guardrails', 'history'];   /* P8-A: 'team' = per-skill settings */
 
   function html() { return MC.html.apply(null, arguments); }
   function R() { return window.React; }

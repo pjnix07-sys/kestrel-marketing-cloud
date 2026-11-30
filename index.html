@@ -48,6 +48,7 @@
 <link rel="stylesheet" href="css/views/deliverability.css?v=2026.11.29-2">
 <link rel="stylesheet" href="css/views/campaign-depth.css?v=2026.11.29-2"><!-- P7B-W2 -->
 <!-- Phase 7 lane N4: accessibility layer (focus, targets, high contrast, larger text, bulk bar); keep last so it can raise what views set -->
+<link rel="stylesheet" href="css/views/forms.css?v=2026.11.29-2"><!-- P8-C -->
 <link rel="stylesheet" href="css/a11y.css?v=2026.11.29-2">
 </head>
 <body>
@@ -86,6 +87,7 @@
 <script src="js/core/offers.js?v=2026.11.29-2"></script>
 <script src="js/core/campaign-depth.js?v=2026.11.29-2"></script><!-- P7B-W2: campaign depth (MC.cdepth; cdepth/* actions, blackout spend guardrail) -->
 <script src="js/core/landing.js?v=2026.11.29-2"></script>
+<script src="js/core/forms.js?v=2026.11.29-2"></script><!-- P8-C: MC.forms, MC.formlogic; form/* actions; world.forms -->
 <!-- Phase 5 lane I: image library (MC.assets; asset/add, asset/update, asset/remove) -->
 <script src="js/core/assets.js?v=2026.11.29-2"></script>
 <script src="js/core/links.js?v=2026.11.29-2"></script>
@@ -163,6 +165,7 @@
 <script src="js/views/lifecycle.js?v=2026.11.29-2"></script>
 <script src="js/views/journey-canvas.js?v=2026.11.29-2"></script><!-- P7B-W3: journey canvas and depth -->
 <script src="js/views/consent.js?v=2026.11.29-2"></script>
+<script src="js/views/forms.js?v=2026.11.29-2"></script><!-- P8-C: Forms page (builder, responses, results, share); registers the Form Library type -->
 <script src="js/views/deliverability.js?v=2026.11.29-2"></script>
 <script src="js/views/agent-config.js?v=2026.11.29-2"></script><!-- P7B-W5 -->
 <script src="js/views/team.js?v=2026.11.29-2"></script><!-- AV2-A1: Team board -->
@@ -194,6 +197,7 @@
 <script src="js/agents/planner.js?v=2026.11.29-2"></script>
 <script src="js/agents/lifecycle.js?v=2026.11.29-2"></script><!-- AV2-A2 -->
 <script src="js/agents/steward.js?v=2026.11.29-2"></script><!-- AV2-A2 -->
+<script src="js/agents/forms.js?v=2026.11.29-2"></script><!-- P8-C: form skills, duties and the consent gate for Designer, Reviewer, Steward, Lifecycle Manager, Analyst -->
 <script src="js/agents/architect.js?v=2026.11.29-2"></script><!-- P8-D: Data Architect -->
 <script src="js/agents/campaign-depth.js?v=2026.11.29-2"></script><!-- P7B-W2: duties, skills and offer decisions for the Campaign Manager, Budget Pacer, Steward -->
 <script src="js/agents/lead.js?v=2026.11.29-2"></script>

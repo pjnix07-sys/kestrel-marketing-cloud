@@ -46,7 +46,9 @@
     run: function (world, ctx) {
       var m = messageFor(world, ctx);
       if (!m) return { kind: 'answer', text: 'There is no message to adapt yet. Write one in Content first.' };
-      var plan = CH().adaptPlan(world, m.id), todo = plan.items.filter(function (i) { return i.design && (i.status === 'new' || i.status === 'changed'); });
+      var plan = CH().adaptPlan(world, m.id);
+      if (!plan) return { kind: 'answer', text: 'The studio is not loaded, so I cannot adapt this yet.' };
+      var todo = plan.items.filter(function (i) { return i.design && (i.status === 'new' || i.status === 'changed'); });
       if (!todo.length) return { kind: 'answer', text: 'Every channel version of “' + m.name + '” already matches the message.' + (plan.items.some(function (i) { return i.needsBrand; }) ? ' Some changes wait for someone with the brand role because the brand kit locks those words.' : ''), evidence: [{ label: m.name, route: 'content', focus: { messageId: m.id } }] };
       var diff = [];
       todo.forEach(function (i) { i.changes.forEach(function (c) { if (!c.locked && diff.length < 14) diff.push({ label: i.label + ': ' + c.label, before: c.before || 'None', after: c.after }); }); });
@@ -99,7 +101,7 @@
     run: function (world, ctx) {
       var m = messageFor(world, ctx);
       if (!m) return { kind: 'answer', text: 'Pick the message the ad is for and I will write the headlines.' };
-      var plan = CH().adaptPlan(world, m.id), it = plan.items.filter(function (i) { return i.channel === 'ad-search'; })[0];
+      var plan = CH().adaptPlan(world, m.id), it = plan && plan.items.filter(function (i) { return i.channel === 'ad-search'; })[0];
       if (!it || !it.design) return { kind: 'answer', text: 'The search ad for “' + m.name + '” already has current headlines.' };
       var f = it.design.fields;
       return { kind: 'draft', text: plural(f.headlines.length, 'headline') + ' (none over 30 characters) and ' + plural(f.descriptions.length, 'description') + ' for “' + m.name + '”. The brand name is pinned to position 1 so it always shows.',
