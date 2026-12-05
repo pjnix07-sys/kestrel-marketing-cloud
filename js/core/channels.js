@@ -305,14 +305,14 @@
   // Templates: data. `fields(world)` fills the brand name; every template is lint-clean (a test checks).
   CH.TEMPLATES = {
     sms: [
-      { id: 'offer', label: 'Offer', note: 'One offer, one link, one segment.', fields: function (w) { return { text: CH.brandName(w) + ': 20% off this weekend. Shop now {link}', link: 'https://example.com/offer' }; } },
-      { id: 'back-in-stock', label: 'Back in stock', note: 'Tell people what they asked about is back.', fields: function (w) { return { text: CH.brandName(w) + ': the jacket you looked at is back in stock. {link}', link: 'https://example.com/back-in-stock' }; } },
-      { id: 'cart', label: 'Left in the basket', note: 'A gentle nudge for a basket left behind.', fields: function (w) { return { text: CH.brandName(w) + ': you left something in your basket. It is saved for you: {link}', link: 'https://example.com/basket' }; } }
+      { id: 'offer', label: 'Offer', note: 'One offer, one link, one segment.', fields: function (w) { return { text: CH.brandName(w) + ': 20% off this weekend. Shop now {link}', link: CH.linkFor(w) }; } },
+      { id: 'back-in-stock', label: 'Back in stock', note: 'Tell people what they asked about is back.', fields: function (w) { return { text: CH.brandName(w) + ': the jacket you looked at is back in stock. {link}', link: CH.linkFor(w) }; } },
+      { id: 'cart', label: 'Left in the basket', note: 'A gentle nudge for a basket left behind.', fields: function (w) { return { text: CH.brandName(w) + ': you left something in your basket. It is saved for you: {link}', link: CH.linkFor(w) }; } }
     ],
     push: [
-      { id: 'offer', label: 'Offer', note: 'A short title, the offer in the body.', fields: function () { return { title: 'Winter sale: 20% off', body: 'Ends Sunday. Tap to see what is in.', deepLink: 'https://example.com/sale' }; } },
-      { id: 'arrival', label: 'New arrival', note: 'With a picture.', fields: function () { return { title: 'New for trail season', body: 'The lighter pack is here.', image: 'https://example.com/img/pack.jpg', deepLink: 'https://example.com/new' }; } },
-      { id: 'reminder', label: 'Reminder', note: 'Two buttons.', fields: function () { return { title: 'Your cart is waiting', body: 'Pick up where you left off.', deepLink: 'https://example.com/cart', actions: [{ label: 'Open cart', link: 'https://example.com/cart' }, { label: 'Later', link: '' }] }; } }
+      { id: 'offer', label: 'Offer', note: 'A short title, the offer in the body.', fields: function (w) { return { title: 'Winter sale: 20% off', body: 'Ends Sunday. Tap to see what is in.', deepLink: CH.linkFor(w) }; } },
+      { id: 'arrival', label: 'New arrival', note: 'Add a picture, then send.', fields: function (w) { return { title: 'New for trail season', body: 'The lighter pack is here.', image: '', deepLink: CH.linkFor(w) }; } },
+      { id: 'reminder', label: 'Reminder', note: 'Two buttons.', fields: function (w) { return { title: 'Your cart is waiting', body: 'Pick up where you left off.', deepLink: CH.linkFor(w), actions: [{ label: 'Open cart', link: CH.linkFor(w) }, { label: 'Later', link: '' }] }; } }
     ],
     social: [
       { id: 'launch', label: 'Product launch', note: 'Square picture, a clear line.', fields: function () { return { network: 'instagram', text: 'The new insulated jacket is here. Light, warm, ready for the first cold morning. #trailseason', ratio: '4:5', imageId: 'scene-snow' }; } },
@@ -320,7 +320,7 @@
       { id: 'professional', label: 'LinkedIn update', note: 'A longer note for professionals.', fields: function () { return { network: 'linkedin', text: 'We rebuilt our packing list around what customers carry on long trips. Here is what changed and why.', ratio: '1.91:1', imageId: 'scene-snow' }; } }
     ],
     'ad-search': [
-      { id: 'brand', label: 'Brand and offer', note: 'Fifteen headlines under 30 characters, four descriptions.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'Winter layers', '20% off this weekend', 'https://example.com/winter'); } }
+      { id: 'brand', label: 'Brand and offer', note: 'Fifteen headlines under 30 characters, four descriptions.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'Winter layers', '20% off this weekend', CH.linkFor(w)); } }
     ],
     'ad-display': [
       { id: 'feed', label: 'Feed', note: '4:5 picture, text kept short.', fields: function () { return { placement: 'feed', primaryText: 'Trail season runs late. Layers that keep up.', headline: 'Gear up for the cold', description: 'Free returns', cta: 'Shop now', ratio: '4:5', imageId: 'scene-snow', overlay: { text: '', y0: 14, y1: 40 } }; } },
@@ -369,7 +369,7 @@
   };
   function fromMaster(w, m, kind) {
     var K = MC.content, r = K.render(w, m.id, kind === 'sms' ? 'sms' : (kind === 'push' ? 'push' : 'social')), P = K.resolve(w, m, 'email').parts, F = r.fields || {}, brand = brandName(w), f;
-    var link = 'https://example.com/' + str(F.link || '').replace(/^[^/]*\//, '');
+    var link = CH.linkFor(w);   /* P9: the workspace's own landing page or store address, never example.com */
     if (kind === 'sms') {
       var t = str(F.sms), opt = 'Reply STOP to opt out.', mo = /\s*(Reply STOP[^.]*\.?)\s*$/i.exec(t);
       if (mo) { opt = mo[1]; t = t.slice(0, mo.index); }

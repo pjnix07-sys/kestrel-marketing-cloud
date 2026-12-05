@@ -1148,7 +1148,7 @@ async function secConsistency() {
     const vis = await page.evaluate(() => { const e = document.querySelector('.mr-verdict'); const r = e && e.getBoundingClientRect(); return { shown: !!r && r.width > 0, fits: !!r && r.right <= window.innerWidth + 1, overflow: document.documentElement.scrollWidth <= window.innerWidth + 1 }; });
     await check('phone 390: the forecast verdict is visible and nothing overflows sideways', vis.shown && vis.fits && vis.overflow, JSON.stringify(vis), page);
     await page.click('#app-menu-btn');
-    await page.click('.app-menu-sheet .app-menu-item:has-text("Search")');
+    await page.click('.app-menu-sheet .app-menu-item:not(.app-new-item):has(span:text-is("Search"))');
     await page.waitForSelector('#app-search-input', { state: 'visible' });
     await page.fill('#app-search-input', 'lapsed');
     await page.waitForTimeout(250);
@@ -2454,7 +2454,7 @@ async function secW1() {
     await check(nm + 'Hide removes a section from Home', (await page.locator('.hm-main [data-section=activity]').count()) === 0, 'hidden', page);
     await page.locator('#home-arrange .hm-chip', { hasText: 'Channel manager' }).click(); await page.waitForTimeout(250);
     const order2 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
-    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.indexOf('team') < 0, order2.join(), page);
+    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.filter(x => x === 'team').length <= 1 && (order2.indexOf('team') < 0 || order2.indexOf('team') > order2.indexOf('goals')), order2.join(), page);   /* P9-A: with the team block tucked away, "Recent agent work" shows as the one team block, after Goals */
     await page.locator('#home-arrange .hm-chip', { hasText: 'CMO' }).click(); await page.waitForTimeout(200);
     // pin
     const opts = await page.$$eval('#home-pin-pick option', os => os.map(o => o.value).filter(Boolean));
@@ -3351,6 +3351,7 @@ async function secP8C() {
     await page.click('.fm-table tbody tr .fm-link >> nth=0'); await page.waitForSelector('.fm-detail');
     const det = await page.innerText('.fm-detail');
     await check('p8c: a response shows what happened: the consent wording they saw and the event', /What happened/.test(det) && /They saw/.test(det) && /form_submitted/.test(det), det.slice(0, 300), page);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.fm-detail', { state: 'detached' });   /* the response opens in a drawer; close it before selecting rows */
     await page.click('.fm-table tbody tr input[type=checkbox] >> nth=0'); await page.click('text=Mark handled'); await page.waitForTimeout(150);
     await check('p8c: marking a response handled is a logged action', (await page.evaluate(() => MC.forms.subsOf(MC.store.getState(), 'fm-1').filter(s => s.status === 'handled').length)) >= 14, '', page);
     /* results */
@@ -3436,7 +3437,7 @@ async function secP8G() {
     await check('p8g customer: "Add to an audience" previews, then saves a fixed audience of one (logged, undoable)', (await page.evaluate(() => MC.store.getState().segments.order.length)) === nSeg0 + 1, '', page);
     /* --- experiments: lifecycle, decision, learnings --- */
     await go('campaigns', { mode: 'experiments' }); await page.waitForSelector('#xp-ask-input');
-    const mk = await page.evaluate(() => { const w = MC.store.getState(), X = MC.experiments, t = X.testable(w).filter(q => q.status === 'live')[0]; if (!t) return null; const c = X.cardFor(w, { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const r = MC.store.dispatch({ type: 'experiment/create', payload: c.payload }); return r.created[0]; });
+    const mk = await page.evaluate(() => { const w = MC.store.getState(), X = MC.experiments, t = X.testable(w).filter(q => q.status === 'live' && !X.active(w, q.campaignId, q.channel))[0]; if (!t) return null; const c = X.cardFor(w, { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const r = MC.store.dispatch({ type: 'experiment/create', payload: c.payload }); return r.created[0]; });
     await settle(); await page.waitForSelector('#xp-' + mk);
     const stages = await page.$$eval('#xp-' + mk + ' .xp-stage strong', e => e.map(x => x.innerText));
     await check('p8g experiments: a test shows its five stages and says where it is', JSON.stringify(stages) === JSON.stringify(['Hypothesis', 'Power', 'Launch checks', 'Monitor', 'Decide']), JSON.stringify(stages), page);
@@ -3612,7 +3613,8 @@ async function secP8E() {
     await check('p8e: a page moves with its Up button (keyboard) and the order changes', after.indexOf('About') === before.indexOf('About') - 1 && before.length === after.length, after.join('|'), page);
     await check('p8e: moving a page is a logged action that Undo reverses', await page.evaluate(() => { const a = MC.sites.site(MC.store.getState(), 'st-1'), pg = MC.sites.page(a, 'pg3'), t = MC.sites.tree(a).map(e => e.page.id).join(','); const pl = { id: 'st-1', pageId: 'pg3', parent: null, index: 0 }, inv = MC.catalog.get('site/pageMove').inverse(MC.store.getState(), pl, {}), r = MC.store.dispatch({ type: 'site/pageMove', payload: pl }); const mid = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); MC.commands.undo(inv); const t2 = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); return r.ok && mid !== t && t2 === t; }), '', page);
     /* sections: edit, save, shared header */
-    await page.click('#sx-sel-pg1'); await page.waitForSelector('.sx-blk');
+    await page.click('#sx-sel-pg1'); await page.waitForSelector('#sx-list-edit'); if (!(await page.locator('#sx-list-edit').evaluate(e => e.open))) await page.click('#sx-list-edit summary');   /* P9-C: the section list sits under Details */
+    await page.waitForSelector('.sx-blk');
     await page.fill('.sx-blk input.sx-in >> nth=0', 'Gear for every long way round'); await page.click('text=Save the sections'); await page.waitForTimeout(250);
     await check('p8e: editing a headline and saving changes the page and the preview', (await page.evaluate(() => MC.sites.page(MC.sites.site(MC.store.getState(), 'st-1'), 'pg1').blocks[0].headline)) === 'Gear for every long way round' && /every long way round/.test(await text('.pv h1')), '', page);
     /* search preview */
@@ -3738,7 +3740,7 @@ async function secP9D() {
     await check('p9d AUD-1: no confidence percentage is shown', !/Confidence \d/.test(await text('.v-audiences')), '', page);
     /* CUST-1 */
     await page.evaluate(() => { const w = MC.store.getState(); MC.nav.go('audiences', { tab: 'profiles', profileIdx: 0, n: Date.now() }); }); await page.waitForSelector('#pf-sentence');
-    await check('p9d CUST-1: the header has a status chip with its reason, spend, and the next order and value or "not enough history"', (await has('#pf-status')) && /\$/.test(await text('#pf-sentence')) && /not enough history|Likely to buy soon/.test(await text('#pf-predict')) && !(await text('#pf-sentence')).includes('?'), await text('#pf-sentence'), page);
+    await check('p9d CUST-1: the header has a status chip with its reason, spend, and the next order and value or "not enough history"', (await has('#pf-status')) && /\$/.test(await text('#pf-sentence')) && /not enough history|Likely to buy soon/.test(await text('#pf-predict')) && !(await page.evaluate(() => { const c = document.querySelector('#pf-sentence').cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c.textContent; })).includes('?'), await text('#pf-sentence'), page);   /* the glossary hint button is a "?", not a question in the sentence */
     /* N-10 */
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('.jc-stage');
     const ov = await page.evaluate(() => ({ n: document.querySelectorAll('#lc-findings li, #lc-overlap').length, one: document.querySelectorAll('#lc-overlap').length <= 1, h: document.querySelector('.jc-stage').getBoundingClientRect().height }));

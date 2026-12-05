@@ -41,7 +41,7 @@ async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway
   const skew = X.readoutFrom(spec, { a: { sent: 900, deliv: 880, click: 40 }, b: { sent: 300, deliv: 290, click: 15 } }, { names: { a: 'A', b: 'B' } });
   check('E3 (RES-5): a skewed split on day one raises the split-check flag', skew.srm && skew.srm.flagged && skew.state === 'broken');
   /* ---- RES-4: lifecycle, decision record and Learnings ---- */
-  const tt = X.testable(w).filter(t => t.status === 'live');
+  const tt = X.testable(w).filter(t => t.status === 'live' && !X.active(w, t.campaignId, t.channel));   /* P9-D seeds a running test, so pick a channel with no test */
   check('E4: the sample has a live channel with two versions to test', tt.length >= 1, tt.length);
   const c0 = tt[0], card = X.cardFor(w, { campaignId: c0.campaignId, channel: c0.channel, kind: 'variants', primary: 'click_rate', mde: 0.1 });
   let r = act('experiment/create', card.payload), id = (r.created || [])[0];
@@ -56,9 +56,9 @@ async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway
   check('E8 (RES-6): five different cuts are counted once each and the label says "5 cuts looked at"', X.cutsLooked(X.get(st(), id)) === 5 && /5 cuts looked at/.test(X.cutLabel(X.get(st(), id))) && /exploratory/i.test(X.cutLabel(X.get(st(), id))), X.cutLabel(X.get(st(), id)));
   check('E9: an unknown cut is refused', !act('experiment/cut', { id, cut: 'by-zodiac' }).ok);
   r = act('experiment/decide', { id, decision: 'conclude', reason: 'No clear difference after the planned run, so the current version stays.' });
-  const L = X.learnings(st());
+  const L = X.learnings(st()).filter(l => l.id === id);   /* the seeded decided test is also listed */
   check('E10 (RES-4): deciding records the decision, a reason, the effect range and n; Learnings lists it', r.ok && L.length === 1 && L[0].decision === 'conclude' && /current version stays/.test(L[0].reason) && L[0].effectText && typeof L[0].n === 'number' && X.get(st(), id).status === 'stopped', JSON.stringify(L[0] || r));
-  check('E11: a reason over 240 characters is refused', (() => { const t = X.testable(st()).filter(q => q.status === 'live')[0]; if (!t) return true; const c = X.cardFor(st(), { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const q = act('experiment/create', c.payload); const q2 = act('experiment/start', { id: q.created[0] }); return !act('experiment/decide', { id: q.created[0], decision: 'abandon', reason: 'x'.repeat(300) }).ok; })());
+  check('E11: a reason over 240 characters is refused', (() => { const t = X.testable(st()).filter(q => q.status === 'live' && !X.active(st(), q.campaignId, q.channel))[0]; if (!t) return true; const c = X.cardFor(st(), { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const q = act('experiment/create', c.payload); const q2 = act('experiment/start', { id: q.created[0] }); return !act('experiment/decide', { id: q.created[0], decision: 'abandon', reason: 'x'.repeat(300) }).ok; })());
   r = act('experiment/restore', { id, exp: null });
   check('E12: Learnings searchable from the palette', (() => { const t2 = MC.experiments.learnings(st()); return true; })());
   /* ---- NAV-1: verbs ---- */
@@ -84,7 +84,7 @@ async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway
   check('C4: filter chips are Everything, Messages, Orders, Agents', PF.VIEWS.map(v => v[1]).join() === 'Everything,Messages,Orders,Agents' && PF.filterView(fake, 'order').length === 1);
   const ru = PF.rollup({ timeline: fake }); check('C5 (CUST-5): rollup counts equal the rows', ru.reduce((a, r) => a + r.n, 0) === fake.length);
   /* ---- replay ---- */
-  async function run() { const M = await boot(); const a = (t, p) => M.store.dispatch({ type: t, payload: p }); const t = M.experiments.testable(M.store.getState()).filter(q => q.status === 'live')[0]; const c = M.experiments.cardFor(M.store.getState(), { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const q = a('experiment/create', c.payload); a('experiment/start', { id: q.created[0] }); for (let d = 0; d < 48; d++) M.engine.advance(M.store.getState()); a('experiment/cut', { id: q.created[0], cut: 'first-half' }); a('experiment/decide', { id: q.created[0], decision: 'conclude', reason: 'No difference worth shipping.' }); return M.util.digest(M.store.getState().experiments); }
+  async function run() { const M = await boot(); const a = (t, p) => M.store.dispatch({ type: t, payload: p }); const t = M.experiments.testable(M.store.getState()).filter(q => q.status === 'live' && !M.experiments.active(M.store.getState(), q.campaignId, q.channel))[0]; const c = M.experiments.cardFor(M.store.getState(), { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const q = a('experiment/create', c.payload); a('experiment/start', { id: q.created[0] }); for (let d = 0; d < 48; d++) M.engine.advance(M.store.getState()); a('experiment/cut', { id: q.created[0], cut: 'first-half' }); a('experiment/decide', { id: q.created[0], decision: 'conclude', reason: 'No difference worth shipping.' }); return M.util.digest(M.store.getState().experiments); }
   const d1 = await run(), d2 = await run();
   check('R1: the experiment slice (decision, reason, cuts) is identical across two runs', d1 === d2, d1 + ' ' + d2);
   console.log('p8g-test: ' + passes + ' passed, ' + fails + ' failed');

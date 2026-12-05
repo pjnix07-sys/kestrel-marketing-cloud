@@ -5,11 +5,13 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const srcs = [...html.matchAll(/src="(js\/[^"?]+)(?:\?v=[^"]*)?"/g)].map(m => m[1]).filter(s => s.startsWith('js/core/') || s.startsWith('js/agents/') || s.startsWith('js/ai/'));
-async function boot(ticks) {
+async function boot(ticks, keepSeededTests) {   /* keepSeededTests: leave the P9-D sample tests in */
   const ctx = { console, setTimeout, clearTimeout, performance: { now: () => Date.now() }, Math, Date, JSON, Float64Array, Uint8Array, Uint16Array, Uint32Array, Int32Array, Int8Array, Int16Array, Float32Array, Map, Set, Promise };
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
   for (const s of srcs) vm.runInContext(fs.readFileSync(path.join(root, s), 'utf8'), ctx, { filename: s });
   await ctx.MC.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: false });
+  /* P9-D seeds a running test on a win-back email, and a running test holds its split, so traffic there stops shifting and the Experiment Lead has no channel its traffic can fill in five weeks. These role checks start from the sample without the seeded tests. */
+  if (!keepSeededTests) delete ctx.MC.store.getState().experiments;
   for (let i = 0; i < ticks; i++) ctx.MC.engine.advance(ctx.MC.store.getState());
   return ctx.MC;
 }

@@ -18,6 +18,7 @@
 .hm-all { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .hm-quiet { font-size: 14px; color: var(--ink-3); }
 .hm-more { font-size: 13px; }
+.hm-more a { display: inline-block; min-height: 24px; line-height: 24px; }   /* target size: 24px even next to another link */
 
 /* decisions */
 .dec-list { display: grid; gap: 0; }
