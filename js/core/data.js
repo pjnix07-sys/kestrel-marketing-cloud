@@ -474,9 +474,17 @@
     world.segments = { byId: byId, order: order };
   }
 
+  /* The sample story is written around a fixed week, but the real date moves on. The hero win-back campaign never ends before "now":
+     once the clock passes its seeded end it runs to a few days past the boot day, and the goal's deadline moves with it (same distance). */
+  D.heroEndDay = function () { return Math.max(26, Math.floor((D.seedTarget || 0) / 24) + 3); };
   function makeCampaigns(world, seed) {
     var cById = {}, vById = {}, order = [];
-    D.CAMPAIGNS_SEED.forEach(function (s) {
+    D.CAMPAIGNS_SEED.forEach(function (s0) {
+      var s = s0.id === 'c-lhw' ? Object.assign({}, s0, { end: tk(D.heroEndDay()) }) : s0;
+      if (s0.status === 'draft') {   /* a draft has not started: once the real date passes its seeded start, it starts two days after the boot day */
+        var nowDay = Math.floor((D.seedTarget || 0) / 24), st0 = Math.max(s0.start, tk(nowDay + 2, 9));
+        if (st0 !== s0.start) s = Object.assign({}, s0, { start: st0, end: Math.max(s0.end, st0 + 24 * 14) });
+      }
       var vStatus = s.status === 'draft' ? 'draft' : (s.status === 'completed' ? 'retired' : 'live');
       var alloc = {}, total = 0, byChannel = {};
       s.channels.forEach(function (ch) {
@@ -762,7 +770,7 @@
      narration are read from the world; the first mission waits on one ask (so catch-up leaves it mid-execution), the
      second is monitoring with a re-plan in its history. */
   D.MISSIONS_SEED = [
-    { id: 'm-lhw', goalText: 'Win back 400 lapsed hikers before Dec 15 without discounting more than 15%', campaignId: 'c-lhw', segmentId: 's-lapsed' },
+    { id: 'm-lhw', goalText: 'Win back 400 lapsed hikers before Dec 15 without discounting more than 15%', campaignId: 'c-lhw', segmentId: 's-lapsed', goalDeadlineAfterEnd: 12 },
     { id: 'm-bfe', goalText: 'Hit $48k on Black Friday Early Access', campaignId: 'c-bfe', segmentId: 's-loyal' }
   ];
   function reachOf(world, sid, ch) {
@@ -777,6 +785,7 @@
     if (!(MC.lead && MC.missions)) return;
     var L = MC.lead, byId = {}, order = [], fm = MC.fmt;
     function base(spec, created) {
+      if (spec.goalDeadlineAfterEnd && D.heroEndDay() > 26) spec = Object.assign({}, spec, { goalText: spec.goalText.replace(/before [A-Z][a-z]{2} \d+/, 'before ' + fm.dayShort(D.heroEndDay() + spec.goalDeadlineAfterEnd)) });   /* moves with the campaign once the real date passes the seeded week */
       var pl = L.plan(world, spec.goalText);
       return { pl: pl, m: { id: spec.id, title: pl.title, goalText: spec.goalText, objective: pl.objective, status: 'running', phase: 'executing', createdTick: created,
         brain: 'rules', plan: pl.plan, asks: [], artifacts: [], log: [], progress: { value: 0, target: pl.objective.target, forecast: 0, lo: 0, hi: 0 },
