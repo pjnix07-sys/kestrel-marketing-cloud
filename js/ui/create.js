@@ -42,6 +42,7 @@
   function studioDraft(w, kind, brief) {
     var CH = MC.channels, S = MC.studio, M0 = S && S.model;
     if (CH && CH.isChannelKind && CH.isChannelKind(kind)) return CH.draftFromBrief(w, kind, brief);
+    if (S && typeof S.draftFromBrief === 'function') { try { var bd = S.draftFromBrief(w, kind, brief); if (bd) return bd; } catch (e) { report(e); } }   /* P9: brief-aware drafts (lane C), never placeholders */
     if (!S || !S.starter || !M0) return null;
     var d = S.starter(kind, M0.brandTokens(w), w, { name: clip(brief, 40) }), first = String(brief).split(/(?<=[.!?])\s+/)[0] || brief, rest = String(brief).slice(first.length).trim(), done = {};
     M0.walk(d, function (n) {
@@ -68,6 +69,7 @@
       if (id === 'goal') { MC.uiStore.set({ drawer: 'goal', goalPrefill: text || null }); return true; }
       if (id === 'campaign') { go('campaigns', { mode: 'planner', id: null, brief: text || null }); return true; }
       if (id === 'audience') { go('audiences', { tab: 'builder', segmentId: null, brief: text || null }); return true; }
+      if (id === 'page' && MC.studio && MC.studio.sitepage && typeof MC.studio.sitepage.newLandingPage === 'function') { if (text) { var lp = MC.studio.sitepage.newLandingPage({ brief: text }); if (lp && lp.ok !== false) return true; } }   /* P9: a landing page is a one-page site */
       if (id === 'report') { go('analytics', { tab: 'reports' }); return true; }
       if (t.kind && text && openDraft(t, text)) return true;
       if (id === 'form') { var ct = MC.contentTypes && MC.contentTypes.get('form'); if (ct && typeof ct.create === 'function') { ct.create(text); return true; } }
