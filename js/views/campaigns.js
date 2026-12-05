@@ -2111,6 +2111,8 @@
        what the sentence said, asks the one thing it could not know, and shows holdout and rollout in the first screen. */
     var ws = R().useState(''), line = ws[0], setLine = ws[1];
     var ms = R().useState(null), heard = ms[0], setHeard = ms[1];
+    /* A sentence from New > Campaign (MC.create.open('campaign', text)) fills the brief once, as if typed and understood. */
+    R().useEffect(function () { var t = String(p.initialLine || '').trim(); if (t) { setLine(t); understand(t); } }, [p.initialLine]);
     var kind = b.sendKind || 'oneoff', CB = MC.cbrief, shows = (MC.chx && has(MC.chx, 'sendKindShows')) ? MC.chx.sendKindShows(kind) : { audienceSize: true, offer: true, schedule: true, holdout: true, trigger: false };
     var kinds = (MC.chx && MC.chx.SEND_KINDS) || [{ id: 'oneoff', label: 'One-off' }, { id: 'recurring', label: 'Recurring' }, { id: 'event', label: 'Triggered by an event' }, { id: 'transactional', label: 'Transactional' }];
     var hasOwned = (b.channels || EMPTY).some(isOwned);
@@ -2503,7 +2505,7 @@
       </header>
       <div className="cm-plan-grid">
         <${Panel} id="cmp-brief-panel" title="Brief" className="cm-plan-left">
-          <${BriefForm} brief=${brief} set=${setBrief} segments=${segList} errors=${errs} showErrors=${showErrors} />
+          <${BriefForm} initialLine=${focus.brief || ''} brief=${brief} set=${setBrief} segments=${segList} errors=${errs} showErrors=${showErrors} />
           <div className="cm-row cm-gap-top">
             <${Btn} kind=${hasResult ? 'secondary' : 'primary'} id="plan-draft" onClick=${function () { draft(null); }}>${hasResult ? 'Redraft plan' : 'Draft plan'}<//>
           </div>

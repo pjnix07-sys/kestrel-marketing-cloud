@@ -64,12 +64,13 @@
     var t = typeOf(id), text = String(brief || '').trim();
     if (!t) return false;
     try {
+      /* With a sentence, a landing page is made straight away (before any registered drawer, which would drop the sentence). */
+      if (id === 'page' && MC.studio && MC.studio.sitepage && typeof MC.studio.sitepage.newLandingPage === 'function') { if (text) { var lp = MC.studio.sitepage.newLandingPage({ brief: text }); if (lp && lp.ok !== false) return true; } }   /* P9: a landing page is a one-page site */
       var reg = MC.newTypes[id];
       if (typeof reg === 'function') { reg(text); return true; }
       if (id === 'goal') { MC.uiStore.set({ drawer: 'goal', goalPrefill: text || null }); return true; }
       if (id === 'campaign') { go('campaigns', { mode: 'planner', id: null, brief: text || null }); return true; }
       if (id === 'audience') { go('audiences', { tab: 'builder', segmentId: null, brief: text || null }); return true; }
-      if (id === 'page' && MC.studio && MC.studio.sitepage && typeof MC.studio.sitepage.newLandingPage === 'function') { if (text) { var lp = MC.studio.sitepage.newLandingPage({ brief: text }); if (lp && lp.ok !== false) return true; } }   /* P9: a landing page is a one-page site */
       if (id === 'report') { go('analytics', { tab: 'reports' }); return true; }
       if (t.kind && text && openDraft(t, text)) return true;
       if (id === 'form') { var ct = MC.contentTypes && MC.contentTypes.get('form'); if (ct && typeof ct.create === 'function') { ct.create(text); return true; } }
