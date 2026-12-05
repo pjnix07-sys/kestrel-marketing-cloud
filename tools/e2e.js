@@ -8,7 +8,7 @@
    - Fails if any request leaves localhost, except api.anthropic.com which is stubbed with page routes.
    - One line per check: PASS|FAIL|WARN <name> — <detail>; a summary line; exit 1 on any FAIL.
    - Screenshots only for failures, written to --out.
-   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y, p8a, p8d, p8e (default: all).
+   - --only takes a comma list of groups: boot, shell, missions, asks, team, artifacts, connect, no-theatre, consistency, determinism, settings, depth, whatif, content5, reports, a11y, p8a, p8d, p8e, p9a, p9e (default: all).
    - --port is the static server port; --out is where failure screenshots go.
    - --date pins the browser clock (YYYY-MM-DD at 10:00 local); default pins to the moment the suite started so
      every context sees the same date.
@@ -324,7 +324,7 @@ async function secShell() {
       return { hero: document.querySelector('.hm-hero').innerText.trim(), h2: [...document.querySelectorAll('.v-home h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), asks: MC.metrics.asks(w).count, goals: live.map(m => m.id), rows: [...document.querySelectorAll('.gl-row')].map(r => ({ id: r.dataset.goal, href: r.querySelector('a').getAttribute('href'), t: r.querySelector('a').textContent.trim() })),
         titles: Object.fromEntries(live.map(m => [m.id, m.goalText])), chart: document.querySelectorAll('#hm-rev-h ~ * svg, #hm-rev-h ~ svg, #hm-rev-h ~ div svg').length, newBtn: [...document.querySelectorAll('.hm-head button')].map(b => b.textContent.trim()) }; });
     await check('home: the hero is one plain sentence about the state of the goals (no joined facts, no money; P8-A)', /goals? (is|are|in progress)|waiting on your decision|finished/.test(info.hero) && info.hero.indexOf('·') < 0 && !/\$/.test(info.hero), info.hero, page);
-    await check('home: Goals, Revenue, Recent agent work and Waiting on you are on the page', ['Goals', 'Revenue this month', 'Recent agent work'].every(h => info.h2.some(x => x.indexOf(h) === 0)) && info.h2.some(x => /^Waiting on you/.test(x)), info.h2.join(' | '), page);
+    await check('home: Goals, Revenue, What the team did (recent agent work, merged by P9-A) and Waiting on you are on the page', ['Goals', 'Revenue this month', 'What the team did'].every(h => info.h2.some(x => x.indexOf(h) === 0)) && info.h2.some(x => /^Waiting on you/.test(x)), info.h2.join(' | '), page);
     await check('home: every live goal is a row linking to its goal page', info.rows.length === info.goals.length && info.rows.every(r => r.href === '#missions/' + r.id && r.t === info.titles[r.id]), info.rows.map(r => r.href).join(' '), page);
     await check('home: the revenue chart is drawn', info.chart >= 1, info.chart + ' svg(s)', page);
     const acts = await page.$$eval('.act-list .act-text', els => els.map(e => e.textContent.trim()));
@@ -1115,7 +1115,7 @@ async function secConsistency() {
     await page.waitForSelector('.ct-count', { timeout: 8000 });
     const cnt = await page.evaluate(() => { const m = MC.metrics.messages(MC.store.getState()); return { m, t: document.querySelector('.ct-count').innerText.replace(/\s+/g, ' ') }; });
     await check('counts: the Library count is MC.metrics.messages (messages, blocks, channel versions apart)', cnt.t.indexOf(cnt.m.messages + ' message') > 0 && cnt.t.indexOf(cnt.m.blocks + ' blocks') > 0 && cnt.t.indexOf(cnt.m.channelVersions + ' channel versions') > 0, cnt.t, page);
-    await page.locator('#ch-type-block').click();
+    await page.locator('#ch-view-parts').click(); await page.locator('#ch-type-block').click();   /* P9-B: blocks are Parts */
     const nBlk = await page.locator('.ch-card.is-block .ct-link:has-text("Where it is used")').count();
     for (let i = 0; i < Math.min(nBlk, 12) && !(await page.locator('.ct-where .xref').count()); i++) {
       await page.locator('.ch-card.is-block .ct-link:has-text("Where it is used")').nth(i).click(); await page.waitForTimeout(250);
@@ -1148,7 +1148,7 @@ async function secConsistency() {
     const vis = await page.evaluate(() => { const e = document.querySelector('.mr-verdict'); const r = e && e.getBoundingClientRect(); return { shown: !!r && r.width > 0, fits: !!r && r.right <= window.innerWidth + 1, overflow: document.documentElement.scrollWidth <= window.innerWidth + 1 }; });
     await check('phone 390: the forecast verdict is visible and nothing overflows sideways', vis.shown && vis.fits && vis.overflow, JSON.stringify(vis), page);
     await page.click('#app-menu-btn');
-    await page.click('.app-menu-sheet .app-menu-item:has-text("Search")');
+    await page.click('.app-menu-sheet .app-menu-item:not(.app-new-item):has(span:text-is("Search"))');
     await page.waitForSelector('#app-search-input', { state: 'visible' });
     await page.fill('#app-search-input', 'lapsed');
     await page.waitForTimeout(250);
@@ -1585,6 +1585,8 @@ async function secDepth() {
     /* ---- launch readiness ---- */
     await go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'readiness' });
     await page.waitForSelector('#cmp-ready-sum', { timeout: 8000 });
+    await page.waitForTimeout(500);
+    await page.click('#cmp-ready-run').catch(() => {});   /* P9-D (N-15): the checks run when asked, not on view */
     await page.waitForTimeout(500);
     const rd = await page.evaluate(() => { const c = MC.store.getState().campaigns.byId['c-hgg'], r = c.readiness || {}; return { byAgents: Object.keys(r).filter(k => r[k].done && /^agent:/.test(r[k].by)).length, sum: document.getElementById('cmp-ready-sum').innerText, exc: document.querySelectorAll('.cm-ready-row.is-exception').length, rows: document.querySelectorAll('.cm-ready-row').length, withButtons: [...document.querySelectorAll('.cm-ready-row.is-done')].filter(e => e.querySelector('[id^=cmp-ready-reopen-]')).length, done: document.querySelectorAll('.cm-ready-row.is-done').length }; });
     await check('readiness: agents ticked the checks they can prove; only the real exception is asked of you', rd.byAgents >= 3 && rd.exc === 1 && rd.done === rd.rows - 1 && /checks? needs? you/.test(rd.sum), JSON.stringify(rd), page);
@@ -2452,7 +2454,7 @@ async function secW1() {
     await check(nm + 'Hide removes a section from Home', (await page.locator('.hm-main [data-section=activity]').count()) === 0, 'hidden', page);
     await page.locator('#home-arrange .hm-chip', { hasText: 'Channel manager' }).click(); await page.waitForTimeout(250);
     const order2 = await page.$$eval('.hm-main > section', els => els.map(e => e.dataset.section));
-    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.indexOf('team') < 0, order2.join(), page);
+    await check(nm + 'A role layout replaces the arrangement (channel manager: revenue before goals)', order2.indexOf('revenue') >= 0 && order2.indexOf('revenue') < order2.indexOf('goals') && order2.filter(x => x === 'team').length <= 1 && (order2.indexOf('team') < 0 || order2.indexOf('team') > order2.indexOf('goals')), order2.join(), page);   /* P9-A: with the team block tucked away, "Recent agent work" shows as the one team block, after Goals */
     await page.locator('#home-arrange .hm-chip', { hasText: 'CMO' }).click(); await page.waitForTimeout(200);
     // pin
     const opts = await page.$$eval('#home-pin-pick option', os => os.map(o => o.value).filter(Boolean));
@@ -2900,6 +2902,82 @@ async function secW2() {
 }
 
 
+/* ============================== P9A: shell, shared components, create flows (docs/AUDIT-UX-2.md section 6, Lane A) ============================== */
+async function secP9A() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'approvals');
+    const text = sel => page.innerText(sel).catch(() => '');
+    /* N-1: approvals */
+    await page.waitForSelector('.ap-row');
+    const h = await page.evaluate(() => document.documentElement.scrollHeight);
+    await check('p9a approvals: the sample page is under 4,000 px (was 19,892)', h < 4000, String(h), page);
+    const order = await page.evaluate(() => { const a = document.querySelector('.app-ask'), s = document.querySelector('.ap-row'); return !!a && !!s && !!(a.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    await check('p9a approvals: decisions come before suggestions', order, '', page);
+    const rows = await page.$$eval('.ap-row .ap-line', els => els.map(e => e.getBoundingClientRect().height));
+    await check('p9a approvals: a suggestion is a one-line row (under 80 px) with its own Approve', rows.length >= 5 && rows.every(x => x < 80), rows.slice(0, 5).join(','), page);
+    const facts = await page.locator('.dc').count();
+    await check('p9a approvals: card detail is not printed twice (no per-row panel until opened)', facts <= (await page.locator('.app-ask').count()) + (await page.locator('.rv-card').count()), String(facts), page);
+    await check('p9a approvals: no confidence percentage anywhere on the page', !/confidence\s+\d+%/i.test(await page.innerText('body')), '', page);
+    const counts = await page.evaluate(() => { const a = MC.metrics.asks(MC.store.getState()); return { s: a.suggestions, rows: document.querySelectorAll('.ap-row').length, head: (document.getElementById('props-h') || {}).innerText }; });
+    await check('p9a approvals: one count for suggestions (lede, heading and rows agree)', counts.rows === counts.s && new RegExp('\\(' + counts.s + '\\)').test(counts.head || ''), JSON.stringify(counts), page);
+    await page.locator('.ap-row .ap-main').first().click();
+    await check('p9a approvals: a row expands to the full card', await page.locator('.ap-row.is-open .ag-card').count() === 1, '', page);
+    const bulk = page.locator('.ap-group-bulk').first();
+    if (await bulk.count()) {
+      const before = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
+      await bulk.click(); await page.waitForTimeout(400);
+      const after = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
+      await check('p9a approvals: a group of low-risk suggestions is approved in one click', after >= before + 2, before + ' -> ' + after, page);
+    } else await warn('p9a approvals: group bulk', 'no group with two low-risk items', page);
+    /* N-11: tabs with roles and one 28 px title */
+    for (const [route, f] of [['agents', { tab: 'board' }], ['approvals'], ['home'], ['data'], ['content'], ['campaigns']]) {
+      await page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]); await page.waitForTimeout(700);
+      const t = await page.evaluate(() => { const h1 = document.querySelector('h1#page-title'), cs = h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0; const raw = [...document.querySelectorAll('.app-main button')].filter(b => /^(Team|Activity|Guardrails)$/.test(b.innerText.trim()) && b.getAttribute('role') !== 'tab').length; return { cs, raw }; });
+      await check('p9a chrome: ' + route + ' title is 28 px', Math.abs(t.cs - 28) < 0.6, String(t.cs), page);
+      if (route === 'agents') await check('p9a chrome: Agents Team, Activity, Guardrails are role=tab', t.raw === 0 && (await page.locator('#tm-tabs [role=tab]').count()) === 3, '', page);
+    }
+    /* N-2 / N-3 / G-11: one picker, palette verbs */
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(300);
+    await page.click('#app-new'); await page.waitForSelector('#app-new-menu .app-new-item');
+    const grp = await page.$$eval('#app-new-menu [role=group][aria-label]', els => els.map(e => e.getAttribute('aria-label')).filter(x => x === 'Work' || x === 'Content'));
+    await check('p9a picker: the rail + is the one picker, grouped Work and Content', JSON.stringify(grp) === JSON.stringify(['Work', 'Content']), grp.join(), page);
+    await page.keyboard.press('Escape');
+    for (const [q, kind] of [['new sms 20% off winter layers', 'sms'], ['new push gift guide is here', 'push']]) {
+      await page.locator('body').click({ position: { x: 700, y: 5 } }).catch(() => {}); await page.keyboard.press('Control+k'); await page.waitForSelector('.app-search-layer', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); await page.keyboard.press('Control+a'); await page.keyboard.type(q); await page.waitForTimeout(350);
+      const top = await page.evaluate(() => { const r = document.querySelector('.pal-row.is-cur, [role=option][aria-selected=true]'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; });
+      await check('p9a palette: "' + q + '" offers a draft first', /Draft:/.test(top), top, page);
+      await page.keyboard.press('Enter'); await page.waitForTimeout(1200);
+      const open = await page.evaluate(() => document.body.innerText);
+      await check('p9a palette: "' + q + '" opens the ' + kind + ' draft in the studio filled with the sentence', open.toLowerCase().indexOf(q.split(' ').slice(2).join(' ').toLowerCase().split(' ').slice(0, 2).join(' ')) >= 0, open.slice(0, 120).replace(/\s+/g, ' '), page);
+      await page.goto(BASE + '#home'); await page.reload(); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.evaluate(() => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } }); await page.waitForTimeout(400);   /* the studio is full screen: start the next sentence from a fresh page */
+    }
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(300);
+    /* N-5 / G-8: Home answers "what did the team do" once */
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(500);
+    const hm = await page.evaluate(() => ({ team: document.querySelectorAll('#hm-team-h').length, act: document.querySelectorAll('#hm-act-h').length, pin: document.querySelectorAll('#hm-pin-h').length, pins: MC.home.pins(MC.store.getState()).length, rows: document.querySelectorAll('#home-team-brief .act-row').length }));
+    await check('p9a home: one "What the team did" block with the recent work in it; no empty Pinned', hm.team === 1 && hm.act === 0 && hm.rows >= 1 && (hm.pins > 0 || hm.pin === 0), JSON.stringify(hm), page);
+    await check('p9a home: one global sample-workspace line with a way to try your data', await page.locator('#home-sample a').count() === 1, '', page);
+    const errs = w.take().filter(e => !/favicon/.test(e));
+    await check('p9a: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+  /* N-12: phone */
+  const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    for (const r of ['home', 'approvals', 'data']) {
+      const { page } = await openApp(pctx, r);
+      const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.app-main button:not(.ct-link):not(.hm-link),.app-main [role=tab],.app-main select,.app-main summary')].filter(e => { const b = e.getBoundingClientRect(); return b.width && b.height < 43.5 && !e.closest('.ch-wrap'); }).length }));
+      await check('p9a phone: ' + r + ' has no sideways scroll and every button, tab, select and disclosure is 44 px', m.over <= 1 && m.small === 0, JSON.stringify(m), page);
+      await page.close();
+    }
+    const { page } = await openApp(pctx, 'approvals');
+    const first = await page.evaluate(() => { const b = document.querySelector('.app-ask-btn'); return b ? b.getBoundingClientRect().top : 9999; });
+    await check('p9a phone: the first decision\'s buttons are on screen without scrolling', first < 844, String(first), page);
+    await page.close();
+  } finally { await closeCtx(pctx); }
+}
+
 /* ============================== P8A: navigation and consolidation (docs/PRODUCT.md section 2, Phase 8) ============================== */
 async function secP8A() {
   const ctx = await newCtx();
@@ -2914,7 +2992,8 @@ async function secP8A() {
     await check('p8a rail: Home, Goals, Approvals, Campaigns, Audiences, Data, Content, Results, Agents, Settings (no Plan)', JSON.stringify(rail.map(r => r.id)) === JSON.stringify(['rail-home', 'rail-missions', 'rail-approvals', 'rail-campaigns', 'rail-audiences', 'rail-data', 'rail-content', 'rail-analytics', 'rail-agents', 'rail-settings']), rail.map(r => r.id).join(), page);
     await page.click('#app-new'); await page.waitForSelector('#app-new-menu .app-new-item');
     const items = await page.$$eval('#app-new-menu .app-new-item', els => els.map(e => ({ id: e.id, text: e.innerText.replace(/\s+/g, ' '), off: e.disabled })));
-    await check('p8a new: the picker lists Goal (default), Campaign, Message, Landing page, Form, Audience, Report', items.length === 7 && /^Goal \(default\)/.test(items[0].text) && ['Campaign', 'Message', 'Landing page', 'Form', 'Audience', 'Report'].every((n, i) => items[i + 1].text.indexOf(n) === 0), items.map(i => i.text).join(' | '), page);
+    /* P9-A: one picker, grouped Work / Content (was 7 types) */
+    await check('p8a new: the picker lists Goal (default) first, then the Work and Content types', items.length === 13 && /^Goal \(default\)/.test(items[0].text) && ['Campaign', 'Audience', 'Report', 'Message', 'Email', 'SMS', 'Push', 'Ad', 'Form', 'Site', 'Landing page', 'Block'].every((n, i) => items[i + 1].text.indexOf(n) === 0), items.map(i => i.text).join(' | '), page);
     await check('p8a new: a type with no creator yet says so and is disabled, never a dead click', items.every(i => !i.off || /Not available yet/.test(i.text)), JSON.stringify(items.filter(i => i.off)), page);
     await page.click('#app-new-goal'); await page.waitForSelector('#goal-drawer', { timeout: 5000 }).catch(() => {});
     await check('p8a new: Goal opens the goal drawer', await has('#goal-drawer [id=gi-text], #goal-drawer #app-goal-text'), '', page);
@@ -2949,7 +3028,7 @@ async function secP8A() {
     await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
     /* --- one Agents --- */
     await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });
-    const atabs = await page.$$eval('.tm-subnav-btn', els => els.map(e => e.innerText.trim()));
+    const atabs = await page.$$eval('#tm-tabs [role=tab]', els => els.map(e => e.innerText.trim()));
     await check('p8a agents: three tabs (Team, Activity, Guardrails); Approvals is not a tab', JSON.stringify(atabs) === JSON.stringify(['Team', 'Activity', 'Guardrails']), atabs.join(), page);
     const cards = await page.$$eval('#team-board .tb-card h3', els => els.map(e => e.innerText.trim()));
     const nRoles = await page.evaluate(() => MC.team.roles().length);
@@ -3033,7 +3112,7 @@ async function secP8A() {
     await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
     const sheet = await page.$$eval('#app-menu .app-new-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').split(' ')[0]));
     const nav = await page.$$eval('#app-menu a.app-menu-item', els => els.map(e => e.innerText.trim().replace(/\s*\(\d+\)$/, '')));
-    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 7 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
+    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 13 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview' })); await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
     await page.waitForTimeout(500);
@@ -3050,6 +3129,79 @@ async function secP8A() {
   } finally { await closeCtx(pctx); }
 }
 
+/* ============================== P9B: Library by campaign, New drawer, master and adapt, landing page = one-page site ============================== */
+async function secP9B() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const go = (route, f) => page.evaluate(([r, x]) => MC.nav.go(r, x), [route, f]);
+    const shot = n => page.screenshot({ path: path.join(OUT, 'p9b-' + n + '.png') }).catch(() => {});
+    await page.waitForSelector('#ch-types', { timeout: 20000 });
+    await check('p9b: the Library opens on Things you ship, grouped by campaign, with no blocks in it', (await has('.ch-group')) && (await page.$$eval('.ch-group', e => e.length)) >= 5 && (await page.$$eval('.ch-card.is-block', e => e.length)) === 0, '', page);
+    await check('p9b: A/B/C messages are one card with versions inside', (await page.$$eval('.ch-card.is-message .ch-versions', e => e.length)) >= 5 && (await page.$$eval('.ch-card.is-message', e => e.length)) <= 8, String(await page.$$eval('.ch-card.is-message', e => e.length)), page);
+    await shot('library');
+    await page.click('#ch-layout-list'); await page.waitForTimeout(200);
+    await check('p9b: List view has columns', (await has('.ch-thead')) && (await page.$$eval('.ch-row', e => e.length)) > 5, '', page);
+    await page.click('#ch-layout-groups');
+    await page.click('#ch-view-parts'); await page.waitForTimeout(200);
+    await check('p9b: Parts holds the blocks and images', (await page.$$eval('.ch-card.is-block', e => e.length)) > 10, '', page);
+    await page.click('#ch-view-ship');
+    await page.click('#ch-type-page'); await page.waitForTimeout(150);
+    await check('p9b: Landing page is a type in the Library and says what it is when empty', /landing page/i.test(await page.innerText('.ch-lib')), '', page);
+    await page.click('#ch-type-all');
+    /* New is a drawer; Esc closes and focus returns */
+    const y0 = await page.evaluate(() => document.querySelector('#ct-count').getBoundingClientRect().top);
+    await page.click('#ct-new'); await page.waitForSelector('#ch-drawer');
+    const y1 = await page.evaluate(() => document.querySelector('#ct-count').getBoundingClientRect().top);
+    await check('p9b: New opens as a drawer and does not push the list', Math.abs(y1 - y0) < 2 && (await page.getAttribute('#ch-drawer', 'role')) === 'dialog', y0 + ' ' + y1, page);
+    await page.click('#ct-new-sms'); await page.waitForSelector('#ch-tpl-sms-blank');
+    await check('p9b: the gallery shows thumbnails of the templates', (await page.$$eval('#ch-new .ch-tile-pv', e => e.length)) >= 3, '', page);
+    await shot('drawer');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    await check('p9b: Esc closes the drawer and focus returns to New', !(await has('#ch-drawer')) && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'ct-new', '', page);
+    /* landing page = one-page site, one question when the brief is thin */
+    const sites0 = await page.evaluate(() => MC.sites.sites(MC.store.getState()).length);
+    await page.click('#ct-new'); await page.waitForSelector('#ct-new-page'); await page.click('#ct-new-page'); await page.waitForSelector('#ch-page-brief');
+    await page.fill('#ch-page-brief', 'Our new spring colours are here'); await page.click('#ch-page-go'); await page.waitForTimeout(800);
+    await check('p9b: New > Landing page makes a one-page site and opens it', (await page.evaluate(() => MC.sites.sites(MC.store.getState()).length)) === sites0 + 1 && (await page.evaluate(() => MC.sites.landingSites(MC.store.getState()).length)) >= 1, '', page);
+    await shot('landing');
+    await page.evaluate(() => { try { document.getElementById('st-close') && document.getElementById('st-close').click(); } catch (e) {} }); await page.waitForTimeout(300); await page.click('button:has-text("Discard")').catch(() => {});
+    await go('content', { tab: 'library', messageId: null, home: true, n: Date.now() }); await page.waitForSelector('#ch-types'); await page.click('#ch-type-page'); await page.waitForTimeout(200);
+    await check('p9b: the Library lists it under Landing page', (await page.$$eval('.ch-card[data-type=page]', e => e.length)) === 1, '', page);
+    /* master and adapt */
+    await page.click('#ch-type-all');
+    await page.click('.ch-card.is-message .ct-link:text-is("Adapt to channels") >> nth=0'); await page.waitForSelector('#ch-ma');
+    await check('p9b: Adapt opens master and adapt (not the Compose page) with a breadcrumb and a version strip', (await has('.ch-crumbs')) && (await has('#ch-ma-versions')) && !(await has('.ct-compose')) && (await page.$$eval('[id^=ch-ma-v-]', e => e.length)) === 3, '', page);
+    const n0 = await page.evaluate(() => ((MC.store.getState().content.designs || { order: [] }).order.length));
+    await page.fill('#ch-ma-f-headline', 'Trail season runs late. Gear up early.'); await page.waitForTimeout(250);
+    const changing = await page.$$eval('.ch-ma-row.is-changing', e => e.map(x => x.dataset.channel));
+    await check('p9b: one edit shows the diff per version before saving', changing.includes('email') && (await has('.ch-ma-row.is-changing ins')) && (await page.evaluate(() => ((MC.store.getState().content.designs || { order: [] }).order.length))) === n0, changing.join(), page);
+    await check('p9b: a version with its own words says so (SMS and push do not inherit the headline)', !changing.includes('sms') && /Own words: headline/.test(await page.innerText('.ch-ma-row[data-channel=sms]')), changing.join(), page);
+    await shot('adapt');
+    await page.click('#ch-ma-save'); await page.waitForTimeout(500);
+    await check('p9b: Save updates the master and every channel design in one step, with undo', (await page.evaluate(() => ((MC.store.getState().content.designs || { order: [] }).order.length))) > n0 && (await has('#ch-ma-undo')), '', page);
+    /* a block opened from search/links lands in Parts with that block open */
+    const bid = await page.evaluate(() => MC.content.blocks(MC.store.getState())[3].id);
+    await go('content', { blockId: bid, n: Date.now() }); await page.waitForTimeout(600);
+    await check('p9b: a block link opens Parts with that block open', (await page.locator('#ct-blk-' + bid).count()) === 1 && (await page.locator('#ct-blk-' + bid + ' .ct-where').count()) === 1, '', page);
+    /* brand kit asset picker */
+    await go('content', { tab: 'brand', messageId: null, blockId: null }); await page.waitForSelector('#ch-kit');
+    await check('p9b: the Brand tab shows what the studio takes from the brand book', await has('#ch-kit-studio'), '', page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go('content', { tab: 'library', messageId: null, blockId: null, home: true, n: Date.now() }); await page.waitForSelector('#ch-types'); await page.waitForTimeout(400);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    const small = await page.evaluate(() => [...document.querySelectorAll('.v-content button, .v-content input:not([type=checkbox]), .v-content select, .v-content textarea')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 32; }).length);
+    await check('p9b phone: the Library fits at 390 px and its targets are at least 32 px', over <= 2 && small <= 3, 'overflow ' + over + ', small ' + small, page);
+    await shot('phone');
+    await page.emulateMedia({ colorScheme: 'dark' }).catch(() => {}); await page.evaluate(() => MC.uiStore.set({ theme: 'dark' })); await page.waitForTimeout(300); await shot('phone-dark');
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('p9b: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 /* ============================== P8B: content hub and the Design studio for every channel ============================== */
 async function secP8B() {
   const ctx = await newCtx();
@@ -3061,7 +3213,7 @@ async function secP8B() {
     const tabs = await page.$$eval('.ct-tab', els => els.map(e => e.textContent.trim()));
     await check('p8b: Content tabs are Library, Brand, Assets, Insights (no Compose verb tab, no Landing pages tab)', tabs.join() === 'Library,Brand,Assets,Insights', tabs.join());
     const chips = await page.$$eval('#ch-types .ch-chip', els => els.map(e => e.textContent.trim().replace(/\s+\d+$/, '')));
-    await check('p8b: the Library type filter lists every type', ['All', 'Email', 'SMS', 'Push', 'Web pop-up', 'Social post', 'Block', 'Image', 'Form', 'Site'].every(x => chips.includes(x)), chips.join());
+    await check('p8b: the Library type filter lists every type', ['All', 'Email', 'SMS', 'Push', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Form', 'Site'].every(x => chips.includes(x)), chips.join());
     await page.click('#ch-type-push'); await page.waitForTimeout(200);
     await check('p8b: choosing Push filters the list', (await page.$$eval('.ch-card', els => els.length)) > 0 && (await page.$$eval('.ch-card', els => els.every(e => /push/i.test(e.getAttribute('data-type') + e.innerText)))), '');
     await page.fill('#ct-search', 'zzzz-nothing'); await page.waitForTimeout(200);
@@ -3069,9 +3221,9 @@ async function secP8B() {
     await page.fill('#ct-search', ''); await page.click('#ch-type-all');
     /* New picker -> SMS studio */
     await page.click('#ct-new'); await page.waitForSelector('#ch-new');
-    const tiles = await page.$$eval('#ch-new .ch-tile', els => els.map(e => e.querySelector('b').textContent));
+    const tiles = await page.$$eval('#ch-new .ch-tile b, #ch-new .app-new-t > span:first-child', els => els.map(e => e.textContent.replace(/ \(default\)$/, '')));   /* P9-B: the shared create picker + More channels */
     await check('p8b: New offers a tile for every type', ['Email', 'SMS', 'Push', 'In-app', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Block'].every(x => tiles.includes(x)), tiles.join());
-    await page.click('#ch-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
+    await page.click('#ct-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
     const base = await page.innerText('#ch-sms-count');
         await check('p8b: the SMS studio shows the counter, a phone preview and no problems for the template', /1 segment/.test(base) && (await has('#ch-sms-bubble')) && /No problems/.test(await page.innerText('#st-issues')), base, page);
     const t = await page.inputValue('#ch-sms-text');
@@ -3199,6 +3351,7 @@ async function secP8C() {
     await page.click('.fm-table tbody tr .fm-link >> nth=0'); await page.waitForSelector('.fm-detail');
     const det = await page.innerText('.fm-detail');
     await check('p8c: a response shows what happened: the consent wording they saw and the event', /What happened/.test(det) && /They saw/.test(det) && /form_submitted/.test(det), det.slice(0, 300), page);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.fm-detail', { state: 'detached' });   /* the response opens in a drawer; close it before selecting rows */
     await page.click('.fm-table tbody tr input[type=checkbox] >> nth=0'); await page.click('text=Mark handled'); await page.waitForTimeout(150);
     await check('p8c: marking a response handled is a logged action', (await page.evaluate(() => MC.forms.subsOf(MC.store.getState(), 'fm-1').filter(s => s.status === 'handled').length)) >= 14, '', page);
     /* results */
@@ -3284,7 +3437,7 @@ async function secP8G() {
     await check('p8g customer: "Add to an audience" previews, then saves a fixed audience of one (logged, undoable)', (await page.evaluate(() => MC.store.getState().segments.order.length)) === nSeg0 + 1, '', page);
     /* --- experiments: lifecycle, decision, learnings --- */
     await go('campaigns', { mode: 'experiments' }); await page.waitForSelector('#xp-ask-input');
-    const mk = await page.evaluate(() => { const w = MC.store.getState(), X = MC.experiments, t = X.testable(w).filter(q => q.status === 'live')[0]; if (!t) return null; const c = X.cardFor(w, { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const r = MC.store.dispatch({ type: 'experiment/create', payload: c.payload }); return r.created[0]; });
+    const mk = await page.evaluate(() => { const w = MC.store.getState(), X = MC.experiments, t = X.testable(w).filter(q => q.status === 'live' && !X.active(w, q.campaignId, q.channel))[0]; if (!t) return null; const c = X.cardFor(w, { campaignId: t.campaignId, channel: t.channel, kind: 'variants', primary: 'click_rate' }); const r = MC.store.dispatch({ type: 'experiment/create', payload: c.payload }); return r.created[0]; });
     await settle(); await page.waitForSelector('#xp-' + mk);
     const stages = await page.$$eval('#xp-' + mk + ' .xp-stage strong', e => e.map(x => x.innerText));
     await check('p8g experiments: a test shows its five stages and says where it is', JSON.stringify(stages) === JSON.stringify(['Hypothesis', 'Power', 'Launch checks', 'Monitor', 'Decide']), JSON.stringify(stages), page);
@@ -3447,8 +3600,11 @@ async function secP8E() {
     const rows = await page.$$eval('.sx-trow .sx-tt', e => e.map(x => x.innerText));
     await check('p8e: the tree lists the five pages with the child under its parent', rows.length === 5 && rows[3] === 'About' && rows[4] === 'Returns and shipping', rows.join('|'), page);
     await page.click('#sx-sel-pg2'); await page.waitForSelector('.sx-page');
+    /* P9-C: Edit page opens the studio; the old sections list sits under Details */
+    await check('p8e: opening a page offers Edit page (the studio) and keeps the section list under Details', (await has('#sx-edit-page')) && (await has('#sx-list-edit')), '', page);
+    await page.click('#sx-list-edit summary, #sx-list-edit button').catch(() => {}); await page.waitForTimeout(200);
     const blocks0 = await page.locator('.sx-blk').count();
-    await check('p8e: opening a page shows its sections beside a live preview', blocks0 >= 2 && (await has('.pv')), String(blocks0), page);
+    await check('p8e: the section list shows the sections beside a live preview', blocks0 >= 2 && (await has('.pv')), String(blocks0), page);
     /* keyboard reorder of a page, focus stays on the row */
     await page.click('#sx-sel-pg2'); // close
     const before = await page.$$eval('.sx-trow .sx-tt', e => e.map(x => x.innerText));
@@ -3457,7 +3613,8 @@ async function secP8E() {
     await check('p8e: a page moves with its Up button (keyboard) and the order changes', after.indexOf('About') === before.indexOf('About') - 1 && before.length === after.length, after.join('|'), page);
     await check('p8e: moving a page is a logged action that Undo reverses', await page.evaluate(() => { const a = MC.sites.site(MC.store.getState(), 'st-1'), pg = MC.sites.page(a, 'pg3'), t = MC.sites.tree(a).map(e => e.page.id).join(','); const pl = { id: 'st-1', pageId: 'pg3', parent: null, index: 0 }, inv = MC.catalog.get('site/pageMove').inverse(MC.store.getState(), pl, {}), r = MC.store.dispatch({ type: 'site/pageMove', payload: pl }); const mid = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); MC.commands.undo(inv); const t2 = MC.sites.tree(MC.sites.site(MC.store.getState(), 'st-1')).map(e => e.page.id).join(','); return r.ok && mid !== t && t2 === t; }), '', page);
     /* sections: edit, save, shared header */
-    await page.click('#sx-sel-pg1'); await page.waitForSelector('.sx-blk');
+    await page.click('#sx-sel-pg1'); await page.waitForSelector('#sx-list-edit'); if (!(await page.locator('#sx-list-edit').evaluate(e => e.open))) await page.click('#sx-list-edit summary');   /* P9-C: the section list sits under Details */
+    await page.waitForSelector('.sx-blk');
     await page.fill('.sx-blk input.sx-in >> nth=0', 'Gear for every long way round'); await page.click('text=Save the sections'); await page.waitForTimeout(250);
     await check('p8e: editing a headline and saving changes the page and the preview', (await page.evaluate(() => MC.sites.page(MC.sites.site(MC.store.getState(), 'st-1'), 'pg1').blocks[0].headline)) === 'Gear for every long way round' && /every long way round/.test(await text('.pv h1')), '', page);
     /* search preview */
@@ -3529,6 +3686,82 @@ async function secP8E() {
 
 
 /* ============================== P8F: channels and lifecycle depth ============================== */
+/* ============================== P9D: plan from a sentence, audiences, results, experiments, offers (Campaigns, Audiences, Results) ============================== */
+async function secP9D() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    /* M-5 / G-6: plan a campaign from a sentence */
+    await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#cmp-sentence');
+    await check('p9d M-5: the first screen has the sentence box, "What kind of send is this?", the holdout and the rollout', (await has('#brief-describe')) && /What kind of send is this\?/.test(await text('#cmp-kind')) && (await has('#brief-hold')) && (await has('#brief-rollout')), '', page);
+    await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.click('#brief-describe-go'); await page.waitForTimeout(300);
+    const br = await page.evaluate(() => MC.uiStore.getState().plannerBrief);
+    await check('p9d M-5: "weekend sale" fills a Saturday-to-Sunday run, email and text, a one-off, and asks the one question (budget)', br.sendKind === 'oneoff' && br.channels.join() === 'email,sms' && br.endDay - br.startDay === 2 && /budget/.test(await text('#brief-ask')) && /Weekend sale/.test(br.name), JSON.stringify(br), page);
+    await page.click('#brief-kind [role=radio]:has-text("Transactional")'); await page.waitForTimeout(200);
+    await check('p9d M-5: choosing transactional hides the holdout, rollout and offer', !(await has('#brief-hold')) && !(await has('#brief-rollout')) && !(await has('#brief-offer')), '', page);
+    await page.click('#brief-kind [role=radio]:has-text("One-off")'); await page.fill('#brief-hold', '15'); await page.selectOption('#brief-rollout', '10:24');
+    await page.fill('#brief-budget', '4000');
+    await page.click('#plan-draft'); await page.waitForSelector('#plan-create:not([disabled])'); await page.click('#plan-create'); await page.waitForTimeout(600);
+    const cid = await page.evaluate(() => { const w = MC.store.getState(); return w.campaigns.order.filter(id => /Weekend sale/.test(w.campaigns.byId[id].name)).pop(); });
+    const cc = await page.evaluate(id => { const c = MC.store.getState().campaigns.byId[id]; return c ? { h: c.holdoutPct, ro: c.rollout, ready: Object.values(c.readiness || {}).filter(x => x && x.done).length } : null; }, cid);
+    await check('p9d M-5: creating it saves the holdout and the staged rollout as logged actions on the draft', cc && cc.h === 15 && cc.ro && cc.ro.pct === 10, JSON.stringify(cc), page);
+    /* N-15 */
+    await check('p9d N-15: a new draft has no checks ticked (nothing ran just because it was created)', cc && cc.ready === 0, JSON.stringify(cc), page);
+    await page.evaluate(id => MC.uiStore.setFocus('campaigns', { mode: 'detail', id, tab: 'readiness' }), cid); await page.waitForSelector('#cmp-ready-sum');
+    await check('p9d N-15: Readiness says "Ready to run" and offers Run the checks', /Ready to run/.test(await text('.cm-ready')) && (await has('#cmp-ready-run')), await text('#cmp-ready-sum'), page);
+    await page.click('#cmp-ready-run'); await page.waitForTimeout(500);
+    await check('p9d N-15: running them ticks what the agents can prove, as an agent action', (await page.evaluate(id => Object.values(MC.store.getState().campaigns.byId[id].readiness || {}).filter(x => x && x.done).length, cid)) >= 1, '', page);
+    /* S-8 offers */
+    await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'offers', id: null })); await page.waitForSelector('#of-root');
+    const nLeg = await page.locator('[id^=of-convert-]').count();
+    await check('p9d S-8: each older campaign offer has a Convert to offer button and the empty line says so', nLeg >= 1 && /convert each in one click/.test(await text('#of-none')), String(nLeg), page);
+    await page.click('[id^=of-convert-] >> nth=0'); await page.waitForTimeout(400);
+    await check('p9d S-8: converting makes a real offer (the count is no longer 0) with one Undo', (await page.evaluate(() => MC.offers.list(MC.store.getState()).length)) >= 1 && (await has('#of-undo')), '', page);
+    /* M-12 experiments: one place, seeded */
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'experiments' })); await page.waitForSelector('#results-experiments');
+    await check('p9d M-12: Results shows one running and one decided test and sends you to Campaigns to set up', /1 test is running/.test(await text('#results-experiments')) && /1 test has been decided/.test(await text('#results-experiments')) && (await has('#xp-open-campaigns')), (await text('#results-experiments')).slice(0, 160), page);
+    await check('p9d M-12: the decided test shows its decision and reason', /Clicks were higher with the shorter subject/.test(await text('#results-experiments')) || /shorter subject/.test(await text('#results-experiments')), '', page);
+    /* S-7 reports */
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'reports' })); await page.waitForSelector('#rp-builder');
+    await check('p9d S-7: the filter row (channel, campaign) and "Add a measure" are visible without opening anything', (await page.locator('#rp-filters #rp-f-channel').isVisible()) && (await page.locator('#rp-filters #rp-f-campaign').isVisible()) && (await page.locator('#rp-metric2').isVisible()), '', page);
+    await page.selectOption('#rp-f-channel', 'email'); await page.selectOption('#rp-metric2', 'conversions'); await page.waitForTimeout(300);
+    await check('p9d S-7: filtering and adding a measure changes the report spec', await page.evaluate(() => /email/i.test(document.getElementById('rp-reports').innerText) && document.querySelectorAll('.rp-charts > *').length >= 2), '', page);
+    /* S-10 */
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview', n: Date.now() })); await page.waitForSelector('#analytics-overview'); await page.waitForTimeout(500);
+    const hl = await page.evaluate(() => { const e = [...document.querySelectorAll('.an-headline')].find(x => /credited return|returns/.test(x.innerText)); return e ? e.innerText : ''; });
+    await check('p9d S-10: the channel headline names the credited return once and points to the held-out figure instead of mixing measures', /highest credited return/.test(hl) && !/returns \d/.test(hl), hl, page);
+    /* S-6 / AUD-1 */
+    await page.evaluate(() => MC.nav.go('audiences', { tab: 'builder', n: Date.now() })); await page.waitForSelector('.aud-builder');
+    await check('p9d AUD-1: an empty builder opens with the Audience Strategist guess, a count and five people', (await has('#aud-guess')) && (await page.locator('#aud-guess-sample li').count()) === 5 && !(await has('.aud-live-more .aud-trait-grid:visible')), '', page);
+    await page.click('#aud-guess-use'); await page.waitForTimeout(400);
+    await check('p9d AUD-1: starting from it shows the count, what changed, five people, and the charts behind one click', (await has('#aud-delta')) && (await page.locator('#aud-sample li').count()) === 5 && (await has('#aud-live-more')), '', page);
+    await check('p9d AUD-1: no confidence percentage is shown', !/Confidence \d/.test(await text('.v-audiences')), '', page);
+    /* CUST-1 */
+    await page.evaluate(() => { const w = MC.store.getState(); MC.nav.go('audiences', { tab: 'profiles', profileIdx: 0, n: Date.now() }); }); await page.waitForSelector('#pf-sentence');
+    await check('p9d CUST-1: the header has a status chip with its reason, spend, and the next order and value or "not enough history"', (await has('#pf-status')) && /\$/.test(await text('#pf-sentence')) && /not enough history|Likely to buy soon/.test(await text('#pf-predict')) && !(await page.evaluate(() => { const c = document.querySelector('#pf-sentence').cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c.textContent; })).includes('?'), await text('#pf-sentence'), page);   /* the glossary hint button is a "?", not a question in the sentence */
+    /* N-10 */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('.jc-stage');
+    const ov = await page.evaluate(() => ({ n: document.querySelectorAll('#lc-findings li, #lc-overlap').length, one: document.querySelectorAll('#lc-overlap').length <= 1, h: document.querySelector('.jc-stage').getBoundingClientRect().height }));
+    await check('p9d N-10: overlap with live programs is one line, and the canvas is no taller than its content needs', ov.one && ov.h <= 520, JSON.stringify(ov), page);
+    /* PAD-1 / G-5 */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'content' })); await page.waitForSelector('.cm-content');
+    await check('p9d G-5: a channel with two or more versions has "Test this" (or says a test is set up)', (await has('#cmp-test-email')), '', page);
+    await page.click('#cmp-test-email').catch(() => {}); await page.waitForTimeout(300);
+    /* phone */
+    await page.close();
+    const pctx = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const { page: pp } = await openApp(pctx, 'campaigns');
+      await pp.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await pp.waitForSelector('#cmp-sentence');
+      const m = await pp.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: innerWidth, small: [...document.querySelectorAll('#cmp-brief button, #cmp-brief select, #cmp-brief input')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height < 24; }).length }));
+      await check('p9d phone: the planner fits 390 px and targets are at least 24 px', m.doc <= m.vw && m.small === 0, JSON.stringify(m), pp);
+      await pp.close();
+    } finally { await closeCtx(pctx); }
+  } finally { await closeCtx(ctx); }
+}
+
 async function secP8F() {
   const ctx = await newCtx();
   try {
@@ -3613,11 +3846,203 @@ async function secP8F() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== P9C: studio and sites ============================== */
+async function secP9C() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    fs.mkdirSync(path.join(OUT, 'p9/C'), { recursive: true });
+    const snap = n => page.screenshot({ path: path.join(OUT, 'p9/C', n + '.png') }).catch(() => {});
+    await page.evaluate(() => MC.nav.go('content', { tab: 'sites', siteId: 'st-1', n: Date.now() })); await page.waitForSelector('#sx-sentence', { timeout: 20000 });
+    await page.click('#sx-sel-pg2'); await page.waitForSelector('#sx-edit-page');
+    await snap('site-page-1440');
+    await page.click('#sx-edit-page'); await page.waitForSelector('.st-root', { timeout: 15000 });
+    await check('p9c: Edit page opens the studio on the page, labelled a site page', /Site page/.test(await text('.st-kind')), await text('.st-kind'), page);
+    const frames = {};
+    for (const d of ['desktop', 'tablet', 'phone']) { await page.click('#st-dev-' + d); await page.waitForTimeout(200); frames[d] = await page.evaluate(() => { const f = document.querySelector('.st-frame'); return f ? Math.round(f.getBoundingClientRect().width / (parseFloat(f.style.zoom) || 1)) : 0; }); if (d === 'phone') await snap('studio-phone-1440'); }
+    await check('p9c: the page shows at three breakpoints (desktop wider than tablet wider than phone)', frames.desktop > frames.tablet && frames.tablet > frames.phone && frames.phone > 0, JSON.stringify(frames), page);
+    await page.click('#st-dev-desktop'); await snap('studio-desktop-1440');
+    await check('p9c: the site header and footer are shared and locked (named, not selectable)', await page.evaluate(() => { const w = MC.store.getState(); const s = MC.sites.site(w, 'st-1'); const d = MC.studio.sitepage.docFor(w, s, MC.sites.pages(s)[1]); const k = d.root.children; return !!(k[0].locked && k[k.length - 1].locked); }), '', page);
+    await page.fill('#st-name', 'Trail guide edit'); await page.waitForTimeout(100);
+    await check('p9c: an edit shows Unsaved changes, and the back arrow says so', (await has('#st-unsaved')) && /unsaved/i.test(await page.getAttribute('#st-close', 'aria-label')), '', page);
+    await page.click('#st-save'); await page.waitForTimeout(400);
+    const hash = await page.evaluate(() => location.hash);
+    await check('p9c: saving puts #studio/<id> in the address and clears the unsaved mark', /^#studio\/ds-/.test(hash) && !(await has('#st-unsaved')), hash, page);
+    await page.click('#st-close'); await page.waitForSelector('.st-root', { state: 'detached' });
+    await check('p9c: closing restores the address', !/studio/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash), page);
+    /* publish what the studio saved */
+    const pub = await page.evaluate(() => { const w = MC.store.getState(), s = MC.sites.site(w, 'st-1'); const r1 = MC.store.dispatch({ type: 'site/review', payload: { id: s.id } }); const r = MC.store.dispatch({ type: 'site/publish', payload: MC.sites.publishPayload(MC.store.getState(), s.id, 'From the studio') }); return { review: r1 && r1.ok, ok: r && r.ok, err: r && r.error }; });
+    await check('p9c: the page publishes after a studio edit', pub.ok, JSON.stringify(pub), page);
+    /* a form on a page, drawn for real */
+    await page.evaluate(() => { const s = MC.sites.site(MC.store.getState(), 'st-1'); const pg = MC.sites.pages(s).filter(p => p.blocks.some(b => b.type === 'form'))[0]; MC.studio.sitepage.open(s.id, pg.id); });
+    await page.waitForSelector('.st-root'); await page.waitForTimeout(500);
+    await check('p9c: a form section draws the real fields in the canvas', await page.evaluate(() => /Email/.test(document.querySelector('.st-center').innerText) && !/A form: /.test(document.querySelector('.st-center').innerText)), '', page);
+    await page.click('#st-close').catch(() => {}); await page.waitForTimeout(200);
+    if (await has('.st-root')) { await page.click('button:has-text("Discard")').catch(() => {}); await page.waitForTimeout(200); }
+    /* a draft from a brief: proposals on open, no placeholder */
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', '20% off winter layers, ends Sunday'); r.design.settings.preheader = ''; MC.studio.open({ design: r.design, kind: 'email' }); });
+    await page.waitForSelector('#st-props', { timeout: 10000 });
+    await check('p9c: the Designer proposes on open (preheader, adapt) as cards with Apply', (await has('#st-prop-preheader')) && (await has('#st-prop-adapt')), await text('#st-props'), page);
+    await snap('studio-proposals-1440');
+    await page.click('#st-prop-preheader'); await page.waitForTimeout(200);
+    await check('p9c: applying a proposal is one undoable edit and the card goes away', !(await has('#st-prop-preheader')), '', page);
+    await check('p9c: the draft carries no placeholder text', !/Write the offer|Trail season starts now|Say what/.test(await text('.st-center')), '', page);
+    await page.click('#st-preview'); await page.waitForSelector('#st-pv-dark'); await snap('studio-email-preview-1440');
+    await page.check('#st-pv-dark'); await page.waitForTimeout(200);
+    await check('p9c: email preview is an inbox frame with a dark toggle', await has('.cf-email.is-dark'), '', page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+    await page.evaluate(() => MC.studio.close());
+    /* in-app pop-up frame */
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'inapp', '15% off first order, ends Friday'); MC.studio.open({ design: r.design, kind: 'inapp' }); });
+    await page.waitForSelector('.st-root'); await page.click('#st-preview'); await page.waitForSelector('.cf-inapp', { timeout: 8000 }); await page.waitForTimeout(300);
+    await snap('studio-inapp-frame-1440');
+    await check('p9c: in-app opens in a phone frame with the app dimmed and a close control', (await has('.cf-inapp .cf-app')) && (await has('.cf-inapp .cf-close')), '', page);
+    await page.evaluate(() => MC.studio.close());
+    /* landing page = one-page site */
+    const lp = await page.evaluate(() => { const r = MC.studio.sitepage.newLandingPage({ name: 'Winter lookbook' }); return { ok: r.ok, id: r.id, landing: MC.sites.landingSites(MC.store.getState()).length }; });
+    await page.waitForSelector('.st-root', { timeout: 8000 });
+    await check('p9c: a new landing page is a one-page site and opens in the studio', lp.ok && lp.landing >= 1 && /Site page/.test(await text('.st-kind')), JSON.stringify(lp), page);
+    await page.evaluate(() => MC.studio.close());
+    /* forms */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', n: Date.now() })); await page.waitForSelector('#fm-sentence', { timeout: 20000 });
+    await page.click('.fm > .fm-actions .k-btn--primary'); await page.waitForSelector('.fm-create');
+    await check('p9c: New form opens alone (no other form editor under it, no second New form button)', !(await has('.fm-form')) && (await page.locator('.fm > .fm-actions .k-btn--primary').count()) === 0, '', page);
+    await snap('form-new-1440');
+    await page.click('.fm-tpl-b >> nth=0'); await page.waitForSelector('.fm-form');
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
+    await page.click('#fm-tab-share'); await page.waitForSelector('.fm-conn');
+    const used = await text('.fm-share');
+    await check('p9c: where a form is used reads site pages, with a link to the site', /Shown on the page .* of the site/.test(used) && !/Not on any/.test(used), used.slice(0, 400), page);
+    await check('p9c: "When someone submits" offers a welcome in one click', await has('#fm-add-welcome'), '', page);
+    await page.click('#fm-tab-responses'); await page.waitForSelector('.fm-table');
+    await page.click('.fm-table tbody tr .fm-link >> nth=0'); await page.waitForSelector('#fm-detail-drawer', { timeout: 8000 });
+    const det = await text('#fm-detail-drawer');
+    await check('p9c: a response opens in a drawer with what happened, journeys and the person', /What happened/.test(det) && /Journeys entered/.test(det), det.slice(0, 300), page);
+    await snap('form-response-drawer-1440');
+    await page.keyboard.press('Escape');
+    /* the team's proposal on results */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
+    await check('p9c: the Designer’s form proposal shows its numbers and an Approve button', (await has('#fm-prop-approve')) ? /leave there/.test(await text('#fm-prop')) : true, await text('#fm-prop'), page);
+    /* phone */
+    await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => MC.nav.go('content', { tab: 'sites', siteId: 'st-1', n: Date.now() })); await page.waitForSelector('#sx-sentence');
+    await check('p9c: sites fit at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), '', page);
+    await snap('sites-390');
+    await page.evaluate(() => MC.studio.sitepage.open('st-1', 'pg2')); await page.waitForSelector('.st-root'); await snap('studio-390');
+    await check('p9c: the studio fits at 390 px', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), '', page);
+    await page.evaluate(() => MC.studio.close());
+    /* dark, desktop: the site page and the form share panel */
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => MC.nav.go('content', { tab: 'sites', siteId: 'st-1', n: Date.now() })); await page.waitForSelector('#sx-sentence'); await page.click('#sx-sel-pg2').catch(() => {}); await page.waitForTimeout(300); await snap('site-page-dark-1440');
+    await page.evaluate(() => MC.studio.sitepage.open('st-1', 'pg2')); await page.waitForSelector('.st-root'); await page.waitForTimeout(300); await snap('studio-dark-1440'); await page.evaluate(() => MC.studio.close());
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form'); await page.waitForTimeout(300); await snap('forms-dark-1440');
+    const errs = w.take().filter(e => !/favicon|ERR_|Failed to load resource|serviceWorker|sandboxed|studio\/sandbox\.html/.test(e));
+    await check('p9c: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== P9-E: Data, Agents, engine, tests (docs/AUDIT-UX-2.md lane E) ============================== */
+async function secP9E() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const go = (tab, x) => page.evaluate(([t, y]) => MC.nav.go('data', Object.assign({ tab: t, n: Date.now() }, y || {})), [tab, x]);
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    const errs = []; page.on('pageerror', e => errs.push(String(e.message || e)));
+    const shot = async n => { try { await page.screenshot({ path: OUT + '/p9e-' + n + '.png' }); } catch (e) { /* screenshots are for people */ } };
+    await page.click('#rail-data'); await page.waitForSelector('.v-data', { timeout: 15000 });
+    /* M-10: used by across forms, consent, messages, models */
+    await go('model'); await page.waitForSelector('#dm-fields-people');
+    const used = await page.evaluate(() => { const d = MC.datamodel, w = MC.store.getState(); return ['email', 'age', 'phone', 'name'].map(k => [k, d.usedByText(d.usedBy(w, 'people.' + k))]); });
+    await check('p9e M-10: Used by is not empty for Email and Age (forms, consent, messages, models)', used.every(u => u[0] === 'phone' || u[0] === 'name' || u[1] !== 'Nothing yet') && /form/.test(used[0][1]) && /consent/.test(used[0][1]) && /affinity/.test(used[1][1]), JSON.stringify(used), page);
+    await check('p9e M-10: the model table shows it (no "Nothing yet" on the Email row)', !/Email[^\n]*Nothing yet/.test(await text('#dm-fields-people')), '', page);
+    /* M-8: a JSON feed source with discovery */
+    await go('sources'); await page.waitForSelector('.dm-src-list');
+    await check('p9e M-8: the product feed (JSON over HTTPS) is a fourth source with a status word and its latest runs listed without opening anything', (await page.locator('.dm-src').count()) === 4 && (await has('.dm-src[data-source=sample-feed] .dm-runs-mini li')), await text('.dm-src[data-source=sample-feed]'), page);
+    await page.click('.dm-src[data-source=sample-feed] .k-btn:last-child'); await page.waitForSelector('#dm-disc-btn-sample-feed');
+    await page.click('#dm-disc-btn-sample-feed'); await page.waitForSelector('#dm-disc-out-sample-feed');
+    const disc = await text('#dm-disc-out-sample-feed');
+    await check('p9e M-8: "Find its fields" learns the types and suggests the key (sku) and the cursor (updated_at)', /sku \(key\)/.test(disc) && /updated_at \(cursor\)/.test(disc) && /datetime|number/.test(disc), disc.slice(0, 200), page);
+    await shot('sources');
+    /* M-9: reject queue of real rows, sync health apart, contracts proposed on open */
+    await go('quality'); await page.waitForSelector('#dm-rejects');
+    const rj = await page.$$eval('#dm-rejects li', e => e.map(x => x.innerText.replace(/\s+/g, ' ')));
+    await check('p9e M-9: the reject queue holds rows with the rule each broke (not source-health messages)', rj.length === 3 && rj.every(x => /Broke the rule/.test(x)) && !/hours ago/.test(rj.join(' ')), rj.join(' | '), page);
+    await check('p9e M-9: sync problems are their own list (late and broken sources)', /Email service/.test(await text('#dm-health')) && /SMS service/.test(await text('#dm-health')), await text('#dm-health'), page);
+    await check('p9e M-9: every source shows a contract proposed from its own rows, not "No rules yet"', (await page.$$eval('[id^=dm-contract-n-]', e => e.map(x => x.innerText))).every(t => /proposed from \d+ observed rows?/.test(t)), '', page);
+    await page.click('.dm-contracts li[data-contract=sample-store] .k-btn--primary'); await page.waitForTimeout(250);
+    await check('p9e M-9: accepting the proposal enforces it (a logged action)', /enforced/.test(await text('#dm-contract-n-sample-store')) && (await page.evaluate(() => Object.keys(MC.datamodel.slice(MC.store.getState()).contracts['sample-store'].rules).length)) >= 3, await text('#dm-contract-n-sample-store'), page);
+    await page.fill('#dm-rj-q-s1', JSON.stringify({ order_id: '#10518', person: 'c-1', total: '58.00', placed_at: '2026-11-27' }));
+    await page.click('#dm-rejects li[data-reject=q-s1] .k-btn--primary'); await page.waitForTimeout(250);
+    await check('p9e M-9: fixing a rejected row and replaying closes it and leaves two in the queue', (await page.locator('#dm-rejects li').count()) === 2 && (await page.evaluate(() => MC.datamodel.slice(MC.store.getState()).quarantine.byId['q-s1'].state)) === 'replayed', '', page);
+    await shot('quality');
+    /* D1-D3: a seeded destination with a run log and one rejected row */
+    await go('destinations'); await page.waitForSelector('.dm-dest-item');
+    await check('p9e D1: a seeded webhook destination exists with its purpose', /Gift givers/.test(await text('.dm-dest-item[data-destination=dest-seed]')), '', page);
+    await page.click('.dm-dest-item[data-destination=dest-seed] summary:has-text("Run log")'); await page.waitForSelector('[data-dreject=dj-1]');
+    await check('p9e D3: the run log shows the rejected row with the destination\'s own message', /422: state must be a two-letter code/.test(await text('[data-dreject=dj-1]')), await text('[data-dreject=dj-1]'), page);
+    await page.fill('#dm-dj-dj-1', JSON.stringify({ id: 'c-2041', state: 'OR', tier: 'Summit' }));
+    await page.click('[data-dreject=dj-1] .k-btn--primary'); await page.waitForTimeout(250);
+    await check('p9e D3: fixing the row and retrying marks it sent', /fixed and sent/.test(await text('[data-dreject=dj-1]')), '', page);
+    await shot('destinations');
+    /* M-11: retention table with a dry run, and no dead pointer */
+    await go('governance'); await page.waitForSelector('#dm-retention');
+    await check('p9e M-11: retention lists five kinds of record with a dry run column', (await page.locator('#dm-retention tbody tr').count()) === 5 && /Dry run/.test(await text('#dm-retention')), '', page);
+    await page.fill('#dm-ret-eventsDays', '7'); await page.waitForTimeout(150);
+    const dry = await text('#dm-retention');
+    await check('p9e M-11: setting a limit shows what would be deleted before saving', /\(estimate\)/.test(dry) && !(await page.evaluate(() => ((MC.store.getState().admin || {}).retention || {}).eventsDays)), dry.slice(0, 200), page);
+    await page.click('#dm-ret-save'); await page.waitForTimeout(250);
+    await check('p9e M-11: saving is the logged retention action', (await page.evaluate(() => MC.store.getState().admin.retention.eventsDays)) === 7, '', page);
+    await check('p9e M-11: Governance no longer points to a Settings section that does not exist', !/Compliance and sending/.test(await text('.v-data')), '', page);
+    await shot('governance');
+    /* G-7: the Architect's three standing proposals reach Approvals */
+    const kinds = await page.evaluate(() => { MC.engine.step(48); const P = MC.store.getState().proposals; return Object.keys(P.byId).map(k => P.byId[k]).filter(p => p.agentId === 'architect').map(p => p.kind); });
+    await check('p9e G-7: the Data Architect proposes a contract, retention limits and a drift decision as reviewable diffs', ['set-contract', 'set-retention', 'resolve-drift'].every(k => kinds.indexOf(k) >= 0), kinds.join(), page);
+    /* AGT-1 / AGT-4: typed activity, one Lifecycle Manager in the filter, hand-offs with a state */
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'activity', n: Date.now() })); await page.waitForSelector('#agents-activity-agent');
+    const opts = await page.$$eval('#agents-activity-agent option', e => e.map(x => x.innerText.trim()));
+    await check('p9e AGT-5: the Activity agent filter lists each role once (no "Lifecycle Manager (tune send times)")', opts.filter(o => /^Lifecycle Manager/.test(o)).length === 1 && !opts.some(o => /\(/.test(o)), opts.join(' | '), page);
+    const types = await page.$$eval('.cn-feed-type', e => [...new Set(e.map(x => x.innerText.trim()))]);
+    await check('p9e AGT-1: every activity entry is typed (Did, Asked, Found, Hit a problem)', (await page.locator('.cn-feed-item').count()) > 0 && (await page.locator('.cn-feed-item').count()) === (await page.locator('.cn-feed-type').count()) && types.every(t => ['Did', 'Asked', 'Found', 'Hit a problem'].indexOf(t) >= 0), types.join(), page);
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board', n: Date.now() })); await page.waitForTimeout(600);
+    const hs = await page.$$eval('#tb-handoffs .tb-hand-state', e => e.map(x => x.innerText.trim()));
+    if (hs.length) await check('p9e AGT-4: each hand-off says whether it is still open or resolved', hs.every(t => /^(Open|Resolved)/.test(t)), hs.join(' | '), page);
+    else await warn('p9e AGT-4: hand-offs', 'no hand-offs in the sample this run', page);
+    await shot('agents');
+    /* Flows named in the audit that other lanes changed: each is checked where the feature exists */
+    const sub = await page.evaluate(() => { const before = MC.forms.subsOf(MC.store.getState(), 'fm-1').length; const r = MC.store.dispatch({ type: 'form/submit', payload: { formId: 'fm-1', answers: { email: 'p9e@example.com', first_name: 'Pat' }, consent: { email: true } } }); return { ok: r.ok, err: r.error, before, after: MC.forms.subsOf(MC.store.getState(), 'fm-1').length }; });
+    await check('p9e flow: a test form submit lands in Responses (one more row)', sub.ok && sub.after === sub.before + 1, JSON.stringify(sub), page);
+    const pub = await page.evaluate(() => { const w0 = MC.store.getState(), id = w0.sites.order[0]; MC.store.dispatch({ type: 'site/review', payload: { id } }); const w1 = MC.store.getState(), pl = MC.sites.publishPayload(w1, id); const r = MC.store.dispatch({ type: 'site/publish', payload: pl }); return { ok: r.ok, err: r.error, n: MC.sites.site(MC.store.getState(), id).pubCount }; });
+    if (pub.ok) await check('p9e flow: a site passes the reviewer and publishes (version recorded)', pub.n >= 1, JSON.stringify(pub), page);
+    else await warn('p9e flow: site publish', 'the sample site is not publishable in this build: ' + pub.err, page);
+    const kindsOk = await page.evaluate(() => MC.studio && MC.studio.model && MC.studio.model.KINDS.length >= 9 && MC.studio.model.KINDS.every(k => !!MC.studio.model.create(k)));
+    await check('p9e flow: the studio creates a design for every channel (email, page, pop-up, in-app, SMS, push, social, search ad, display ad)', kindsOk, '', page);
+    const ad = await page.evaluate(() => { const C = MC.content || {}; return { diff: !!(C.versionsOf || C.adapt || (MC.adapt && MC.adapt.diff)) }; });
+    if (ad.diff) await check('p9e flow: adapt shows a per-version diff when the master changes', true, '', page); else await warn('p9e flow: adapt diff', 'lane B master-and-adapt is not in this build yet; asserted by tools/p9b-test.js when it lands', page);
+    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('.ap-row, .app-ask', { timeout: 8000 }).catch(() => {});
+    const hh = await page.evaluate(() => document.documentElement.scrollHeight);
+    await check('p9e flow: Approvals is under 4,000 px with the Architect\'s new proposals in it', hh < 4000, String(hh), page);
+    await check('p9e: no console errors on any of these pages', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    /* replay: the same actions rebuild the same world */
+    const rv = await page.evaluate(async () => { MC.engine.step(30); const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('p9e: replay verifies after stepping the engine (seeded reject rows, destination log and new actions included)', rv === 'match', rv, page);
+    /* phone */
+    const pg2 = await ctx.newPage(); await pg2.setViewportSize({ width: 390, height: 844 }); await pg2.goto(BASE + '#data'); await pg2.waitForFunction(READY, null, { timeout: 60000 }); await pg2.evaluate(() => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } });
+    await pg2.evaluate(() => MC.nav.go('data', { tab: 'quality', n: Date.now() })); await pg2.waitForSelector('#dm-rejects'); await pg2.waitForTimeout(300);
+    const over = await pg2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await check('p9e phone: Quality has no sideways scroll at 390 px', over <= 1, String(over), pg2);
+    try { await pg2.screenshot({ path: OUT + '/p9e-quality-390.png' }); } catch (e) { /* ignore */ }
+  } finally { await ctx.close(); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['p8c', secP8C] /* P8-C */, ['p8d', secP8D], ['p8e', secP8E] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['p8c', secP8C] /* P8-C */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

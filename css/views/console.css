@@ -278,3 +278,8 @@
 /* P8-A: a role's title once, its skills nested under it */
 .tm-rolehead { list-style: none; margin: 16px 0 4px; }
 .tm-rolehead-h { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+
+/* P9-E (AGT-1): the type of an activity entry in words (Did, Asked, Found, Hit a problem); never colour alone */
+.v-agents .cn-feed-type { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--ink-2); vertical-align: 1px; }
+.v-agents .cn-feed-type--problem { border-color: var(--ink-2); color: var(--ink); }
+.v-agents .cn-feed-type--asked { border-style: dashed; }

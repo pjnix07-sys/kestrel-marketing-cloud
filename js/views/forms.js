@@ -106,7 +106,7 @@
       ${canMap && f.type !== 'hidden' ? h`<${Chk} label="Required" value=${f.required} onChange=${function (v) { set({ required: v }); }} />` : null}
       ${canMap && f.type !== 'hidden' ? h`<${Sel} label="Width" value=${f.width} options=${[{ value: 'full', label: 'Full width' }, { value: 'half', label: 'Half width' }]} onChange=${function (v) { set({ width: v }); }} />` : null}
       ${canMap ? h`<${Sel} label="Saved to (person attribute)" value=${f.map} options=${[{ value: '', label: 'Not saved to the person' }].concat(attrs.map(function (a) { return { value: a.key, label: a.label + (a.usable ? '' : ' (not reviewed yet)') }; }))} onChange=${function (v) { set({ map: v }); }} />` : null}
-      ${map ? h`<p className="fm-err" role="alert">${map}</p>` : null}
+      ${map ? h`<p className="fm-err" role="alert">${map} <button type="button" className="fm-link" onClick=${function () { MC.nav.go('data', {}); }}>Open the data model</button></p>` : null}
       ${f.type === 'hidden' ? h`<${Sel} label="Value comes from" value=${f.source} options=${L.HIDDEN_SOURCES.map(function (s) { return { value: s, label: { param: 'A web address parameter', fixed: 'A fixed value', referrer: 'The referring page', page: 'The page it is on', campaign: 'The campaign', message: 'The message', goal: 'The goal' }[s] || s.replace('utm_', 'UTM ') }; })} onChange=${function (v) { set({ source: v }); }} />
         <${Inp} label=${f.source === 'param' ? 'Parameter name' : 'Fixed value (if any)'} value=${f.value} max=${300} onChange=${function (v) { set({ value: v }); }} />` : null}
       ${f.type === 'number' || f.type === 'slider' || f.type === 'scale' ? h`<div className="fm-two"><${Inp} label="Lowest" type="number" value=${f.min} onChange=${function (v) { set({ min: v === '' ? null : +v }); }} /><${Inp} label="Highest" type="number" value=${f.max} onChange=${function (v) { set({ max: v === '' ? null : +v }); }} /></div>` : null}
@@ -328,7 +328,9 @@
     var r = p.r, f = p.form, w = p.world, progs = FM().programsFor(w, f), idx = -1, P = w.profiles;
     if (r.person && !r.remote) for (var i = 0; i < P.n; i++) if (P.id[i] === r.person) { idx = i; break; }
     var cons = r.consent || [];
-    return h`<section className="fm-detail" aria-label="Response detail"><div className="fm-detail-h"><h4 className="fm-h4">Response ${r.id}${r.test ? ' (a trial)' : ''}</h4><${Btn} kind="ghost" size="sm" onClick=${p.onClose}>Close<//></div>
+    var Dr = MC.ui && MC.ui.Drawer, Wrap = Dr ? function (q) { return h`<${Dr} id="fm-detail-drawer" open=${true} onClose=${p.onClose} width=${460} title=${'Response ' + r.id + (r.test ? ' (a trial)' : '')}>${q.children}<//>`; } : function (q) { return h`<div>${q.children}</div>`; };
+    var mapped = f.fields.filter(function (x) { return x.map && r.answers[x.name] !== undefined && r.status !== 'spam'; });
+    return h`<${Wrap}><section className="fm-detail" aria-label="Response detail">
       <dl className="fm-dl">${Object.keys(r.answers).map(function (k) { return h`<${R().Fragment} key=${k}><dt>${k === '_email' ? 'Email' : FM().fieldLabelOf(f, k)}</dt><dd>${typeof r.answers[k] === 'object' ? JSON.stringify(r.answers[k]) : String(r.answers[k])}</dd><//>`; })}
         ${Object.keys(r.hidden || {}).map(function (k) { return h`<${R().Fragment} key=${'h' + k}><dt>${k} (hidden)</dt><dd>${String(r.hidden[k])}</dd><//>`; })}</dl>
       <h4 className="fm-h4">What happened</h4>
@@ -340,7 +342,10 @@
         ${r.effects && r.effects.event ? h`<li>Event “form_submitted” added to their timeline.</li>` : null}
         ${progs.length && r.person && r.status !== 'spam' ? h`<li>${'Started: ' + progs.map(function (c) { return c.name; }).join(', ')}</li>` : null}
         ${r.effects && r.effects.dropped && r.effects.dropped.length ? h`<li>${'Ignored answers hidden by a rule: ' + r.effects.dropped.join(', ')}</li>` : null}</ul>
-      ${idx >= 0 ? h`<${Btn} size="sm" onClick=${function () { MC.nav.go('audiences', { profileIdx: idx }); }}>Open the person<//>` : null}</section>`;
+      ${mapped.length ? h`<h4 className="fm-h4">Before and after</h4><ul className="fm-what">${mapped.map(function (x) { return h`<li key=${x.id}>${x.map}: ${r.person ? (f.settings && f.settings.writeRule === 'overwrite' ? 'replaced with' : 'filled only if blank, with') : 'new contact, starts as'} “${typeof r.answers[x.name] === 'object' ? JSON.stringify(r.answers[x.name]) : String(r.answers[x.name])}”</li>`; })}</ul>` : null}
+      <h4 className="fm-h4">Journeys entered</h4>
+      <p className="fm-meta">${progs.length && r.person && r.status !== 'spam' ? 'Entered ' + progs.map(function (c) { return c.name; }).join(', ') + '.' : (r.status === 'spam' ? 'None: held as spam.' : 'None. Add a welcome under Share.')}</p>
+      ${idx >= 0 ? h`<${Btn} size="sm" id="fm-open-person" onClick=${function () { MC.nav.go('audiences', { profileIdx: idx }); }}>Open the person<//>` : (r.person ? h`<p className="fm-meta">The person is in the workspace but outside the sample list.</p>` : h`<p className="fm-meta">A new contact: no profile page until they are matched or consent.</p>`)}</section><//>`;
   }
 
   /* ---------------- results ---------------- */
@@ -371,6 +376,29 @@
     return h`<div className="fm-copy"><label className="fm-f"><span>${p.label}</span><textarea className="fm-in fm-code" rows=${p.rows || 2} readOnly value=${p.text}></textarea></label>
       <${Btn} size="sm" onClick=${function () { try { navigator.clipboard.writeText(p.text).then(function () { setDone('Copied'); }, function () { setDone('Select the text and copy it'); }); } catch (e) { setDone('Select the text and copy it'); } }}>Copy<//><span className="fm-meta" role="status">${done}</span></div>`;
   }
+  /* P9-C (S-2, M-6b): "When someone submits": what happens next, as sentences you can add with one click. Each one is a logged action. */
+  function Connectors(p) {
+    var React = R(), f = p.form, w = p.w, ms = React.useState(''), msg = ms[0], setMsg = ms[1], progs = FM().programsFor(w, f), subs = FM().subsOf(w, f.id);
+    function welcome() {
+      var pl = MC.programs && MC.programs.draft(w, 'welcome'); if (!pl) { setMsg('Programs are not available.'); return; }
+      pl.campaign.name = 'Welcome: ' + f.name; pl.campaign.program = Object.assign({}, pl.campaign.program, { trigger: Object.assign({}, pl.campaign.program.trigger, { type: 'form_submitted', formId: f.id }) });
+      var r = dispatch('campaign/create', pl); setMsg(r.ok ? 'A welcome program is drafted. It starts when someone submits this form. Review it in Campaigns, then turn it on.' : r.error);
+    }
+    function audience() {
+      var ids = Object.keys(subs.filter(function (s) { return s.person && s.status !== 'spam' && s.status !== 'deleted'; }).reduce(function (o, s) { o[s.person] = 1; return o; }, {}));
+      var r = dispatch('segment/createStatic', { name: 'Sent “' + f.name + '”', source: 'csv', label: 'Sent “' + f.name + '”', ids: ids, rows: 0 }); setMsg(r.ok ? 'Saved ' + ids.length + ' people as an audience.' : r.error);
+    }
+    function notify(v) { var r = dispatch('form/update', { id: f.id, patch: { followUp: Object.assign({}, f.followUp, { notifyEmail: v }) } }); setMsg(r.ok ? (v ? 'We will tell ' + v + ' about each response.' : 'No notification.') : r.error); }
+    return h`<div className="fm-conn" aria-label="When someone submits"><h4 className="fm-h4">When someone submits</h4>
+      <ul className="fm-what">${progs.map(function (c) { return h`<li key=${c.id}>Starts the program “${c.name}”.</li>`; })}
+        ${f.followUp && f.followUp.notifyEmail ? h`<li>Tells ${f.followUp.notifyEmail} about each response.</li>` : null}
+        ${f.followUp && f.followUp.autoreplyBody ? h`<li>Replies to the person with “${f.followUp.autoreplySubject || 'your message'}”.</li>` : null}
+        ${!progs.length && !(f.followUp && (f.followUp.notifyEmail || f.followUp.autoreplyBody)) ? h`<li>Nothing yet. People are saved as contacts and given what they agreed to.</li>` : null}</ul>
+      <div className="fm-actions"><${Btn} size="sm" id="fm-add-welcome" disabled=${!!progs.length || !MC.programs} onClick=${welcome}>Send a welcome when someone submits<//>
+        <${Btn} size="sm" onClick=${audience}>Add the people who sent it to an audience<//>
+        <${Btn} size="sm" onClick=${function () { var v = window.prompt('Email address to tell about each response', f.followUp && f.followUp.notifyEmail || ''); if (v !== null) notify(v.trim()); }}>Tell someone about each response<//></div>
+      <p className="fm-meta">A webhook for each response is set under Details in Build.</p>${msg ? h`<p className="fm-ok-line" role="status">${msg}</p>` : null}</div>`;
+  }
   function Share(p) {
     var f = p.form, w = world(), React = R(), ms = React.useState(null), res = ms[0], setRes = ms[1], live = f.status === 'live', sn = FM().snippets(w, f), preview = FM().isPreviewOnly(w);
     var dirty = JSON.stringify(FL().cleanForm(f)) !== JSON.stringify(f.published && f.published.def ? (function () { var d = FL().cleanForm(f.published.def); return d; })() : null);
@@ -395,7 +423,8 @@
       <${MC.ui.Details} id="fm-embed" summary="Put it on your own site"><div className="fm-fs-col"><${Copy} label="Inline (the form appears where you paste it)" text=${sn.inline} /><${Copy} label="Pop-up (after 8 seconds, once a week)" text=${sn.popup} /><${Copy} label="Slide-in (after scrolling half the page)" text=${sn.slidein} />
         <${Copy} label="Plain iframe" text=${sn.iframe} rows=${3} /><p className="fm-meta">The form always sits in a frame from our address, so your page cannot read what people type. Your page can listen: MCForms.on('success', fn).</p></div><//>
       <h4 className="fm-h4">Where it is used</h4>
-      ${pages.length ? h`<ul className="fm-what">${pages.map(function (pg) { return h`<li key=${pg.id}>Shown on the landing page “${pg.title}”.</li>`; })}</ul>` : h`<p className="fm-meta">${live ? 'Not on any landing page, so it is unused. In a page, add a Form block. The form stays here even if a page is deleted.' : 'Not on any page.'}</p>`}
+      ${pages.length ? h`<ul className="fm-what">${pages.map(function (pg) { return pg.siteId ? h`<li key=${pg.siteId + pg.id}>Shown on the page “${pg.title}” (${pg.path}) of the site “${pg.site}”. <button type="button" className="fm-link" onClick=${function () { MC.nav.go('content', { tab: 'sites', siteId: pg.siteId, n: Date.now() }); }}>Open the site</button></li>` : h`<li key=${pg.id}>Shown on the landing page “${pg.title}”.</li>`; })}</ul>` : h`<p className="fm-meta">${live ? 'Not on any page yet. In a site page, add a Form section. The form stays here even if a page is deleted.' : 'Not on any page.'}</p>`}
+      <${Connectors} form=${f} w=${w} />
       ${FM().programsFor(w, f).length ? h`<p className="fm-meta">${'Starts: ' + FM().programsFor(w, f).map(function (c) { return c.name; }).join(', ')}</p>` : h`<p className="fm-meta">Nothing starts when someone sends it yet. Ask the Lifecycle Manager to wire a welcome, or add a program in Campaigns that starts when someone “Submits a form”.</p>`}
       <${Btn} size="sm" onClick=${function () { var ph = dispatch('segment/createStatic', { name: 'Sent “' + f.name + '”', source: 'csv', label: 'Sent “' + f.name + '”', ids: Object.keys(FM().subsOf(w, f.id).filter(function (s) { return s.person && s.status !== 'spam' && s.status !== 'deleted'; }).reduce(function (o, s) { o[s.person] = 1; return o; }, {})), rows: 0 }); setRes(ph.ok ? { ok: true, text: 'Saved as an audience: Sent “' + f.name + '”.' } : { ok: false, text: ph.error }); }}>Save the people who sent it as an audience<//>
       ${f.review ? h`<p className="fm-meta">Reviewer: ${f.review.verdict === 'pass' ? 'passed' : 'sent back'} version ${f.review.ver}${FM().reviewed(f) ? '' : ' (the wording has changed since)'}.</p>` : null}
@@ -431,6 +460,18 @@
       ${msg ? h`<p className="fm-err" role="alert">${msg}</p>` : null}</section>`;
   }
 
+  /* P9-C (G-4): the Designer's proposal with its numbers and one decision, inline: the drop-off, the predicted lift and Approve. */
+  function Proposal(p) {
+    var React = R(), ms = React.useState(''), msg = ms[0], setMsg = ms[1], f = p.lead.form, x = p.lead.field, a = FM().analytics(p.w, f.id, 30), leave = Math.round((x.leaveRate || 0) * 100);
+    var lift = Math.round(a.submits * (x.leaveRate || 0) * 0.5);
+    function approve() { var r = dispatch('form/update', { id: f.id, patch: p.patch }); if (r.ok) { setMsg('Done: “' + x.label + '” is out of the form. Publish it from Share when you are ready. Undo is in the log.'); p.onDone(); } else setMsg(r.error); }
+    return h`<section className="fm-prop" id="fm-prop" aria-label="The Designer proposes">
+      <div><strong>Designer proposes: take “${x.label}” out of “${f.name}”</strong>
+        <p className="fm-meta">${leave}% of the people who reach it leave there (${x.reached} reached it, ${x.filled} filled it in). About ${lift} more ${lift === 1 ? 'person' : 'people'} a month would finish. An estimate from this form's own drop-off, not a promise.</p>
+        <div className="fm-dropbar" role="img" aria-label=${leave + ' percent leave at this question'}><span style=${{ width: Math.min(100, leave) + '%' }}></span></div></div>
+      <div className="fm-actions"><${Btn} kind="primary" size="sm" id="fm-prop-approve" onClick=${approve}>Approve<//><${Btn} kind="ghost" size="sm" onClick=${function () { memo.sel = f.id; memo.tab = 'results'; p.onDone(); }}>See the results<//></div>
+      ${msg ? h`<p className="fm-ok-line" role="status">${msg}</p>` : null}</section>`;
+  }
   /* ---------------- the page ---------------- */
   function Forms(p) {
     var React = R(), ks = React.useState(0), setKick = ks[1];
@@ -443,17 +484,17 @@
     var sel = list.filter(function (x) { return x.id === memo.sel; })[0] || list[0] || null;
     function again() { setKick(function (k) { return k + 1; }); }
     var lead = sum.lead, patch = lead ? FM().shortenPatch(lead.form, lead.field.field) : null;
+    var creating = !!memo.creating;
     return h`<div className="fm">
-      <p className="fm-sentence" id="fm-sentence">${sum.text}</p>
-      <div className="fm-actions"><${Btn} kind="primary" onClick=${function () { memo.creating = !memo.creating; again(); }} aria-expanded=${memo.creating ? 'true' : 'false'}>New form<//>
-        ${patch ? h`<${Btn} onClick=${function () { memo.sel = lead.form.id; memo.tab = 'results'; again(); }}>Review change<//>` : null}</div>
-      ${lead && patch ? h`<p className="fm-meta">${'The Designer proposes removing “' + lead.field.label + '” from “' + lead.form.name + '”. Open its results to see why, then decide.'}</p>` : null}
-      ${memo.creating ? h`<${Creator} onDone=${again} />` : null}
+      <p className="fm-sentence" id="fm-sentence">${creating ? 'Start a new form. It opens on its own; your other forms are untouched.' : sum.text}</p>
+      ${creating ? null : h`<div className="fm-actions"><${Btn} kind="primary" onClick=${function () { memo.creating = true; again(); }}>New form<//></div>`}
+      ${!creating && lead && patch ? h`<${Proposal} lead=${lead} patch=${patch} w=${w} onDone=${again} />` : null}
+      <div className="fm-layout">
       ${list.length ? h`<div className="fm-list" role="list" aria-label="Forms">${list.map(function (x) {
-        var on = sel && sel.id === x.id, c = FM().counts(w, x.id);
-        return h`<button key=${x.id} type="button" role="listitem" className=${cx('fm-row', on && 'is-on')} aria-current=${on ? 'true' : null} onClick=${function () { memo.sel = x.id; again(); }}><span className="fm-row-t">${x.name}</span><span className="fm-row-s">${x.status === 'live' ? 'Live' : (x.status === 'closed' ? 'Closed' : 'Draft')}${c.submits ? ' ' + DOT + ' ' + c.submits : ''}</span></button>`;
+        var on = !creating && sel && sel.id === x.id, c = FM().counts(w, x.id);
+        return h`<button key=${x.id} type="button" role="listitem" className=${cx('fm-row', on && 'is-on')} aria-current=${on ? 'true' : null} onClick=${function () { memo.creating = false; memo.sel = x.id; again(); }}><span className="fm-row-t">${x.name}</span><span className="fm-row-s">${x.status === 'live' ? 'Live' : (x.status === 'closed' ? 'Closed' : 'Draft')}${c.submits ? ' ' + DOT + ' ' + c.submits : ''}</span></button>`;
       })}</div>` : null}
-      ${sel ? h`<${FormPage} key=${sel.id} form=${sel} tab=${memo.tab} onTab=${function (t) { memo.tab = t; again(); }} />` : null}
+      <div className="fm-main">${creating ? h`<${Creator} onDone=${again} />` : (sel ? h`<${FormPage} key=${sel.id} form=${sel} tab=${memo.tab} onTab=${function (t) { memo.tab = t; again(); }} />` : null)}</div></div>
     </div>`;
   }
   MC.views.forms = Forms;

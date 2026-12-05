@@ -91,7 +91,8 @@
   var CONNECTORS = [
     { id: 'shopify', label: 'Shopify store', fields: ['order_total', 'total_price', 'email', 'sku', 'customer_id', 'created_at'], targets: ['order_total', 'email', 'sku', 'customer_id', 'ordered_at'] },
     { id: 'email', label: 'Email service', fields: ['opened', 'clicked', 'bounced', 'email', 'sent_at'], targets: ['opened', 'clicked', 'bounced', 'email', 'sent_at'] },
-    { id: 'sms', label: 'SMS service', fields: ['delivered', 'phone', 'body', 'sent_at'], targets: ['delivered', 'phone', 'message_body', 'sent_at'] }
+    { id: 'sms', label: 'SMS service', fields: ['delivered', 'phone', 'body', 'sent_at'], targets: ['delivered', 'phone', 'message_body', 'sent_at'] },
+    { id: 'http', label: 'Product feed (HTTP)', fields: ['sku', 'title', 'price', 'updated_at'], targets: ['sku', 'title', 'price', 'updated_at'] }   /* P9-E (M-8) */
   ];
   AD.CONNECTORS = CONNECTORS;
   AD.TRANSFORMS = [['none', 'As it arrives'], ['lowercase', 'Lower case'], ['uppercase', 'Upper case'], ['trim', 'Trim spaces'], ['number', 'As a number'], ['date', 'As a date']];
@@ -99,7 +100,7 @@
   // Fields a source currently sends, from the sample connections the autonomy layer describes.
   AD.sourceFields = function (w, connector) {
     var A = MC.autonomy; if (!A || !A.sampleConnections) return null;
-    var ids = { shopify: 'sample-store', email: 'sample-email', sms: 'sample-sms' }, c = A.sampleConnections(w).filter(function (x) { return x.id === ids[connector]; })[0];
+    var ids = { shopify: 'sample-store', email: 'sample-email', sms: 'sample-sms', http: 'sample-feed' }, c = A.sampleConnections(w).filter(function (x) { return x.id === ids[connector]; })[0];
     return c ? c.current.map(function (f) { return f.name; }) : null;
   };
   // Mapped source fields that the source no longer sends (the Steward's mapping-drift duty).
@@ -178,7 +179,7 @@
       describe: function () { return 'You removed a custom role'; }
     });
     d('admin/retention', {
-      label: 'Data retention',
+      label: 'Data retention', by: ['user', 'agent:architect'],   /* P9-E: the Architect may propose it; a person approves */
       validate: function (w, p, ctx) {
         var e = admErr(ctx, 'change retention'); if (e) return e;
         if (!isObj(p) || !isObj(p.policy)) return 'Send the retention policy.';

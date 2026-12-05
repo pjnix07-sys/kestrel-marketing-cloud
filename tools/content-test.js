@@ -18,7 +18,9 @@ function load() {
 }
 let fails = 0, passes = 0;
 function check(name, ok, detail) { if (ok) passes++; else { fails++; console.log('FAIL', name, detail === undefined ? '' : detail); } }
-async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: false }); return MC; }
+async function boot(noSeededTests) { const MC = load(); await MC.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: false });
+  /* P9-D seeds one running test on a win-back email; a running test holds its split, so the Variant Optimizer stops shifting that channel and the angle volumes measured here move. Sections about the seeded copy library (not the replay ones) run without the seeded tests. */
+  if (noSeededTests) delete MC.store.getState().experiments; return MC; }
 function adv(MC, n) { const w = MC.store.getState(); for (let i = 0; i < n; i++) MC.engine.advance(w); return MC.store.getState(); }
 function act(MC, type, payload) { return MC.catalog.dispatchUser(MC.store.getState(), { type, payload }); }
 function must(name, r) { check(name, r && r.ok, r && r.error); return r; }
@@ -234,7 +236,7 @@ function must(name, r) { check(name, r && r.ok, r && r.error); return r; }
 const TICKS = 420;
 const inside = x => !!x && [x.value, x.lo, x.hi].every(Number.isFinite) && x.lo <= x.value + 1e-9 && x.value <= x.hi + 1e-9;
 async function intelligence() {
-  const MC = await boot(), S = MC.select, K = MC.content; let w = MC.store.getState();
+  const MC = await boot(true), S = MC.select, K = MC.content; let w = MC.store.getState();
   check('selectors exist', ['contentPerformance', 'contentMatrix', 'blockFatigue', 'contentRecommendations', 'whereUsed'].every(n => typeof S[n] === 'function'));
   w = adv(MC, TICKS);
 
@@ -310,7 +312,7 @@ function props(w, f) { return w.proposals.order.map(id => w.proposals.byId[id]).
 function runNow(MC, id) { const w = MC.store.getState(); MC.runtime.runAgent(w, id, w.meta.tick, 'runNow'); return MC.store.getState(); }
 function approve(MC, id) { return MC.catalog.dispatchUser(MC.store.getState(), { type: 'proposal/approve', payload: { id } }); }
 async function agentsRun() {
-  const MC = await boot(); let w = adv(MC, TICKS);
+  const MC = await boot(true); let w = adv(MC, TICKS);
   const out = { MC, w };
   return out;
 }

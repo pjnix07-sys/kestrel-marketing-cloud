@@ -248,8 +248,10 @@
     }
     return html`<section className="hm-sec" aria-labelledby="hm-team-h" id="home-team-brief" data-section="team">
       <h2 id="hm-team-h" className="hm-h">What the team did <a className="hm-all" href="#agents" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
-      ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`}
-      ${/* P8-A: the queue is shown once (Waiting on you), so the brief lists what was done only */ ''}
+      ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : (p.facts && p.facts.length ? null : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`)}
+      ${/* P9-A (N-5, G-8): the recent agent work is part of this block, with who did it and when, so Home answers "what did the team do" once */ ''}
+      ${p.facts && p.facts.length ? html`<ul className="act-list" aria-label="Recent agent work">${p.facts.map(function (f) { return html`<${FactRow} key=${f.key} fact=${f} now=${p.now} showGoal=${p.showGoal} />`; })}</ul>` : null}
+
     </section>`;
   }
 
@@ -376,7 +378,7 @@
     var arrBtn = html`<button type="button" className="hm-arrange-btn" id="home-arrange-btn" aria-expanded=${arranging ? 'true' : 'false'} aria-controls="home-arrange" onClick=${function () { setArranging(!arranging); }}>Arrange Home</button>`;
     var sections = {
       digest: function () { return html`<${Digest} key="digest" world=${w} />`; },
-      pinned: function () { return html`<${Pinned} key="pinned" world=${w} />`; },
+      pinned: function () { return !arranging && MC.home.pins(w).length === 0 ? null : html`<${Pinned} key="pinned" world=${w} />`; },   /* P9-A: no empty block */
       goals: function () {
         return html`<section key="goals" className="hm-sec" aria-labelledby="hm-goals-h" data-section="goals">
           <h2 id="hm-goals-h" className="hm-h">Goals <a className="hm-all" href="#missions" onClick=${function (e) { e.preventDefault(); go('missions'); }}>All goals</a></h2>
@@ -386,7 +388,7 @@
           })()}
         </section>`;
       },
-      team: function () { return html`<${TeamBrief} key="team" world=${w} />`; },
+      team: function () { return html`<${TeamBrief} key="team" world=${w} facts=${facts} now=${now} showGoal=${goals.length > 1} />`; },
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
@@ -394,12 +396,8 @@
           <${RevenueChart} world=${w} />
         </section>`;
       },
-      activity: function () {
-        return html`<section key="activity" className="hm-sec" aria-labelledby="hm-act-h" data-section="activity">
-          <h2 id="hm-act-h" className="hm-h">Recent agent work</h2>
-          ${facts.length ? html`<ul className="act-list">${facts.map(function (f) { return html`<${FactRow} key=${f.key} fact=${f} now=${now} showGoal=${goals.length > 1} />`; })}</ul>`
-            : html`<p className="hm-quiet">Agent work shows here as it is done.</p>`}
-        </section>`;
+      activity: function () {   /* P9-A: merged into "What the team did"; shown alone only when that block is tucked away */
+        return MC.home.visible(w).indexOf('team') >= 0 ? null : html`<${TeamBrief} key="activity" world=${w} facts=${facts} now=${now} showGoal=${goals.length > 1} />`;
       }
     };
     var vis = MC.home.visible(w), main = vis.filter(function (id) { return id !== 'waiting' && sections[id]; });
@@ -417,6 +415,7 @@
       <div className="hm-main">${main.map(function (id) { return sections[id](); })}</div>
       ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}
       </div>
+      ${/* P9-A (N-14): the one global sample-workspace affordance; pages no longer each explain it */ (MC.uiStore.getState().workspace || 'sample') === 'sample' ? html`<p className="hm-quiet hm-sample" id="home-sample">You are looking at the sample workspace, a made-up outdoor retailer. <a href="#settings/workspace" onClick=${function (e) { e.preventDefault(); go('settings', 'workspace'); }}>Try it with your data</a></p>` : null}
     </section>`;
   }
 

@@ -32,11 +32,11 @@ async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway
   check('the draft is not in the published model', D.slice(st()).published.objects.returns === undefined && D.diff(st()).added.length >= 6, D.diffText(D.diff(st())));
   r = act('model/load-rows', { object: 'returns', rows: [{ return_id: 'r1', order_id: 'o1', reason: 'defective', amount: '40', returned_at: '2026-11-01' }, { return_id: 'r2', order_id: 'o2', reason: 'oops-not-allowed', amount: '12' }, { return_id: 'r1', order_id: 'o3', reason: 'other' }, { return_id: 'r3', order_id: 'o4', amount: 'abc' }] });
   const rec = D.slice(st()).records.returns, q = D.slice(st()).quarantine;
-  check('Q2: invalid rows (bad enum, bad number) go to the reject queue, valid rows are held', r.ok && rec.length === 2 && q.order.length === 2, rec.length + '/' + q.order.length);
+  check('Q2: invalid rows (bad enum, bad number) go to the reject queue, valid rows are held', r.ok && rec.length === 2 && q.order.length === 2 + 3 /* P9-E: three seeded rejects */, rec.length + '/' + q.order.length);
   check('M4: a duplicate primary key blocks activation and names the key', !act('model/publish', {}).ok && /r1/.test(act('model/publish', {}).error || ''), act('model/publish', {}).error);
   check('M4: the dry run reports duplicates', D.dryRun(st()).blocked && D.dryRun(st()).duplicates[0].keys[0] === 'r1');
   // replay and drop
-  const qid = q.order[0];
+  const qid = q.order[3];   // P9-E: after the three seeded rows
   r = act('quality/replay', { id: qid, row: { return_id: 'r9', order_id: 'o9', reason: 'defective', amount: '5' } });
   check('Q2: fixing a rejected row and replaying creates exactly one record', r.ok && D.slice(st()).records.returns.filter(x => x.return_id === 'r9').length === 1 && D.slice(st()).quarantine.byId[qid].state === 'replayed');
   check('replaying a closed row is refused', !act('quality/replay', { id: qid, row: {} }).ok);
@@ -88,7 +88,7 @@ async function boot() { const MC = load(); await MC.engine.boot({ seed: 'fernway
   check('Q3: normal volume reads Normal; too little data says so', /^Normal/.test(D.volumeCheck(flat).verdict) && !D.volumeCheck([1, 2, 3]).enough);
   // --- sources
   const src = D.sources(st());
-  check('S1: sources carry a status word, a reason and a next action', src.length === 3 && src.every(s => ['Connected', 'Syncing', 'Delayed', 'Broken', 'Paused'].includes(s.status) && s.reason) && src.find(s => s.status === 'Broken').next === 'Fix the key');
+  check('S1: sources carry a status word, a reason and a next action', src.length === 4 /* P9-E: the product feed is the fourth sample source */ && src.every(s => ['Connected', 'Syncing', 'Delayed', 'Broken', 'Paused'].includes(s.status) && s.reason) && src.find(s => s.status === 'Broken').next === 'Fix the key');
   r = act('data/run', { source: 'sample-email', mode: 'incremental' });
   check('a sync you run is in the history and counts as the last good sync; one per tick per source', r.ok && D.runs(st(), 'sample-email')[0].trigger === 'manual' && D.sources(st()).find(s => s.id === 'sample-email').status === 'Connected' && !act('data/run', { source: 'sample-email' }).ok);
   check('a broken source cannot be synced and says why', !act('data/run', { source: 'sample-sms' }).ok);

@@ -276,7 +276,7 @@
     var main = fmtUnit(im.delta, unit, true) + ' ' + (im.metric || '');
     var horizon = fin(im.horizonDays) && im.horizonDays > 0 ? ' over ' + (Math.round(im.horizonDays * 10) / 10) + (im.horizonDays === 1 ? ' day' : ' days') : '';
     var range = rangeText(im.lo, im.hi, unit);
-    var conf = fin(im.confidence) ? ' ' + DOT + ' confidence ' + Math.round(im.confidence <= 1 ? im.confidence * 100 : im.confidence) + '%' : '';
+    var conf = '';   /* P9-A (N-1): no uncalibrated confidence percentage anywhere (UX-STANDARD) */
     var to = im.tradeoff && fin(im.tradeoff.delta) ? ' ' + DOT + ' ' + (im.tradeoff.delta < 0 ? 'forgoes ~' : 'adds ~') + fmtUnit(Math.abs(im.tradeoff.delta), im.tradeoff.unit || '$', false) + ' ' + (im.tradeoff.metric || '') : '';
     var r = p.realized;
     var realized = null;
@@ -834,6 +834,12 @@
   MC.ui.DiffTable = DiffTable;
   MC.ui.AllocationBar = AllocationBar;
   MC.ui.ImpactBadge = ImpactBadge;
+  /* P9-A: the one-line impact for list rows ("+$1 revenue over 3 days"); no range, no confidence */
+  MC.ui.impactText = function (im) {
+    if (!im || !fin(im.delta)) return '';
+    var horizon = fin(im.horizonDays) && im.horizonDays > 0 ? ' over ' + (Math.round(im.horizonDays * 10) / 10) + (im.horizonDays === 1 ? ' day' : ' days') : '';
+    return fmtUnit(im.delta, im.unit || '#', true) + ' ' + (im.metric || '') + horizon;
+  };
   MC.ui.TraceView = TraceView;
   MC.ui.UndoNote = UndoNote;
   MC.ui.AgentPulse = AgentPulse;

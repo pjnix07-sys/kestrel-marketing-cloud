@@ -40,7 +40,6 @@
     var ns = React.useState(''), note = ns[0], setNote = ns[1];
     var ref = React.useRef(null), box = React.useRef({ w: 720, h: 440 });
     var sizeS = React.useState(720), W = sizeS[0], setW = sizeS[1];
-    var H = 440;
     React.useEffect(function () {
       var el = ref.current; if (!el) return;
       function m() { var w = el.clientWidth || 720; box.current.w = w; setW(w); }
@@ -54,12 +53,14 @@
       var x1 = 0, y1 = 0; steps.forEach(function (s) { var q = pos[s.id]; x1 = Math.max(x1, q.x + NW); y1 = Math.max(y1, q.y + NH); });
       return { w: x1 + 80, h: y1 + 80 };
     }, [steps, pos]);
+    /* P9-D (N-10): the stage is as tall as the journey needs at the zoom that fits its width (260 to 520 px), so no half-empty frame */
+    var fk = clamp(Math.min((W - 24) / bounds.w, 1), MINZ, 1), H = Math.max(260, Math.min(520, Math.ceil(bounds.h * fk) + 24));
     function announce(t) { setNote(t); }
     var fitted = React.useRef(false);
     React.useEffect(function () {   // a journey wider than the stage opens zoomed to fit, once
       if (fitted.current || !steps.length) return;
       fitted.current = true;
-      if (bounds.w > W - 24) setView({ k: clamp((W - 24) / bounds.w, 0.6, 1), x: 12, y: 12 });
+      setView({ k: clamp(Math.min((W - 24) / bounds.w, (H - 24) / bounds.h, 1), 0.6, 1), x: 12, y: 12 });
     }, [W, steps.length]);
     function toWorld(ev) {
       var r = ref.current.getBoundingClientRect();

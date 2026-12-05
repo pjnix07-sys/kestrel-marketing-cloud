@@ -306,7 +306,7 @@
       { key: 'fill', label: 'Filled', align: 'right', render: function (r) { return pct(r.fill); } },
       { key: 'label', label: 'Label', render: function (r) { return h`<${LabelPill} label=${r.label} />`; } },
       { key: 'source', label: 'Comes from' },
-      { key: 'used', label: 'Used by', align: 'right', render: function (r) { var n = d.usedByCount(d.usedBy(w, r.ref)); return n ? String(n) : 'Nothing yet'; } },
+      { key: 'used', label: 'Used by', align: 'right', render: function (r) { var u = d.usedBy(w, r.ref); return d.usedByCount(u) ? d.usedByText(u) : 'Nothing yet'; } },
       { key: 'status', label: '', render: function (r) { return r.status === 'draft' ? h`<${Tone} word="draft" />` : null; } }
     ];
     return h`<div className="dm-detail" data-object-detail=${o.key}>
@@ -382,7 +382,7 @@
       <p className="dm-note">${a.description}</p>
       <p className="dm-lineage" id="dm-lineage">${ln.text}</p>
       <ul className="dm-plain">
-        <li><strong>Used by:</strong> ${d.usedByCount(u) ? [u.audiences.length ? plural(u.audiences.length, 'audience') : null, u.journeys.length ? plural(u.journeys.length, 'journey') : null, u.metrics.length ? u.metrics.map(function (m) { return m.name; }).join(', ') : null, u.destinations.length ? plural(u.destinations.length, 'destination') : null, u.forms.length ? plural(u.forms.length, 'form') : null].filter(Boolean).join(' · ') : 'Nothing yet'}</li>
+        <li><strong>Used by:</strong> ${d.usedByText(u)}</li>
         <li><strong>If you changed it:</strong> ${im.text}${im.blocking.length ? ' A live journey uses it, so removing it is blocked.' : ''}</li>
         ${pf.warns.length ? h`<li className="is-warn"><strong>Before you use it:</strong> ${pf.warns.join(' ')}</li>` : null}
         ${a.enum ? h`<li><strong>Allowed values:</strong> ${a.enum.slice(0, 12).join(', ')}</li>` : null}
@@ -469,6 +469,7 @@
         <${Tone} word=${s.status} />
       </div>
       <p className="dm-src-reason">${s.reason}</p>
+      ${runs.length ? h`<ul className="dm-runs-mini" aria-label=${'Latest runs of ' + s.name}>${runs.slice(-3).reverse().map(function (r) { return h`<li key=${r.id}>${stamp(r.tick)} · ${r.status}${r.error ? ': ' + r.error : ', ' + fmtNum(r.read) + ' read, ' + fmtNum(r.created) + ' new, ' + fmtNum(r.rejected) + ' rejected'}</li>`; })}</ul>` : null}
       <div className="dm-src-line">
         ${runs.length && MC.charts && MC.charts.Sparkline ? h`<${MC.charts.Sparkline} values=${runs.map(function (r) { return r.read; })} width=${96} height=${22} ariaLabel=${'Rows read in the last ' + runs.length + ' runs'} />` : null}
         <span className="dm-note">${s.rows ? fmtNum(s.rows) + ' rows' : ''}${s.everyHours ? ' · every ' + s.everyHours + (s.everyHours === 1 ? ' hour' : ' hours') : ''}</span>
@@ -520,14 +521,14 @@
     var ts = React.useState(null), test = ts[0], setTest = ts[1], ss = React.useState(String(s.everyHours || 24)), every = ss[0], setEvery = ss[1];
     var runs = s.sample ? d.runs(w, s.id) : EMPTY;
     var attrs = []; d.objects(w).forEach(function (o) { d.attributes(w, o.key).forEach(function (a) { attrs.push(a); }); });
-    var sample = (MC.agents && MC.agents.sampleRows && MC.agents.sampleRows[s.id]) || [];
+    var sample = d.sampleRowsFor(s.id), ds = React.useState(null), disc = ds[0], setDisc = ds[1];
     function setRow(i, patch) { setMap(map.map(function (m, j) { return j === i ? Object.assign({}, m, patch) : m; })); }
     function save() {
       var r = dispatch('map/set', { source: s.id, stream: stream0.name, target: stream0.target, fields: map.map(function (m) { return { from: m.from, to: m.to || null, transform: m.transform, confidence: m.confidence }; }), conflict: 'newest' });
       p.onMsg(r.ok ? { text: 'Mapping saved for ' + s.name + '.', tone: '' } : { text: r.error, tone: 'bad' });
     }
     function runTest() {   // credentials ok, five sample rows per stream, a row estimate; nothing is written
-      var rows = [{ total_price: '58.00', email: ' Ada@Example.com ', sku: 'p-trail-boot' }, { total_price: '129.50', email: 'sam@example.com', sku: 'p-day-pack' }, { total_price: '', email: 'bad-email', sku: 'p-lantern' }];
+      var rows = s.id === 'sample-store' ? [{ total_price: '58.00', email: ' Ada@Example.com ', sku: 'p-trail-boot' }, { total_price: '129.50', email: 'sam@example.com', sku: 'p-day-pack' }, { total_price: '', email: 'bad-email', sku: 'p-lantern' }] : d.sampleRowsFor(s.id);
       setTest({ ok: s.status !== 'Broken', rows: d.previewMapping(w, map.map(function (m) { return { from: m.from, to: m.to, transform: m.transform }; }), rows, 5), estimate: s.rows });
     }
     function schedule(paused) { var r = dispatch('admin/schedule', { connector: s.conn, everyHours: Number(every) || null, paused: !!paused }); p.onMsg(r.ok ? { text: paused ? 'Paused.' : 'Schedule saved.', tone: '' } : { text: r.error, tone: 'bad' }); }
@@ -548,6 +549,11 @@
       <${Block} id=${'dm-streams-' + s.id} title="What it can read">
         <ul className="dm-plain">${s.streams.map(function (x) { return h`<li key=${x.name}><strong>${x.name}</strong> into ${x.target} <span className="dm-note">· cursor ${x.cursor || 'none'} · key ${x.primaryKey || 'none'} · ${(x.modes || []).join(' and ')} · ${x.limit || ''}</span></li>`; })}</ul>
       <//>
+      ${s.conn === 'http' ? h`<${Block} id=${'dm-disc-' + s.id} title="Find its fields" lead="The backend reads a few rows from the address, works out each field's type and suggests the key and the cursor. Nothing is written.">
+        <div className="dm-actions"><${Btn} size="sm" kind="primary" id=${'dm-disc-btn-' + s.id} onClick=${function () { setDisc(d.discover(w, s.id)); }}>Find its fields<//></div>
+        ${disc ? h`<div className="dm-test" role="status" id=${'dm-disc-out-' + s.id}><p>${disc.text}</p>
+          <${Table} id=${'dm-disc-tbl-' + s.id} label="Fields found" columns=${[{ key: 'key', label: 'Field', render: function (r) { return h`<span className="dm-mono">${r.key}${r.key === disc.primaryKey ? ' (key)' : ''}${r.key === disc.cursor ? ' (cursor)' : ''}</span>`; } }, { key: 'type', label: 'Looks like' }, { key: 'fill', label: 'Filled', align: 'right', render: function (r) { return pct(r.fill); } }, { key: 'label', label: 'Suggested label', render: function (r) { return r.label + ' (you review it)'; } }]} rows=${disc.fields.map(function (f) { return Object.assign({ id: f.key }, f); })} rowKey="id" pageSize=${8} /></div>` : null}
+      <//>` : null}
       <${Block} id=${'dm-map-' + s.id} title="Field mapping" lead=${s.fields.length ? 'Pick where each field goes. “Change it” cleans the value on the way in.' : 'No fields have arrived yet, so there is nothing to map.'}>
         ${s.fields.length ? h`<${Table} id=${'dm-maptable-' + s.id} label="Field mapping" columns=${mcols} rows=${map.map(function (m, i) { return Object.assign({ i: i, id: 'm' + i }, m); })} rowKey="id" pageSize=${12} empty="No fields." />` : null}
         <div className="dm-actions"><${Btn} kind="primary" size="sm" id=${'dm-map-save-' + s.id} onClick=${save} disabled=${!s.fields.length}>Save mapping<//><${Btn} size="sm" kind="ghost" id=${'dm-map-test-' + s.id} onClick=${runTest} disabled=${!s.fields.length}>Test with sample rows<//></div>
@@ -665,9 +671,10 @@
   function QualityTab(p) {
     var React = R(), w = p.world, d = DM(), s = d.slice(w);
     var ms = React.useState({ text: '', tone: '' }), msg = ms[0], setMsg = ms[1];
-    var src = d.sources(w), vol = d.volume(w), rj = d.rejects(w);
-    var open = rj.quarantined.filter(function (x) { return x.state === 'open'; });
+    var src = d.sources(w), vol = d.volume(w), rj = d.rejects(w), rq = d.rejectQueue(w);
+    var open = rq.open, health = rq.health;
     var errs = rj.errors.filter(function (x) { return x.state === 'open'; });
+    function srcName(id) { var x = src.filter(function (y) { return y.id === id; })[0]; return x ? x.name : id; }
     var fixed = React.useState({}), edit = fixed[0], setEdit = fixed[1];
     var LC = MC.charts && MC.charts.LineChart;
     var chart = null;
@@ -678,12 +685,12 @@
     }
     function setEnf(srcId, v) { var r = dispatch('contract/set', { source: srcId, enforcement: v, rules: (s.contracts[srcId] || {}).rules || {} }); setMsg(r.ok ? { text: 'Contract updated.', tone: '' } : { text: r.error, tone: 'bad' }); }
     function gen(sr) {
-      var rows = ((MC.agents && MC.agents.sampleRows) || {})[sr.id] || [{ total_price: '58.00', email: 'a@example.com', sku: 'p-trail-boot' }, { total_price: '129.50', email: 'b@example.com', sku: 'p-day-pack' }, { total_price: '12', email: 'c@example.com', sku: 'p-lantern' }];
+      var rows = d.sampleRowsFor(sr.id);
       var c = d.contractFrom(rows), r = dispatch('contract/set', { source: sr.id, enforcement: (s.contracts[sr.id] || {}).enforcement || 'quarantine', rules: c.rules });
       setMsg(r.ok ? { text: 'Contract generated from ' + plural(c.rows, 'observed row') + '.' + (c.needsDecision.length ? ' These columns mix types and need your decision: ' + c.needsDecision.join(', ') + '.' : ''), tone: c.needsDecision.length ? 'bad' : '' } : { text: r.error, tone: 'bad' });
     }
     var vr = vol.orders && vol.orders.enough ? vol.orders.verdict : 'Not enough data yet to judge volume: I need about 8 days of orders.';
-    var lead = (open.length + errs.length) ? plural(open.length + errs.length, 'item') + ' in the reject queue. ' + vr : 'Nothing is waiting in the reject queue. ' + vr;
+    var lead = open.length ? plural(open.length, 'row') + ' held back by a contract, waiting for you. ' + vr : 'Nothing is waiting in the reject queue. ' + vr;
     var viol = {}; open.concat(rj.quarantined.filter(function (x) { return x.state !== 'open'; })).forEach(function (q) { (q.reasons || []).forEach(function (r) { var k = String(r).replace(/ in row.*$/, ''); viol[k] = (viol[k] || 0) + 1; }); });
     return h`<div className="dm-quality">
       <p className="dm-lead" id="dm-quality-sentence">${lead}</p>
@@ -693,23 +700,29 @@
         ${chart ? h`<div className="dm-chart">${chart}</div>` : null}
         <p className="dm-verdict" id="dm-volume-verdict">${vr}</p>
       <//>
-      <${Block} id="dm-reject-h" title="Reject queue" lead="Rows that did not pass their contract wait here. Fix and replay one, or drop it.">
-        ${!open.length && !errs.length ? h`<p className="dm-note" id="dm-rejects-empty">The reject queue is empty.</p>` : null}
+      <${Block} id="dm-reject-h" title="Reject queue" lead="Rows a contract held back, with the rule each one broke. Fix a row and replay it, or drop it. Replaying creates exactly one record.">
+        ${!open.length ? h`<p className="dm-note" id="dm-rejects-empty">No rows are being held back.</p>` : null}
         ${open.length ? h`<ul className="dm-rejects" id="dm-rejects">${open.slice(0, 10).map(function (q) {
           var e = edit[q.id] === undefined ? JSON.stringify(q.row) : edit[q.id];
-          return h`<li key=${q.id}><p><strong>${q.source}</strong> row ${q.index}: ${(q.reasons || []).join('; ')}</p>
+          return h`<li key=${q.id} data-reject=${q.id}><p><strong>${srcName(q.source)}</strong> · ${q.object} · row ${q.index}</p><p className="dm-reject-why"><span className="dm-note">Broke the rule:</span> ${(q.reasons || []).join('; ')}</p>
             <${Fld} id=${'dm-rj-' + q.id} label="Corrected row (JSON)"><${Inp} id=${'dm-rj-' + q.id} label="Corrected row" value=${e} onChange=${function (v) { var n = Object.assign({}, edit); n[q.id] = v; setEdit(n); }} /><//>
-            <div className="dm-actions"><${Btn} size="sm" kind="primary" onClick=${function () { var row; try { row = JSON.parse(e); } catch (x) { setMsg({ text: 'That is not valid JSON.', tone: 'bad' }); return; } var r = dispatch('quality/replay', { id: q.id, row: row }); setMsg(r.ok ? { text: 'Replayed: if it now passes, it becomes one record.', tone: '' } : { text: r.error, tone: 'bad' }); }}>Fix and replay<//>
+            <div className="dm-actions"><${Btn} size="sm" kind="primary" onClick=${function () { var row; try { row = JSON.parse(e); } catch (x) { setMsg({ text: 'That is not valid JSON.', tone: 'bad' }); return; } var r = dispatch('quality/replay', { id: q.id, row: row }); var now = r.ok && d.slice(MC.store.getState()).quarantine.byId[q.id]; setMsg(r.ok ? (now && now.state === 'replayed' ? { text: 'Replayed: it is now one record.', tone: '' } : { text: 'Still broken: ' + ((now && now.reasons) || []).join('; '), tone: 'bad' }) : { text: r.error, tone: 'bad' }); }}>Fix and replay<//>
               <${Btn} size="sm" kind="ghost" onClick=${function () { var r = dispatch('quality/drop', { id: q.id }); setMsg(r.ok ? { text: 'Dropped.', tone: '' } : { text: r.error, tone: 'bad' }); }}>Drop<//></div></li>`;
         })}</ul>` : null}
+      <//>
+      <${Block} id="dm-health-h" title="Sync problems" lead="Sources that are late or broken. These are not rejected rows: fix the source and they clear.">
+        ${!health.length && !errs.length ? h`<p className="dm-note" id="dm-health-empty">Every source is syncing on time.</p>` : null}
+        ${health.length ? h`<ul className="dm-plain" id="dm-health">${health.map(function (x) { return h`<li key=${x.id}><${Tone} word=${x.status} /> <strong>${x.name}</strong> ${x.reason}</li>`; })}</ul>` : null}
         ${errs.length ? h`<ul className="dm-plain">${errs.slice(0, 6).map(function (x) { return h`<li key=${x.id}><strong>${x.source}</strong>: ${x.message} <${Btn} size="sm" kind="ghost" onClick=${function () { var r = dispatch('admin/errorRetry', { id: x.id }); setMsg(r.ok ? { text: 'Retried. A retry can add rows twice if the first attempt partly worked.', tone: '' } : { text: r.error, tone: 'bad' }); }}>Retry<//></li>`; })}</ul>` : null}
       <//>
       <${Block} id="dm-contract-h" title="Contracts" lead="What each source must look like. The dial decides what happens to rows that break the rules.">
         <ul className="dm-contracts">${src.map(function (x) {
-          var c = d.contractFor(w, x.id), n = Object.keys(c.rules || {}).length;
-          return h`<li key=${x.id}><span className="dm-src-name">${x.name}</span><span className="dm-note">${n ? plural(n, 'rule') : 'No rules yet'}</span>
+          var c = d.contractFor(w, x.id), cv = d.contractView(w, x.id);
+          return h`<li key=${x.id} data-contract=${x.id}><span className="dm-src-name">${x.name}</span>
+            <span className="dm-note" id=${'dm-contract-n-' + x.id}>${cv.state === 'enforced' ? plural(cv.ruleCount, 'rule') + ', enforced' : cv.state === 'proposed' ? plural(cv.ruleCount, 'rule') + ' proposed from ' + plural(cv.rows, 'observed row') + ', not enforced yet' : 'No rows to learn from yet'}</span>
             <${Sel} id=${'dm-enf-' + x.id} label=${'Enforcement for ' + x.name} value=${c.enforcement} options=${d.ENFORCEMENT.map(function (e) { return { value: e.id, label: e.label }; })} onChange=${function (v) { setEnf(x.id, v); }} />
-            <${Btn} size="sm" kind="ghost" onClick=${function () { gen(x); }}>Generate from observed rows<//></li>`;
+            ${cv.state === 'proposed' ? h`<${Btn} size="sm" kind="primary" onClick=${function () { gen(x); }}>Accept these rules<//>` : null}
+            ${cv.state === 'proposed' ? h`<${Details} summary="What the rules say"><ul className="dm-plain">${Object.keys(cv.rules).map(function (k) { var r = cv.rules[k]; return h`<li key=${k}><span className="dm-mono">${k}</span>: ${r.type}${r.required ? ', always present' : ''}${r.unique ? ', unique' : ''}${r.values ? ', one of ' + r.values.join(', ') : ''}${r.humanCheck ? '. Mixed types: you decide.' : ''}</li>`; })}</ul><//>` : null}</li>`;
         })}</ul>
         <p className="dm-note">${d.ENFORCEMENT.map(function (e) { return e.label + ': ' + e.text; }).join(' ')}</p>
         ${Object.keys(viol).length ? h`<${Details} summary="Rule violations"><ul className="dm-plain">${Object.keys(viol).sort().map(function (k) { return h`<li key=${k}>${k}: ${plural(viol[k], 'time')}</li>`; })}</ul><//>` : null}
@@ -738,6 +751,7 @@
         return h`<li key=${x.id} className="dm-dest-item" data-destination=${x.id}>
           <div className="dm-src-top"><div><p className="dm-src-name">${x.name}</p><p className="dm-note">${kind ? kind.label : x.kind} · ${seg ? seg.name : 'audience gone'} · for ${purpose ? purpose.label.toLowerCase() : x.purpose}</p></div><span className="dm-note">${last ? 'Last run ' + stamp(last.tick) : 'Never run'}</span></div>
           ${last ? h`<p className="dm-note">Last run: ${plural(last.added, 'added')}, ${plural(last.removed, 'removed')}${last.excluded ? ', ' + plural(last.excluded, 'person', 'people') + ' left out for consent' : ''}. ${last.note}</p>` : null}
+          <${DestLog} world=${w} dest=${x} onMsg=${setMsg} />
           <div className="dm-actions"><${Btn} size="sm" onClick=${function () { preview(x); }}>Preview<//><${Btn} size="sm" kind="primary" onClick=${function () { run(x); }}>Run now<//>
             <${Btn} size="sm" kind="ghost" onClick=${function () { var r = dispatch('destination/remove', { id: x.id }); setMsg(r.ok ? { text: 'Removed.', tone: '' } : { text: r.error, tone: 'bad' }); }}>Remove<//></div>
           ${pr && pr.pv.ok ? h`<div className="dm-test" role="status"><p><strong>${fmtNum(pr.pv.inAudience)}</strong> in the audience, <strong>${fmtNum(pr.pv.excludedTotal)}</strong> left out (${pr.pv.excluded['no consent']} without consent for ${purpose ? purpose.label.toLowerCase() : 'this purpose'}, ${pr.pv.excluded.unsubscribed} unsubscribed), <strong>${fmtNum(pr.pv.willSend)}</strong> would be sent: ${plural(pr.pv.added, 'added')} and ${plural(pr.pv.removed, 'removed')} since the last run.</p>
@@ -748,6 +762,25 @@
         <ul className="dm-plain">${d.DESTINATION_KINDS.map(function (k) { return h`<li key=${k.id}><strong>${k.label}</strong> <span className="dm-note">${k.ready ? k.text : k.text}</span></li>`; })}</ul>
       <//>
     </div>`;
+  }
+
+  // D3: the run log with row-level rejects: the destination's own message, a corrected row, and a retry.
+  function DestLog(p) {
+    var React = R(), d = DM(), runs = d.slice(p.world).destinations.runs.filter(function (r) { return r.destination === p.dest.id; });
+    var es = React.useState({}), edit = es[0], setEdit = es[1];
+    if (!runs.length) return null;
+    var nRej = runs.reduce(function (n, r) { return n + (r.rejects || EMPTY).filter(function (j) { return j.state === 'open'; }).length; }, 0);
+    return h`<${Details} summary=${'Run log (' + runs.length + ' runs' + (nRej ? ', ' + plural(nRej, 'row') + ' rejected' : '') + ')'} id=${'dm-dlog-' + p.dest.id}>
+      <ul className="dm-plain" id=${'dm-dlog-list-' + p.dest.id}>${runs.slice(0, 6).map(function (r) {
+        return h`<li key=${r.id}>${stamp(r.tick)} · ${r.status} · ${plural(r.added, 'added')}, ${plural(r.removed, 'removed')}
+          ${(r.rejects || EMPTY).map(function (j) {
+            var e = edit[j.id] === undefined ? JSON.stringify(j.row) : edit[j.id];
+            return h`<div key=${j.id} className="dm-reject-row" data-dreject=${j.id}><p><strong>${j.ref}</strong> ${j.state === 'sent' ? h`<span className="dm-note">· fixed and sent</span>` : h`<span className="dm-reject-why">· ${j.error}</span>`}</p>
+              ${j.state === 'open' ? h`<${Fld} id=${'dm-dj-' + j.id} label="Corrected row (JSON)"><${Inp} id=${'dm-dj-' + j.id} label="Corrected row" value=${e} onChange=${function (v) { var n = Object.assign({}, edit); n[j.id] = v; setEdit(n); }} /><//>
+                <div className="dm-actions"><${Btn} size="sm" kind="primary" onClick=${function () { var row; try { row = JSON.parse(e); } catch (x) { p.onMsg({ text: 'That is not valid JSON.', tone: 'bad' }); return; } var rr = dispatch('destination/retry-reject', { id: j.id, row: row }); p.onMsg(rr.ok ? { text: 'Retried (sample: nothing was sent). If the row now passes, it is marked sent.', tone: '' } : { text: rr.error, tone: 'bad' }); }}>Fix and retry<//></div>` : null}</div>`;
+          })}</li>`;
+      })}</ul>
+    <//>`;
   }
 
   function AddDestination(p) {
@@ -765,6 +798,27 @@
       <${Msg} text=${err} tone="bad" />
       <div className="dm-actions"><${Btn} kind="primary" size="sm" id="dm-d-save" onClick=${save}>Add destination<//></div>
     </div>`;
+  }
+
+  // M-11 / G4: retention per kind of record with a dry run before anything is deleted.
+  function RetentionBlock(p) {
+    var React = R(), w = p.world, d = DM(), cur = (w.admin && w.admin.retention) || {};
+    var st = React.useState({}), draft = st[0], setDraft = st[1], ms = React.useState({ text: '', tone: '' }), msg = ms[0], setMsg = ms[1];
+    var pol = Object.assign({}, cur); Object.keys(draft).forEach(function (k) { if (draft[k] === '') delete pol[k]; else pol[k] = Number(draft[k]); });
+    var rows = d.retention(w, pol), set = Object.keys(cur).length;
+    function save() { var o = {}; rows.forEach(function (r) { if (r.days !== null && r.days >= 7) o[r.key] = r.days; }); var r = dispatch('admin/retention', { policy: o }); setMsg(r.ok ? { text: 'Saved. Older records are removed on a schedule; consent records are always kept.', tone: '' } : { text: r.error, tone: 'bad' }); if (r.ok) setDraft({}); }
+    var cols = [
+      { key: 'label', label: 'Kind of record', render: function (r) { return h`<span><strong>${r.label}</strong> <span className="dm-note">${r.text}</span></span>`; } },
+      { key: 'held', label: 'Held now', align: 'right', render: function (r) { return r.counted ? fmtNum(r.held) : 'Counted by the server'; } },
+      { key: 'days', label: 'Keep for (days)', render: function (r) { return h`<${Inp} id=${'dm-ret-' + r.key} label=${'Days to keep ' + r.label} value=${draft[r.key] !== undefined ? draft[r.key] : (r.current === null ? '' : String(r.current))} placeholder=${'Forever (suggest ' + r.suggest + ')'} onChange=${function (v) { var n = Object.assign({}, draft); n[r.key] = v.replace(/[^0-9]/g, ''); setDraft(n); }} />`; } },
+      { key: 'would', label: 'Dry run: would be deleted', align: 'right', render: function (r) { return r.days === null ? 'Kept forever' + (r.wouldRemoveAtSuggest === null ? '' : '; at ' + r.suggest + ' days: ' + fmtNum(r.wouldRemoveAtSuggest)) : r.wouldRemove === null ? 'Counted by the server' : fmtNum(r.wouldRemove) + (r.estimate ? ' (estimate)' : ''); } }
+    ];
+    return h`<${Block} id="dm-ret-h" title="Retention" lead=${set ? 'Kept for the time you set. Consent records are never deleted by retention.' : 'No retention limit is set, so records are kept until you delete them. The table shows what each limit would delete before you save it.'}>
+      <${Msg} text=${msg.text} tone=${msg.tone} />
+      <${Table} id="dm-retention" label="Retention by kind of record" columns=${cols} rows=${rows.map(function (r) { return Object.assign({ id: r.key }, r); })} rowKey="id" pageSize=${10} />
+      <div className="dm-actions"><${Btn} size="sm" kind="primary" id="dm-ret-save" onClick=${save}>Save retention<//></div>
+      <p className="dm-note">Consent records and erasure requests live in Audiences, under Consent. A one-time reveal of a masked field is not available yet.${isReal() ? '' : ' In the sample the counts are worked out from the records it holds.'}</p>
+    <//>`;
   }
 
   /* =====================================================================================
@@ -802,10 +856,7 @@
       <${Block} id="dm-labels-h" title="Every field" lead="What may use each field. Agents never get a field that is Unreviewed, Sensitive or Credentials.">
         <${Table} id="dm-labels" label="Field labels" columns=${cols} rows=${all} rowKey="ref" pageSize=${10} />
       <//>
-      <${Block} id="dm-ret-h" title="Retention" lead=${rk.length ? 'Kept for the time you set. Consent records are never deleted by retention.' : 'No retention limit is set, so records are kept until you delete them.'}>
-        ${rk.length ? h`<ul className="dm-plain">${rk.map(function (k) { return h`<li key=${k}>${k.replace('Days', '')}: ${rt[k]} days</li>`; })}</ul>` : null}
-        <p className="dm-note">Set retention, consent records and erasure requests in <a href="#settings/compliance">Settings, Compliance and sending</a>. A one-time reveal of a masked field is not available yet.</p>
-      <//>
+      <${RetentionBlock} world=${w} />
     </div>`;
   }
 

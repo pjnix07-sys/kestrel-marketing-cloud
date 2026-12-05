@@ -17,7 +17,7 @@
      model/define-object, model/add-field, model/change-field, model/remove-field, model/remove-object, model/relate, model/unrelate,
      model/event, model/event-remove, model/trait, model/load-rows, model/publish, model/discard, model/restore,
      label/set, map/set, contract/set, identity/rule, identity/decide, destination/define, destination/remove, destination/run,
-     quality/replay, quality/drop, data/run. */
+     quality/replay, quality/drop, data/run, destination/retry-reject (P9-E). */
 (function () {
   'use strict';
   var MC = window.MC = window.MC || {};
@@ -153,7 +153,29 @@
   /* ---------------- state ---------------- */
   var EMPTY = { seq: 0, version: 0, published: { objects: {}, fields: {}, relations: {}, events: {}, traits: {} }, draft: null, versions: [], labels: {}, records: {}, quarantine: { byId: {}, order: [] },
     maps: {}, contracts: {}, identity: { rules: null, policy: {}, decisions: {} }, destinations: { byId: {}, order: [], snap: {}, runs: [] }, runs: [], reveals: [] };
-  DM.slice = function (w) { return (w && w.datamodel) || EMPTY; };
+  /* P9-E: the sample workspace starts with a worked example you can see and test: three rows held back by their contract (one per rule that failed), and one
+     webhook destination with a run log and one rejected row. Constants, no clock: the same on every run and on replay. A real workspace starts empty. */
+  var SEED_Q = [
+    { id: 'q-s1', source: 'sample-store', object: 'orders', rule: 'person', row: { order_id: '#10518', person: '', total: '58.00', placed_at: '2026-11-27' }, index: 14, reasons: ['person is missing'], state: 'open', tick: -9, seeded: true },
+    { id: 'q-s2', source: 'sample-store', object: 'orders', rule: 'total', row: { order_id: '#10533', person: 'c-4411', total: 'free', placed_at: '2026-11-28' }, index: 31, reasons: ['total should be an amount of money'], state: 'open', tick: -6, seeded: true },
+    { id: 'q-s3', source: 'sample-feed', object: 'products', rule: 'price', row: { id: 'p-lantern-2', name: 'Camp lantern 2', price: 'twenty-four' }, index: 7, reasons: ['price should be an amount of money'], state: 'open', tick: -3, seeded: true }
+  ];
+  var SEED_DEST = { id: 'dest-seed', name: 'Gift givers to the ads team', kind: 'webhook', url: 'https://hooks.fernway.example/audiences', purpose: 'analytics', audience: 's-gift', fields: ['people.tier', 'people.state'], schedule: 'daily', tick: -96, approved: true, seeded: true };
+  var SEED_DRUNS = [
+    { id: 'dr-dest-seed--24', destination: 'dest-seed', tick: -24, added: 31, removed: 9, sent: 40, excluded: 0, status: 'Completed with errors', sample: true, note: 'Sample: the address answered for 39 of 40 rows.',
+      rejects: [{ id: 'dj-1', ref: 'c-2041', state: 'open', error: 'The address answered 422: state must be a two-letter code', rule: { field: 'state', pattern: '^[A-Z]{2}$' }, row: { id: 'c-2041', state: 'Oregon', tier: 'Summit' } }] },
+    { id: 'dr-dest-seed--48', destination: 'dest-seed', tick: -48, added: 212, removed: 0, sent: 212, excluded: 0, status: 'Completed', sample: true, note: 'Sample: the first run sent the whole audience.', rejects: [] }
+  ];
+  var SEEDED = null;
+  function seeded() {
+    if (SEEDED) return SEEDED;
+    var by = {}, order = [];
+    SEED_Q.forEach(function (q) { by[q.id] = clone(q); order.push(q.id); });
+    var dby = {}; dby[SEED_DEST.id] = clone(SEED_DEST);
+    SEEDED = assign({}, EMPTY, { quarantine: { byId: by, order: order }, destinations: { byId: dby, order: [SEED_DEST.id], snap: {}, runs: clone(SEED_DRUNS) } });
+    return SEEDED;
+  }
+  DM.slice = function (w) { return (w && w.datamodel) || (isReal(w) ? EMPTY : seeded()); };
   function put(w, patch) { w.datamodel = assign({}, DM.slice(w), patch); }
   function nextId(w, pre) { var n = (DM.slice(w).seq || 0) + 1; put(w, { seq: n }); return pre + n; }
   function emptyDef() { return { objects: {}, fields: {}, relations: {}, events: {}, traits: {} }; }
@@ -331,11 +353,54 @@
     var s = DM.slice(w);
     sorted(s.maps).forEach(function (k) { (s.maps[k].fields || []).forEach(function (f) { if (f.to === a.ref) { out.sources.push({ kind: 'source', id: k, name: sourceName(k) + ' → ' + f.from }); if (f.transform && f.transform !== 'none') out.transforms.push({ kind: 'transform', id: k + ':' + f.from, name: (DM.TRANSFORMS.filter(function (t) { return t.id === f.transform; })[0] || {}).label || f.transform }); } }); });
     s.destinations.order.forEach(function (id) { var x = s.destinations.byId[id]; if (x && (x.fields || []).indexOf(a.ref) >= 0) out.destinations.push({ kind: 'destination', id: id, name: x.name }); });
-    var F = w && w.forms;   // P8C: forms map fields to attributes (read when present)
-    if (F && F.byId && F.order) F.order.forEach(function (id) { var f = F.byId[id]; if (f && JSON.stringify(f.map || f.fields || '').indexOf(a.ref) >= 0) out.forms.push({ kind: 'form', id: id, name: f.name || id }); });
+    /* P9-E (M-10): forms read their field map (published and draft), consent gating, personalisation tokens and the models that read the field */
+    var F = w && w.forms, mapKeys = FORM_ALIAS[a.ref] || [a.key];
+    if (F && F.byId && F.order) F.order.forEach(function (id) {
+      var f = F.byId[id]; if (!f) return;
+      var hit = [f.published && f.published.def, f.draft && f.draft.def, f.def].some(function (def) { return def && (def.fields || []).some(function (x) { return x && x.map && (mapKeys.indexOf(x.map) >= 0 || x.map === a.ref); }); });
+      if (hit && !out.forms.some(function (x) { return x.id === id; })) out.forms.push({ kind: 'form', id: id, name: f.name || id });
+    });
+    out.consent = []; out.messages = []; out.models = [];
+    var gate = CONSENT_GATE[a.ref];
+    if (gate) out.consent.push({ kind: 'consent', id: gate.id, name: gate.name });
+    var M = w && w.content && w.content.messages, nMsg = M && M.order ? M.order.length : 0;
+    if (a.ref === 'people.email' && nMsg) out.messages.push({ kind: 'messages', id: 'email', name: 'Every email message (' + nMsg + ') goes to this address' });
+    if (a.ref === 'people.phone' && nMsg) { var nSms = M.order.filter(function (k) { return M.byId[k] && M.byId[k].channelOverrides && M.byId[k].channelOverrides.sms; }).length; if (nSms) out.messages.push({ kind: 'messages', id: 'sms', name: plural(nSms, 'text message') + ' go to this number' }); }
+    if (a.ref === 'people.name') { var nTok = w && w.content && w.content.blocks ? countTokens(w.content.blocks, 'first_name') : 0; if (nTok) out.messages.push({ kind: 'messages', id: 'first_name', name: plural(nTok, 'content block') + ' say the first name' }); }
+    (MODEL_USES[a.ref] || []).forEach(function (m) { out.models.push({ kind: 'model', id: m.id, name: m.name }); });
     return out;
   };
-  DM.usedByCount = function (u) { return u.audiences.length + u.journeys.length + u.metrics.length + u.destinations.length + u.forms.length; };
+  var FORM_ALIAS = { 'people.name': ['first_name', 'last_name', 'name'], 'people.email': ['email'], 'people.phone': ['phone', 'mobile'], 'people.state': ['state'], 'people.age': ['age'] };
+  var CONSENT_GATE = {
+    'people.email': { id: 'email', name: 'Email consent: nobody is emailed without an opt-in and this address' },
+    'people.can_email': { id: 'email', name: 'Email consent: the gate on every email send' },
+    'people.phone': { id: 'sms', name: 'Text consent: nobody is texted without an opt-in and this number' },
+    'people.can_sms': { id: 'sms', name: 'Text consent: the gate on every text send' },
+    'people.can_push': { id: 'push', name: 'Push consent: the gate on every push send' },
+    'people.can_ads': { id: 'ads', name: 'Ad matching consent: the gate on every ad audience' }
+  };
+  // What the built-in models read (code, not configuration): the same field list the scoring uses.
+  var MODEL_USES = {
+    'people.age': [{ id: 'affinity', name: 'Product affinity and win-back scores' }],
+    'people.tenure_days': [{ id: 'affinity', name: 'Product affinity and win-back scores' }],
+    'people.state': [{ id: 'region', name: 'Sales region (worked out from state)' }],
+    'people.tier': [{ id: 'affinity', name: 'Product affinity and win-back scores' }]
+  };
+  function countTokens(blocks, tok) { var n = 0; try { var by = blocks.byId || blocks; Object.keys(by).forEach(function (k) { if (JSON.stringify(by[k]).indexOf(tok) >= 0) n++; }); } catch (e) { /* blocks not loaded */ } return n; }
+  DM.usedByCount = function (u) { return u.audiences.length + u.journeys.length + u.metrics.length + u.destinations.length + u.forms.length + (u.consent || EMPTY_LIST).length + (u.messages || EMPTY_LIST).length + (u.models || EMPTY_LIST).length; };
+  // One plain line: what reads this field.
+  DM.usedByText = function (u) {
+    var bits = [];
+    if (u.audiences.length) bits.push(plural(u.audiences.length, 'audience'));
+    if (u.journeys.length) bits.push(plural(u.journeys.length, 'journey'));
+    if (u.forms.length) bits.push(plural(u.forms.length, 'form'));
+    if ((u.consent || EMPTY_LIST).length) bits.push('consent checks');
+    if ((u.messages || EMPTY_LIST).length) bits.push('messages');
+    if (u.metrics.length) bits.push(u.metrics.map(function (m) { return m.name; }).join(', '));
+    if ((u.models || EMPTY_LIST).length) bits.push(u.models.map(function (m) { return m.name.toLowerCase(); }).join(', '));
+    if (u.destinations.length) bits.push(plural(u.destinations.length, 'destination'));
+    return bits.length ? bits.join(' · ') : 'Nothing yet';
+  };
   // Impact of removing or retyping something: what would be affected, with people counts where an audience is involved.
   DM.impact = function (w, target) {
     var parts = String(target || '').split('.'), res = { target: target, audiences: [], journeys: [], metrics: [], destinations: [], forms: [], people: 0, blocking: [], text: '' };
@@ -346,6 +411,7 @@
       DM.attributes(w, target).forEach(function (a) { var u = DM.usedBy(w, a.ref); ['audiences', 'journeys', 'metrics', 'destinations', 'forms'].forEach(function (k) { u[k].forEach(function (x) { if (!res[k].some(function (y) { return y.id === x.id; })) res[k].push(x); }); }); });
       if (target === 'order' || target === 'orders') res.journeys = res.journeys.concat(programsUsing(w, 'order').filter(function (x) { return !res.journeys.some(function (y) { return y.id === x.id; }); }));
     }
+    if (parts.length === 2) { var u2 = DM.usedBy(w, target); res.consent = u2.consent; res.messages = u2.messages; res.models = u2.models; } else { res.consent = []; res.messages = []; res.models = []; }
     res.journeys.forEach(function (j) { if (j.live) res.blocking.push(j); });
     var S = w && w.segments;
     res.audiences.forEach(function (a) { var s = S && S.byId[a.id]; if (s && isNum(s.count)) res.people = Math.max(res.people, s.count); });
@@ -355,6 +421,9 @@
     if (res.metrics.length) bits.push(plural(res.metrics.length, 'metric'));
     if (res.destinations.length) bits.push(plural(res.destinations.length, 'destination'));
     if (res.forms.length) bits.push(plural(res.forms.length, 'form'));
+    if (res.consent.length) bits.push('the consent check');
+    if (res.messages.length) bits.push('your messages');
+    if (res.models.length) bits.push(res.models.map(function (m) { return m.name.toLowerCase(); }).join(', '));
     res.text = bits.length ? 'Used by ' + bits.join(', ') + (res.people ? '; up to ' + fmtNum(res.people) + ' people affected' : '') + '.' : 'Nothing uses this yet.';
     return res;
   };
@@ -486,7 +555,7 @@
       Object.keys(rules || {}).forEach(function (k) {
         var rl = rules[k], v = r ? r[k] : undefined, blank = v === null || v === undefined || String(v).trim() === '';
         if (rl.required && blank) why.push(k + ' is missing');
-        else if (!blank && rl.type && !typeOk(rl.type, v)) why.push(k + ' should be ' + (rl.type === 'datetime' ? 'a date' : 'a ' + rl.type));
+        else if (!blank && rl.type && !typeOk(rl.type, v)) why.push(k + ' should be ' + ({ datetime: 'a date', money: 'an amount of money', number: 'a number', boolean: 'yes or no', list: 'a list' }[rl.type] || 'a ' + rl.type));
         else if (!blank && rl.values && rl.values.length && rl.values.indexOf(String(v)) < 0) why.push(k + ' is not one of the allowed values');
         if (!blank && rl.type === 'text' && /email/.test(k) && !EMAIL_RE.test(String(v).trim())) why.push(k + ' is not a valid email');
         if (!blank && rl.unique) { var sk = k + '|' + String(v); if (seen[sk]) why.push(k + ' is a duplicate of row ' + (seen[sk])); else seen[sk] = i + 1; }
@@ -650,7 +719,10 @@
       { name: 'orders', target: 'orders', cursor: 'updated_at', primaryKey: 'id', modes: ['full', 'incremental'], limit: '2 requests a second' },
       { name: 'products', target: 'products', cursor: 'updated_at', primaryKey: 'id', modes: ['full', 'incremental'], limit: '2 requests a second' }], fields: ['total_price', 'email', 'sku'] },
     { id: 'sample-email', conn: 'email', name: 'Email service', kind: 'Email', streams: [{ name: 'delivery events', target: 'events', cursor: 'at', primaryKey: 'id', modes: ['incremental'], limit: 'by webhook' }], fields: ['opened'] },
-    { id: 'sample-sms', conn: 'sms', name: 'SMS service', kind: 'SMS', streams: [{ name: 'delivery and replies', target: 'events', cursor: 'at', primaryKey: 'id', modes: ['incremental'], limit: 'by webhook' }], fields: [] }
+    { id: 'sample-sms', conn: 'sms', name: 'SMS service', kind: 'SMS', streams: [{ name: 'delivery and replies', target: 'events', cursor: 'at', primaryKey: 'id', modes: ['incremental'], limit: 'by webhook' }], fields: [] },
+    /* P9-E (M-8): a JSON feed read over HTTPS. The backend discovers its fields, you pick the key and the cursor, then it reads incrementally. */
+    { id: 'sample-feed', conn: 'http', name: 'Product feed (JSON over HTTPS)', kind: 'Feed', streams: [
+      { name: 'products', target: 'products', cursor: 'updated_at', primaryKey: 'sku', modes: ['full', 'incremental'], limit: '1 request a second' }], fields: ['sku', 'title', 'price', 'updated_at'] }
   ];
   DM.SAMPLE_SOURCES = SAMPLE_SOURCES;
   function sourceName(id) { var s = SAMPLE_SOURCES.filter(function (x) { return x.id === id || x.conn === id; })[0]; return s ? s.name : id; }
@@ -682,7 +754,7 @@
     var every = c ? c.scheduleHours : 1, lastAgo = c ? c.lastSyncHoursAgo : 1, broken = c && c.status === 'error';
     for (var i = 0; i < 6; i++) {
       var at = tick - lastAgo - i * every;
-      if (at < 0) break;
+      if (at < -720) break;   // P9-E: the sample has a month of history before tick 0, so a fresh workspace already shows runs
       var base = Math.max(1, Math.round((c ? c.rows : 100) / 40)), failed = broken && i === 0 ? false : false;
       var read = base + hashN(sourceId + ':' + at, Math.max(2, Math.round(base / 3))), rej = hashN(sourceId + '|' + at, 9) === 0 ? 1 + hashN(sourceId + at, 3) : 0;
       out.push({ id: 'r-' + sourceId + '-' + at, source: sourceId, trigger: 'schedule', tick: at, durationSec: 4 + hashN(String(at), 20), read: read, created: Math.round(read * 0.2), updated: Math.round(read * 0.7), skipped: read - Math.round(read * 0.2) - Math.round(read * 0.7) - rej, rejected: rej,
@@ -726,7 +798,71 @@
     var ad = MC.admin && MC.admin.errors ? MC.admin.errors(w) : [];
     return { quarantined: out, errors: ad };
   };
+  /* P9-E (M-9): a contract is proposed from what the source actually sends the moment you open Quality; it is not enforced until you accept it. */
   DM.contractFor = function (w, src) { var c = DM.slice(w).contracts[src]; return c || { enforcement: 'quarantine', rules: {}, default: true }; };
+  DM.sampleRowsFor = function (srcId) { var r = MC.agents && MC.agents.sampleRows && MC.agents.sampleRows[srcId]; return r && r.length ? r : (SAMPLE_ROWS[srcId] || []); };
+  var SAMPLE_ROWS = {
+    'sample-store': [{ total_price: '58.00', email: 'ada@example.com', sku: 'p-trail-boot' }, { total_price: '129.50', email: 'sam@example.com', sku: 'p-day-pack' }, { total_price: '12.00', email: 'lee@example.com', sku: 'p-lantern' }, { total_price: '84.00', email: 'kim@example.com', sku: 'p-shell' }],
+    'sample-feed': [{ sku: 'p-trail-boot', title: 'Trail boot', price: '149.00', updated_at: '2026-11-27T09:10:00Z' }, { sku: 'p-day-pack', title: 'Day pack', price: '89.00', updated_at: '2026-11-27T11:42:00Z' }, { sku: 'p-lantern', title: 'Camp lantern', price: '24.00', updated_at: '2026-11-28T08:05:00Z' }, { sku: 'p-shell', title: 'Rain shell', price: '210.00', updated_at: '2026-11-28T14:30:00Z' }],
+    'sample-email': [{ id: 'e1', type: 'delivered', at: '2026-11-28T08:00:00Z' }, { id: 'e2', type: 'opened', at: '2026-11-28T08:09:00Z' }, { id: 'e3', type: 'clicked', at: '2026-11-28T08:11:00Z' }],
+    'sample-sms': [{ id: 's1', type: 'delivered', at: '2026-11-27T17:00:00Z' }, { id: 's2', type: 'reply', at: '2026-11-27T17:05:00Z' }]
+  };
+  // Schema discovery for a source (M-8, S3): fields with types, the key and the cursor it would use. A real workspace asks the backend (POST /api/connections/:id/discover); the sample reads its held sample rows.
+  DM.discover = function (w, srcId) {
+    var rows = DM.sampleRowsFor(srcId), inf = DM.infer(rows), cursor = null;
+    inf.fields.forEach(function (f) { if (!cursor && f.type === 'datetime' && /(updated|modified|changed|at)$/i.test(f.key)) cursor = f.key; });
+    return { rows: inf.rows, fields: inf.fields.map(function (f) { return { key: f.key, type: f.type, fill: f.fill, sample: f.sample, label: f.suggestLabel }; }), primaryKey: inf.primaryKey, cursor: cursor,
+      text: inf.rows ? 'Read ' + plural(inf.rows, 'sample row') + ': ' + plural(inf.fields.length, 'field') + (inf.primaryKey ? ', key ' + inf.primaryKey : ', no unique key found') + (cursor ? ', cursor ' + cursor : ', no cursor, so each run reads everything') + '.' : 'The source returned no rows to learn from.' };
+  };
+  // The contract the Architect proposes for a source (never applied by itself); { rules, rows, needsDecision, ruleCount }.
+  DM.proposedContract = function (w, srcId) {
+    var rows = DM.sampleRowsFor(srcId), c = DM.contractFrom(rows);
+    return { rules: c.rules, rows: c.rows, needsDecision: c.needsDecision, ruleCount: Object.keys(c.rules).length };
+  };
+  // The contract a source shows on Quality: the one you set, or the proposal waiting for your yes.
+  DM.contractView = function (w, srcId) {
+    var set = DM.slice(w).contracts[srcId];
+    if (set && Object.keys(set.rules || {}).length) return { state: 'enforced', enforcement: set.enforcement, rules: set.rules, ruleCount: Object.keys(set.rules).length, rows: null, needsDecision: [] };
+    var pc = DM.proposedContract(w, srcId);
+    return { state: pc.ruleCount ? 'proposed' : 'none', enforcement: set ? set.enforcement : 'quarantine', rules: pc.rules, ruleCount: pc.ruleCount, rows: pc.rows, needsDecision: pc.needsDecision };
+  };
+  // Reject queue: rows a contract held back (with the rule that failed), and, apart from them, sync problems (a source that is late or broken).
+  DM.rejectQueue = function (w) {
+    var s = DM.slice(w), rows = s.quarantine.order.map(function (id) { return s.quarantine.byId[id]; }).filter(Boolean);
+    return { open: rows.filter(function (q) { return q.state === 'open'; }), closed: rows.filter(function (q) { return q.state !== 'open'; }),
+      health: DM.sources(w).filter(function (x) { return x.status === 'Broken' || x.status === 'Delayed' || x.status === 'Paused'; }) };
+  };
+  // Destination reject rows (D3): the destination's own error text, per row, with a retry once the row is fixed.
+  DM.destinationRejects = function (w) {
+    var dd = DM.slice(w).destinations, out = [];
+    dd.runs.forEach(function (r) { (r.rejects || EMPTY_LIST).forEach(function (j) { out.push(assign({}, j, { run: r.id, destination: r.destination, tick: r.tick })); }); });
+    return out;
+  };
+
+  /* P9-E (M-11, G4): retention per kind of record with a dry run, from what this workspace holds. A real workspace gets the same table from the server. */
+  DM.RETENTION_KINDS = [
+    { key: 'eventsDays', label: 'Events', text: 'What people did: views, checkouts, opens.', suggest: 365 },
+    { key: 'sendsDays', label: 'Sends', text: 'Each message that was sent and what became of it.', suggest: 180 },
+    { key: 'auditDays', label: 'Audit log', text: 'Who changed what.', suggest: 365 },
+    { key: 'webhooksDays', label: 'Webhook deliveries', text: 'Requests received from and sent to other tools.', suggest: 30 },
+    { key: 'errorsDays', label: 'Rejected rows and sync errors', text: 'Rows held back by a contract and failed syncs.', suggest: 30 }
+  ];
+  DM.retention = function (w, policy) {
+    var cur = (w.admin && w.admin.retention) || {}, pol = policy || cur, facts = DM.facts(w), tick = w.meta ? w.meta.tick : 0, s = DM.slice(w);
+    var windowDays = 60;   // the sample holds 60 days of events
+    function age(t) { return Math.max(0, Math.round((tick - t) / 24)); }
+    var held = {
+      eventsDays: { n: facts.events, olderThan: function (d) { return d >= windowDays ? 0 : Math.round(facts.events * (windowDays - d) / windowDays); }, est: true },
+      sendsDays: { n: null, olderThan: function () { return null; }, est: true },
+      auditDays: { n: (w.hist && w.hist.entries ? w.hist.entries.length : 0), olderThan: function (d) { return (w.hist && w.hist.entries ? w.hist.entries : EMPTY_LIST).filter(function (e) { return isNum(e.tick) && age(e.tick) > d; }).length; } },
+      webhooksDays: { n: s.destinations.runs.length, olderThan: function (d) { return s.destinations.runs.filter(function (r) { return age(r.tick) > d; }).length; } },
+      errorsDays: { n: s.quarantine.order.length, olderThan: function (d) { return s.quarantine.order.filter(function (id) { var q = s.quarantine.byId[id]; return q && q.state !== 'open' && age(q.tick) > d; }).length; } }
+    };
+    return DM.RETENTION_KINDS.map(function (k) {
+      var days = isNum(pol[k.key]) ? pol[k.key] : null, h = held[k.key], would = days === null ? null : h.olderThan(days), atSuggest = h.olderThan(k.suggest);
+      return { key: k.key, label: k.label, text: k.text, days: days, current: isNum(cur[k.key]) ? cur[k.key] : null, suggest: k.suggest, held: h.n, wouldRemove: would, wouldRemoveAtSuggest: atSuggest, estimate: !!h.est, counted: h.n !== null };
+    });
+  };
 
   /* ---------------- destinations (D1 to D3) ---------------- */
   var PURPOSE_BIT = { marketing_email: 1, marketing_sms: 2, ad_matching: 8 };
@@ -1202,6 +1338,24 @@
       inverse: function () { return []; },
       describe: function (w, p) { return 'You ran a destination'; }
     });
+    d('destination/retry-reject', {
+      label: 'Retry a row a destination rejected',
+      validate: function (w, p, ctx) {
+        var e = adm(ctx, 'retry a row'); if (e) return e;
+        var j = isObj(p) && DM.destinationRejects(w).filter(function (x) { return x.id === p.id; })[0];
+        if (!j) return 'That row is gone.'; if (j.state !== 'open') return 'That row is already closed.'; if (!isObj(p.row)) return 'Send the corrected row.';
+        return null;
+      },
+      reduce: function (w, p, ctx) {
+        var dd = DM.slice(w).destinations, found = null;
+        dd.runs.forEach(function (r) { (r.rejects || EMPTY_LIST).forEach(function (j) { if (j.id === p.id) found = j; }); });
+        var ok = !found.rule || new RegExp(found.rule.pattern).test(String(p.row[found.rule.field] === undefined ? '' : p.row[found.rule.field]));
+        var runs = dd.runs.map(function (r) { return (r.rejects || EMPTY_LIST).some(function (j) { return j.id === p.id; }) ? assign({}, r, { rejects: r.rejects.map(function (j) { return j.id !== p.id ? j : (ok ? assign({}, j, { state: 'sent', row: p.row, tickDone: ctx.tick }) : assign({}, j, { row: p.row, error: 'Still rejected: ' + found.rule.field + ' must match ' + found.rule.pattern })); }) }) : r; });
+        put(w, { destinations: assign({}, dd, { runs: runs }) });
+      },
+      inverse: function () { return []; },
+      describe: function () { return 'You fixed and retried a row a destination rejected'; }
+    });
     d('quality/replay', {
       label: 'Replay a rejected row',
       validate: function (w, p, ctx) { var e = adm(ctx, 'replay a row'); if (e) return e; var q = isObj(p) && DM.slice(w).quarantine.byId[p.id]; if (!q) return 'That row is gone.'; if (q.state !== 'open') return 'That row is already closed.'; if (!isObj(p.row)) return 'Send the corrected row.'; return null; },
@@ -1244,7 +1398,7 @@
     if (Cat.UNDO_TABLE) {
       var U = Cat.UNDO_TABLE;
       ['model/define-object', 'model/add-field', 'model/change-field', 'model/remove-field', 'model/remove-object', 'model/relate', 'model/unrelate', 'model/event', 'model/event-remove', 'model/trait', 'model/load-rows', 'model/publish', 'model/discard', 'model/restore',
-        'label/set', 'map/set', 'contract/set', 'identity/rule', 'identity/decide', 'destination/define', 'destination/remove', 'destination/run', 'quality/replay', 'quality/drop', 'data/run'].forEach(function (t) { U[t] = ['setting', 'restores the previous data setting']; });
+        'label/set', 'map/set', 'contract/set', 'identity/rule', 'identity/decide', 'destination/define', 'destination/remove', 'destination/run', 'quality/replay', 'quality/drop', 'data/run', 'destination/retry-reject'].forEach(function (t) { U[t] = ['setting', 'restores the previous data setting']; });
     }
   }
   function register() { if (MC.catalog && typeof MC.catalog.define === 'function') defs(); }

@@ -380,7 +380,10 @@
         baseline: [{ name: 'order_total', usedBy: ['Revenue', 'Average order value'] }, { name: 'email' }, { name: 'sku' }],
         current: [{ name: 'total_price', usedBy: [] }, { name: 'email' }, { name: 'sku' }] },
       { id: 'sample-email', provider: 'Email service', status: 'connected', lastSyncHoursAgo: 9, scheduleHours: 2, rows: 5120, baseline: [{ name: 'opened' }], current: [{ name: 'opened' }] },
-      { id: 'sample-sms', provider: 'SMS service', status: 'error', lastSyncHoursAgo: 30, scheduleHours: 6, error: 'The provider rejected the key (401). Paste a new key to continue.', baseline: [], current: [] }
+      { id: 'sample-sms', provider: 'SMS service', status: 'error', lastSyncHoursAgo: 30, scheduleHours: 6, error: 'The provider rejected the key (401). Paste a new key to continue.', baseline: [], current: [] },
+      /* P9-E (M-8): a JSON product feed over HTTPS, discovered by the backend; healthy, so the first thing you see on Sources is a source that works */
+      { id: 'sample-feed', provider: 'Product feed (HTTP)', status: 'connected', lastSyncHoursAgo: 2, scheduleHours: 6, rows: 24,
+        baseline: [{ name: 'sku' }, { name: 'title' }, { name: 'price' }, { name: 'updated_at' }], current: [{ name: 'sku' }, { name: 'title' }, { name: 'price' }, { name: 'updated_at' }] }
     ];
   };
 
@@ -402,7 +405,7 @@
     describe: function (world, p) { return 'You saved the current ' + p.source + ' fields as the baseline'; }
   });
   C().define('connection/driftResolve', {
-    by: ['user'],
+    by: ['user', 'agent:architect'],   /* P9-E (G-7): the Architect proposes the decision; a person approves */
     label: 'Decide a changed field',
     validate: function (world, p, ctx) {
       if (ctx.user && !C().can(ctx.by, 'settings')) return 'Only an admin can decide what happens to a changed field.';
@@ -416,9 +419,18 @@
       d[p.id] = { decision: p.decision, to: p.to || null, tick: ctx.tick, by: ctx.by || null };
       a.drift = d; world.autonomy = a;
     },
-    inverse: function () { return []; },
+    inverse: function (world, p) { var o = (world.autonomy && world.autonomy.drift || {})[p.id]; return o ? [{ type: 'connection/driftResolve', payload: { id: p.id, decision: o.decision, to: o.to || undefined } }] : [{ type: 'connection/driftReopen', payload: { id: p.id } }]; },
     describe: function (world, p) { return 'You chose to ' + p.decision + ' a changed field (' + p.id.split(':').pop() + ')'; }
   });
+  /* P9-E: undoing a drift decision that had none before puts the change back in the queue */
+  C().define('connection/driftReopen', {
+    by: ['user'], label: 'Reopen a changed field',
+    validate: function (world, p) { return p && typeof p.id === 'string' && p.id && p.id.length <= 160 ? null : 'Say which change.'; },
+    reduce: function (world, p) { var a = assign({}, world.autonomy), d = assign({}, a.drift); delete d[p.id]; a.drift = d; world.autonomy = a; },
+    inverse: function () { return []; },
+    describe: function () { return 'You reopened a changed field'; }
+  });
+  if (C().UNDO_TABLE) { C().UNDO_TABLE['connection/driftResolve'] = ['setting', 'puts the change back in the queue']; C().UNDO_TABLE['connection/driftReopen'] = ['setting', 'applies the earlier decision again']; }
   A.driftDecisions = function (world) { return (world.autonomy && world.autonomy.drift) || {}; };
   A.baselineFor = function (world, source) { return (world.autonomy && world.autonomy.baseline && world.autonomy.baseline[source]) || null; };
 })();

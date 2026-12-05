@@ -892,17 +892,28 @@
     label: 'Change end date',
     entity: function (p) { return feedEntity('campaign', p.id); },
     validate: function (world, p, ctx) {
-      var e = campErr(world, p.id, ctx); if (e) return e;
+      /* An ended campaign can be extended: a future end date reopens it (the goal's "Extend to <day>" after the old end passed). */
+      var e = campErr(world, p.id, ctx, { allowCompleted: true }); if (e) return e;
       var c = camp(world, p.id);
       if (!isInt(p.endTick)) return 'Pick a valid end date.';
       if (p.endTick <= c.startTick) return 'The end date must come after the start date.';
+      if (p.status != null && p.status !== 'completed') return 'Pick a valid end date.';
+      if (p.status === 'completed') return c.status === 'live' && p.endTick <= ctx.tick ? null : 'Pick a valid end date.';   // undo of a reopen
       if (c.status !== 'draft' && c.status !== 'scheduled' && p.endTick <= ctx.tick) return 'The end date must be in the future.';
       return null;
     },
-    reduce: function (world, p, ctx) { putCampaign(world, stamp(camp(world, p.id), ctx, { endTick: p.endTick })); },
+    reduce: function (world, p, ctx) {
+      var c = camp(world, p.id), patch = { endTick: p.endTick };
+      if (p.status === 'completed') patch.status = 'completed';
+      else if (c.status === 'completed') patch.status = 'live';
+      putCampaign(world, stamp(c, ctx, patch));
+    },
     inverse: function (world, p) {
       var c = camp(world, p.id);
-      return c ? [{ type: 'campaign/setEnd', payload: { id: p.id, endTick: c.endTick } }] : [];
+      if (!c) return [];
+      var pl = { id: p.id, endTick: c.endTick };
+      if (c.status === 'completed') pl.status = 'completed';
+      return [{ type: 'campaign/setEnd', payload: pl }];
     },
     describe: function (world, p) { return 'You moved the end of “' + cname(world, p.id) + '” to ' + MC.fmt.stamp(p.endTick); }
   });

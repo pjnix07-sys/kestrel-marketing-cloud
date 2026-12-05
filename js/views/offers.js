@@ -314,6 +314,16 @@
     R().useEffect(function () { if (open && real && !o.legacy && o.codes && o.codes.mode !== 'none' && o.codes.where !== 'sample') MC.offers.fetchLive(o.id).then(function () { p.bump(); }); }, [open]);
     var STATUS = { draft: 'Draft', active: 'Active', archived: 'Archived' };
     var line = [o.legacy ? 'Set on the campaign' : MC.offers.describe(o), o.segmentId && w.segments.byId[o.segmentId] ? 'for ' + w.segments.byId[o.segmentId].name : 'for everyone', o.codes && o.codes.mode === 'shared' ? 'code ' + o.codes.shared : (o.codes && o.codes.mode === 'unique' ? plural(o.codes.count, 'code', 'codes') : 'no codes')].join(' · ');
+    /* P9-D (S-8): one click makes an older campaign setting a real offer; drafts and scheduled campaigns that used it move to it (one Undo) */
+    function convert() {
+      var movable = cs.filter(function (c) { return c.status === 'draft' || c.status === 'scheduled'; });
+      var acts = [{ type: 'offer/create', payload: { offer: { name: o.name, type: o.type, value: o.value, status: 'active', minSpend: 0, caps: { perPerson: 1, total: null } } } }];
+      movable.forEach(function (c) { acts.push({ type: 'campaign/setOffer', payload: { id: c.id, offerId: '$created:0' } }); });
+      var r = run(acts);
+      if (!r.ok) { p.onSaved(null, r.error); return; }
+      var rest = cs.length - movable.length;
+      p.onSaved(r, 'Made “' + o.name + '” an offer of its own.' + (movable.length ? ' ' + plural(movable.length, 'campaign now uses', 'campaigns now use') + ' it.' : '') + (rest ? ' ' + plural(rest, 'live or finished campaign keeps', 'live or finished campaigns keep') + ' the old setting.' : ''));
+    }
     return h`<li className=${cx('of-row', o.legacy && 'is-legacy')} id=${'of-row-' + String(o.id).replace(/[^a-z0-9-]/gi, '_')}>
       <div className="of-row-head">
         <div className="of-row-main">
@@ -321,7 +331,7 @@
           <p className="of-row-meta">${line}</p>
           <p className="of-row-stats num">${res.redemptions ? plural(res.redemptions, 'order', 'orders') + ' · ' + moneyK(res.given) + ' margin given away' + (res.ready ? ' · about ' + moneyK(res.incremental) + ' added by the offer' : '') : (cs.length ? plural(cs.length, 'campaign', 'campaigns') + ', no orders yet' : 'Not on a campaign yet')}${!g.ok ? ' · margin ' + g.afterPct + '% (under floor)' : ''}</p>
         </div>
-        <div className="of-row-act"><${Btn} kind="secondary" size="sm" onClick=${function () { setOpen(!open); }}>${open ? 'Close' : (o.legacy ? 'Results' : 'Open')}<//></div>
+        <div className="of-row-act">${o.legacy ? h`<${Btn} kind="primary" size="sm" id=${'of-convert-' + o.tier} onClick=${convert}>Convert to offer<//>` : null}<${Btn} kind="secondary" size="sm" onClick=${function () { setOpen(!open); }}>${open ? 'Close' : (o.legacy ? 'Results' : 'Open')}<//></div>
       </div>
       ${open ? h`<div className="of-open">
         <div className="of-results" id=${'of-res-' + String(o.id).replace(/[^a-z0-9-]/gi, '_')}>
@@ -386,7 +396,7 @@
     var inUse = mine.filter(function (o) { return MC.offers.campaignsOf(w, o.id).length; }).length;
     var first = sugg[0];
     var sentence = mine.length || legacy.length
-      ? (mine.length ? plural(mine.length, 'offer', 'offers') + ' made' + (inUse ? ', ' + inUse + ' on a campaign' : '') + '. ' : 'Older campaigns use ' + plural(legacy.length, 'offer', 'offers') + '. ') + (first ? 'The Planner has a suggestion.' : 'Nothing needs your decision.')
+      ? (mine.length ? plural(mine.length, 'offer', 'offers') + ' made' + (inUse ? ', ' + inUse + ' on a campaign' : '') + '. ' : 'Older campaigns use ' + plural(legacy.length, 'offer', 'offers') + ', none made as an offer yet. ') + (mine.length && legacy.length ? plural(legacy.length, 'older setting', 'older settings') + ' can be converted. ' : '') + (first ? 'The Planner has a suggestion.' : 'Nothing needs your decision.')
       : 'No offers yet. Make one, or let the Planner suggest what to run.';
     var hasForecastReason = !first && !MC.offers.forecast(w, w.campaigns.order[0]).ok ? MC.offers.forecast(w, w.campaigns.order[0]).reason : null;
     return h`<div className="of" id="of-root">
@@ -399,7 +409,7 @@
       ${first ? h`<${Decision} s=${first} key=${first.campaignId + ':' + first.best.key} onDone=${decided} />` : (hasForecastReason ? h`<p className="of-note" id="of-noforecast">${hasForecastReason}</p>` : null)}
       <section aria-labelledby="of-list-title">
         <h2 className="of-h2" id="of-list-title">Offers <span className="of-count num">${mine.length}</span></h2>
-        ${mine.length ? h`<ul className="of-rows">${mine.map(function (o) { return h`<${Row} key=${o.id} offer=${o} onSaved=${done} onMake=${function (x) { setDraft({ from: x }); }} bump=${bump} />`; })}</ul>` : h`<p className="of-note">None yet. An offer says what is given, to whom, for how long, with what limits and which codes.</p>`}
+        ${mine.length ? h`<ul className="of-rows">${mine.map(function (o) { return h`<${Row} key=${o.id} offer=${o} onSaved=${done} onMake=${function (x) { setDraft({ from: x }); }} bump=${bump} />`; })}</ul>` : h`<p className="of-note" id="of-none">${legacy.length ? 'No offer of your own yet. The ' + legacy.length + ' below are settings on older campaigns: convert each in one click to give it codes, dates and limits.' : 'None yet. An offer says what is given, to whom, for how long, with what limits and which codes.'}</p>`}
       </section>
       ${legacy.length ? h`<section aria-labelledby="of-old-title">
         <h2 className="of-h2" id="of-old-title">Used by older campaigns <span className="of-count num">${legacy.length}</span></h2>

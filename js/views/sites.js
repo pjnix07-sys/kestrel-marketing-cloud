@@ -154,6 +154,11 @@
   }
 
   /* ---------------- the Pages tab ---------------- */
+  /* P9-C: a thumbnail of the page: its sections as bars, so the tree shows what each page looks like. */
+  function Thumb(p) {
+    var bars = (p.page.blocks || []).slice(0, 5).map(function (b, i) { var hgt = b.type === 'hero' ? 14 : b.type === 'products' || b.type === 'list' ? 12 : 7; return h`<i key=${i} className=${'sx-th-' + b.type} style=${{ height: hgt + 'px' }}></i>`; });
+    return h`<span className="sx-thumb" aria-hidden="true">${bars}</span>`;
+  }
   function PageTree(p) {
     var site = p.site, w = p.w, rows = SS().tree(site), React = R(), ms = React.useState(''), msg = ms[0], setMsg = ms[1], ds = React.useState(null), over = ds[0], setOver = ds[1];
     function idxOf(e) { return SS().children(site, e.page.parent || null).map(function (x) { return x.id; }).indexOf(e.page.id); }
@@ -162,12 +167,16 @@
     function down(e) { move(e, e.page.parent || null, idxOf(e) + 1); }
     function indent(e) { var sibs = SS().children(site, e.page.parent || null), i = idxOf(e); if (i > 0) move(e, sibs[i - 1].id, SS().children(site, sibs[i - 1].id).length); }
     function outdent(e) { var par = SS().page(site, e.page.parent); if (par) move(e, par.parent || null, SS().children(site, par.parent || null).map(function (x) { return x.id; }).indexOf(par.id) + 1); }
+    function treeKey(ev, e) {   /* P9-C N-8: Alt+arrows move a page, no drag needed */
+      if (!ev.altKey) return; var k = ev.key, pg = e.page, home = site.homeId === pg.id; if (home) return;
+      if (k === 'ArrowUp') { ev.preventDefault(); up(e); } else if (k === 'ArrowDown') { ev.preventDefault(); down(e); } else if (k === 'ArrowRight') { ev.preventDefault(); indent(e); } else if (k === 'ArrowLeft') { ev.preventDefault(); outdent(e); }
+    }
     function drop(target) { var d = memo._drag; setOver(null); memo._drag = null; if (!d || d === target.page.id) return; var e = rows.filter(function (x) { return x.page.id === d; })[0]; if (e) move(e, target.page.parent || null, idxOf(target)); }
     return h`<div className="sx-col"><ul className="sx-tree" aria-label="Pages in this site">${rows.map(function (e) {
       var pg = e.page, on = memo.page === pg.id, i = idxOf(e), sibs = SS().children(site, pg.parent || null).length;
       return h`<li key=${pg.id} className=${cx('sx-trow', on && 'is-on', over === pg.id && 'is-over')} style=${{ paddingLeft: (e.depth * 20) + 'px' }} draggable=${site.homeId !== pg.id ? 'true' : 'false'} onDragStart=${function () { memo._drag = pg.id; }} onDragOver=${function (ev) { ev.preventDefault(); setOver(pg.id); }} onDragLeave=${function () { setOver(null); }} onDrop=${function (ev) { ev.preventDefault(); drop(e); }}>
-        <button type="button" id=${'sx-sel-' + pg.id} className="sx-tsel" aria-current=${on ? 'true' : null} onClick=${function () { memo.page = on ? null : pg.id; memo.panel = 'sections'; p.again(); }}><span className="sx-tt">${pg.title}</span><span className="sx-tp">${e.path}${site.homeId === pg.id ? ' ' + DOT + ' home' : ''}${pg.hidden ? ' ' + DOT + ' hidden' : ''}${pg.seo.noindex ? ' ' + DOT + ' not in search' : ''}${SS().activeTest(site, pg.id) ? ' ' + DOT + ' testing' : ''}</span></button>
-        <span className="sx-tb"><${Btn} size="sm" kind="ghost" disabled=${i <= 0 || site.homeId === pg.id} aria-label=${'Move ' + pg.title + ' up'} onClick=${function () { up(e); }}>Up<//><${Btn} size="sm" kind="ghost" disabled=${i >= sibs - 1 || site.homeId === pg.id} aria-label=${'Move ' + pg.title + ' down'} onClick=${function () { down(e); }}>Down<//><${Btn} size="sm" kind="ghost" disabled=${i <= 0 || e.depth >= 2 || site.homeId === pg.id} aria-label=${'Put ' + pg.title + ' inside the page above'} onClick=${function () { indent(e); }}>In<//><${Btn} size="sm" kind="ghost" disabled=${!pg.parent} aria-label=${'Move ' + pg.title + ' out one level'} onClick=${function () { outdent(e); }}>Out<//></span></li>`;
+        <${Thumb} page=${pg} /><button type="button" id=${'sx-sel-' + pg.id} className="sx-tsel" onKeyDown=${function (ev) { treeKey(ev, e); }} aria-current=${on ? 'true' : null} onClick=${function () { memo.page = on ? null : pg.id; memo.panel = 'sections'; p.again(); }}><span className="sx-tt">${pg.title}</span><span className="sx-tp">${e.path}${site.homeId === pg.id ? ' ' + DOT + ' home' : ''}${pg.hidden ? ' ' + DOT + ' hidden' : ''}${pg.seo.noindex ? ' ' + DOT + ' not in search' : ''}${SS().activeTest(site, pg.id) ? ' ' + DOT + ' testing' : ''}</span></button>
+        <span className="sx-tb"><${Btn} size="sm" kind="ghost" disabled=${i <= 0 || site.homeId === pg.id} aria-label=${'Move ' + pg.title + ' up'} title="Move up (Alt+Up)" onClick=${function () { up(e); }}>&#8593;<//><${Btn} size="sm" kind="ghost" disabled=${i >= sibs - 1 || site.homeId === pg.id} aria-label=${'Move ' + pg.title + ' down'} title="Move down (Alt+Down)" onClick=${function () { down(e); }}>&#8595;<//><${Btn} size="sm" kind="ghost" disabled=${i <= 0 || e.depth >= 2 || site.homeId === pg.id} aria-label=${'Put ' + pg.title + ' inside the page above'} title="Put inside the page above (Alt+Right)" onClick=${function () { indent(e); }}>&#8677;<//><${Btn} size="sm" kind="ghost" disabled=${!pg.parent} aria-label=${'Move ' + pg.title + ' out one level'} title="Move out one level (Alt+Left)" onClick=${function () { outdent(e); }}>&#8676;<//></span></li>`;
     })}</ul>
       <${Msg} text=${msg} />
       <div className="sx-actions"><${Btn} onClick=${function () { memo.addPage = !memo.addPage; p.again(); }} aria-expanded=${memo.addPage ? 'true' : 'false'}>Add a page<//></div>
@@ -175,7 +184,7 @@
   }
   function AddPage(p) {
     var React = R(), site = p.site, ts = React.useState(''), title = ts[0], setTitle = ts[1], ps = React.useState(''), parent = ps[0], setParent = ps[1], ms = React.useState(''), msg = ms[0], setMsg = ms[1];
-    function go() { var r = dispatch('site/pageAdd', { id: site.id, page: { title: title, parent: parent || null, blocks: [{ type: 'hero', headline: title, sub: 'Say what this page is for.', cta: { label: '', href: '' } }] } }); if (r.ok) { memo.page = r.created && r.created[0]; p.onDone(); } else setMsg(r.error); }
+    function go() { var r = dispatch('site/pageAdd', { id: site.id, page: { title: title, parent: parent || null, blocks: [{ type: 'hero', headline: title, sub: '', cta: { label: '', href: '' } }] } }); if (r.ok) { memo.page = r.created && r.created[0]; p.onDone(); } else setMsg(r.error); }
     return h`<div className="sx-create"><label className="sx-f"><span>Page title</span><input className="sx-in" id="sx-newpage" value=${title} maxLength=${80} onChange=${function (e) { setTitle(e.target.value); }} /></label>
       <${Sel} label="Inside" value=${parent} options=${[['', 'Top level']].concat(SS().tree(site).filter(function (e) { return e.depth < 2; }).map(function (e) { return [e.page.id, e.page.title]; }))} onChange=${setParent} />
       <div className="sx-actions"><${Btn} kind="primary" disabled=${!title.trim()} onClick=${go}>Add page<//><${Btn} kind="ghost" onClick=${p.onDone}>Cancel<//></div><${Msg} text=${msg} /></div>`;
@@ -186,9 +195,10 @@
     var test = SS().activeTest(site, page.id);
     return h`<section className="sx-page" aria-label=${'Editing ' + page.title}>
       <header className="sx-head"><div><h4 className="sx-h4">${page.title}</h4><p className="sx-meta">${SS().pathOf(site, page.id)} ${DOT} edited ${ago(w, page.updatedTick)} by ${who(page.updatedBy)}</p></div>
-        <div className="sx-actions">${MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'site', id: site.id }} label="Ask" />` : null}</div></header>
+        <div className="sx-actions"><${Btn} kind="primary" id="sx-edit-page" disabled=${!(MC.studio && MC.studio.sitepage)} onClick=${function () { MC.studio.sitepage.open(site.id, page.id); }}>Edit page<//>${MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'site', id: site.id }} label="Ask" />` : null}</div></header>
       <div className="sx-tabs sx-tabs--sub" role="tablist" aria-label="Page sections">${panels.map(function (t) { return h`<button key=${t[0]} type="button" role="tab" aria-selected=${memo.panel === t[0] ? 'true' : 'false'} className=${cx('sx-tab', memo.panel === t[0] && 'is-on')} onClick=${function () { memo.panel = t[0]; p.again(); }}>${t[1]}</button>`; })}</div>
-      ${memo.panel === 'sections' ? h`<div className="sx-split"><${Sections} site=${site} page=${page} w=${w} /><${PagePreview} w=${w} site=${site} page=${page} device="desktop" /></div>`
+      ${memo.panel === 'sections' ? h`<div className="sx-col"><p className="sx-meta">${plural(page.blocks.length, 'section')}. Edit page opens the studio: click the words, switch to tablet or phone, drag sections.</p>
+        <${MC.ui.Details} id="sx-list-edit" summary="Edit the sections as a list (simple)"><div className="sx-split"><${Sections} site=${site} page=${page} w=${w} /><${PagePreview} w=${w} site=${site} page=${page} device="desktop" /></div><//></div>`
         : memo.panel === 'search' ? h`<${Search} site=${site} page=${page} w=${w} />`
         : memo.panel === 'devices' ? h`<${Devices} site=${site} page=${page} w=${w} again=${p.again} />`
         : h`<div className="sx-col"><p className="sx-meta">${test ? 'A headline test is running on this page. See Results.' : 'No test on this page.'}</p>
@@ -387,12 +397,28 @@
 
   /* ---------------- one site, and the page ---------------- */
   var TABS = [['pages', 'Pages'], ['shared', 'Shared'], ['collections', 'Collections'], ['publish', 'Publish'], ['results', 'Results']];
+  /* P9-C (G-3): what the Designer, Copy Drafter and Insight Analyst propose for this site, each a card with a reason and one decision. */
+  function Proposals(p) {
+    var React = R(), ds = React.useState({}), done = ds[0], setDone = ds[1], ms = React.useState(''), msg = ms[0], setMsg = ms[1];
+    var list = MC.studio && MC.studio.sitepage ? MC.studio.sitepage.siteProposals(p.w, p.site).filter(function (x) { return !done[x.id]; }) : [];
+    if (!list.length && !msg) return null;
+    function go(x) {
+      var r;
+      if (x.formFor) { var f = MC.forms.forms(p.w).filter(function (y) { return y.status === 'live'; })[0], pg = SS().page(p.site, x.formFor); if (!f) { setMsg('There is no live form to add. Make one in Forms first.'); return; }
+        r = dispatch('site/pageUpdate', { id: p.site.id, pageId: x.formFor, patch: { blocks: pg.blocks.concat([{ type: 'form', slug: f.slug, formId: f.id, title: f.name }]) } }); }
+      else r = dispatch(x.act.type, x.act.payload);
+      if (r.ok) { var o = Object.assign({}, done); o[x.id] = 1; setDone(o); setMsg(x.title + ': done. Undo is in the log.'); } else setMsg(r.error);
+    }
+    return h`<section className="sx-props" id="sx-props" aria-label="The team proposes">${list.map(function (x) {
+      return h`<div key=${x.id} className="sx-prop"><div><strong>${x.by} proposes: ${x.title}</strong><p className="sx-meta">${x.why}</p></div><div className="sx-actions"><${Btn} kind="primary" size="sm" onClick=${function () { go(x); }}>${x.label}<//><${Btn} kind="ghost" size="sm" onClick=${function () { var o = Object.assign({}, done); o[x.id] = 1; setDone(o); }}>Not now<//></div></div>`; })}<${Msg} text=${msg} ok=${true} /></section>`;
+  }
   function SitePage(p) {
     var site = p.site, w = world(), eff = SS().effective(w, site), ch = SS().changes(w, site), tab = p.tab;
     var tone = eff.live ? (ch && ch.length ? 'warn' : 'good') : 'neutral';
     return h`<section className="sx-site" aria-label=${'Site ' + site.name}>
       <header className="sx-head"><div><h3 className="sx-h3">${site.name}</h3><p className="sx-meta">${plural(SS().pages(site).length, 'page')} ${DOT} ${eff.live ? 'live, version ' + eff.live.ver : 'not published'}${site.author && String(site.author).indexOf('agent:') === 0 ? ' ' + DOT + ' drafted by the Designer' : ''}</p></div>
         <${Pill} tone=${tone}>${eff.live ? (ch && ch.length ? 'Live, with unpublished changes' : 'Live') : 'Draft'}<//></header>
+      <${Proposals} site=${site} w=${w} again=${p.again} />
       <div className="sx-tabs" role="tablist" aria-label="Site sections">${TABS.map(function (t) { return h`<button key=${t[0]} type="button" role="tab" id=${'sx-tab-' + t[0]} aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="sx-panel" className=${cx('sx-tab', tab === t[0] && 'is-on')} onClick=${function () { p.onTab(t[0]); }}>${t[1]}</button>`; })}</div>
       <div id="sx-panel" role="tabpanel" aria-labelledby=${'sx-tab-' + tab}>${tab === 'pages' ? h`<${PagesTab} key=${site.id} site=${site} w=${w} again=${p.again} />` : tab === 'shared' ? h`<${SharedTab} key=${site.id} site=${site} w=${w} />` : tab === 'collections' ? h`<${CollectionsTab} key=${site.id} site=${site} w=${w} />` : tab === 'publish' ? h`<${PublishTab} key=${site.id} site=${site} w=${w} />` : h`<${ResultsTab} key=${site.id} site=${site} w=${w} />`}</div></section>`;
   }

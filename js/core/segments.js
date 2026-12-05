@@ -378,7 +378,7 @@
   S.members = function (world, id) {
     var s = world.segments && world.segments.byId[id];
     if (!s) return null;
-    var key = s.ver + '|' + (world.rev ? world.rev.segCounts : 0) + '|' + world.profiles.n;
+    var key = s.ver + '|' + (world.rev ? world.rev.segCounts : 0) + '|' + world.profiles.n + '|' + (world.meta ? world.meta.tick : 0);   /* P9 fix: bits depend on who has done what by now, so a first lookup at another tick (live vs replay) must not return an older answer */
     var cache = world._segCache || (world._segCache = {});
     var e = cache[id];
     if (e && e.key === key && e.rule === s.rule) return e.bits;

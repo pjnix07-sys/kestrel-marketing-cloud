@@ -256,16 +256,18 @@
           onChange=${function (v) { if (v === 'custom') return; up({ range: { days: v === 'all' || v === 'mtd' ? v : +v } }); }} />
         <${Sel} id="rp-compare" label="Compare with" value=${spec.compare} options=${[{ value: 'prev', label: 'The period before' }, { value: 'none', label: 'Nothing' }]} onChange=${function (v) { up({ compare: v }); }} />
       </div>
-      <${Details} id="rp-more" summary=${'More choices' + (active ? ' (' + active + ' filters on)' : '')} open=${active > 0 || spec.metrics.length > 1 || spec.chart !== 'auto' ? true : null}>
-        <div className="rp-form">
-          <${Sel} id="rp-metric2" label="Also show" value=${m2} options=${more} onChange=${function (v) { setMetrics(m1, v, m3); }} />
-          ${m2 ? html`<${Sel} id="rp-metric3" label="And" value=${m3} options=${more} onChange=${function (v) { setMetrics(m1, m2, v); }} />` : null}
+      <div className="rp-form rp-filters" id="rp-filters" role="group" aria-label="Filters and measures">
           <${Sel} id="rp-f-channel" label="Channel" value=${spec.filters.channel} options=${[{ value: 'all', label: 'All channels' }].concat(MC.CH.ALL.map(function (c) { return { value: c, label: MC.CH.LABEL[c] }; }))} onChange=${function (v) { upF({ channel: v }); }} />
           <${Sel} id="rp-f-campaign" label="Campaign" value=${spec.filters.campaignIds[0] || ''} options=${[{ value: '', label: 'All campaigns' }].concat(camps.map(function (c) { return { value: c.id, label: c.label }; }))} onChange=${function (v) { upF({ campaignIds: v ? [v] : [] }); }} />
+          <${Sel} id="rp-metric2" label="Add a measure" value=${m2} options=${more} onChange=${function (v) { setMetrics(m1, v, m3); }} />
+          ${m2 ? html`<${Sel} id="rp-metric3" label="And" value=${m3} options=${more} onChange=${function (v) { setMetrics(m1, m2, v); }} />` : null}
+          <${Sel} id="rp-chart" label="Chart" value=${spec.chart} options=${CHART_OPTS} onChange=${function (v) { up({ chart: v }); }} />
+      </div>
+      <${Details} id="rp-more" summary=${'More filters: goal, audience, offer' + ((spec.filters.goalId ? 1 : 0) + (spec.filters.audienceId ? 1 : 0) + (spec.filters.offer ? 1 : 0) ? ' (on)' : '')} open=${spec.filters.goalId || spec.filters.audienceId || spec.filters.offer ? true : null}>
+        <div className="rp-form">
           <${Sel} id="rp-f-goal" label="Goal" value=${spec.filters.goalId} options=${[{ value: '', label: 'All goals' }].concat(goals.map(function (g) { return { value: g.id, label: g.label }; }))} onChange=${function (v) { upF({ goalId: v }); }} />
           <${Sel} id="rp-f-audience" label="Audience" value=${spec.filters.audienceId} options=${[{ value: '', label: 'All audiences' }].concat(auds.map(function (a) { return { value: a.id, label: a.label }; }))} onChange=${function (v) { upF({ audienceId: v }); }} />
           <${Sel} id="rp-f-offer" label="Offer" value=${spec.filters.offer} options=${[{ value: '', label: 'Any offer' }, { value: 'none', label: 'No offer' }, { value: 'freeship', label: 'Free shipping' }, { value: 'pct15', label: '15% off' }, { value: 'pct25', label: '25% off' }, { value: 'gift', label: 'Free gift' }]} onChange=${function (v) { upF({ offer: v }); }} />
-          <${Sel} id="rp-chart" label="Chart" value=${spec.chart} options=${CHART_OPTS} onChange=${function (v) { up({ chart: v }); }} />
         </div>
       <//>
     </div>`;

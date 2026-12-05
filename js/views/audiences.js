@@ -553,7 +553,7 @@
     }
     var count = ev.count, tr = p.traits;
     var head = h`<div className="aud-live-head">
-      <p className="aud-big num"><strong>${fmtNum(count)}</strong> ${count === 1 ? 'person' : 'people'}</p>
+      <p className="aud-big num"><strong>${fmtNum(count)}</strong> ${count === 1 ? 'person' : 'people'}${fin(p.prevCount) && p.prevCount !== count ? h` <span className="aud-muted aud-delta" id="aud-delta">was ${fmtNum(p.prevCount)}, ${count > p.prevCount ? '+' : '−'}${fmtNum(Math.abs(count - p.prevCount))}</span>` : null}</p>
       <p className="aud-muted num">${fmtPct(total ? count / total : 0)} of ${fmtNum(total)} ${DOT} Counted in ${fin(ev.ms) ? Math.max(1, Math.round(ev.ms)) : 1} ms${p.dropped ? ' ' + DOT + ' ' + plural(p.dropped, 'unfinished condition', 'unfinished conditions') + ' not counted' : ''}</p>
       <div className="aud-meter" aria-hidden="true"><span style=${{ width: (total ? Math.min(100, 100 * count / total) : 0) + '%' }}></span></div>
     </div>`;
@@ -576,8 +576,15 @@
     var hist = tr.hist || {};
     var g = w.guardrails && w.guardrails.quiet;
     var sample = tr.sample ? Array.prototype.slice.call(tr.sample, 0, 5) : [];
-    return h`<div className="aud-live-inner">
-      ${head}
+    var Det = MC.ui && MC.ui.Details;
+    var sampleBlock = sample.length ? h`<${TraitBlock} title="Five of them">
+        <ul className="aud-sample" id="aud-sample">${sample.map(function (i) {
+          var nm = w.profiles.name[i], id = w.profiles.id[i];
+          return h`<li key=${id}><button type="button" className="aud-link" onClick=${function () { p.onOpenProfile(i); }}>
+            ${nm}</button> <span className="aud-mono">${id}</span></li>`;
+        })}</ul>
+      <//>` : null;
+    var charts = h`<div className="aud-live-more">
       <${TraitBlock} title="Reachable by">
         ${Bar ? h`<${Bar} data=${reachData} orientation="h" format="num" label="Reachable people by channel" noTable=${false} />`
           : h`<ul className="aud-plain">${reachData.map(function (d) { return h`<li key=${d.key}>${d.label}: <span className="num">${fmtNum(d.value)}</span></li>`; })}</ul>`}
@@ -601,13 +608,10 @@
       <${TraitBlock} title="Best send hour">
         ${Hour && tr.bestHr ? h`<${Hour} values=${Array.prototype.slice.call(tr.bestHr)} quiet=${g ? [g.start, g.end] : null} valueLabel="people" />` : null}
       <//>
-      ${sample.length ? h`<${TraitBlock} title="Sample members">
-        <ul className="aud-sample">${sample.map(function (i) {
-          var nm = w.profiles.name[i], id = w.profiles.id[i];
-          return h`<li key=${id}><button type="button" className="aud-link" onClick=${function () { p.onOpenProfile(i); }}>
-            ${nm}</button> <span className="aud-mono">${id}</span></li>`;
-        })}</ul>
-      <//>` : null}
+    </div>`;
+    /* P9-D (S-6, AUD-1): the count, the change and five people first; the twelve charts are one click away */
+    return h`<div className="aud-live-inner">${head}${sampleBlock}
+      ${Det ? h`<${Det} id="aud-live-more" summary="Who they are: reach, propensity, churn, value, tier, region, send hour">${charts}<//>` : charts}
     </div>`;
   }
 
@@ -634,7 +638,6 @@
         ${parsed.ignored && parsed.ignored.length ? h`<div className="aud-parsed-row"><span className="aud-parsed-k">Ignored:</span>
           <p className="aud-muted">${parsed.ignored.map(function (t) { return '“' + t + '”'; }).join(', ')}</p></div>` : null}
         <div className="aud-parsed-foot">
-          ${fin(parsed.confidence) && parsed.matched && parsed.matched.length ? h`<span className="aud-muted num">Confidence ${fmtPct(parsed.confidence)}</span>` : null}
           ${p.canUndo ? h`<span className="aud-muted">Replaces current rules ${DOT} </span>` : null}
           ${p.canUndo ? h`<button type="button" className="aud-link" id="aud-describe-undo" onClick=${p.onUndo}>Undo</button>` : null}
         </div>
@@ -695,6 +698,20 @@
     var isStatic = !!(editing && editing.static);
     var plain = isStatic ? '' : describeRule(live.rule);
     var leafCount = countLeaves(b.rule);
+    /* P9-D (S-6, AUD-1): the count remembers the one before it, and an empty builder opens with the Audience Strategist's best guess */
+    var cntRef = React.useRef({ cur: null, prev: null }), curCount = live.ev && !live.ev.error ? live.ev.count : null;
+    if (curCount !== null && cntRef.current.cur !== curCount) cntRef.current = { cur: curCount, prev: cntRef.current.cur };
+    var proposals = useSel(function (w) { return w.proposals; });
+    var guessP = null;
+    if (proposals && !leafCount && !b.editingId) (proposals.open || []).forEach(function (id) { var pr = proposals.byId[id]; if (!guessP && pr && pr.agentId === 'scout' && pr.status === 'pending' && segAction(pr)) guessP = pr; });
+    var guess = guessP ? segAction(guessP) : null;
+    var guessLive = React.useMemo(function () {
+      var w = world();
+      if (!guess || !w) return null;
+      var ev = evaluate(w, guess.rule), tr = null;
+      if (ev && !ev.error && ev.bits && ev.count > 0 && has(seg(), 'traits')) { try { tr = seg().traits(w, ev.bits); } catch (e) { tr = null; } }
+      return { count: ev && !ev.error ? ev.count : null, sample: tr && tr.sample ? Array.prototype.slice.call(tr.sample, 0, 5) : [], total: w.profiles ? w.profiles.n : 0 };
+    }, [guessP ? guessP.id : '', segCounts]);
 
     function setRule(fn) { update(function (s) { return { rule: fn(s.rule) }; }); setMsg(null); }
     function build() {
@@ -836,8 +853,20 @@
         </section>
         <aside className="aud-live aud-card" aria-labelledby="aud-live-title">
           <h2 id="aud-live-title" className="aud-h2">Live audience</h2>
-          <${LiveAudience} world=${live.world} ev=${live.ev} traits=${live.traits} elims=${live.elims} errors=${live.errors}
-            dropped=${live.dropped} ltvMax=${live.ltvMax} onOpenProfile=${p.onOpenProfile} />
+          ${!leafCount && !b.editingId ? h`<div id="aud-empty-live">
+            ${guess && guessLive ? h`<div className="aud-guess" id="aud-guess">
+              <p className="aud-muted aud-small"><strong>Audience Strategist's best guess</strong></p>
+              <h3 className="aud-h3">${guess.name}</h3>
+              <p>${describeRule(guess.rule)}</p>
+              <p className="aud-big num"><strong>${fmtNum(guessLive.count || 0)}</strong> people <span className="aud-muted">${fmtPct(guessLive.total ? (guessLive.count || 0) / guessLive.total : 0)} of ${fmtNum(guessLive.total)}</span></p>
+              ${guessLive.sample.length ? h`<ul className="aud-sample" id="aud-guess-sample">${guessLive.sample.map(function (i) {
+                return h`<li key=${live.world.profiles.id[i]}><button type="button" className="aud-link" onClick=${function () { p.onOpenProfile(i); }}>${live.world.profiles.name[i]}</button> <span className="aud-mono">${live.world.profiles.id[i]}</span></li>`; })}</ul>` : null}
+              <${Btn} kind="primary" size="sm" id="aud-guess-use" onClick=${function () { update({ rule: clone(guess.rule), name: guess.name || '', parsed: null, prevRule: null }); }}>Start from this<//>
+            </div>` : null}
+            <p className="aud-muted" id="aud-everyone">With no conditions this is everyone: <span className="num">${fmtNum(live.world && live.world.profiles ? live.world.profiles.n : 0)}</span> people. Describe who you want above, or add a condition.</p>
+          </div>`
+            : h`<${LiveAudience} world=${live.world} ev=${live.ev} traits=${live.traits} elims=${live.elims} errors=${live.errors}
+            dropped=${live.dropped} ltvMax=${live.ltvMax} prevCount=${cntRef.current.prev} onOpenProfile=${p.onOpenProfile} />`}
         </aside>
       </div>
     </div>`;

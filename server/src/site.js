@@ -49,7 +49,7 @@ function transport(target, deadline) {
     const left = deadline - Date.now(); if (left <= 0) return reject(fail(504, 'The website took too long to answer'));
     const req = mod.request({
       host: target.ip, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, method: 'GET', servername: net.isIP(u.hostname) ? undefined : u.hostname,
-      headers: { Host: u.host, 'User-Agent': 'KestrelBot/1.0 (+site inspect)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' }, timeout: left
+      headers: Object.assign({ 'User-Agent': 'KestrelBot/1.0 (+site inspect)', Accept: 'text/html,application/xhtml+xml' }, target.headers || {}, { Host: u.host, 'Accept-Encoding': 'identity' }), timeout: left
     }, res => {
       const chunks = []; let n = 0, done = false;
       const finish = () => { if (done) return; done = true; resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }); };
@@ -78,6 +78,26 @@ async function fetchPage(raw, opts = {}) {
     const ct = String(r.headers['content-type'] || 'text/html');
     if (!/html|xml/i.test(ct)) throw fail(422, 'That address is not a web page');
     return { html: r.body, url: target.url };
+  }
+  throw fail(502, 'Too many redirects');
+}
+
+// P9-E: the same SSRF-safe fetch for data sources (JSON feeds): public http(s) only, the resolved address is the one connected to, redirects re-checked,
+// size and time capped. Extra request headers (an API key) go only to the first host: they are dropped on a redirect to another host.
+async function fetchSafe(raw, opts = {}) {
+  const deadline = Date.now() + (opts.timeoutMs || TIMEOUT_MS), send = opts.transport || transport;
+  let cur = raw, first = null;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const target = await checkTarget(cur, opts.resolve);
+    if (!first) first = target.url.host;
+    target.headers = Object.assign({ Accept: opts.accept || 'application/json' }, target.url.host === first ? (opts.headers || {}) : {});
+    const r = await send(target, deadline);
+    if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.location) {
+      if (hop === MAX_REDIRECTS) throw fail(502, 'Too many redirects');
+      try { cur = new URL(r.headers.location, target.url).toString(); } catch (e) { throw fail(502, 'Bad redirect'); }
+      continue;
+    }
+    return { status: r.status, headers: r.headers, body: r.body, url: target.url };
   }
   throw fail(502, 'Too many redirects');
 }
@@ -152,4 +172,4 @@ async function inspect(url, opts) {
   const page = await fetchPage(url, opts);
   return parseSite(page.html, page.url);
 }
-module.exports = { _transport: transport, inspect, fetchPage, checkTarget, isBlockedIp, parseSite };
+module.exports = { _transport: transport, inspect, fetchPage, fetchSafe, checkTarget, isBlockedIp, parseSite };

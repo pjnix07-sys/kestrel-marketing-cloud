@@ -56,6 +56,7 @@
         Mo().make('text', { props: { html: Mo().sanitiseInline(footerText(w) + ' <a href="{unsubscribe}">Unsubscribe</a>') }, style: { fontSize: 12, color: t.colors.muted, align: 'center', padding: '0' }, bind: { color: 'colors.muted' } }, t)] }, t); } }
   ];
   function builtin(id) { for (var i = 0; i < BUILTIN.length; i++) if (BUILTIN[i].id === id) return BUILTIN[i]; return null; }
+  S.builtin = builtin;   /* P9-C: js/studio/draft.js builds on the same built-in sections */
   function add(doc, node) { return Mo().insert(doc, 'root', (doc.root.children || []).length, node); }
   // starter(kind, tokens, world) -> a design with a sensible first layout for the kind.
   S.starter = function (kind, tokens, world, opts) {
@@ -176,7 +177,7 @@
     var ls = React.useState('add'), left = ls[0], setLeft = ls[1];
     var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     var diffs = React.useState({}), diffOn = diffs[0], setDiffOn = diffs[1];
-    var sv = React.useState(init.id ? Mo().toJSON(init) : ''), savedJson = sv[0], setSavedJson = sv[1];
+    var sv = React.useState(init.id || init.site ? Mo().toJSON(init) : ''), savedJson = sv[0], setSavedJson = sv[1];
     var cl = React.useState(false), confirmClose = cl[0], setConfirmClose = cl[1];
     var md = React.useState(null), modal = md[0], setModal = md[1];
     var pv = React.useState(false), previewing = pv[0], setPreviewing = pv[1];
@@ -187,7 +188,7 @@
     var ts = React.useState('canvas'), mtab = ts[0], setMtab = ts[1];
     var ag = React.useState({ prompt: '', busy: false, result: null, accepted: {} }), agent = ag[0], setAgent = ag[1];
     var root = React.useRef(null), reviews = React.useRef([]);
-    var dirty = M.toJSON(doc) !== savedJson;
+    var dirty = M.toJSON(doc) !== savedJson; S.dirty = dirty;   /* P9-C: unsaved state is visible in the header and guards the tab */
     var node = selectedId ? M.find(doc, selectedId) : null;
     var issues = React.useMemo(function () { return M.validate(doc); }, [doc]);
 
@@ -287,6 +288,15 @@
       return c;
     }
 
+    /* ---- the Designer's proposals (P9-C G-2): cards on open, you decide; each applied one is one undo step ---- */
+    var pk = React.useState({}), skipped = pk[0], setSkipped = pk[1];
+    var proposals = React.useMemo(function () { try { return S.proposals ? S.proposals(doc, world).filter(function (x) { return !skipped[x.id]; }) : []; } catch (e) { return []; } }, [doc, skipped]);
+    function skipProposal(id) { var o = Object.assign({}, skipped); o[id] = 1; setSkipped(o); }
+    function applyProposal(pr) {
+      if (pr.id === 'adapt') { var n = S.proposals.adapt(doc); skipProposal('adapt'); toast(n ? 'Made ' + n + ' drafts (SMS and push). They are in the Library, nothing is sent.' : 'Could not make drafts from these words.', n ? 'good' : 'warn'); return; }
+      commit(function (d) { return pr.apply(d); }, 'prop'); skipProposal(pr.id); toast(pr.title + ' is done. Undo with Ctrl+Z.', 'good');
+    }
+
     /* ---- saving ---- */
     function flushReviews(id) { reviews.current.splice(0).forEach(function (r) { dispatch('studio/review', Object.assign({ id: id }, r)); }); }
     function save() {
@@ -297,6 +307,12 @@
       if (!doc.id && (p.messageId || p.pageId)) dispatch('studio/attach', { id: id, to: p.pageId ? { kind: 'page', id: p.pageId } : { kind: 'message', id: p.messageId, channel: p.channel || null } });
       var saved = Object.assign({}, doc, { id: id, version: rec.version });
       hd({ type: 'meta', doc: saved }); setSavedJson(M.toJSON(saved)); flushReviews(id);
+      if (S.linkOpen) S.linkOpen(id);   /* P9-C: #studio/<id> */
+      if (doc.site && S.sitepage) {   /* P9-C: a site page's words go back to the page, a logged site/pageUpdate */
+        var sy = S.sitepage.sync(saved);
+        if (!sy.ok) { toast('Saved the design, but the page was not updated: ' + sy.error, 'crit'); return saved; }
+        toast(sy.changed ? 'Saved. The page now reads your changes.' + (sy.dropped ? ' ' + sy.dropped + (sy.dropped === 1 ? ' section' : ' sections') + ' with no words stay only in this design.' : '') : 'Saved.', 'good'); return saved;
+      }
       toast('Saved.', 'good'); return saved;
     }
     function close(force) {
@@ -388,9 +404,9 @@
     return h`<div className="st-root" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" onKeyDown=${onKeyDown}>
       ${codeMode && Code ? h`<${Code} doc=${doc} device=${device} world=${world} onChange=${function (d) { commit(function () { return d; }); }} onClose=${function () { setCodeMode(false); if (root.current) root.current.focus(); }} />` : null}
       <header className="st-top">
-        <button type="button" className="st-close" id="st-close" aria-label="Close the studio" onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
+        <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the studio. You have unsaved changes' : 'Close the studio'} onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
         <input className="st-name" id="st-name" aria-label="Design name" value=${doc.name} placeholder=${'Untitled ' + M.KIND_LABEL[doc.kind].toLowerCase()} maxLength="80" onChange=${function (e) { docPatch({ name: e.target.value }, 'name'); }} />
-        <span className="st-kind">${M.KIND_LABEL[doc.kind]}</span>
+        <span className="st-kind">${doc.site ? 'Site page' : M.KIND_LABEL[doc.kind]}</span>${dirty ? h`<span className="st-unsaved" id="st-unsaved" role="status">Unsaved changes</span>` : null}
         <div className="st-devices" role="radiogroup" aria-label="Device">${M.DEVICES.map(devBtn)}</div>
         <div className="st-tools">
           <button type="button" className="st-tool" id="st-undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled=${!hist.past.length} onClick=${function () { hd({ type: 'undo' }); }}><${Icon} name="undo" /></button>
@@ -416,6 +432,9 @@
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make the hero shorter, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />
         <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" busy=${agent.busy} disabled=${!agent.prompt.trim()}>${agent.busy ? 'Thinking' : 'Ask'}<//></form>` : null}
+      ${role.edit && proposals.length ? h`<section className="st-props" id="st-props" aria-label="The Designer proposes"><span className="st-props-l"><strong>Designer</strong> proposes</span>
+        <ul className="st-props-list">${proposals.map(function (pr) { return h`<li key=${pr.id} className="st-prop"><div><strong>${pr.title}</strong><p className="st-f-note">${pr.why}</p></div>
+          <span className="st-prop-acts"><${Btn} size="sm" kind="primary" id=${'st-prop-' + pr.id} onClick=${function () { applyProposal(pr); }}>${pr.id === 'adapt' ? 'Make the drafts' : 'Apply'}<//><${Btn} size="sm" kind="ghost" aria-label=${'Not now: ' + pr.title} onClick=${function () { skipProposal(pr.id); }}>Not now<//></span></li>`; })}</ul></section>` : null}
       ${agent.result ? h`<section className="st-agent" id="st-agent-result" aria-label="Proposed edits">
         <header><h3>${agent.result.steps.length ? 'The agent suggests ' + agent.result.steps.length + (agent.result.steps.length === 1 ? ' change' : ' changes') : 'No changes'}</h3><span className="st-f-note">${agent.result.note}</span></header>
         ${agent.result.steps.length ? h`<ul className="st-steps">${agent.result.steps.map(function (s) {
@@ -449,14 +468,18 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
     if (!D) return null;
     var Seg = MC.ui.Segmented, w = M.frameWidth(p.doc, dev);
     var body;
+    var dk = React.useState(false), dark = dk[0], setDark = dk[1], CF = S.ChannelFrame;
     if (R && Fr) {
-      var htmlOut = ''; try { htmlOut = R(p.doc, dev); } catch (e) { htmlOut = ''; }
+      var htmlOut = ''; try { htmlOut = R(p.doc, dev, dark ? { dark: true } : undefined); } catch (e) { htmlOut = ''; }
       body = h`<${Fr} html=${htmlOut} width=${w} title=${'Preview on ' + dev} />`;
+      if (CF && (p.doc.kind === 'inapp' || p.doc.kind === 'web')) body = h`<${CF} kind=${p.doc.kind} dark=${dark} placement=${p.doc.kind === 'web' ? 'center' : 'center'}>${body}<//>`;   /* P9-C M-3 */
+      else if (CF && p.doc.kind === 'email') body = h`<${CF} kind="email" dark=${dark} sender=${'Your brand'} subject=${p.doc.name} preheader=${p.doc.settings && p.doc.settings.preheader}>${body}<//>`;
     } else {
       body = h`<div className="st-pv-static"><div className="st-frame" style=${{ width: w + 'px', background: p.doc.settings.background }}><${StaticTree} doc=${p.doc} device=${dev} /></div></div>`;
     }
     return h`<${D} id="st-preview-drawer" open=${true} onClose=${p.onClose} width=${Math.min(1100, w + 120)} title="Preview on devices" className="st-pv">
       ${Seg ? h`<${Seg} id="st-pv-dev" size="sm" label="Device" value=${dev} onChange=${setDev} options=${M.DEVICES.map(function (d) { return { value: d, label: M.DEVICE_LABEL[d] }; })} />` : null}
+      <label className="st-check"><input type="checkbox" id="st-pv-dark" checked=${dark} onChange=${function (e) { setDark(e.target.checked); }} /><span>Dark mode</span></label>
       <p className="st-f-note">Merge tokens are shown as written. The preview is what ${p.doc.kind === 'email' ? 'inboxes' : 'visitors'} get on a ${dev}.</p>${body}<//>`;
   }
   // A read-only drawing of the design (used for the preview when the sandboxed renderer is not loaded).
@@ -485,6 +508,8 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
     var prev = document.activeElement;
     var rt = window.ReactDOM.createRoot(host);
     mount = { host: host, root: rt, prev: prev };
+    if (opts.designId && S.linkOpen) S.linkOpen(opts.designId);   /* P9-C: studio state is in the address */
+    window.addEventListener('beforeunload', S._warnUnsaved);
     /* P8-B: word-first channels (SMS, push, social, ads) open the channel studio (js/studio/channels.js) */
     var w0 = MC.store && MC.store.getState && MC.store.getState(), rec0 = opts.designId && w0 && w0.content && w0.content.designs && w0.content.designs.byId[opts.designId];
     var kind0 = rec0 ? rec0.kind : (opts.design && opts.design.kind) || opts.kind, Comp = S.ChannelStudio && MC.channels && MC.channels.isChannelKind(kind0) ? S.ChannelStudio : Studio;
@@ -492,13 +517,14 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
   };
   S.close = function () {
     if (!mount) return;
-    var m = mount; mount = null;
+    var m = mount; mount = null; if (S.linkClose) S.linkClose(); window.removeEventListener('beforeunload', S._warnUnsaved); S.dirty = false;
     try { m.root.unmount(); } catch (e) { /* already gone */ }
     if (m.host.parentNode) m.host.parentNode.removeChild(m.host);
     var appEl = document.getElementById('app'); if (appEl) appEl.removeAttribute('inert');
     if (m.prev && m.prev.focus && document.contains(m.prev)) { try { m.prev.focus(); } catch (e) { /* gone */ } }
   };
   S.isOpen = function () { return !!mount; };
+  S._warnUnsaved = function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; return ''; } };   /* P9-C: leaving with unsaved changes asks first */
 
   // The saved design attached to a message ({messageId, channel}) or a landing page ({pageId}), if any.
   S.attachedDesign = function (p) {

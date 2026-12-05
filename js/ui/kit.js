@@ -411,6 +411,25 @@
     </div>`;
   };
 
+  /* ---------------- PageHeader (P9-A, N-11) ----------------
+     SHARED COMPONENT, shipped early for lanes B-E: <MC.ui.PageHeader title lede crumbs=[{label,href?}] actions=${node} />.
+     One 28 px h1#page-title (the app focuses it after navigation), one plain sentence, the one primary action on the right.
+     Guard with `MC.ui.PageHeader ? ... : old markup` if you use it before it loads. */
+  U.PageHeader = function PageHeader(p) {
+    var html = H();
+    return html`<header className=${cx('app-page-head', 'pg-head', p.className)}>
+      ${p.crumbs && p.crumbs.length ? html`<nav className="pg-crumbs" aria-label="Breadcrumb"><ol>${p.crumbs.map(function (c, i) {
+        var last = i === p.crumbs.length - 1;
+        return html`<li key=${i}>${c.href && !last ? html`<a href=${c.href}>${c.label}</a>` : html`<span aria-current=${last ? 'page' : null}>${c.label}</span>`}</li>`;
+      })}</ol></nav>` : null}
+      <div className="pg-row">
+        <div className="pg-text"><h1 id="page-title" tabIndex="-1" className="app-page-title">${p.title}</h1>
+          ${p.lede ? html`<p className="app-page-lede">${p.lede}</p>` : null}</div>
+        ${p.actions ? html`<div className="pg-actions">${p.actions}</div>` : null}
+      </div>
+    </header>`;
+  };
+
   /* ---------------- Badge / Pill / StatusPill / StatusDot ---------------- */
   U.Badge = function Badge(p) {
     var html = H();

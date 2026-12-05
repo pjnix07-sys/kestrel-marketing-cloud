@@ -304,7 +304,16 @@ function create({ pool, box, connectors, err, makeCtxFor, dp, fetchImpl }) {
     api.post('/api/connections/:id/discover', async (req) => {
       const c = await loadConn(req), p = connectors.get(c.provider);
       if (!p || typeof p.discover !== 'function') throw err(400, 'That source cannot list its streams yet.');
-      return p.discover(credsOf(c), c.config || {});
+      let out;
+      try { out = await p.discover(credsOf(c), c.config || {}); }
+      catch (e) { throw err(e.status >= 400 && e.status < 600 ? e.status : 502, String((e && e.message) || 'The source could not be read').slice(0, 200)); }
+      // P9-E: keep what was learned so Sources can show it without reading the feed again
+      if (out && Array.isArray(out.schema)) await q('INSERT INTO source_schema(workspace_id,connection_id,stream,fields,primary_key,cursor,rows_seen) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (workspace_id,connection_id,stream) DO UPDATE SET fields=EXCLUDED.fields, primary_key=EXCLUDED.primary_key, cursor=EXCLUDED.cursor, rows_seen=EXCLUDED.rows_seen, discovered_at=now()', [req.ws, c.id, 'records', j(out.schema), out.primaryKey || null, out.cursor || null, out.rows || 0]);
+      return out;
+    });
+    api.get('/api/connections/:id/schema', async (req) => {
+      const c = await loadConn(req), r = (await q('SELECT stream, fields, primary_key, cursor, rows_seen, discovered_at FROM source_schema WHERE workspace_id=$1 AND connection_id=$2', [req.ws, c.id])).rows;
+      return { schemas: r.map(x => ({ stream: x.stream, fields: x.fields, primaryKey: x.primary_key, cursor: x.cursor, rows: x.rows_seen, discoveredAt: x.discovered_at })) };
     });
     // S3: credential check, five sample rows per stream and a row estimate before anything is written.
     api.post('/api/connections/:id/test-sync', async (req) => {

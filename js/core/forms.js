@@ -525,6 +525,13 @@ var FL = {};
   FM.pagesUsing = function (w, f) {
     var L = MC.landing, out = [];
     ((L && L.pages(w)) || []).forEach(function (p) { if ((p.blocks || []).some(function (b) { return b.type === 'form' && (b.formId === f.id || b.slug === f.slug); })) out.push(p); });
+    /* P9-C (M-6c): pages of Sites count too. Each hit is { id, title, slug, siteId, pageId, site, path } so the views can link to the site page. */
+    var SSx = MC.sites;
+    ((SSx && SSx.sites(w)) || []).forEach(function (site) {
+      SSx.pages(site).forEach(function (pg) {
+        if ((pg.blocks || []).some(function (b) { return b.type === 'form' && (b.formId === f.id || b.slug === f.slug); })) out.push({ id: pg.id, title: pg.title, slug: pg.slug, siteId: site.id, pageId: pg.id, site: site.name, path: SSx.pathOf(site, pg.id), live: !!SSx.isLive(w, site) });
+      });
+    });
     return out;
   };
 

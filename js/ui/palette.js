@@ -195,7 +195,7 @@
       remember(it, q.trim());
       if (res && (res.ok || it.run.dispatch)) close();
       else if (res && !res.ok) { /* the toast says why; stay open */ }
-      if (it.run.go || it.run.goal !== undefined || it.run.help || it.run.preview || it.run.copyLink || it.run.ask) close();
+      if (it.run.go || it.run.create || it.run.goal !== undefined || it.run.help || it.run.preview || it.run.copyLink || it.run.ask) close();
     }
     function runVerb(vb) {
       if (vb.disabled) { toast({ text: vb.disabled, tone: 'warn', actions: [] }); return; }

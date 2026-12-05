@@ -16,8 +16,10 @@
 .hm-h { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 650; color: var(--ink); }
 .hm-count { font-size: 12px; font-weight: 650; color: var(--on-signal, #112019); background: var(--signal); border-radius: 999px; padding: 0 7px; line-height: 18px; }
 .hm-all { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.hm-all { display: inline-block; min-height: 24px; line-height: 24px; }   /* target size on phones */
 .hm-quiet { font-size: 14px; color: var(--ink-3); }
 .hm-more { font-size: 13px; }
+.hm-more a { display: inline-block; min-height: 24px; line-height: 24px; }   /* target size: 24px even next to another link */
 
 /* decisions */
 .dec-list { display: grid; gap: 0; }

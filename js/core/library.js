@@ -105,7 +105,9 @@
         meta: 'Design ' + String.fromCharCode(183) + ' version ' + (d.version || 1) + (att ? ' ' + String.fromCharCode(183) + ' for ' + att.name : '') + (pg ? ' ' + String.fromCharCode(183) + ' for ' + pg.title : ''),
         thumb: { kind: 'design', design: d }, open: { kind: 'design', id: id }, folder: dm.folder || null, template: !!dm.template, attached: a || null });
     });
+    var moved = {}; if (w.sites && w.sites.byId) Object.keys(w.sites.byId).forEach(function (k) { var sl = w.sites.byId[k].landing; if (sl && sl.legacyId) moved[sl.legacyId] = 1; });   /* P9-B: a migrated landing page is listed once, as its one-page site */
     if (MC.landing && w.content.pages) MC.landing.pages(w).forEach(function (p) {
+      if (moved[p.id]) return;
       var live = MC.landing.isPublished(p), hero = (p.blocks || []).filter(function (b) { return b.type === 'hero'; })[0] || {};
       var vis = MC.landing.visits ? MC.landing.visits(w, p) : ' visits: not enough data yet';
       out.push({ key: 'page:' + p.id, type: 'page', id: p.id, name: p.title, kind: 'page', status: live ? 'Live' : 'Draft', tone: live ? 'good' : 'neutral', owner: ownerOf(p.author),
@@ -136,6 +138,8 @@
         var rv = it.tone || 'neutral';
         out.push({ key: t.id + ':' + it.id, type: t.id, id: str(it.id), name: str(it.name) || t.label, kind: 'registered', status: str(it.status) || 'Draft', tone: rv, owner: it.owner && it.owner.label ? it.owner : ownerOf(it.owner),
           updated: typeof it.updated === 'number' ? it.updated : null, url: it.url || null, meta: str(it.meta) || t.label, thumb: it.thumb || { kind: 'text', title: it.name, lines: [] }, open: { kind: 'registered', id: str(it.id), type: t.id } });
+        /* P9-B (N-9): a landing page is a one-page Site. A site with exactly one page is listed as a "Landing page", a site with more as a "Site"; both open in the site editor. */
+        if (t.id === 'site') { var last = out[out.length - 1], sj = w.sites && w.sites.byId && w.sites.byId[last.id]; if (sj && (MC.sites && MC.sites.isLanding ? MC.sites.isLanding(sj) : (sj.pages && sj.pages.order && sj.pages.order.length === 1))) { last.type = 'page'; last.pageSite = true; last.meta = str(last.meta).replace(/^1 page\b/, 'One page').replace(/^One page/, 'Landing page'); } }
       });
     });
     return out;
@@ -173,6 +177,92 @@
   };
   LB.statuses = function (items) { var o = {}; items.forEach(function (it) { o[it.status] = 1; }); return Object.keys(o).sort(); };
   LB.owners = function (items) { var o = {}; items.forEach(function (it) { o[it.owner.id] = it.owner.label; }); return Object.keys(o).sort().map(function (k) { return { id: k, label: o[k] }; }); };
+
+  /* ---------------- P9-B: the shape of the default Library ---------------- */
+  // Parts are what things are made of (blocks, images); everything else is a thing you ship.
+  LB.isPart = function (it) { return !!it && (it.kind === 'block' || it.kind === 'image'); };
+  // The campaign a message runs in: from its live channel versions, else the "<Campaign>: angle (A)" name the sample uses. { id, name } | null
+  LB.campaignOf = function (w, messageId, name) {
+    var byId = (w && w.variants && w.variants.byId) || {}, cs = (w && w.campaigns && w.campaigns.byId) || {}, hit = null;
+    Object.keys(byId).sort().forEach(function (id) { var v = byId[id]; if (!hit && v.messageId === messageId && v.campaignId && cs[v.campaignId]) hit = { id: v.campaignId, name: cs[v.campaignId].name }; });
+    if (hit) return hit;
+    var m = /^(.+?):\s/.exec(str(name));
+    if (m) { var ids = Object.keys(cs).sort(); for (var i = 0; i < ids.length; i++) if (cs[ids[i]].name === m[1]) return { id: ids[i], name: m[1] }; }
+    return null;
+  };
+  // Messages written as angles of one idea ("Winter Layering Launch: warmth (B)") fold into one entry with its versions inside.
+  var SET_RE = /^(.+?):\s*(.+?)\s*\(([A-Z])\)$/;
+  LB.fold = function (items) {
+    var sets = {}, out = [];
+    items.forEach(function (it) {
+      var m = it.kind === 'message' ? SET_RE.exec(it.name) : null;
+      if (!m) { out.push(it); return; }
+      var k = m[1];
+      if (!sets[k]) { sets[k] = { at: out.length, list: [] }; out.push(null); }
+      sets[k].list.push({ it: it, label: m[3], angle: m[2] });
+    });
+    Object.keys(sets).forEach(function (k) {
+      var s = sets[k], list = s.list.sort(function (a, b) { return a.label < b.label ? -1 : 1; });
+      if (list.length < 2) { out[s.at] = list[0].it; return; }
+      var first = list[0].it, upd = null, tones = {}, chans = {};
+      list.forEach(function (x) { if (x.it.updated !== null && (upd === null || x.it.updated > upd)) upd = x.it.updated; tones[x.it.status] = 1; (x.it.channels || []).forEach(function (c) { chans[c] = 1; }); });
+      var stat = Object.keys(tones).length === 1 ? first.status : 'Mixed';
+      out[s.at] = Object.assign({}, first, { key: 'set:' + k, name: k, status: stat, tone: stat === 'Approved' ? 'good' : first.tone, updated: upd,
+        types: Object.keys(chans).sort(), channels: Object.keys(chans).sort(),
+        meta: 'Message ' + String.fromCharCode(183) + ' ' + list.length + ' versions (' + list.map(function (x) { return x.label + ' ' + x.angle; }).join(', ') + ') ' + String.fromCharCode(183) + ' runs in ' + Object.keys(chans).sort().join(', '),
+        versions: list.map(function (x) { return { id: x.it.id, label: x.label, angle: x.angle, name: x.it.name, status: x.it.status, tone: x.it.tone }; }), setName: k });
+    });
+    return out.filter(Boolean);
+  };
+  // groups(world, items) -> [{ id, name, meta, items[] }]: things you ship grouped by campaign (messages with the designs made for them), then the rest.
+  LB.groups = function (w, items) {
+    var cs = (w && w.campaigns && w.campaigns.byId) || {}, order = (w && w.campaigns && w.campaigns.order) || [], by = {}, rest = [];
+    items.forEach(function (it) {
+      var cid = null;
+      if (it.kind === 'message') { var c = LB.campaignOf(w, it.id, it.setName || it.name); cid = c && c.id; }
+      else if (it.kind === 'design' && it.attached && it.attached.kind === 'message') { var K = MC.content, mm = K && K.message(w, it.attached.id), c2 = mm && LB.campaignOf(w, mm.id, mm.name); cid = c2 && c2.id; }
+      if (cid) (by[cid] = by[cid] || []).push(it); else rest.push(it);
+    });
+    var out = order.filter(function (id) { return by[id]; }).map(function (id) { var c = cs[id]; return { id: id, name: c.name, meta: 'Campaign ' + String.fromCharCode(183) + ' ' + (c.status || 'draft'), items: by[id] }; });
+    Object.keys(by).sort().forEach(function (id) { if (order.indexOf(id) < 0) out.push({ id: id, name: cs[id] ? cs[id].name : id, meta: 'Campaign', items: by[id] }); });
+    if (rest.length) out.push({ id: 'none', name: 'Not in a campaign yet', meta: 'Sites, pages, forms and designs you made on their own', items: rest });
+    return out;
+  };
+
+  /* ---------------- P9-B (N-9): a landing page is a one-page site ---------------- */
+  // Old landing pages (world.content.pages) that have not moved to Sites yet.
+  LB.oldLandingPages = function (w) { if (MC.sites && MC.sites.legacyLanding) return MC.sites.legacyLanding(w); return MC.landing && w && w.content && w.content.pages ? MC.landing.pages(w) : []; };
+  // Move every old landing page into a one-page site with the logged action landing/migrate (js/core/sites.js, lane C): replay-safe, one undo. Returns { moved, errors[] }.
+  LB.migrateLandingPages = function (ids) {
+    var n = LB.oldLandingPages(MC.store.getState()).length, r = MC.store.dispatch({ type: 'landing/migrate', payload: ids && ids.length === 1 ? { id: ids[0] } : {} });
+    return r && r.ok ? { moved: (r.created || []).length || n, errors: [] } : { moved: 0, errors: [(r && r.error) || 'The landing pages could not be moved.'] };
+  };
+  // A new landing page: one question when the brief does not say what a visitor should do (never a placeholder), then a one-page site.
+  var INTENTS = [['signup', 'Sign up', /sign[- ]?up|subscribe|join|newsletter|waitlist|list\b/i, 'Join the list and be the first to hear.', 'Sign up'], ['shop', 'Shop', /shop|buy|sale|order|off\b|% ?off|deal|gift/i, 'Free returns on every order.', 'Shop now'],
+    ['read', 'Learn more', /guide|learn|read|download|story|about|how to/i, 'Everything you need, in one place.', 'Read the guide']];
+  LB.landingIntent = function (brief) { for (var i = 0; i < INTENTS.length; i++) if (INTENTS[i][2].test(str(brief))) return INTENTS[i][0]; return null; };
+  LB.landingQuestion = function () { return { text: 'What should a visitor do on this page?', choices: INTENTS.map(function (x) { return { id: x[0], label: x[1] }; }) }; };
+  LB.landingDraft = function (w, brief, intent) {
+    var b = str(brief).replace(/\s+/g, ' ').trim(), it = INTENTS.filter(function (x) { return x[0] === (intent || LB.landingIntent(b)); })[0];
+    if (!b || !it) return null;
+    var parts = b.split(/(?<=[.!?])\s+/), head = parts[0].replace(/[.!?]+$/, ''), rest = parts.slice(1).join(' ').trim(), brand = (w && w.workspace && w.workspace.name) || (w && w.meta && w.meta.name) || 'Our shop';
+    head = head.charAt(0).toUpperCase() + head.slice(1);
+    var href = it[0] === 'shop' ? '/shop' : '/';
+    var title = head.length > 40 ? head.slice(0, 40).replace(/\s+\S*$/, '') : head;
+    return { name: title, pages: { byId: { pg1: { id: 'pg1', title: title, slug: 'home', parent: null, blocks: [{ type: 'hero', headline: head.slice(0, 100), sub: (rest || it[3]).slice(0, 200), cta: { label: it[4], href: href } }], seo: { title: title + ' | ' + brand, description: '' } } }, order: ['pg1'] }, homeId: 'pg1',
+      parts: { header: { brand: brand, links: [], sticky: true }, footer: { text: brand + '. Made with care.', links: [] } } };
+  };
+  // Lane C (studio and sites) may provide MC.sites.newLandingPage(brief, intent) -> { ok, id }; this is the fallback that makes the same one-page site.
+  LB.newLandingPage = function (brief, intent) {
+    var w = MC.store.getState(), SP = MC.studio && MC.studio.sitepage;
+    if (SP && typeof SP.newLandingPage === 'function') { try { var r0 = SP.newLandingPage({ brief: brief }); if (r0) return Object.assign({ opened: true }, r0); } catch (e) { /* fall back */ } }   /* lane C: makes the one-page site and opens it in the studio */
+    var site = LB.landingDraft(w, brief, intent);
+    if (!site) return { ok: false, error: 'Say what the page is for in a sentence.' };
+    var r = MC.store.dispatch({ type: 'site/create', payload: { site: site } });
+    return r && r.ok ? { ok: true, id: (r.created && r.created[0]) || null } : { ok: false, error: (r && r.error) || 'The page could not be made.' };
+  };
+  LB.openSite = function (id) { var SP = MC.studio && MC.studio.sitepage; if (SP && SP.open && SP.open(id, 'pg1')) return;
+     if (MC.sites && MC.sites.ui) { MC.sites.ui.sel = id; MC.sites.ui.tab = 'pages'; } if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'sites', siteId: id, n: Date.now() }); };
 
   /* P8-B: the "+ New" picker in the rail (js/app.js) calls MC.newTypes.<type>; Message and Landing page open Content's own picker. */
   MC.newTypes = MC.newTypes || {};

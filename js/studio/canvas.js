@@ -117,6 +117,10 @@
     } else if (n.type === 'offer') {
       own = cssOf(n, { textAlign: alignOf(n) });
       body = text('offer', str(pr.text), 'div', { margin: 0 }, true);
+    } else if (n.type === 'html' && (pr.form || pr.grid)) {   /* P9-C: a site page's form and product list are drawn for real in the canvas (data, not markup) */
+      own = {};
+      body = pr.form ? h`<div className="st-realform" aria-label="The form as visitors see it">${(pr.form.fields || []).map(function (f, i) { return h`<div key=${i} className="st-rf-f"><span className="st-rf-l">${f.label}${f.required ? '' : ' (optional)'}</span>${f.options && f.options.length ? h`<span className="st-rf-o">${f.options.join('  ·  ')}</span>` : h`<span className=${'st-rf-i' + (f.tall ? ' is-tall' : '')}>${f.placeholder || ''}</span>`}</div>`; })}${pr.form.consent ? h`<p className="st-rf-c"><span className="st-rf-b"></span>${pr.form.consent}</p>` : null}<span className="st-rf-s">${pr.form.submit}</span></div>`
+        : h`<div className="st-rf-grid">${pr.grid.map(function (g, i) { return h`<div key=${i} className="st-rf-card"><strong>${g.name}</strong>${typeof g.price === 'number' ? h`<span>${'$' + g.price.toFixed(2)}</span>` : null}</div>`; })}</div>`;
     } else if (n.type === 'html') {
       own = {};
       body = h`<div className="st-code"><b>Custom HTML</b><code>${str(pr.html).replace(/\s+/g, ' ').slice(0, 90)}</code><small>Shown in the sandboxed preview, never here.</small></div>`;

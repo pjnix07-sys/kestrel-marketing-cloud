@@ -794,6 +794,28 @@
     return h`<p className="ct-empty">${failed ? 'Could not load this screen. Reload and try again.' : 'Loading' + ELL}</p>`;
   }
 
+  /* P9-B (N-4): New is a drawer over the Library, not a panel that pushes the list down. Esc closes, Tab stays inside, focus returns to New. */
+  function Drawer(p) {
+    var React = R(), ref = React.useRef(null);
+    React.useEffect(function () {
+      var prev = document.activeElement, el = ref.current;
+      if (el) { var f = el.querySelector('button:not([disabled]), textarea, input, select'); if (f) f.focus(); }
+      function esc(e) { if (e.key === 'Escape') p.onClose(); }
+      document.addEventListener('keydown', esc);
+      return function () { document.removeEventListener('keydown', esc); var b = document.getElementById('ct-new'); if (b && b.focus) b.focus(); else if (prev && prev.focus) prev.focus(); };
+    }, []);
+    function key(e) {
+      if (e.key === 'Escape') return;
+      if (e.key !== 'Tab' || !ref.current) return;
+      var f = [].slice.call(ref.current.querySelectorAll('button:not([disabled]), textarea, input, select, a[href]')).filter(function (x) { return x.offsetParent !== null; });
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    return h`<div className="ch-drawer-wrap"><div className="ch-drawer-scrim" onClick=${p.onClose}></div>
+      <aside className="ch-drawer" id="ch-drawer" role="dialog" aria-modal="true" aria-label=${p.label} ref=${ref} onKeyDown=${key}>${p.children}</aside></div>`;
+  }
+
   function ContentView() {
     var React = R();
     var focus = MC.hooks.useUi(function (s) { return s.focus && s.focus.content; }) || {};
@@ -825,8 +847,8 @@
         return;
       }
       if (focus.home && Object.keys(focus).every(function (k) { return k === 'home' || focus[k] == null; })) { memo.tab = 'library'; setTab0('library'); setSub(null); return; }   /* P8: the rail brings Content back to its Library */
-      if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('all'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
-      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); }
+      if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('block'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
+      else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub(focus.tab === 'adapt' ? 'adapt' : 'message'); }
       else if (focus.tab === 'sites' || (focus.siteId && !focus.tab)) { memo.tab = 'library'; setTab0('library'); setSub('site'); }   /* P8-E: a site opens from the Library (MC.views.sites) */
       else if (focus.tab === 'forms' || focus.formId || focus.new) { memo.tab = 'library'; setTab0('library'); setSub('form'); }   /* P8-C: a form opens from the Library (MC.views.forms) */
       else if (focus.tab === 'landing') { memo.tab = 'library'; setTab0('library'); setSub('page'); }
@@ -838,9 +860,10 @@
     function created(r) {
       setCreating(null);
       if (r.kind === 'message') openMessage(r.id);
-      else { setTab('library'); if (MC.views.contentHub) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.q = ''; hm.openBlock = r.id; } setKick(function (k) { return k + 1; }); setFocus({ blockId: r.id, n: Date.now() }); }
+      else { setTab('library'); if (MC.views.contentHub) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.openBlock = r.id; } setKick(function (k) { return k + 1; }); setFocus({ blockId: r.id, n: Date.now() }); }
     }
-    function openMessage(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); setFocus({ messageId: id, variantId: null }); }
+    function openMessage(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('message'); setFocus({ messageId: id, variantId: null, tab: null }); }
+    function openAdapt(id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub('adapt'); setFocus({ messageId: id, variantId: null, tab: 'adapt' }); }   /* P9-B (M-2): master and adapt has its own view, not the Compose page */
     function openPage(id) { setSub('page'); }
     function toggleBlock(id) { var hm = MC.views.contentHub.memo; hm.openBlock = hm.openBlock === id ? null : id; setKick(function (k) { return k + 1; }); }
 
@@ -858,9 +881,12 @@
       var el = document.getElementById('ct-tab-' + TABS[j][0]); if (el) el.focus();
     }
     var Hub = MC.views.contentHub;
-    var libProps = { onOpenMessage: function (id, mode) { openMessage(id); if (mode === 'adapt') window.setTimeout(function () { var el = document.getElementById('ch-adapt'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 250); }, onOpenPage: openPage, onToggleBlock: toggleBlock,
+    var libProps = { onOpenMessage: function (id, mode) { if (mode === 'adapt') openAdapt(id); else openMessage(id); }, onNew: newOf, onOpenPage: openPage, onToggleBlock: toggleBlock,
       onOpenAssets: function (id) { setTab('assets'); }, openBlock: Hub && Hub.memo ? Hub.memo.openBlock : null, type: libType, typeKey: fkey + '|' + kick };
     function back() { setSub(null); setLibType(null); }
+    function newOf(t) { var reg = MC.contentTypes && MC.contentTypes.get(t); if (reg && typeof reg.create === 'function') { try { reg.create(); } catch (e) { /* the owner reports */ } } else setPicker({ start: t }); }
+    /* P9-B (N-7): an open object has one header with a breadcrumb (Content / Library / Sites / name), not a second tab strip's worth of back links */
+    function Crumbs(q) { return h`<nav className="ch-crumbs" aria-label="Where you are"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Content</button><span aria-hidden="true">/</span><button type="button" className="ct-link" id="ct-back-lib" onClick=${back}>Library</button><span aria-hidden="true">/</span><span aria-current="page">${q.label}</span></nav>`; }
     var CD = MC.views.contentDepth;
     return h`<section className="v-content">
       <header className="ct-header">
@@ -872,17 +898,18 @@
             className=${cx('ct-tab', tab === t[0] && 'is-on')} onKeyDown=${function (e) { onKey(e, i); }} onClick=${function () { setTab(t[0]); }}>${t[1]}</button>`;
         })}</div>
       </header>
-      ${picker && Hub ? h`<${Hub.NewPicker} start=${picker.start || null} onClose=${function () { setPicker(null); }} onCreate=${function (k) { setPicker(null); setCreating(k); }} onPageCreated=${function (id) { if (MC.views.landingPages && MC.views.landingPages.select) MC.views.landingPages.select(id); setTab('library'); setSub('page'); }} />` : null}
+      ${picker && Hub ? h`<${Drawer} label="Make something new" onClose=${function () { setPicker(null); }}><${Hub.NewPicker} start=${picker.start || null} onClose=${function () { setPicker(null); }} onCreate=${function (k) { setPicker(null); setCreating(k); }} /><//>` : null}
       ${creating ? h`<${CreateMount} what="Create" kind=${creating} onClose=${function () { setCreating(null); }} onDone=${created} />` : null}
       <div id="ct-panel" role="tabpanel" aria-labelledby=${'ct-tab-' + tab}>
         ${!ready || !Hub ? h`<p className="ct-empty">Loading content${ELL}</p>`
-          : tab === 'library' && sub === 'message' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p>
+          : tab === 'library' && sub === 'adapt' ? h`<${Hub.AdaptView} messageId=${msgId} onBack=${back} onOpenMessage=${openMessage} onAdapt=${openAdapt} />`
+          : tab === 'library' && sub === 'message' ? h`<div><${Crumbs} label=${(msgs && msgs.byId[msgId] ? msgs.byId[msgId].name : 'Message')} /><p className="ct-actions"><button type="button" className="ct-link" id="ct-adapt-open" onClick=${function () { openAdapt(msgId); }}>Adapt to channels</button></p>
               <label className="ct-filter ct-pick"><span>Message</span>
                 <select id="ct-msg" className="ct-select" value=${msgId || ''} onChange=${function (e) { openMessage(e.target.value); }}>${(msgs ? msgs.order : EMPTY).map(function (id) { return h`<option key=${id} value=${id}>${msgs.byId[id].name}</option>`; })}</select></label>
               <${Compose} msgId=${msgId} /><${Hub.AdaptPanel} messageId=${msgId} /></div>`
-          : tab === 'library' && sub === 'form' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p>${MC.views.forms ? h`<${MC.views.forms} focus=${focus} />` : h`<p className="ct-empty">Forms are not available.</p>`}</div>`   /* P8-C */
-          : tab === 'library' && sub === 'site' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p>${MC.views.sites ? h`<${MC.views.sites} focus=${focus} />` : h`<p className="ct-empty">Sites are not available.</p>`}</div>`   /* P8-E */
-          : tab === 'library' && sub === 'page' ? h`<div><p className="ct-actions"><button type="button" className="ct-link" id="ct-back" onClick=${back}>Back to the library</button></p><${LandingMount} /></div>`
+          : tab === 'library' && sub === 'form' ? h`<div><${Crumbs} label="Forms" />${MC.views.forms ? h`<${MC.views.forms} focus=${focus} />` : h`<p className="ct-empty">Forms are not available.</p>`}</div>`   /* P8-C */
+          : tab === 'library' && sub === 'site' ? h`<div><${Crumbs} label="Sites and pages" />${MC.views.sites ? h`<${MC.views.sites} focus=${focus} />` : h`<p className="ct-empty">Sites are not available.</p>`}</div>`   /* P8-E */
+          : tab === 'library' && sub === 'page' ? h`<div><${Crumbs} label="Landing pages" /><${LandingMount} /></div>`
           : tab === 'library' ? h`<div>${/* P7B-W4 */ CD && CD.Tools ? h`<${CD.Tools} />` : null}<${Hub} ...${libProps} />
               ${CD && MC.ui.Details ? h`<${MC.ui.Details} id="ct-more-calendar" summary="Content calendar" open=${detailsOpen === 'calendar' ? true : null}><${CD.Calendar} /><//>
               <${MC.ui.Details} id="ct-more-kits" summary="Kits" open=${detailsOpen === 'kits' ? true : null}><${CD.Kits} /><//>` : null}</div>`

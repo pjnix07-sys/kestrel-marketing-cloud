@@ -485,6 +485,11 @@
   function runIdFor(it) { return it.agentId ? 'run-' + it.agentId + '-' + it.tick : null; }
   var AGENT_KINDS = { 'agent-applied': 1, 'agent-proposed': 1, insight: 1, anomaly: 1, approved: 1, undone: 1, rejected: 1 };
 
+  /* P9-E (AGT-1): every entry says what kind it is, in the same four words a session uses: Did, Asked, Found, Hit a problem. */
+  var FEED_TYPE = { 'agent-applied': 'did', approved: 'did', undone: 'did', rejected: 'did', user: 'did', 'agent-proposed': 'asked', insight: 'found', anomaly: 'problem', error: 'problem' };
+  var TYPE_WORD = { did: 'Did', asked: 'Asked', found: 'Found', problem: 'Hit a problem' };
+  function feedType(it) { var id = FEED_TYPE[it.kind] || 'found'; return { id: id, label: TYPE_WORD[id] }; }
+  function roleKey(id) { try { return (MC.team && MC.team.roleOf && MC.team.roleOf(id)) || id; } catch (e) { return id; } }
   function FeedRow(p) {
     var React = R();
     var it = p.item;
@@ -498,8 +503,9 @@
     }
     var runId = it.kind === 'agent-applied' || it.kind === 'agent-proposed' || it.kind === 'insight' || it.kind === 'anomaly' ? runIdFor(it) : null;
     var who = it.agentId ? agentName(it.agentId) : (it.kind === 'user' ? 'You' : null);
-    return html`<li className="cn-feed-item">
-      <p className="cn-feed-text">${it.text}</p>
+    var typ = feedType(it);
+    return html`<li className="cn-feed-item" data-type=${typ.id}>
+      <p className="cn-feed-text"><span className=${'cn-feed-type cn-feed-type--' + typ.id}>${typ.label}</span> ${it.text}</p>
       <p className="cn-feed-meta">
         ${who ? html`<span className=${it.agentId ? 'cn-agent-name' : null}>${who}</span>` : null}
         ${who ? html`<span aria-hidden="true">${MID}</span>` : null}
@@ -812,14 +818,17 @@
     var kdef = ACT_KINDS.filter(function (k) { return k.value === kind; })[0];
     var list = React.useMemo(function () {
       return feed.filter(function (it) {
-        if (agent !== 'all' && feedAgentId(it) !== agent) return false;
+        if (agent !== 'all' && roleKey(feedAgentId(it)) !== agent) return false;
         if (kdef && kdef.kinds && !kdef.kinds[it.kind]) return false;
         return true;
       });
     }, [feed, agent, kind]);
     var fz = useFrozenList(list, paused || use.active);
     var NP = kit('NewItemsPill');
-    var agentOpts = [{ value: 'all', label: 'All agents' }].concat(p.roster.map(function (r) { return { value: r.id, label: displayName(r) }; }));
+    // P9-E: one entry per role (Lifecycle Manager once, not once per skill)
+    var seenRole = {}, roleOpts = [];
+    p.roster.forEach(function (r) { var k = roleKey(r.id); if (seenRole[k]) return; seenRole[k] = 1; var tn = MC.team && MC.team.name ? MC.team.name(r.id) : null; roleOpts.push({ value: k, label: tn || displayName(r) }); });
+    var agentOpts = [{ value: 'all', label: 'All agents' }].concat(roleOpts);
     var shown = fz.items.slice(0, limit);
     return html`<div className="cn-activity">
       <div className="cn-toolbar">
@@ -1449,15 +1458,13 @@
         <p className="cn-sr" role="status" aria-live="polite">${roster.filter(function (r) { return r.awaiting; }).map(function (r) { return displayName(r) + ' is thinking' + ELL; }).join(' ')}</p>
         <p className="tm-sub num">${sub}</p>
         ${StopBtn ? html`<div className="tm-stop"><${StopBtn} id="agents-stop" size="sm" /></div>` : null}
-        <nav className="tm-subnav" aria-label="Agents sections">
-          ${SUBNAV.map(function (s) {
-            var on = s.id === tab || (s.id === 'activity' && tab === 'history') || (s.id === 'board' && tab === 'team');
-            return html`<button key=${s.id} type="button" className=${cx('tm-subnav-btn', on && 'is-on')} aria-current=${on ? 'page' : null}
-              onClick=${function () { setFocus({ tab: s.id, agentId: null, auditId: null }); }}>${s.label}</button>`;
-          })}
-        </nav>
+        ${/* P9-A (N-11): real tabs (role=tab, arrow keys) from the shared Tabs component */ ''}
+        ${(function () {
+          var TabsC = kit('Tabs'), cur = tab === 'history' ? 'activity' : (tab === 'team' ? 'board' : tab);
+          return TabsC ? html`<${TabsC} id="tm-tabs" className="tm-subnav" label="Agents sections" tabs=${SUBNAV} value=${cur} panelId="agents-panel" onChange=${function (v) { setFocus({ tab: v, agentId: null, auditId: null }); }} />` : null;
+        })()}
       </header>
-      <div id="agents-panel" className="cn-panel">${body}</div>
+      <div id="agents-panel" className="cn-panel" role="tabpanel" aria-labelledby=${'tm-tabs-' + (tab === 'history' ? 'activity' : (tab === 'team' ? 'board' : tab))}>${body}</div>
     </section>`;
   }
 
