@@ -56,6 +56,7 @@
     else if (o.kind === 'page') { if (MC.views.landingPages && MC.views.landingPages.select) MC.views.landingPages.select(o.id); p.onOpenPage(o.id); }
     else if (o.kind === 'block') p.onToggleBlock(o.id);
     else if (o.kind === 'image') p.onOpenAssets(o.id);
+    else if (o.kind === 'registered' && it.pageSite && MC.studio && MC.studio.sitepage && MC.studio.sitepage.open && MC.studio.sitepage.open(it.id, 'pg1')) { /* P9-B: a landing page opens in the page studio */ }
     else if (o.kind === 'registered') { var t = MC.contentTypes && MC.contentTypes.get(o.type); if (t && typeof t.open === 'function') { try { t.open(it); } catch (e) { /* the owning area reports its own errors */ } } }
   }
   var OPEN_LABEL = { message: 'Open', design: 'Design', page: 'Open', block: 'Where it is used', image: 'Open', registered: 'Open' };
@@ -254,10 +255,11 @@
     function newLanding(intent) {
       if (!brief.trim() || briefGap('page', brief)) { setErr(KIND_ASK.page); return; }
       var LBr = MC.library, it = intent || LBr.landingIntent(brief);
-      if (!it) { setAsk(LBr.landingQuestion()); setErr(null); return; }
+      var SPx = MC.studio && MC.studio.sitepage && MC.studio.sitepage.newLandingPage;
+      if (!it && !SPx) { setAsk(LBr.landingQuestion()); setErr(null); return; }   /* with the studio's creator the Designer asks inside the page; this is the fallback */
       var r = LBr.newLandingPage(brief, it);
       if (!r || !r.ok) { setErr((r && r.error) || 'The page could not be made.'); return; }
-      p.onClose(); if (r.id) LBr.openSite(r.id);
+      p.onClose(); if (r.id && !r.opened) LBr.openSite(r.id);
     }
     var kind = entry && entry.kind, tpls = [], saved = [];
     if (entry && kind) {

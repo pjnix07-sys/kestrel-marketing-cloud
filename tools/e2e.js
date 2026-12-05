@@ -3163,11 +3163,10 @@ async function secP9B() {
     /* landing page = one-page site, one question when the brief is thin */
     const sites0 = await page.evaluate(() => MC.sites.sites(MC.store.getState()).length);
     await page.click('#ct-new'); await page.waitForSelector('#ct-new-page'); await page.click('#ct-new-page'); await page.waitForSelector('#ch-page-brief');
-    await page.fill('#ch-page-brief', 'Our new spring colours are here'); await page.click('#ch-page-go');
-    await check('p9b: a brief that does not say what a visitor does gets one question', (await has('#ch-ask-q')) && (await page.$$eval('[id^=ch-ask-]', e => e.length)) >= 4, '', page);
-    await page.click('#ch-ask-shop'); await page.waitForSelector('.sx-site', { timeout: 8000 });
-    await check('p9b: New > Landing page makes a one-page site and opens it', (await page.evaluate(() => MC.sites.sites(MC.store.getState()).length)) === sites0 + 1, '', page);
+    await page.fill('#ch-page-brief', 'Our new spring colours are here'); await page.click('#ch-page-go'); await page.waitForTimeout(800);
+    await check('p9b: New > Landing page makes a one-page site and opens it', (await page.evaluate(() => MC.sites.sites(MC.store.getState()).length)) === sites0 + 1 && (await page.evaluate(() => MC.sites.landingSites(MC.store.getState()).length)) >= 1, '', page);
     await shot('landing');
+    await page.evaluate(() => { try { document.getElementById('st-close') && document.getElementById('st-close').click(); } catch (e) {} }); await page.waitForTimeout(300); await page.click('button:has-text("Discard")').catch(() => {});
     await go('content', { tab: 'library', messageId: null, home: true, n: Date.now() }); await page.waitForSelector('#ch-types'); await page.click('#ch-type-page'); await page.waitForTimeout(200);
     await check('p9b: the Library lists it under Landing page', (await page.$$eval('.ch-card[data-type=page]', e => e.length)) === 1, '', page);
     /* master and adapt */
