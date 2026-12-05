@@ -3218,7 +3218,7 @@ async function secP8B() {
     await page.fill('#ct-search', ''); await page.click('#ch-type-all');
     /* New picker -> SMS studio */
     await page.click('#ct-new'); await page.waitForSelector('#ch-new');
-    const tiles = await page.$$eval('#ch-new .ch-tile', els => els.map(e => e.querySelector('b').textContent));
+    const tiles = await page.$$eval('#ch-new .ch-tile b, #ch-new .app-new-t > span:first-child', els => els.map(e => e.textContent.replace(/ \(default\)$/, '')));   /* P9-B: the shared create picker + More channels */
     await check('p8b: New offers a tile for every type', ['Email', 'SMS', 'Push', 'In-app', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Block'].every(x => tiles.includes(x)), tiles.join());
     await page.click('#ct-new-sms'); await page.click('#ch-tpl-sms-offer'); await page.waitForSelector('#ch-sms-text');
     const base = await page.innerText('#ch-sms-count');

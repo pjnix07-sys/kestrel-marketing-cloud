@@ -419,9 +419,18 @@
       d[p.id] = { decision: p.decision, to: p.to || null, tick: ctx.tick, by: ctx.by || null };
       a.drift = d; world.autonomy = a;
     },
-    inverse: function () { return []; },
+    inverse: function (world, p) { var o = (world.autonomy && world.autonomy.drift || {})[p.id]; return o ? [{ type: 'connection/driftResolve', payload: { id: p.id, decision: o.decision, to: o.to || undefined } }] : [{ type: 'connection/driftReopen', payload: { id: p.id } }]; },
     describe: function (world, p) { return 'You chose to ' + p.decision + ' a changed field (' + p.id.split(':').pop() + ')'; }
   });
+  /* P9-E: undoing a drift decision that had none before puts the change back in the queue */
+  C().define('connection/driftReopen', {
+    by: ['user'], label: 'Reopen a changed field',
+    validate: function (world, p) { return p && typeof p.id === 'string' && p.id && p.id.length <= 160 ? null : 'Say which change.'; },
+    reduce: function (world, p) { var a = assign({}, world.autonomy), d = assign({}, a.drift); delete d[p.id]; a.drift = d; world.autonomy = a; },
+    inverse: function () { return []; },
+    describe: function () { return 'You reopened a changed field'; }
+  });
+  if (C().UNDO_TABLE) { C().UNDO_TABLE['connection/driftResolve'] = ['setting', 'puts the change back in the queue']; C().UNDO_TABLE['connection/driftReopen'] = ['setting', 'applies the earlier decision again']; }
   A.driftDecisions = function (world) { return (world.autonomy && world.autonomy.drift) || {}; };
   A.baselineFor = function (world, source) { return (world.autonomy && world.autonomy.baseline && world.autonomy.baseline[source]) || null; };
 })();
