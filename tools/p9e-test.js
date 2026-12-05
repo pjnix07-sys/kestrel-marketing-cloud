@@ -59,6 +59,13 @@ const check = (n, ok, d) => { if (ok) passes++; else { fails++; console.log('FAI
   // AGT-4
   const TM = MC.team;
   check('AGT-4: a hand-off with no settled object is open and says who it waits for', TM.handoffState(st(), { tick: st().meta.tick - 48, to: 'designer' }).state === 'open' && /waiting for Designer/.test(TM.handoffState(st(), { tick: st().meta.tick - 48, to: 'designer' }).text));
+  // G-10: the same Reviewer hand-off repeated is escalated once, then counted, not repeated
+  { const G = MC.gates, w0 = st(), t0 = w0.meta.tick, feedN = (w0.feed || []).length, n0 = G.handoffs(w0, -9999).length;
+    for (let i = 0; i < 5; i++) MC.catalog.apply(w0, { type: 'gate/handoff', payload: { from: 'reviewer', to: 'designer', reason: 'Copy promises a free gift but the offer is no offer', objectKind: 'proposal', objectId: 'pp-' + i } }, { origin: 'agent:reviewer', tick: t0 + i });
+    const hs = G.handoffs(w0, -9999).slice(n0);
+    check('G-10: five identical hand-offs leave three entries, the third escalated to a person', hs.length === 3 && hs[2].escalated && hs[2].attempt === 5 && hs[0].attempt === 1, JSON.stringify(hs.map(h => h.attempt)));
+    check('G-10: the author asks once, in the feed', (w0.feed || []).length - feedN === 1 && /needs your call/.test(w0.feed[0].text || (w0.feed[w0.feed.length - 1] || {}).text || ''));
+    check('G-10: the board says it is waiting on you', /waiting on you/.test(MC.team.handoffState(w0, MC.team.handoffs(w0, -9999).filter(h => h.escalated)[0]).text)); }
   // determinism
   const d1 = MC.util.digest(D.slice(st()));
   check('determinism: the seeded state digests the same twice', d1 === MC.util.digest(D.slice(st())));

@@ -82,6 +82,7 @@ status, provider_id, at, meta jsonb) · audit_log(...) · jobs(id, workspace_id,
 | Email: Resend or SendGrid | API key | test sends, domains and DNS status, bounces/complaints |
 | SMS: Twilio | Account SID + Auth Token (test credentials work) | test SMS, STOP/HELP keywords |
 | GA4 | property id + service-account JSON (Data API) | sessions, page views, conversions by day/source |
+| JSON feed over HTTPS (P9-E) | feed address (encrypted, may carry a token), optional header name and API key, where the list is, key and cursor fields | one stream `records` read by cursor; `POST /api/connections/:id/discover` learns fields, key and cursor and stores them (`source_schema`); reads use the SSRF-safe fetch (public http(s) only, resolved IP connected to, key dropped on cross-host redirect) |
 | Ad platforms (Meta, Google Ads) | OAuth; listed as "coming next" in Connections with what they will bring | spend by campaign/day (later) |
 
 ## Frontend (Phase 2 surfaces)

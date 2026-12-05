@@ -62,8 +62,19 @@
     function feed(world, ctx, text, tone, route) {
       if (C.addFeed) C.addFeed(world, { tick: ctx.tick, kind: 'agent-proposed', agentId: ctx.agentId || undefined, text: text, tone: tone || 'agent' });
     }
-    function pushHandoff(world, h) {
-      var s = G.slice(world), list = s.handoffs.concat([h]);
+    /* P9-E (G-10): the same hand-off about the same thing is a loop, not news. Attempt 1 and 2 are recorded; the 3rd is recorded once as escalated and the
+       author asks a person (one feed entry); later repeats only count on the 3rd entry, so the list does not fill with the same line. Pure and replay-safe. */
+    function pushHandoff(world, h, ctx) {
+      var s = G.slice(world), list = s.handoffs.slice(), prev = -1;
+      for (var i = list.length - 1; i >= 0 && prev < 0; i--) { var x = list[i]; if (x.from === h.from && x.to === h.to && x.reason === h.reason) prev = i;   /* the object id differs run to run: the loop is the same reason */ }
+      var attempt = prev >= 0 ? (list[prev].attempt || 1) + 1 : 1;
+      if (attempt > 3) { list[prev] = assign({}, list[prev], { attempt: attempt, lastTick: h.tick }); put(world, { handoffs: list }); return; }
+      h.attempt = attempt;
+      if (attempt === 3) {
+        h.escalated = true;
+        feed(world, assign({}, ctx || { tick: h.tick }, { agentId: h.to }), G.name(h.to) + ' has been sent “' + clip(h.reason, 90) + '” 3 times and needs your call: change the offer, or change the copy.', 'warn');
+      }
+      list.push(h);
       put(world, { handoffs: list.length > CAP.handoffs ? list.slice(list.length - CAP.handoffs) : list });
     }
     function handoffErr(p) {
@@ -98,7 +109,7 @@
         }
         put(world, { verdicts: vs });
         if (p.verdict === 'sent-back' && v.to) {
-          pushHandoff(world, mkHandoff(world, { from: v.agentId, to: v.to, reason: (v.reasons[0] && v.reasons[0].text) || 'Needs changes', objectRoute: v.route, objectKind: v.kind, objectId: v.id }, ctx));
+          pushHandoff(world, mkHandoff(world, { from: v.agentId, to: v.to, reason: (v.reasons[0] && v.reasons[0].text) || 'Needs changes', objectRoute: v.route, objectKind: v.kind, objectId: v.id }, ctx), ctx);
           feed(world, ctx, G.name(v.agentId) + ' sent “' + clip(v.name || v.id, 40) + '” back to ' + G.name(v.to) + ': ' + ((v.reasons[0] && v.reasons[0].text) || ''), 'warn');
         }
       },
@@ -109,7 +120,7 @@
     C.define('gate/handoff', {
       by: ['agent:*'], label: 'Hand work to another agent',
       validate: function (world, p) { return handoffErr(p); },
-      reduce: function (world, p, ctx) { pushHandoff(world, mkHandoff(world, p, ctx)); },
+      reduce: function (world, p, ctx) { pushHandoff(world, mkHandoff(world, p, ctx), ctx); },
       inverse: function () { return []; },
       describe: function (world, p) { return G.name(p.from) + ' handed work to ' + G.name(p.to); }
     });

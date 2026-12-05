@@ -346,7 +346,7 @@
     var G = MC.gates && MC.gates.handoffs ? tryDo(function () { return MC.gates.handoffs(world, sinceTick); }, null) : null;
     (G || EMPTY).forEach(function (h) {
       if (!h) return;
-      out.push({ tick: h.tick, from: ROLE_OF[h.from] || h.from, fromAgent: h.from, to: ROLE_OF[h.to] || h.to, reason: h.reason, objectRoute: h.objectRoute || null, objectKind: h.objectKind || null, objectId: h.objectId || null });
+      out.push({ tick: h.tick, from: ROLE_OF[h.from] || h.from, fromAgent: h.from, to: ROLE_OF[h.to] || h.to, reason: h.reason, objectRoute: h.objectRoute || null, objectKind: h.objectKind || null, objectId: h.objectId || null, attempt: h.attempt || 1, escalated: !!h.escalated });
     });
     out.sort(function (a, b) { return (b.tick - a.tick) || (a.reason < b.reason ? -1 : (a.reason > b.reason ? 1 : 0)); });
     return out;
@@ -365,6 +365,7 @@
       if (v && v.tick >= h.tick && v.verdict === 'pass') return { state: 'resolved', text: 'Resolved: the reviewer passed the new version' };
     }
     var days = Math.max(0, Math.round((now - h.tick) / 24));
+    if (h && h.escalated) return { state: 'open', text: 'Sent back 3 times: waiting on you' };
     return { state: 'open', text: 'Open ' + (days === 0 ? 'today' : days + (days === 1 ? ' day' : ' days')) + ', waiting for ' + ((h.to && BYROLE[h.to]) ? BYROLE[h.to].title : 'a teammate') };
   };
 
