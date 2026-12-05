@@ -3182,12 +3182,16 @@ async function secP9B() {
     await shot('adapt');
     await page.click('#ch-ma-save'); await page.waitForTimeout(500);
     await check('p9b: Save updates the master and every channel design in one step, with undo', (await page.evaluate(() => ((MC.store.getState().content.designs || { order: [] }).order.length))) > n0 && (await has('#ch-ma-undo')), '', page);
+    /* a block opened from search/links lands in Parts with that block open */
+    const bid = await page.evaluate(() => MC.content.blocks(MC.store.getState())[3].id);
+    await go('content', { blockId: bid, n: Date.now() }); await page.waitForTimeout(600);
+    await check('p9b: a block link opens Parts with that block open', (await page.locator('#ct-blk-' + bid).count()) === 1 && (await page.locator('#ct-blk-' + bid + ' .ct-where').count()) === 1, '', page);
     /* brand kit asset picker */
-    await go('content', { tab: 'brand', messageId: null }); await page.waitForSelector('#ch-kit');
+    await go('content', { tab: 'brand', messageId: null, blockId: null }); await page.waitForSelector('#ch-kit');
     await check('p9b: the Brand tab shows what the studio takes from the brand book', await has('#ch-kit-studio'), '', page);
     /* phone */
     await page.setViewportSize({ width: 390, height: 844 });
-    await go('content', { tab: 'library', messageId: null, home: true, n: Date.now() }); await page.waitForSelector('#ch-types'); await page.waitForTimeout(400);
+    await go('content', { tab: 'library', messageId: null, blockId: null, home: true, n: Date.now() }); await page.waitForSelector('#ch-types'); await page.waitForTimeout(400);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     const small = await page.evaluate(() => [...document.querySelectorAll('.v-content button, .v-content input:not([type=checkbox]), .v-content select, .v-content textarea')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 32; }).length);
     await check('p9b phone: the Library fits at 390 px and its targets are at least 32 px', over <= 2 && small <= 3, 'overflow ' + over + ', small ' + small, page);
