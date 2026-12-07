@@ -45,7 +45,7 @@
   M.DEVICES = ['desktop', 'tablet', 'phone'];
   M.DEVICE_LABEL = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };
   M.LIMITS = { nodes: 400, depth: 8, html: 200000, text: 20000 };
-  M.TYPE_IDS = ['section', 'columns', 'column', 'text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block'];
+  M.TYPE_IDS = ['section', 'columns', 'column', 'text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block', 'form'];
 
   /* ---------------- brand tokens ---------------- */
   M.FONTS = [
@@ -89,14 +89,14 @@
   };
 
   /* ---------------- node types ---------------- */
-  var LEAFS = ['text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block'];
+  var LEAFS = ['text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block', 'form'];
   M.TYPES = {
     section: { label: 'Section', container: true },
     columns: { label: 'Columns', container: true },
     column: { label: 'Column', container: true },
     text: { label: 'Text' }, heading: { label: 'Heading' }, image: { label: 'Image' }, button: { label: 'Button' },
     spacer: { label: 'Spacer' }, divider: { label: 'Divider' }, product: { label: 'Product' }, offer: { label: 'Offer' },
-    html: { label: 'Custom HTML' }, block: { label: 'Library block' }
+    html: { label: 'Custom HTML' }, block: { label: 'Library block' }, form: { label: 'Form' }
   };
   M.canContain = function (parentType, childType) {
     if (!M.TYPES[parentType] || !M.TYPES[childType] || !M.TYPES[parentType].container) return false;
@@ -125,6 +125,7 @@
     else if (type === 'offer') { n.props = { text: 'Write the offer in one sentence.', code: '', ends: '' }; sty({ background: c.brand, color: '#FFFFFF', align: 'center', fontSize: 20, fontWeight: 700, padding: '16px 24px', borderRadius: T.radius, fontFamily: f.heading }, { background: 'colors.brand', borderRadius: 'radius', fontFamily: 'fonts.heading' }); }
     else if (type === 'html') n.props = { html: '<p>Custom HTML</p>' };
     else if (type === 'block') n.props = { blockId: '' };
+    else if (type === 'form') { n.props = { formId: '' }; sty({ padding: '8px 0' }); }   /* lane D: a form from Forms, drawn with its real fields */
     if (M.isContainer(type)) n.children = [];
     if (type === 'columns' && !over.children) n.children = [M.make('column', { style: { width: '50%' } }, T), M.make('column', { style: { width: '50%' } }, T)];
     if (Object.keys(bind).length) n.bind = bind;
@@ -154,6 +155,21 @@
     return w;
   };
 
+  /* Web pop-ups and in-app messages (lane D): settings.layout, settings.close and settings.display. All pure data, saved with the design.
+       layout: web 'modal'|'corner'|'top'|'bottom'|'full'; inapp 'modal'|'full'|'slideup'|'banner'
+       close:   { button: 'x'|'text'|'none', outside: bool, esc: bool (web), swipe: bool (in-app) }
+       display: { pages: { mode: 'contains'|'equals', value }, trigger: { type, seconds, percent, selector, event }, audience: segment id | '',
+                  frequency: { type: 'once'|'days'|'every', days }, stopOnConversion: bool }
+       trigger.type: web 'load'|'scroll'|'exit'|'click'; in-app 'load' (app open)|'event'. */
+  M.ONSITE_LAYOUTS = { web: ['modal', 'corner', 'top', 'bottom', 'full'], inapp: ['modal', 'full', 'slideup', 'banner'] };
+  M.onsiteDefaults = function (kind, layout) {
+    var web = kind === 'web';
+    return {
+      layout: layout || 'modal',
+      close: { button: 'x', outside: true, esc: web, swipe: !web },
+      display: { pages: { mode: 'contains', value: '' }, trigger: { type: 'load', seconds: web ? 8 : 3, percent: 50, selector: '', event: web ? '' : 'session_start' }, audience: '', frequency: { type: 'days', days: 7 }, stopOnConversion: true }
+    };
+  };
   // create(kind, tokens) -> an empty design (one empty root section). M.starter builds one with content.
   M.create = function (kind, tokens, opts) {
     opts = opts || {};
@@ -164,6 +180,7 @@
     if (t.spacing === undefined) t.spacing = M.DEFAULT_TOKENS.spacing;
     var settings = { width: M.defaultWidth(k), background: '#EEF1EA' };
     if (k === 'email') settings.preheader = '';
+    if (k === 'web' || k === 'inapp') settings = assign(settings, M.onsiteDefaults(k));   /* lane D: layout, close and "when it shows" live on the design */
     var root = { id: 'root', type: 'section', name: 'Page', props: {}, style: { padding: '0', background: t.colors.paper }, bind: { background: 'colors.paper' }, overrides: {}, children: [] };
     return { id: opts.id || '', kind: k, name: opts.name || '', version: 0, seq: 0, tokens: t, settings: settings, root: root };
   };
@@ -496,6 +513,8 @@
       if ((n.type === 'text' || n.type === 'heading') && str(p.html).length > M.LIMITS.text) add('error', 'long', n.id, label + ' is too long.');
       if (n.type === 'html' && str(p.html).length > M.LIMITS.html) add('error', 'long', n.id, 'The custom HTML is too long.');
       if (n.type === 'block' && !str(p.blockId)) add('warn', 'block', n.id, 'Pick a block from the library.');
+      if (n.type === 'form' && !str(p.formId)) add('warn', 'form', n.id, 'Pick a form.');
+      if (n.type === 'form' && doc.kind === 'email') add('warn', 'form', n.id, 'A form cannot be filled in inside an email. Link to it instead.');
       if (n.type === 'spacer' && !(typeof p.height === 'number' && p.height >= 0 && p.height <= 400)) add('error', 'height', n.id, 'A spacer is between 0 and 400 pixels tall.');
       ['color', 'background'].forEach(function (k) { if (n.style && n.style[k] && !HEX.test(str(n.style[k]))) add('error', 'colour', n.id, label + ' has a colour that is not a hex value (' + str(n.style[k]) + ').'); });
       (n.children || []).forEach(function (c) { go(c, n, depth + 1); });
@@ -514,6 +533,7 @@
     if (v === undefined || v === null || v === '') return 'none';
     if (k === 'html') { var s = M.plain(v); return '“' + (s.length > 60 ? s.slice(0, 59) + '…' : s) + '”'; }
     if (typeof v === 'string') return v.length > 60 ? '“' + v.slice(0, 59) + '…”' : (HEX.test(v) || /^[\d.%\s]*(px|%)?$/.test(v) ? v : '“' + v + '”');
+    if (v && typeof v === 'object') { var j = JSON.stringify(v); return j.length > 80 ? j.slice(0, 79) + '…' : j; }
     if (typeof v === 'number' && (k === 'fontSize' || k === 'borderRadius' || k === 'height' || k === 'width' || k === 'gap')) return v + ' px';
     return String(v);
   }

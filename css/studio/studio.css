@@ -2,6 +2,8 @@
 .st-root { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); font-size: 14px; outline: none; }
 .st-crash { align-items: center; justify-content: center; gap: 12px; }
 .st-root button { font: inherit; color: inherit; }
+.st-root .k-btn--primary, .st-root .k-btn--primary .k-btn-label { color: var(--on-accent); }
+.st-root .k-btn--primary:hover, .st-root .k-btn--primary:hover .k-btn-label { color: var(--paper); }
 .st-root button:focus-visible, .st-root input:focus-visible, .st-root select:focus-visible, .st-root textarea:focus-visible, .st-root [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .st-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex: 0 0 auto; flex-wrap: wrap; }
 .st-close, .st-tool { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md, 6px); background: transparent; cursor: pointer; }

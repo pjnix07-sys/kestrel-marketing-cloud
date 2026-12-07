@@ -124,6 +124,9 @@
     } else if (n.type === 'html') {
       own = {};
       body = h`<div className="st-code"><b>Custom HTML</b><code>${str(pr.html).replace(/\s+/g, ' ').slice(0, 90)}</code><small>Shown in the sandboxed preview, never here.</small></div>`;
+    } else if (n.type === 'form') {
+      own = cssOf(n);
+      body = S.onsite && S.onsite.FormBlock ? h`<${S.onsite.FormBlock} formId=${str(pr.formId)} world=${ctx.world} doc=${ctx.doc} />` : h`<div className="st-card"><strong>Form</strong></div>`;
     } else if (n.type === 'block') {
       var blk = MC.content && MC.content.block ? MC.content.block(ctx.world, pr.blockId) : null;
       own = cssOf(n);

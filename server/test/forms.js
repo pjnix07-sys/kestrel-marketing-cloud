@@ -236,6 +236,36 @@ module.exports = async function formsTests({ t, c2, pool, app, assert }) {
     assert.equal((await pool.query('SELECT effects FROM form_submissions WHERE id=$1', [r.json.id])).rows[0].effects.mergedAnonymousEvents, 1);
     assert.ok(!JSON.stringify((await pool.query('SELECT meta FROM form_submissions WHERE id=$1', [r.json.id])).rows[0].meta).includes(vid), 'the visitor id is not kept on the submission');
   });
+  await t('forms: Prefill, the starting value and the progress bar keep the builder\'s promises', async () => {
+    const mk = (over) => baseForm({ rules: [], fields: [{ id: 'f1', type: 'email', label: 'Email', required: true, map: 'email' }, { id: 'f2', type: 'text', label: 'First name', name: 'first_name', map: 'first_name', default: 'Hiker' }, { id: 'f3', type: 'text', label: 'Nickname', name: 'nick', map: 'nickname', prefill: false, default: 'Trailmix' }, { id: 'f4', type: 'text', label: 'Town', name: 'town' }, { id: 'f5', type: 'pagebreak', label: 'More' }, { id: 'f6', type: 'text', label: 'Pack', name: 'pack' }], ...over });
+    assert.equal(FL.cleanField({ type: 'text', label: 'x', prefill: true }, {}, {}).prefill, undefined, 'prefill needs a saved-to field');
+    assert.equal(FL.cleanField({ type: 'text', label: 'x', map: 'first_name' }, {}, {}).prefill, undefined, 'undefined stays undefined: on for a mapped field');
+    assert.equal(FL.cleanField({ type: 'text', label: 'x', map: 'first_name', prefill: false }, {}, {}).prefill, false);
+    assert.equal(FL.cleanField({ type: 'text', label: 'x', map: 'first_name', prefill: true }, {}, {}).prefill, true);
+    assert.equal(FL.cleanForm({ fields: [], settings: { progress: 'none' } }).settings.progress, 'none');
+    assert.equal(FL.cleanForm({ fields: [] }).settings.progress, 'bar');
+    assert.equal((await publish('fm-pf', 'prefill-promises', mk({ settings: { progress: 'none' } }))).status, 200);
+    const val = (html, name) => { const m = new RegExp('name="' + name + '"[^>]*value="([^"]*)"').exec(html) || new RegExp('value="([^"]*)"[^>]*name="' + name + '"').exec(html); return m ? m[1] : null; };
+    const plain = await pub('GET', '/f/' + ws + '/prefill-promises');
+    assert.equal(val(plain.text, 'first_name'), 'Hiker', 'the starting value is used when nothing prefills');
+    assert.equal(val(plain.text, 'nick'), 'Trailmix');
+    const q = await pub('GET', '/f/' + ws + '/prefill-promises?first_name=Zed&nickname=Zee&town=Oslo');
+    assert.equal(val(q.text, 'first_name'), 'Zed', 'a Prefill field is filled from the query parameter named after its saved-to key');
+    assert.equal(val(q.text, 'nick'), 'Trailmix', 'a field with Prefill off ignores the link and keeps its starting value');
+    assert.ok(/value="Oslo"/.test(q.text), 'an unmapped field with Prefill undefined still fills by its bare name (old behaviour)');
+    const pid = crypto.randomUUID();
+    await pool.query("INSERT INTO profiles(id,workspace_id,email,attrs) VALUES($1,$2,'pf@example.com','{\"first_name\":\"Bea\"}')", [pid, ws]);
+    const link = (await J('GET', '/api/forms/fm-pf/prefill-link?person=' + pid)).json.url.replace(/^https?:\/\/[^/]+/, '');
+    const known = await pub('GET', link + '&first_name=Zed');
+    assert.equal(val(known.text, 'first_name'), 'Bea', 'the known person\'s profile wins over the link');
+    assert.equal(val(known.text, 'email'), 'pf@example.com', 'a mapped field with Prefill undefined is filled from the profile, as before');
+    assert.match(plain.text, /"progress":"none"/);
+    assert.equal((await publish('fm-pf2', 'progress-bar', mk({}))).status, 200);
+    assert.match((await pub('GET', '/f/' + ws + '/progress-bar')).text, /"progress":"bar"/);
+    const client = require('fs').readFileSync(require('path').join(__dirname, '../src/form-client.js'), 'utf8');
+    assert.match(client, /multi && cfg\.progress !== 'none'/, 'the client draws the step bar unless the form turns it off');
+  });
+
   await t('forms: known visitors get prefill from a signed link and progressive questions', async () => {
     await publish('fm-pp', 'welcome-back', baseForm({ title: 'Back', progressive: { enabled: true, perVisit: 1 }, fields: [fields[0], { id: 'f2', type: 'text', label: 'First name', name: 'first_name', map: 'first_name', progressive: true }, { id: 'f6', type: 'text', label: 'Favourite trail', name: 'trail', map: 'trail', progressive: true }, { id: 'f7', type: 'text', label: 'Pack size', name: 'pack', map: 'pack', progressive: true }], rules: [] }));
     const pid = crypto.randomUUID();

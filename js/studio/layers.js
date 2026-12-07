@@ -8,7 +8,7 @@
   function h() { return MC.html.apply(null, arguments); }
   function R() { return window.React; }
   function cx() { var o = []; for (var i = 0; i < arguments.length; i++) if (arguments[i]) o.push(arguments[i]); return o.join(' '); }
-  var ICON = { section: 'layers', columns: 'split', column: 'layers', heading: 'edit', text: 'content', image: 'image', button: 'target', spacer: 'minus', divider: 'minus', product: 'tag', offer: 'gift', html: 'web', block: 'copy' };
+  var ICON = { section: 'layers', columns: 'split', column: 'layers', heading: 'edit', text: 'content', image: 'image', button: 'target', spacer: 'minus', divider: 'minus', product: 'tag', offer: 'gift', html: 'web', block: 'copy', form: 'content' };
   function Icon(p) { var I = MC.ui && MC.ui.Icon; return I ? h`<${I} name=${p.name} size=${p.size || 14} />` : null; }
 
   function Layers(p) {

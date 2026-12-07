@@ -110,7 +110,7 @@ if (cfgEl) {
       var cons = document.getElementById('w_consent');
       if (cons) cons.parentNode.hidden = multi && steps ? !(cur && cur.consent) : false;
       back.hidden = !multi || current === 0; next.hidden = !multi || current >= us.length - 1; submit.hidden = multi && current < us.length - 1;
-      if (multi) {
+      if (multi && cfg.progress !== 'none') {
         if (!bar) { bar = document.createElement('div'); bar.className = 'bar'; bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Progress'); bar.appendChild(document.createElement('span')); barText = document.createElement('p'); barText.className = 'help'; barText.setAttribute('aria-live', 'polite'); formEl.insertBefore(barText, formEl.firstChild); formEl.insertBefore(bar, formEl.firstChild); }
         bar.setAttribute('aria-valuemin', '1'); bar.setAttribute('aria-valuemax', String(us.length)); bar.setAttribute('aria-valuenow', String(current + 1)); bar.firstChild.style.width = Math.round(((current + 1) / us.length) * 100) + '%'; barText.textContent = (steps ? 'Question ' : 'Page ') + (current + 1) + ' of ' + us.length;
       } else if (bar) { bar.remove(); barText.remove(); bar = null; }

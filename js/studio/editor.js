@@ -73,6 +73,8 @@
       d = add(d, M.make('section', { name: 'Banner', style: { padding: '24px 32px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: [M.make('columns', { children: [
         M.make('column', { style: { width: '55%' }, children: [M.make('heading', { props: { html: 'Winter sale: 20% off', level: 2 } }, t), M.make('text', { props: { html: 'Ends Sunday.' } }, t), M.make('button', { props: { label: 'Shop the sale', href: '{link}' } }, t)] }, t),
         M.make('column', { style: { width: '45%' }, children: [M.make('image', {}, t)] }, t)] }, t)] }, t));
+    } else if (kind === 'inapp' && S.onsite) {
+      return S.onsite.starter('inapp', 'update', world, opts);   /* lane D: a real in-app starter, with its layout and "when it shows" */
     } else {
       d = add(d, M.make('section', { name: 'Message', style: { padding: '24px', background: t.colors.paper }, bind: { background: 'colors.paper' }, children: [
         M.make('heading', { props: { html: 'Your pack is ready', level: 2 }, style: { fontSize: 22 } }, t), M.make('text', { props: { html: 'Pick up where you left off.' } }, t), M.make('button', { props: { label: 'Open it', href: '{link}' } }, t)] }, t));
@@ -126,6 +128,7 @@
     { group: 'Content', items: [{ id: 'heading', type: 'heading', label: 'Heading', icon: 'edit' }, { id: 'text', type: 'text', label: 'Text', icon: 'content' }, { id: 'image', type: 'image', label: 'Image', icon: 'image' },
       { id: 'button', type: 'button', label: 'Button', icon: 'target' }, { id: 'spacer', type: 'spacer', label: 'Spacer', icon: 'minus' }, { id: 'divider', type: 'divider', label: 'Divider', icon: 'minus' }] },
     { group: 'Commerce', items: [{ id: 'product', type: 'product', label: 'Product', icon: 'tag' }, { id: 'offer', type: 'offer', label: 'Offer', icon: 'gift' }] },
+    { group: 'Forms', kinds: ['web', 'inapp', 'page'], items: [{ id: 'form', type: 'form', label: 'Form', icon: 'content', note: 'A form from Forms, drawn with its real fields. Click, or drag onto the canvas.' }] },
     { group: 'Advanced', items: [{ id: 'block', type: 'block', label: 'Library block', icon: 'copy' }, { id: 'html', type: 'html', label: 'Custom HTML', icon: 'web' }] }
   ];
   function PaletteItem(p) {
@@ -186,6 +189,8 @@
     var is = React.useState(false), issuesOpen = is[0], setIssuesOpen = is[1];
     var ns = React.useState(window.innerWidth < 900), narrow = ns[0], setNarrow = ns[1];
     var ts = React.useState('canvas'), mtab = ts[0], setMtab = ts[1];
+    var rt = React.useState('design'), rtab = rt[0], setRtab = rt[1];   /* lane D: web and in-app get a "When it shows" tab beside the inspector */
+    var ons = S.onsite && S.onsite.has(init.kind) ? S.onsite : null;
     var ag = React.useState({ prompt: '', busy: false, result: null, accepted: {} }), agent = ag[0], setAgent = ag[1];
     var root = React.useRef(null), reviews = React.useRef([]);
     var dirty = M.toJSON(doc) !== savedJson; S.dirty = dirty;   /* P9-C: unsaved state is visible in the header and guards the tab */
@@ -371,16 +376,23 @@
     var modInfo = moduleInfo();
     var editingNode = editingId ? M.find(doc, editingId) : null;
     var canvas = h`<${S.Canvas} doc=${doc} device=${device} zoom=${zoom} selectedId=${selectedId} editingId=${narrow ? null : editingId} isLocked=${isLocked} readonly=${narrow}
-      onSelect=${function (id) { setSelected(id); if (editingId && id !== editingId) setEditing(null); }} onStartEdit=${function (id) { if (!narrow) setEditing(id); }}
+      onSelect=${function (id) { setSelected(id); if (id && ons) setRtab('design'); if (editingId && id !== editingId) setEditing(null); }} onStartEdit=${function (id) { if (!narrow) setEditing(id); }}
       onCommitText=${commitText} onStopEdit=${function () { setEditing(null); }} onDrop=${narrow || !role.edit ? function () {} : onDrop} onAction=${onAction} />`;
     var inspector = h`<${S.Inspector} doc=${doc} device=${device} node=${node} locked=${node ? isLocked(node.id) : false} canBrand=${role.brand} world=${world} moduleInfo=${modInfo}
       diffOn=${node ? !!diffOn[node.id + device] : false} onSetDiff=${function (v) { var o = Object.assign({}, diffOn); o[node.id + device] = v; setDiffOn(o); }}
       onPatch=${patchNode} onDocPatch=${docPatch} onClearOverrides=${function (id, dev) { commit(function (d) { return M.clearOverrides(d, id, dev); }); }} onAction=${onAction} onPickImage=${pickImage} />`;
+    S._editForm = function (formId) {   /* lane D: the form block's "Edit form": save, close the studio, open the form builder, and come back */
+      if (!formId || !S.openForm) return;
+      var saved = dirty ? save() : doc; if (!saved) return;
+      var id = saved.id; S.close(); if (p.onClose) p.onClose();
+      S.openForm({ formId: formId, onClose: function () { if (id) S.open({ designId: id }); } });
+    };
+    if (ons) { canvas = h`<${ons.Stage} doc=${doc}>${canvas}<//>`; inspector = h`<${ons.Side} doc=${doc} world=${world} tab=${rtab} onTab=${setRtab} readonly=${!role.edit} onDocPatch=${docPatch}>${inspector}<//>`; }
     var modules = world.content && world.content.modules ? world.content.modules.order.map(function (id) { return world.content.modules.byId[id]; }) : [];
     function usesOf(m) { var n = 0, dsl = world.content.designs || { order: [], byId: {} }; dsl.order.forEach(function (id) { var seen = false; M.walk(dsl.byId[id], function (x) { if (x.module === m.id) seen = true; }); if (seen) n++; }); return n; }
     var palette = h`<div className="st-pal-wrap">
       ${simple ? h`<p className="st-f-note" id="st-simple-note">Simple mode: add and arrange whole sections. Text, pictures and buttons inside them stay editable.</p>` : null}
-      ${(simple ? [] : PALETTE).map(function (g) { return h`<section key=${g.group} aria-label=${g.group}><h3 className="st-sec-h">${g.group}</h3><div className="st-pal-grid">${g.items.map(function (it) { var b = buildNew(it); return h`<${PaletteItem} key=${it.id} item=${it} disabled=${!role.edit || narrow} build=${b} onClick=${function () { addNew(it, b); }} />`; })}</div></section>`; })}
+      ${(simple ? [] : PALETTE.filter(function (g) { return !g.kinds || g.kinds.indexOf(doc.kind) >= 0; })).map(function (g) { return h`<section key=${g.group} aria-label=${g.group}><h3 className="st-sec-h">${g.group}</h3><div className="st-pal-grid">${g.items.map(function (it) { var b = buildNew(it); return h`<${PaletteItem} key=${it.id} item=${it} disabled=${!role.edit || narrow} build=${b} onClick=${function () { addNew(it, b); }} />`; })}</div></section>`; })}
       <section aria-label="Sections"><h3 className="st-sec-h">Sections</h3><div className="st-pal-list">
         ${BUILTIN.map(function (b) { var it = { id: 'b-' + b.id, type: 'section', label: b.label, icon: 'layers', note: b.note }; var build = function () { return b.build(doc.tokens, world); };
           return h`<${PaletteItem} key=${b.id} item=${it} disabled=${!role.edit || narrow} build=${build} onClick=${function () { addNew(it, build); }} />`; })}
@@ -450,6 +462,7 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
           <div className="st-left-body">${left === 'add' ? palette : layers}</div></aside>`}
         ${narrow && mtab === 'settings' ? null : h`<main className=${cx('st-center', narrow && 'is-readonly')} aria-label="Canvas">
           ${editingNode && !narrow ? h`<${FormatBar} rich=${editingNode.type === 'text' || editingNode.type === 'heading'} onDone=${function () { var el = document.querySelector('[data-st-edit]'); if (el) el.blur(); else setEditing(null); }} />` : null}
+          ${ons ? h`<${ons.LayoutBar} doc=${doc} world=${world} readonly=${!role.edit} onDocPatch=${docPatch} onOpenWhen=${function () { setRtab('when'); if (narrow) setMtab('settings'); }} />` : null}
           ${canvas}</main>`}
         ${narrow && mtab !== 'settings' ? null : h`<aside className="st-right" aria-label="Settings">${inspector}</aside>`}
       </div>
@@ -470,14 +483,14 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
     var body;
     var dk = React.useState(false), dark = dk[0], setDark = dk[1], CF = S.ChannelFrame;
     if (R && Fr) {
-      var htmlOut = ''; try { htmlOut = R(p.doc, dev, dark ? { dark: true } : undefined); } catch (e) { htmlOut = ''; }
+      var htmlOut = ''; try { htmlOut = R(p.doc, dev, dark ? { dark: true, preview: true } : { preview: true }); } catch (e) { htmlOut = ''; }
       body = h`<${Fr} html=${htmlOut} width=${w} title=${'Preview on ' + dev} />`;
-      if (CF && (p.doc.kind === 'inapp' || p.doc.kind === 'web')) body = h`<${CF} kind=${p.doc.kind} dark=${dark} placement=${p.doc.kind === 'web' ? 'center' : 'center'}>${body}<//>`;   /* P9-C M-3 */
+      if (CF && (p.doc.kind === 'inapp' || p.doc.kind === 'web')) body = h`<${CF} kind=${p.doc.kind} dark=${dark} placement=${p.doc.kind === 'web' ? 'center' : 'center'} layout=${S.onsite ? S.onsite.layoutOf(p.doc) : null} close=${S.onsite ? Object.assign({}, S.onsite.closeOf(p.doc), { drawn: !!(R && Fr) }) : null}>${body}<//>`;   /* P9-C M-3 */
       else if (CF && p.doc.kind === 'email') body = h`<${CF} kind="email" dark=${dark} sender=${'Your brand'} subject=${p.doc.name} preheader=${p.doc.settings && p.doc.settings.preheader}>${body}<//>`;
     } else {
       body = h`<div className="st-pv-static"><div className="st-frame" style=${{ width: w + 'px', background: p.doc.settings.background }}><${StaticTree} doc=${p.doc} device=${dev} /></div></div>`;
     }
-    return h`<${D} id="st-preview-drawer" open=${true} onClose=${p.onClose} width=${Math.min(1100, w + 120)} title="Preview on devices" className="st-pv">
+    return h`<${D} id="st-preview-drawer" open=${true} onClose=${p.onClose} width=${Math.min(1100, Math.max(w, S.onsite && p.doc.kind === 'web' ? 780 : 0) + 120)} title="Preview on devices" className="st-pv">
       ${Seg ? h`<${Seg} id="st-pv-dev" size="sm" label="Device" value=${dev} onChange=${setDev} options=${M.DEVICES.map(function (d) { return { value: d, label: M.DEVICE_LABEL[d] }; })} />` : null}
       <label className="st-check"><input type="checkbox" id="st-pv-dark" checked=${dark} onChange=${function (e) { setDark(e.target.checked); }} /><span>Dark mode</span></label>
       <p className="st-f-note">Merge tokens are shown as written. The preview is what ${p.doc.kind === 'email' ? 'inboxes' : 'visitors'} get on a ${dev}.</p>${body}<//>`;

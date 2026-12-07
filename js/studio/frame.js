@@ -11,8 +11,21 @@
   var h = MC.html;
   function cx() { var o = []; for (var i = 0; i < arguments.length; i++) if (arguments[i]) o.push(arguments[i]); return o.join(' '); }
   function Dim() { return h`<div className="cf-app" aria-hidden="true"><span className="cf-bar cf-bar--1"></span><span className="cf-bar cf-bar--2"></span><span className="cf-bar cf-bar--3"></span><span className="cf-bar cf-bar--4"></span></div>`; }
+  /* Lane D: layout ('modal'|'corner'|'top'|'bottom'|'full' for web, 'modal'|'full'|'slideup'|'banner' in-app) and close ({ button: 'x'|'text'|'none', label }) draw the
+     chosen layout and close control. Without them the frame is the old centred card with an x. */
+  var PLACE = { modal: 'center', corner: 'corner', top: 'top', bottom: 'bottom', full: 'full', slideup: 'bottom', banner: 'top' };
+  var SAYS = { modal: 'in the middle', corner: 'in the corner', top: 'as a bar at the top', bottom: 'as a bar at the bottom', full: 'over the whole screen', slideup: 'sliding up from the bottom', banner: 'as a bar at the top' };
+  function CloseX(p) { var c = p.close; return !c || c.button === 'none' || c.button === 'text' ? null : h`<span className="cf-close" aria-hidden="true" title=${p.title}>${'\u00d7'}</span>`; }
+  function CloseText(p) { var c = p.close; return c && c.button === 'text' ? h`<p className="cf-nothanks" aria-hidden="true">${c.label || 'No thanks'}</p>` : null; }
   S.ChannelFrame = function ChannelFrame(p) {
-    var kind = p.kind, dark = !!p.dark, place = p.placement || (kind === 'inapp' ? 'center' : 'top');
+    var kind = p.kind, dark = !!p.dark, place = p.layout && PLACE[p.layout] || p.placement || (kind === 'inapp' ? 'center' : 'top'), lay = p.layout ? ' cf-l-' + p.layout : '';
+    if (p.layout && (kind === 'inapp' || kind === 'web')) {
+      var app = kind === 'inapp';
+      return h`<div className=${cx('cf', 'cf-lay', app ? 'cf-inapp' : 'cf-web', dark && 'is-dark')} role="group" aria-label=${(app ? 'In-app message on a phone' : 'Web pop-up in a browser') + ', ' + SAYS[p.layout]}>
+        <div className=${app ? 'cf-phone' : 'cf-browser'}>${app ? h`<div className="cf-status" aria-hidden="true"><span>9:41</span><span>5G</span></div>` : h`<div className="cf-chrome" aria-hidden="true"><span></span><span></span><span></span><em>${p.host || 'fernway.co'}</em></div>`}<${Dim} />
+          <div className=${cx('cf-scrim', 'is-' + place + lay)}><div className=${cx('cf-card', !app && 'cf-card--wide')}>${p.close && p.close.drawn ? null : h`<${CloseX} close=${p.close} title=${app ? 'The close control people tap' : 'The close control people click'} />`}${p.children}${p.close && p.close.drawn ? null : h`<${CloseText} close=${p.close} />`}</div></div></div>
+        <p className="cf-note">${p.note || 'The ' + (app ? 'app' : 'page') + (p.layout === 'modal' || p.layout === 'full' ? ' is dimmed behind it. It shows ' : ' stays as it is. It shows ') + SAYS[p.layout] + '. A simulated preview; nothing is sent.'}</p></div>`;
+    }
     if (kind === 'inapp') {
       return h`<div className=${cx('cf', 'cf-inapp', dark && 'is-dark')} role="group" aria-label="In-app message on a phone, the app dimmed behind it">
         <div className="cf-phone"><div className="cf-status" aria-hidden="true"><span>9:41</span><span>5G</span></div><${Dim} /><div className=${cx('cf-scrim', 'is-' + place)}><div className="cf-card"><span className="cf-close" aria-hidden="true" title="The close control people tap">${'\u00d7'}</span>${p.children}</div></div></div>
