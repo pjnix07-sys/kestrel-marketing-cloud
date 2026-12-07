@@ -863,7 +863,7 @@
     }, [info]);
     React.useEffect(function () { return function () { CP.setOpen('goal', false); }; }, [m.id]);
     if (!CP || !CP.Pane || !T) return null;
-    var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'Skip SMS', 'Keep the discount under 10%'];
+    var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'Leave out SMS', 'Keep the discount under 10%'];
     return html`<section className="gq" id="goal-thread" aria-label="Talk to the Lead about this goal">
       ${open ? html`<${CP.Pane} surface="goal" info=${info} host=${host} className="cp--goal" />` : html`<${CP.Status} surface="goal" info=${info} />`}
       ${chips.length ? html`<div className="gq-chips" role="group" aria-label="Things to say">${chips.map(function (c) { return html`<button key=${c} type="button" className="gq-chip" onClick=${function () { host.send(c); }}>${c}</button>`; })}</div>` : null}

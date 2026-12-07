@@ -20,6 +20,7 @@
   function cx() { var o = []; for (var i = 0; i < arguments.length; i++) if (arguments[i]) o.push(arguments[i]); return o.join(' '); }
   function esc(t) { return str(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function cp() { return MC.ui && MC.ui.companion; }
+  var CP0 = cp;
 
   /* ======================= 1. the field maps ======================= */
   T.registerBuilder('sms', {
@@ -227,10 +228,21 @@
     cards.sort(function (x, y) { return x.a.t - y.a.t; });
     var edge = -1e9;
     cards.forEach(function (c) {
-      var width = Math.max(250, Math.min(360, c.a.w)), left = Math.max(m.sl - m.ll + 8, Math.min(c.a.l, m.sr - m.ll - width - 8)), top = c.a.b + 8;
+      var width = Math.max(250, Math.min(360, c.a.w)), L0 = m.sl - m.ll + 8, R0 = m.sr - m.ll - 8, hh = m.hh[c.field] || 130, left, top;
+      if (R0 - c.a.r - 12 >= width) { left = c.a.r + 12; top = c.a.t; }                 // beside the element when there is room
+      else if (c.a.l - 12 - L0 >= width) { left = c.a.l - 12 - width; top = c.a.t; }
+      else { left = Math.max(L0, Math.min(c.a.l, R0 - width)); top = c.a.h >= 60 ? c.a.t : c.a.b + 8; }   // no room beside it: over the element's own words when it is tall enough (its words are what changes), else just below
       if (top < edge + 8) top = edge + 8;
-      c.pos = { left: left, top: top, width: width }; edge = top + (m.hh[c.field] || 130);
+      top = Math.max(m.st - m.lt + 4, Math.min(top, m.sb - m.lt - hh - 8));
+      c.pos = { left: left, top: top, width: width }; edge = top + hh;
     });
+    // a finding opens beside its pin (never over it), inside the canvas; below only when neither side has room
+    function popStyle(pl, pt) {
+      var spL = pl - (m.sl - m.ll), spR = (m.sr - m.ll) - (pl + 26), maxDy = (m.sb - m.lt) - 190 - pt;
+      if (spL >= 266) return { right: 34, left: 'auto', top: Math.min(-4, maxDy) };
+      if (spR >= 266) return { left: 34, right: 'auto', top: Math.min(-4, maxDy) };
+      return { top: 32, right: -8 };
+    }
     var rewriteLabel = T.shortRole ? T.shortRole('copy') : 'Agent';
     return h`<div className="cpl-layer" ref=${ref} style=${{ clipPath: clip }}>
       ${ag.presence && !ag.inline ? (function () { var a = at(ag.presence.part); return h`<div className="cpl-presence" style=${{ left: a.l - 4, top: a.t - 4, width: a.w + 8, height: a.h + 8, '--ag': ag.presence.color }} data-agent-for=${ag.presence.field}><span className="cpl-tag">${ag.presence.label}</span></div>`; })() : null}
@@ -248,7 +260,7 @@
         var a = at(x.part), size = 26, left = Math.max(m.sl - m.ll + 2, Math.min(a.r - size / 2 - 2 - same * 30, m.sr - m.ll - size - 2)), top = Math.max(m.st - m.lt + 2, a.t - size / 2), on = openPin === x.key;
         return h`<div key=${'p' + x.key} className="cpl-pinwrap" style=${{ left: left, top: top }}>
           <button type="button" className=${cx('cpl-pin', 'is-' + x.severity, on && 'is-on')} data-pin=${x.n} aria-expanded=${on ? 'true' : 'false'} aria-label=${'Finding ' + x.n + ': ' + x.title} onClick=${function (e) { e.stopPropagation(); setOpenPin(on ? null : x.key); }}><span className="cpl-pin-n" aria-hidden="true">${x.n}</span></button>
-          ${on ? h`<div className="cpl-pop" role="group" aria-label=${'Finding ' + x.n} onKeyDown=${function (e) { if (e.key === 'Escape') { e.stopPropagation(); setOpenPin(null); } }}>
+          ${on ? h`<div className="cpl-pop" style=${popStyle(left, top)} role="group" aria-label=${'Finding ' + x.n} onKeyDown=${function (e) { if (e.key === 'Escape') { e.stopPropagation(); setOpenPin(null); } }}>
             <p className="cpl-pop-c">${x.category}</p><p className="cpl-pop-t"><b>${x.title}</b></p>${x.detail ? h`<p className="cpl-pop-d">${x.detail}</p>` : null}
             <div className="cpl-pop-a">${x.fix ? h`<button type="button" className="cpl-fix" onClick=${function (e) { e.stopPropagation(); ag.fixPin(x); setOpenPin(null); }}>${x.fixLabel || 'Fix it'}</button>` : null}
               <button type="button" className="cpl-dis" onClick=${function (e) { e.stopPropagation(); ag.dismissPin(x); setOpenPin(null); }}>Dismiss</button></div></div>` : null}</div>`;
@@ -265,10 +277,11 @@
     var noop = function () {};
     return h`<section className="cpv" id="cp-variants" aria-label=${v.title || 'Three versions'}>
       <header className="cpv-h"><h3>${v.title || 'Three versions'}</h3><button type="button" className="cpv-x" onClick=${function () { p.agent.dismissVariants(); }}>None of these</button></header>
+      ${CP0() && CP0().noRealDifference(v.items) ? h`<p className="cpv-same">${CP0().NO_DIFF}</p>` : null}
       <ol className="cpv-l">${v.items.map(function (it, i) {
         var fields = p.fprops.fields;
         it.edits.forEach(function (e) { fields = T.setPath(fields, e.field, e.after); });
-        var pr = it.predict;
+        var pr = CP0() && CP0().noRealDifference(v.items) ? null : it.predict;
         return h`<li key=${it.key} className="cpv-i" data-variant=${it.key}>
           <p className="cpv-t"><b>${it.label}</b></p>
           <div className="cpv-f" aria-hidden="true"><${p.Frame} ...${assign({}, p.fprops, { fields: fields, f: fields, selectedId: null, readOnly: true, onSelect: noop, onEditText: noop, agent: null })} /></div>

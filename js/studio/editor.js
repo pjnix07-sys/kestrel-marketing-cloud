@@ -420,7 +420,8 @@
     }
     var vf = cpOn ? S.agentView.toFields(doc) : null;
     var cp = cpOn ? CPN.useBuilder({ world: world, kind: doc.kind, doc: doc, spec: { companion: { name: doc.kind === 'email' ? 'email' : (doc.kind === 'web' ? 'pop-up' : 'in-app message'), role: 'copy' } }, selId: selectedId || 'root', selLabel: selectedId && vf.nodes[selectedId] ? vf.nodes[selectedId].label : (doc.kind === 'email' ? 'Email' : 'Message'), fields: vf,
-      commit: function (fn) { commit(function (d) { var a = S.agentView.toFields(d), b = fn(a); return S.agentView.apply(d, a, b); }); }, select: function (part) { setSelected(part && part !== 'root' ? part : null); }, announce: function (m) { toast(m, 'info'); }, lintIssues: lintIssues }) : null;
+      commit: function (fn) { commit(function (d) { var a = S.agentView.toFields(d), b = fn(a); return S.agentView.apply(d, a, b); }); }, select: function (part) { setSelected(part && part !== 'root' ? part : null); }, announce: function (m) { toast(m, 'info'); }, lintIssues: lintIssues,
+      proposals: role.edit ? proposals.map(function (pr) { return { id: pr.id, title: pr.title, why: pr.why, label: pr.id === 'adapt' ? 'Make the drafts' : 'Apply', apply: function () { applyProposal(pr); }, skip: function () { skipProposal(pr.id); } }; }) : [] }) : null;
     var zoomLabel = zoom === 'fit' ? 'Fit' : Math.round(zoom * 100) + '%';
     function stepZoom(dir) { var cur = zoom === 'fit' ? (document.querySelector('.st-frame') && parseFloat(document.querySelector('.st-frame').style.zoom)) || 1 : zoom, nz = Math.max(0.25, Math.min(2, Math.round((cur + dir * 0.25) * 100) / 100)); setZoom(nz); }
     var R = S.render, Code = S.CodeEditor;
@@ -455,7 +456,7 @@
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make the hero shorter, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />
         <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" busy=${agent.busy} disabled=${!agent.prompt.trim()}>${agent.busy ? 'Thinking' : 'Ask'}<//>${cp ? cp.status : null}</form>` : null}
-      ${role.edit && proposals.length ? h`<section className="st-props" id="st-props" aria-label="The Designer proposes"><span className="st-props-l"><strong>Designer</strong> proposes</span>
+      ${role.edit && proposals.length && !(cp && cp.open) ? h`<section className="st-props" id="st-props" aria-label="The Designer proposes"><span className="st-props-l"><strong>Designer</strong> proposes</span>
         <ul className="st-props-list">${proposals.map(function (pr) { return h`<li key=${pr.id} className="st-prop"><div><strong>${pr.title}</strong><p className="st-f-note">${pr.why}</p></div>
           <span className="st-prop-acts"><${Btn} size="sm" kind="primary" id=${'st-prop-' + pr.id} onClick=${function () { applyProposal(pr); }}>${pr.id === 'adapt' ? 'Make the drafts' : 'Apply'}<//><${Btn} size="sm" kind="ghost" aria-label=${'Not now: ' + pr.title} onClick=${function () { skipProposal(pr.id); }}>Not now<//></span></li>`; })}</ul></section>` : null}
       ${agent.result ? h`<section className="st-agent" id="st-agent-result" aria-label="Proposed edits">

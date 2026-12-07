@@ -322,6 +322,7 @@ async function secShell() {
   ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'home');
+    await page.evaluate(() => MC.ui.companion.setOpen('home', false)); await page.waitForTimeout(250);   /* lane Q: with the brief open beside Home, its decisions are not listed twice; this group reads the whole list */
     const info = await page.evaluate(() => { const w = MC.store.getState(), live = MC.missions.list(w).filter(m => m.status !== 'stopped');
       return { hero: document.querySelector('.hm-hero').innerText.trim(), h2: [...document.querySelectorAll('.v-home h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), asks: MC.metrics.asks(w).count, goals: live.map(m => m.id), rows: [...document.querySelectorAll('.gl-row')].map(r => ({ id: r.dataset.goal, href: r.querySelector('a').getAttribute('href'), t: r.querySelector('a').textContent.trim() })),
         titles: Object.fromEntries(live.map(m => [m.id, m.goalText])), chart: document.querySelectorAll('#hm-rev-h ~ * svg, #hm-rev-h ~ svg, #hm-rev-h ~ div svg').length, newBtn: [...document.querySelectorAll('.hm-head button')].map(b => b.textContent.trim()) }; });
@@ -3030,9 +3031,9 @@ async function secP8A() {
     const lede = await text('.app-page-lede');
     await check('p8a approvals: the page says decisions and suggestions separately', /decision/.test(lede) && (cnt.s === 0 || /suggestion/.test(lede)), lede, page);
     const tabs = await page.$$eval('#desk-tabs [role=tab]', els => els.map(e => e.innerText.replace(/\d+/g, '').trim()));
-    await check('p8a approvals: tabs are Decisions and Rules and cover (Inbox moved to Settings, Notifications)', JSON.stringify(tabs) === JSON.stringify(['Decisions', 'Rules and cover']), tabs.join(), page);
+    await check('p8a approvals: tabs are Inbox, Decisions, and Rules and cover (lane Q: the agent inbox is first; notification settings stay in Settings)', JSON.stringify(tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), tabs.join(), page);
     const roster = await page.evaluate(() => MC.team.roles().map(r => r.title).concat(['Planner', 'Lead']));
-    const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
+    await toDecisions(page); const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
     await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
     /* --- one Agents --- */
     await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });

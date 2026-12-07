@@ -177,3 +177,6 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
   .st-work.has-cp, .st-work.has-cp .bld-canvas, .st-work.has-cp .st-center { scroll-padding-bottom: var(--cp-sheet-h, 0px); }
   .st-work.has-cp.is-narrow { padding-bottom: var(--cp-sheet-h, 0px); }
 }
+.cp-props { flex: none; max-height: 34%; overflow-y: auto; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.cp-prop-l { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.cp-prop p { margin: 0 0 4px; }

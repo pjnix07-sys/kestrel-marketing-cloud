@@ -224,12 +224,20 @@
 
   /* ---- three versions to pick from ---- */
   function pct(x) { return (x * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
+  // true when every version has an estimate and the ranges all overlap: then the model cannot tell them apart and per-version numbers say nothing
+  CP.noRealDifference = function (items) {
+    var ps = (items || []).map(function (v) { return v.predict; });
+    if (ps.length < 2 || ps.some(function (x) { return !x; })) return false;
+    return Math.max.apply(null, ps.map(function (x) { return x.lo; })) <= Math.min.apply(null, ps.map(function (x) { return x.hi; }));
+  };
+  CP.NO_DIFF = 'The copy model sees no real difference between these; pick on voice.';
   CP.register('variants', function VariantsPart(p) {
     var part = p.part, turn = p.turn, host = p.host, st = resolvedOf(turn, 'vars');
     return html`<div className="cp-vars" role="group" aria-label=${part.title || 'Versions'}>
       ${part.title ? html`<p className="cp-q">${part.title}</p>` : null}
+      ${CP.noRealDifference(part.items) ? html`<p className="cp-var-d cp-var-same">${CP.NO_DIFF}</p>` : null}
       <ol className="cp-var-l">${part.items.map(function (v, i) {
-        var pr = v.predict, on = resolvedOf(turn, 'var:' + v.key) === 'picked';
+        var pr = CP.noRealDifference(part.items) ? null : v.predict, on = resolvedOf(turn, 'var:' + v.key) === 'picked';
         return html`<li key=${v.key} className=${cx('cp-var', on && 'is-picked')} data-variant=${v.key}>
           <p className="cp-var-h"><b>${v.label}</b><span className="cp-var-n">${v.chars} characters</span></p>
           <p className="cp-var-t">${v.edits[0].after}</p>
@@ -370,6 +378,9 @@
         <button type="button" className="cp-x" aria-label="Collapse the companion" onClick=${function () { CP.setOpen(surface, false); var b = document.getElementById('cp-toggle-' + surface); if (b) b.focus(); }}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg></button>
       </header>
+      ${host.proposals && host.proposals.length ? html`<section className="cp-props" aria-label="The Designer suggests"><p className="cp-q">The Designer suggests</p>
+        <ul className="cp-prop-l">${host.proposals.map(function (x) { return html`<li key=${x.id} className="cp-prop"><p className="cp-find-t"><b>${x.title}</b></p><p className="cp-find-d">${x.why}</p>
+          <div className="cp-acts"><${Btn} kind="secondary" size="sm" id=${'cp-prop-' + x.id} onClick=${x.apply}>${x.label}<//><${Btn} kind="ghost" size="sm" onClick=${x.skip} aria-label=${'Not now: ' + x.title}>Not now<//></div></li>`; })}</ul></section>` : null}
       <ol className="cp-log" ref=${logRef} role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation" tabIndex="0">
         ${turns.length ? turns.map(function (t) { return t.by === 'you' ? html`<${YouTurn} key=${t.id} turn=${t} />` : html`<${AgentTurn} key=${t.id} thread=${th} turn=${t} host=${steps} latest=${lastAgent && lastAgent.id === t.id} />`; })
           : html`<li className="cp-empty">${info.builder ? 'Ask for a change to the ' + (info.partLabel || 'message').toLowerCase() + ', for example “make it shorter”. I will show it on the phone and you decide.' : 'Ask the team something, or wait: I will tell you when something needs you.'}</li>`}
@@ -508,6 +519,8 @@
     pending.forEach(function (x) { var lv = T().live(x.threadId); if (lv && lv.turnId === x.turnId) return; if (x.item.field && sameBefore(current(x.item.field), x.item.before)) pend[x.item.field] = x; });
     var seenRef = useRef({}), fresh = Object.keys(pend).filter(function (f) { return !seenRef.current[f + '|' + pend[f].turnId]; });
     useEffect(function () { if (fresh.length) { fresh.forEach(function (f) { seenRef.current[f + '|' + pend[f].turnId] = 1; }); scrollTo(pend[fresh[0]].item.part, fresh[0]); } });
+    // the studio's own proposals live in the pane while it is open (never the same one twice: a shortening the agent already shows as a pending change is dropped)
+    host.proposals = (o.proposals || []).filter(function (x) { return !(x.id === 'shorten' && Object.keys(pend).length); });
     var working = T().workingOn(w, objectKey)[0] || null;
     var presence = working ? { field: working.field, part: working.part, roleId: working.roleId, label: T().shortRole(working.roleId) + ' is editing', color: agentColor(T().agentOf(working.roleId)) } : null;
     // the newest review and the newest three versions on this object: the frame pins and the small multiples come from the log

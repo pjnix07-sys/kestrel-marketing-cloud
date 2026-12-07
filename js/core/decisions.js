@@ -455,7 +455,7 @@
       return { kind: 'answer', text: vt || 'It is running. Nothing needs you right now.', steps: ['Read the goal’s progress', 'Read the forecast'], parts: [{ type: 'link', label: 'Open the plan', route: 'missions', focus: m.id }, { type: 'options', options: [{ label: 'What would make this miss?', reply: 'What would make this miss?' }] }] };
     }
     var rp = D.replan(w, m, t);
-    if (!rp.ok || rp.noop) return { kind: 'answer', text: 'I could not turn that into a change to the plan. Try a limit, a deadline or a channel.', steps: ['Read your reply', 'Looked for a limit, a deadline, a channel or a pause'], parts: [{ type: 'options', options: [{ label: 'Keep the discount under 10%', reply: 'Keep the discount under 10%' }, { label: 'Skip SMS', reply: 'Skip SMS' }, { label: 'Pause this goal', reply: 'Pause this goal' }] }] };
+    if (!rp.ok || rp.noop) return { kind: 'answer', text: 'I could not turn that into a change to the plan. Try a limit, a deadline or a channel.', steps: ['Read your reply', 'Looked for a limit, a deadline, a channel or a pause'], parts: [{ type: 'options', options: [{ label: 'Keep the discount under 10%', reply: 'Keep the discount under 10%' }, { label: 'Leave out SMS', reply: 'Leave out SMS' }, { label: 'Pause this goal', reply: 'Pause this goal' }] }] };
     var bits = [];
     if (rp.added.length) bits.push(plural(rp.added.length, 'step') + ' added');
     if (rp.dropped.length) bits.push(plural(rp.dropped.length, 'step') + ' dropped');

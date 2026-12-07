@@ -2157,7 +2157,7 @@
     R().useEffect(function () {
       var t = String(line || '').trim();
       if (t.length < 8 || !p.live) return undefined;
-      var id = window.setTimeout(function () { understand(line); }, 400);
+      var id = window.setTimeout(function () { if (lastHeard.current !== line) understand(line); }, 400);
       return function () { window.clearTimeout(id); };
     }, [line]);
     var kind = b.sendKind || 'oneoff', CB = MC.cbrief, shows = (MC.chx && has(MC.chx, 'sendKindShows')) ? MC.chx.sendKindShows(kind) : { audienceSize: true, offer: true, schedule: true, holdout: true, trigger: false };
@@ -2169,8 +2169,10 @@
       if (k === 'transactional' || k === 'event') n.rollout = null;
       set(n);
     }
+    var lastHeard = R().useRef('');
     function understand(text) {
       if (!CB || !text.trim()) return;
+      lastHeard.current = text;
       var r = CB.parse(text, getWorld()), pt = r.patch || {};
       set(function (cur) {   /* lane Q: from the newest brief, so an answer you gave a moment ago is not overwritten */
         var n = Object.assign({}, cur);

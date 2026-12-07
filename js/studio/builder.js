@@ -379,7 +379,8 @@
     var inspector = h`<div className="bld-insp" id="bld-insp">
       ${flat ? null : h`<h2 className="bld-insp-h">${selItem ? selItem.label : 'Nothing selected'}</h2>`}
       ${Insp ? h`<${Insp} ...${fprops} />` : null}
-      <${Checks} res=${res} onFix=${applyFix} onFixAll=${fixAll} partOf=${partOf} onShow=${showPart} />
+      ${cp && cp.open && cp.agent.pins.length && res.issues.length ? h`<p className="ch-checks-h" id="ch-checks"><button type="button" className="ct-link" id="ch-checks-review" onClick=${function () { MC.ui.companion.setOpen('builder', true); var el = document.querySelector('#cp-pane-builder'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }}>${plural(res.issues.length, 'check')}, in the review</button></p>`
+        : h`<${Checks} res=${res} onFix=${applyFix} onFixAll=${fixAll} partOf=${partOf} onShow=${showPart} />`}
       ${sendInfo !== null && MC.ui.Details ? h`<${MC.ui.Details} id="ch-send" summary="What a test would send"><pre className="ch-json" tabIndex="0">${sendInfo}</pre><p className="ch-note">Nothing is sent from here yet. This is exactly what would go to your own phone.</p><//>` : null}</div>`;
     var vgrid = cp && cp.agent.variants && S.VariantGrid ? h`<${S.VariantGrid} agent=${cp.agent} Frame=${Frame} fprops=${fprops} />` : null;
     var canvas = h`<div className=${cx('bld-stage', vgrid && 'has-variants')} id="bld-stage" onClick=${function () { /* a click on empty canvas keeps the selection */ }}>${vgrid || h`<${Frame} ...${fprops} />`}</div>`;
