@@ -485,7 +485,7 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
     if (R && Fr) {
       var htmlOut = ''; try { htmlOut = R(p.doc, dev, dark ? { dark: true, preview: true } : { preview: true }); } catch (e) { htmlOut = ''; }
       body = h`<${Fr} html=${htmlOut} width=${w} title=${'Preview on ' + dev} />`;
-      if (CF && (p.doc.kind === 'inapp' || p.doc.kind === 'web')) body = h`<${CF} kind=${p.doc.kind} dark=${dark} placement=${p.doc.kind === 'web' ? 'center' : 'center'} layout=${S.onsite ? S.onsite.layoutOf(p.doc) : null} close=${S.onsite ? S.onsite.closeOf(p.doc) : null}>${body}<//>`;   /* P9-C M-3 */
+      if (CF && (p.doc.kind === 'inapp' || p.doc.kind === 'web')) body = h`<${CF} kind=${p.doc.kind} dark=${dark} placement=${p.doc.kind === 'web' ? 'center' : 'center'} layout=${S.onsite ? S.onsite.layoutOf(p.doc) : null} close=${S.onsite ? Object.assign({}, S.onsite.closeOf(p.doc), { drawn: !!(R && Fr) }) : null}>${body}<//>`;   /* P9-C M-3 */
       else if (CF && p.doc.kind === 'email') body = h`<${CF} kind="email" dark=${dark} sender=${'Your brand'} subject=${p.doc.name} preheader=${p.doc.settings && p.doc.settings.preheader}>${body}<//>`;
     } else {
       body = h`<div className="st-pv-static"><div className="st-frame" style=${{ width: w + 'px', background: p.doc.settings.background }}><${StaticTree} doc=${p.doc} device=${dev} /></div></div>`;

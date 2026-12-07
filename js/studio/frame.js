@@ -23,7 +23,7 @@
       var app = kind === 'inapp';
       return h`<div className=${cx('cf', 'cf-lay', app ? 'cf-inapp' : 'cf-web', dark && 'is-dark')} role="group" aria-label=${(app ? 'In-app message on a phone' : 'Web pop-up in a browser') + ', ' + SAYS[p.layout]}>
         <div className=${app ? 'cf-phone' : 'cf-browser'}>${app ? h`<div className="cf-status" aria-hidden="true"><span>9:41</span><span>5G</span></div>` : h`<div className="cf-chrome" aria-hidden="true"><span></span><span></span><span></span><em>${p.host || 'fernway.co'}</em></div>`}<${Dim} />
-          <div className=${cx('cf-scrim', 'is-' + place + lay)}><div className=${cx('cf-card', !app && 'cf-card--wide')}><${CloseX} close=${p.close} title=${app ? 'The close control people tap' : 'The close control people click'} />${p.children}<${CloseText} close=${p.close} /></div></div></div>
+          <div className=${cx('cf-scrim', 'is-' + place + lay)}><div className=${cx('cf-card', !app && 'cf-card--wide')}>${p.close && p.close.drawn ? null : h`<${CloseX} close=${p.close} title=${app ? 'The close control people tap' : 'The close control people click'} />`}${p.children}${p.close && p.close.drawn ? null : h`<${CloseText} close=${p.close} />`}</div></div></div>
         <p className="cf-note">${p.note || 'The ' + (app ? 'app' : 'page') + (p.layout === 'modal' || p.layout === 'full' ? ' is dimmed behind it. It shows ' : ' stays as it is. It shows ') + SAYS[p.layout] + '. A simulated preview; nothing is sent.'}</p></div>`;
     }
     if (kind === 'inapp') {
