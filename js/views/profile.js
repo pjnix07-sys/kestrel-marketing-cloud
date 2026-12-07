@@ -558,7 +558,7 @@
       ${p.linked.length ? h`<ul className="pf-list" aria-label="Merged records">${p.linked.map(function (l) {
         return h`<li key=${l.link} className="pf-id-row"><span>${l.name}<span className="pf-muted"> merged ${stamp(l.tick)}</span></span>
           ${Btn ? h`<${Btn} kind="ghost" size="sm" id=${'pf-split-' + l.link} onClick=${function () { split(l); }}>Split apart<//>` : null}</li>`; })}</ul>`
-        : h`<p className="pf-muted">One record. If this person is in the list twice, merge the other record in; you can split it apart again.</p>`}
+        : h`<p className="pf-muted">Merge a duplicate; you can split it again.</p>`}
       ${mine.length ? h`<div className="pf-suggest" id="pf-suggest"><p className="pf-sentence">${plural(mine.length, 'other record shares', 'other records share')} this address.</p>
         ${mine.map(function (x, k) { var other = x.keep === id ? x.merge : x.keep; return Btn ? h`<${Btn} key=${k} kind="secondary" size="sm" onClick=${function () { merge(other); }}>Merge it in<//>` : null; })}</div>` : null}
       <label className="pf-label" htmlFor="pf-id-q">Merge in another record</label>
@@ -585,7 +585,7 @@
       <h2 className="pf-h2" id="pf-nt-h">Notes</h2>
       ${p.notes.length ? h`<ul className="pf-list">${p.notes.map(function (n) {
         return h`<li key=${n.id} className="pf-note"><p className="pf-sentence">${n.text}</p><p className="pf-muted">${AD && MC.catalog.personaName ? MC.catalog.personaName(n.by) : n.by}, ${stamp(n.tick)}
-          ${Btn ? h` <${Btn} kind="ghost" size="sm" onClick=${function () { del(n); }}>Remove<//>` : null}</p></li>`; })}</ul>` : h`<p className="pf-muted">No notes yet. Write down what the team should know, like “prefers a phone call”. Don’t put card numbers or health details here.</p>`}
+          ${Btn ? h` <${Btn} kind="ghost" size="sm" onClick=${function () { del(n); }}>Remove<//>` : null}</p></li>`; })}</ul>` : h`<p className="pf-muted">No notes yet. No card numbers or health details.</p>`}
       <form className="pf-form" onSubmit=${add}><label className="pf-label" htmlFor="pf-nt-t">Add a note</label>
         <textarea id="pf-nt-t" className="pf-input pf-ta" rows="2" maxLength="2000" value=${t} onChange=${function (e) { setT(e.target.value); }}></textarea>
         ${Btn ? h`<${Btn} kind="secondary" size="sm" type="submit" id="pf-nt-add" disabled=${!t.trim()}>Add note<//>` : null}</form>
@@ -619,7 +619,7 @@
     }
     return h`<section className="pf-card" aria-labelledby="pf-pv-h" id="pf-privacy">
       <h2 className="pf-h2" id="pf-pv-h">Privacy requests</h2>
-      <p className="pf-muted">${real() ? 'Export and erase run on the server and are written to the audit log.' : 'In the sample these change the sample only.'}</p>
+      <p className="pf-muted">${real() ? 'Logged on the server.' : 'Sample only.'}</p>
       <div className="pf-row">${Btn ? h`<${Btn} kind="secondary" size="sm" id="pf-gdpr-export" onClick=${exp}>Export their data<//>` : null}
         ${confirm && IC ? h`<${IC} id="pf-gdpr-confirm" tone="crit" message="Erase this customer and stop all messages to them? This can’t be undone." confirmLabel="Erase" onConfirm=${erase} onCancel=${function () { setConfirm(false); }} />`
           : (Btn ? h`<${Btn} kind="ghost" size="sm" id="pf-gdpr-erase" disabled=${p.erased} onClick=${function () { setConfirm(true); }}>Erase them<//>` : null)}</div>

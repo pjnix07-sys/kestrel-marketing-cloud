@@ -45,14 +45,15 @@
 .ap-group-h { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .ap-group-n { font-size: 12px; font-weight: 500; color: var(--ink-2); }
 .ap-group-bulk { margin-left: auto; }
-.ap-row { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.ap-row { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); min-width: 0; }
 .ap-row.is-open { border-color: var(--line-strong); }
-.ap-line { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; min-width: 0; }
+.ap-line { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 8px; min-width: 0; }
 .ap-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; padding: 8px; min-height: 40px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
-.ap-main::before { content: ''; flex: none; align-self: center; width: 6px; height: 6px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform .12s; }
-.ap-row.is-open .ap-main::before { transform: rotate(45deg); }
+.ap-det { flex: none; margin-left: auto; align-self: center; color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.ap-det::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 2px 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .12s; }
+.ap-row.is-open .ap-det::after { transform: rotate(45deg); margin-bottom: 4px; }
 .ap-main:hover { background: var(--surface-2); }
-.ap-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; flex: 1 1 260px; min-width: 0; }
+.ap-title { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; flex: 1 1 260px; min-width: 0; }
 .ap-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--ink-2); }
 .ap-risk.is-medium { color: var(--warn); font-weight: 600; }
 .ap-risk.is-high { color: var(--crit); font-weight: 600; }
@@ -65,3 +66,26 @@
   .ap-approve { margin-left: 28px; }
   .app-ask-btn { min-height: 44px; }
 }
+
+/* route look: approve carries its impact; the thing itself is the thumbnail */
+.ap-approve .k-btn-label { display: inline-flex; align-items: baseline; gap: 8px; }
+.ap-imp { font-weight: 700; font-variant-numeric: tabular-nums; opacity: .92; }
+.ap-aud { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; width: 76px; height: 52px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.ap-aud b { font-size: 17px; font-weight: 800; line-height: 1; }
+.ap-aud .rt-swarm { max-width: 70px; gap: 2px; }
+.ap-aud .rt-swarm i { width: 5px; height: 5px; }
+.ap-group-h { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.ap-row .ap-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
+.ap-row .ap-title { grid-column: 1; flex: none; }
+.ap-row .ap-meta { grid-column: 1; }
+.ap-row .ap-det { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+.ap-imp { max-width: none; white-space: nowrap; }
+.app-approvals-page { max-width: 920px; }
+.app-ask-list { gap: var(--space-4); }
+.desk .k-tabs { margin-bottom: var(--space-2); }
+
+/* content to review: a row too, with the message beside it */
+@media (max-width: 759.98px) { .ap-line .rt-thumb, .ap-aud { width: 56px; height: 44px; } .ap-aud b { font-size: 13px; } .ap-aud .rt-swarm { display: none; } }
+.ap-line .rt-thumb, .ap-aud { width: 76px; height: 52px; }
+.ap-row .ap-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-row .ap-meta { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

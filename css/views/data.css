@@ -23,7 +23,7 @@
 .v-data .dm-mono { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .v-data .dm-h3 { font-size: 15px; font-weight: 650; }
 .v-data .dm-h4 { font-size: 14px; font-weight: 650; }
-.v-data .dm-tag { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 2px; color: var(--ink-2); margin-right: 6px; }
+.v-data .dm-tag { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); color: var(--ink-2); margin-right: 6px; }
 
 /* what the Architect is doing: a quiet strip with a plain-fact list, not a status wall */
 .v-data .dm-strip { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--agent); background: var(--agent-soft); border-radius: var(--radius-sm, 4px); max-width: 78ch; }
@@ -118,3 +118,37 @@
 .v-data .dm-runs-mini { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12.5px; color: var(--ink-3); }
 .v-data .dm-reject-why { color: var(--ink); font-size: 13.5px; }
 .v-data .dm-reject-row { display: grid; gap: 6px; margin: 6px 0 6px 12px; padding: 8px 0 0; border-top: 1px dashed var(--line); }
+/* Sources as rows: status dot, record count set large, a small freshness bar */
+.v-data .dm-src-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) 110px minmax(160px, 1.4fr) 290px; gap: 8px 20px; align-items: center; }
+.v-data .dm-src-id { display: flex; gap: 10px; align-items: center; }
+.v-data .dm-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--moss); }
+.v-data .dm-dot.is-warn { background: var(--warn); } .v-data .dm-dot.is-bad { background: var(--crit); } .v-data .dm-dot.is-off { background: var(--ghost); }
+.v-data .dm-src-count { margin: 0; display: flex; flex-direction: column; line-height: 1.05; }
+.v-data .dm-src-count strong { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+.v-data .dm-src-count span { font-size: 12.5px; color: var(--ink-3); }
+.v-data .dm-fresh { display: grid; gap: 4px; min-width: 0; }
+.v-data .dm-fresh-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.v-data .dm-fresh-bar > span { display: block; height: 100%; background: var(--moss); border-radius: 3px; }
+.v-data .dm-fresh-bar.is-warn > span { background: var(--warn); } .v-data .dm-fresh-bar.is-bad > span { background: var(--crit); } .v-data .dm-fresh-bar.is-off > span { background: var(--ghost); }
+.v-data .dm-src-row .dm-src-btns { margin-left: 0; align-items: center; justify-content: flex-end; }
+@media (max-width: 719px) { .v-data .dm-src-row { grid-template-columns: 1fr 1fr; } .v-data .dm-fresh, .v-data .dm-src-row .dm-src-btns { grid-column: 1 / -1; justify-content: flex-start; } }
+/* the data model as a diagram */
+.v-data .dm-diagram { position: relative; height: 340px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.v-data .dm-links { position: absolute; inset: 0; width: 100%; height: 100%; }
+.v-data .dm-links line { stroke: var(--line-strong); stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; }
+.v-data .dm-diagram .dm-objs { display: block; position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.v-data .dm-diagram .dm-obj { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); width: 168px; }
+.v-data .dm-diagram .dm-obj-btn { min-height: 0; border-radius: 10px; background: var(--panel); gap: 0; }
+.v-data .dm-diagram .dm-obj-rows { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+.v-data .dm-diagram .dm-obj.is-on .dm-obj-btn { border: 2px solid var(--accent); box-shadow: none; }
+@media (max-width: 719px) {
+  .v-data .dm-diagram { height: auto; border: 0; background: none; }
+  .v-data .dm-links { display: none; }
+  .v-data .dm-diagram .dm-objs { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .v-data .dm-diagram .dm-obj { position: static; transform: none; width: auto; }
+}
+.v-data .dm-items { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; }
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.v-data :is(.dm-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.v-data .mc-details[open] > .mc-details-sum { color: var(--ink); }

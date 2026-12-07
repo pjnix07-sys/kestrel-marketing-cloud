@@ -79,24 +79,40 @@
       if (MC.nav && MC.nav.go) MC.nav.go('content', it.kind === 'message' ? { messageId: it.id } : { blockId: it.id });
     }
     var last = it.kind === 'message' ? (function () { var m = MC.content.message(w, it.id), th = m ? H.thread(m) : []; return th.length ? th[th.length - 1] : null; })() : null;
-    return h`<li className="rv-card" data-review=${it.id}>
-      <p className="rv-from">${(it.kind === 'message' ? 'Message' : (MC.content.KIND_LABEL[it.blockKind] || 'Block'))} ${DOT} sent by ${H.who(it.by)} ${DOT} ${rel(w, it.tick)}</p>
-      <h3 className="rv-title">${it.name}</h3>
+    var Det = MC.ui && MC.ui.Details, MT = MC.ui && MC.ui.MsgThumb, thumb = null;
+    try {
+      if (MT && it.kind === 'message') { var rr = MC.content.render(w, it.id, 'email'); if (rr && rr.fields) thumb = h`<${MT} fields=${rr.fields} channel="email" />`; }
+      else if (MT && it.kind === 'block') { var bb = MC.content.block(w, it.id); if (bb) thumb = h`<${MT} fields=${{ sms: MC.content.textOf(bb) }} channel="sms" />`; }
+    } catch (e0) { thumb = null; }
+    var kindLabel = it.kind === 'message' ? 'Message' : (MC.content.KIND_LABEL[it.blockKind] || 'Block');
+    var detailsBody = h`<div className="rv-det">
+      <p className="rv-from">${kindLabel} ${DOT} sent by ${H.who(it.by)} ${DOT} ${rel(w, it.tick)}</p>
       ${it.stale !== null ? h`<p className="rv-legal">Approved at version ${it.stale}, then edited. It is on version ${it.ver} and needs review again.</p>` : null}
       ${it.kind === 'message' && MC.content.message(w, it.id) ? h`<${Since} m=${MC.content.message(w, it.id)} w=${w} />` : null}
       ${it.note ? h`<p className="rv-last">“${it.note}”</p>` : null}
-      ${it.legal ? h`<p className="rv-legal"><b>Needs Legal.</b> ${it.flags[0].text}${it.flags.length > 1 ? ' (and ' + (it.flags.length - 1) + ' more)' : ''}</p>` : null}
       ${MC.gates && MC.gates.ItemVerdict ? h`<${MC.gates.ItemVerdict} w=${w} kind=${it.kind} id=${it.id} />` : null}
       ${last ? h`<p className="rv-last">Latest comment, ${H.who(last.by)}: “${last.text}”</p>` : null}
       <div className="rv-actions">
-        ${Btn && canReview ? h`<${Btn} kind="primary" size="sm" disabled=${blocked} onClick=${function () { decide('approved'); }}>Approve<//>
-          <${Btn} kind="secondary" size="sm" onClick=${function () { setMode(mode ? null : 'changes'); setMsg(null); }}>Request changes<//>` : null}
-        ${Btn ? h`<${Btn} kind="ghost" size="sm" onClick=${openIt}>Open<//>` : null}
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" onClick=${openIt}>Open<//>` : null}
         ${it.kind === 'message' && MC.ui && MC.ui.PreviewButton ? h`<${MC.ui.PreviewButton} messageId=${it.id} channel="email" world=${w} label="Preview on devices" />` : null}
         ${it.kind === 'message' ? h`<button type="button" className="hx-link" aria-expanded=${open ? 'true' : 'false'} onClick=${function () { setOpen(!open); }}>${open ? 'Hide comments' : 'Comments (' + it.comments + ')'}</button>` : null}
       </div>
       ${blocked ? h`<p className="rv-hint">Only the Legal and brand approver can approve this. You can comment or request changes.</p>` : null}
       ${!canReview ? h`<p className="rv-hint">Your role can read this but not approve it.</p>` : null}
+      ${open && it.kind === 'message' ? h`<${ReviewThread} messageId=${it.id} />` : null}
+      ${MC.ui && MC.ui.DecisionFacts ? h`<${MC.ui.DecisionFacts} dkey=${'r:' + it.kind + ':' + it.id} />` : null}
+    </div>`;
+    return h`<li className="rv-card" data-review=${it.id}>
+      <div className="rv-row">
+        ${thumb}
+        <div className="rv-main"><h3 className="rv-title">${it.name}</h3>
+          <p className="rv-sub">${kindLabel} ${DOT} ${H.who(it.by)} ${DOT} ${rel(w, it.tick)}</p></div>
+        <div className="rv-actions">
+          ${Btn && canReview ? h`<${Btn} kind="primary" size="sm" disabled=${blocked} onClick=${function () { decide('approved'); }}>Approve<//>
+            <${Btn} kind="secondary" size="sm" onClick=${function () { setMode(mode ? null : 'changes'); setMsg(null); }}>Request changes<//>` : null}
+        </div>
+      </div>
+      ${it.legal ? h`<p className="rv-legal"><b>Needs Legal.</b> ${it.flags[0].text}${it.flags.length > 1 ? ' (and ' + (it.flags.length - 1) + ' more)' : ''}</p>` : null}
       ${mode === 'override' && needsWhy ? h`<div className="rv-note gate-override"><label htmlFor=${'rv-o-' + it.id} className="rv-hint">Approve anyway: say why. The reason is kept with the review.</label>
         <textarea id=${'rv-o-' + it.id} className="rv-input" value=${note} maxLength="240" onChange=${function (e) { setNote(e.target.value); }} />
         <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!note.trim()} onClick=${approveOver}>Approve with this reason<//>` : null}</span></div>` : null}
@@ -104,8 +120,7 @@
         <textarea id=${'rv-n-' + it.id} className="rv-input" value=${note} maxLength="240" onChange=${function (e) { setNote(e.target.value); }} />
         <span className="rv-actions">${Btn ? h`<${Btn} kind="primary" size="sm" disabled=${!note.trim()} onClick=${function () { decide('changes'); }}>Send back<//>` : null}</span></div>` : null}
       ${msg ? h`<p className=${'rv-msg is-' + msg.tone} role="alert">${msg.text}</p>` : null}
-      ${open && it.kind === 'message' ? h`<${ReviewThread} messageId=${it.id} />` : null}
-      ${MC.ui && MC.ui.DecisionFacts ? h`<${MC.ui.DecisionFacts} dkey=${'r:' + it.kind + ':' + it.id} />` : null}
+      ${Det ? h`<${Det} summary="Details" open=${false}>${detailsBody}<//>` : detailsBody}
     </li>`;
   }
 

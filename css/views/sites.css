@@ -28,7 +28,7 @@
 .sx-tabs--sub .sx-tab { min-height: 36px; font-size: 13.5px; }
 .sx-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-3); min-width: 0; }
 .sx-inline { flex-direction: row; align-items: center; }
-.sx-in { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); border-radius: 2px; min-height: 36px; padding: 6px 10px; width: 100%; min-width: 0; }
+.sx-in { font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius-md); min-height: 36px; padding: 6px 10px; width: 100%; min-width: 0; }
 textarea.sx-in { resize: vertical; line-height: 1.4; }
 .sx-hint { font-weight: 400; color: var(--ink-3); }
 .sx-opt { display: flex; align-items: flex-start; gap: 10px; min-height: 28px; font-size: 14px; color: var(--ink); }

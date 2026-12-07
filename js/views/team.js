@@ -43,6 +43,19 @@
     </li>`;
   }
 
+  function clipTxt(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function dailyCounts(w, role, days) {   /* changes this role's agents made per day (24 ticks a day), oldest first */
+    var out = [], P = w && w.proposals, now = w && w.meta ? w.meta.tick : 0, i;
+    for (i = 0; i < days; i++) out.push(0);
+    if (!P) return out;
+    (P.order || EMPTY).forEach(function (pid) {
+      var q = P.byId[pid]; if (!q || role.agents.indexOf(q.agentId) < 0 || ['auto', 'applied', 'undone'].indexOf(q.status) < 0) return;
+      var t = typeof q.appliedTick === 'number' ? q.appliedTick : (typeof q.decidedTick === 'number' ? q.decidedTick : null);
+      if (t === null) return;
+      var d = days - 1 - Math.floor((now - t) / 24); if (d >= 0 && d < days) out[d]++;
+    });
+    return out;
+  }
   function RoleCard(p) {
     var w = p.w, r = p.role, TM = MC.team;
     var ds = TM.duties(w, r.id), state = TM.roleState(ds), work = TM.work(w, r.id), waiting = TM.waiting(w, r.id), wk = TM.week(w, r.id);
@@ -51,17 +64,24 @@
     var wait0 = waiting[0];
     var onFirst = r.agents[0], names = r.agents.length > 1 ? r.agents.map(function (a) { return TM.skillName(a); }).filter(Boolean) : [];
     var hid = 'tb-' + r.id + '-h', rs = MC.sessions ? MC.sessions.roleStatus(w, r.id) : { status: 'idle', word: STATE_WORD[state] };
+    var now = (work.items[0] && work.items[0].text) || (wait0 ? wait0.text : '') || (ds.filter(function (d) { return d.state !== 'ok' && d.sentence; })[0] || {}).sentence || 'Idle, nothing due.';
+    var days = dailyCounts(w, r, 14), Sp = MC.charts && MC.charts.Sparkline;
     return html`<article className=${'tb-card is-' + STATE_CLS[state]} id=${'tb-' + r.id} data-role=${r.id} data-state=${state} aria-labelledby=${hid}>
       <header className="tb-card-h">
-        <h3 id=${hid} className="tb-role">${Mark ? html`<${Mark} id=${onFirst} size=${16} />` : null} ${r.title}</h3>
+        ${Mark ? html`<${Mark} id=${onFirst} size=${18} badge=${true} />` : null}
+        <h3 id=${hid} className="tb-role">${r.title}</h3>
         <p className="tb-state" data-status=${rs.status}><span className="tb-chip" aria-hidden="true"></span>${rs.word}</p>
       </header>
-      <p className="tb-job">${r.job}</p>
+      <p className="tb-now">${clipTxt(now, 90)}</p>
+      <p className="tb-act">${Sp ? html`<${Sp} values=${days} width=${96} height=${22} ariaLabel=${'Changes per day over two weeks, ' + wk.done + ' this week'} />` : null}<span className="tb-act-n num"><strong>${wk.done}</strong> this week</span></p>
       ${MC.views.SessionButton && MC.sessions ? html`<p className="tb-sess"><${MC.views.SessionButton} id=${MC.sessions.idOf.role(r.id)} route="agents" btnId=${'tb-sess-' + r.id}>Open session<//></p>` : null}
-      <p className="tb-owns"><span className="tb-k">Owns</span> ${r.owns.map(function (o, i) { return html`<span key=${o.route + o.label}>${i ? ', ' : ''}<${Jump} to=${o.route}>${o.label}<//></span>`; })}</p>
-      <ul className="tb-duties" aria-label=${'Standing duties of ' + r.title}>${ds.map(function (d) { return html`<${Dutyrow} key=${d.id} d=${d} />`; })}</ul>
-      <p className="tb-wait"><span className="tb-k">Waiting on</span> ${wait0 ? html`<span><strong>${wait0.who}</strong>: <${Jump} to=${wait0.route}>${wait0.text}<//>${waiting.length > 1 ? ' and ' + (waiting.length - 1) + ' more' : ''}</span>` : 'Nothing.'}</p>
-      <p className="tb-auth"><span className="tb-k">Authority</span> ${auth}</p>
+      <${Details} id=${'tb-' + r.id + '-duties'} summary="Job, duties and what it may do alone">
+        <p className="tb-job">${r.job}</p>
+        <p className="tb-owns"><span className="tb-k">Owns</span> ${r.owns.map(function (o, i) { return html`<span key=${o.route + o.label}>${i ? ', ' : ''}<${Jump} to=${o.route}>${o.label}<//></span>`; })}</p>
+        <ul className="tb-duties" aria-label=${'Standing duties of ' + r.title}>${ds.map(function (d) { return html`<${Dutyrow} key=${d.id} d=${d} />`; })}</ul>
+        <p className="tb-wait"><span className="tb-k">Waiting on</span> ${wait0 ? html`<span><strong>${wait0.who}</strong>: <${Jump} to=${wait0.route}>${wait0.text}<//>${waiting.length > 1 ? ' and ' + (waiting.length - 1) + ' more' : ''}</span>` : 'Nothing.'}</p>
+        <p className="tb-auth"><span className="tb-k">Authority</span> ${auth}</p>
+      <//>
       <${Details} id=${'tb-' + r.id + '-more'} summary="Work, results, your instructions and what it has learned">
         <div className="tb-more">
           ${names.length ? html`<p><span className="tb-k">Also does</span> ${names.join(', ')}.</p>` : null}
@@ -149,13 +169,13 @@
     var needs = 0; roles.forEach(function (r) { if (TM.roleState(TM.duties(w, r.id)) === 'needs you') needs++; });
     var asks = 0, sugg = 0; try { var aq = MC.metrics.asks(w); asks = aq.decisions; sugg = aq.suggestions; } catch (e) { asks = 0; }   /* P8-A: decisions and suggestions, counted apart */
     return html`<div className="tb" id="team-board">
-      <p className="tb-lede">${plural(roles.length, 'role')}, each with a job it keeps doing without being asked. ${asks ? plural(asks, 'decision') + ' ' + (asks === 1 ? 'needs' : 'need') + ' you' : 'No decision is waiting on you'}${sugg ? ', and ' + plural(sugg, 'suggestion') + ' ' + (sugg === 1 ? 'is' : 'are') + ' open' : ''}. <${Jump} to=${'approvals'}>Open Approvals<//></p>
+      <p className="tb-lede">${asks ? plural(asks, 'decision') + ' ' + (asks === 1 ? 'needs' : 'need') + ' you' : 'Nothing is waiting on you'}${sugg ? ' and ' + plural(sugg, 'suggestion') + ' ' + (sugg === 1 ? 'is' : 'are') + ' open' : ''}. <${Jump} to=${'approvals'}>Open Approvals<//></p>
       ${revs.length ? html`<section className="tb-sec" aria-labelledby="tb-rev-h"><h3 id="tb-rev-h" className="tb-h">Decisions for you</h3>
         <ul className="tb-revs">${revs.map(function (x) { return html`<${ReversionCard} key=${x.agentId + x.key} x=${x} />`; })}</ul></section>` : null}
-      <div className="tb-top"><${Brief} w=${w} /><${Handoffs} w=${w} /></div>
       ${MC.views.SessionHost ? html`<${MC.views.SessionHost} route="agents" />` : null}
       <div className="tb-grid">${roles.map(function (r) { return html`<${RoleCard} key=${r.id} role=${r} w=${w} />`; })}</div>
-      <p className="tb-none">Each role's skills are listed inside its card. <${Jump} to=${{ route: 'agents', focus: { tab: 'team' } }}>Settings, limits and run history for each skill<//>.</p>
+      <${Details} id="tb-week" summary="Weekly brief and hand-offs"><div className="tb-top"><${Brief} w=${w} /><${Handoffs} w=${w} /></div><//>
+      <p className="tb-none"><${Jump} to=${{ route: 'agents', focus: { tab: 'team' } }}>Settings, limits and run history for each skill<//></p>
     </div>`;
   }
 

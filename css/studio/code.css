@@ -1,10 +1,10 @@
 /* Content studio: code mode (js/studio/code.js). Editor = line numbers + highlighted <pre> under a transparent <textarea>.
    Syntax colours are checked for 4.5:1 on the editor ground in light and dark. No gradients, no blur. */
 .cm { --cm-bg: var(--surface); --cm-ink: var(--ink); --cm-gut: var(--ink-3);
-  --tk-tag: #0B5A74; --tk-attr: #7A3E00; --tk-str: #1B6B3A; --tk-com: #5B6B62; --tk-prop: #0B5A74; --tk-num: #8A3A00; --tk-kw: #8A2A6B; --tk-fn: #1A4F9A; --tk-sel: #7A3E00; --tk-punc: #53645A; --tk-ent: #8A3A00;
+  --tk-tag: #0B5A74; --tk-attr: #7A3E00; --tk-str: #1B6B3A; --tk-com: var(--ink-3); --tk-prop: #0B5A74; --tk-num: #8A3A00; --tk-kw: #8A2A6B; --tk-fn: #1A4F9A; --tk-sel: #7A3E00; --tk-punc: var(--ink-3); --tk-ent: #8A3A00;
   display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-:root[data-theme="dark"] .cm { --tk-tag: #7CC8E0; --tk-attr: #E6B170; --tk-str: #8FD3A1; --tk-com: #93A59A; --tk-prop: #7CC8E0; --tk-num: #F0A878; --tk-kw: #E5A0D0; --tk-fn: #9DC3F5; --tk-sel: #E6B170; --tk-punc: #A8B8AD; --tk-ent: #F0A878; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cm { --tk-tag: #7CC8E0; --tk-attr: #E6B170; --tk-str: #8FD3A1; --tk-com: #93A59A; --tk-prop: #7CC8E0; --tk-num: #F0A878; --tk-kw: #E5A0D0; --tk-fn: #9DC3F5; --tk-sel: #E6B170; --tk-punc: #A8B8AD; --tk-ent: #F0A878; } }
+:root[data-theme="dark"] .cm { --tk-tag: #7CC8E0; --tk-attr: #E6B170; --tk-str: #8FD3A1; --tk-com: var(--ink-3); --tk-prop: #7CC8E0; --tk-num: #F0A878; --tk-kw: #E5A0D0; --tk-fn: #9DC3F5; --tk-sel: #E6B170; --tk-punc: var(--line-strong); --tk-ent: #F0A878; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cm { --tk-tag: #7CC8E0; --tk-attr: #E6B170; --tk-str: #8FD3A1; --tk-com: var(--ink-3); --tk-prop: #7CC8E0; --tk-num: #F0A878; --tk-kw: #E5A0D0; --tk-fn: #9DC3F5; --tk-sel: #E6B170; --tk-punc: var(--line-strong); --tk-ent: #F0A878; } }
 .cm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .cm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
 .cm-tab { font: inherit; font-weight: 600; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; color: var(--ink-3); cursor: pointer; min-height: 40px; }

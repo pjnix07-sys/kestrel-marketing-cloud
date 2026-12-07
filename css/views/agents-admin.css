@@ -52,7 +52,7 @@
 .aa-health-reason, .aa-health-fresh { margin: 0; font-size: 13.5px; color: var(--ink-2); }
 .aa-health-fresh { color: var(--ink-3); font-size: 12.5px; }
 .aa-ev { font-size: 13px; color: var(--ink-2); }
-.aa-ev-tag, .aa-warn-tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; border-radius: 3px; margin-right: 6px; }
+.aa-ev-tag, .aa-warn-tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; border-radius: var(--radius-md); margin-right: 6px; }
 .aa-ev--error .aa-ev-tag { background: var(--crit-soft); color: var(--crit); }
 .aa-ev--warning .aa-ev-tag, .aa-warn-tag { background: var(--warn-soft); color: var(--warn); }
 .aa-drift { list-style: none; border-top: 1px solid var(--line); padding-top: var(--space-2); display: flex; flex-direction: column; gap: 6px; }

@@ -6,7 +6,7 @@
 .v-analytics .rp-field-wide { flex: 1 1 320px; }
 .v-analytics .rp-select, .v-analytics .rp-input {
   font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong);
-  border-radius: 6px; min-height: 36px; padding: 4px 10px; max-width: 100%; min-width: 0;
+  border-radius: var(--radius-md); min-height: 36px; padding: 4px 10px; max-width: 100%; min-width: 0;
 }
 .v-analytics .rp-input { width: 100%; }
 .v-analytics .rp-select { padding-right: 28px; }
@@ -25,10 +25,10 @@
 .v-analytics .rp-ask-row .rp-input { flex: 1 1 320px; }
 .v-analytics .rp-reading { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .v-analytics .rp-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.v-analytics .rp-chip { font-size: 12px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 2px; padding: 4px 10px; overflow-wrap: anywhere; }
+.v-analytics .rp-chip { font-size: 12px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 4px 10px; overflow-wrap: anywhere; }
 .v-analytics .rp-chip-k { color: var(--ink-3); font-weight: 600; margin-right: 2px; }
 .v-analytics .rp-chip-d { color: var(--ink-3); }
-.v-analytics .rp-question { border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px 12px; background: var(--surface); }
+.v-analytics .rp-question { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 12px; background: var(--surface); }
 .v-analytics .rp-question p { margin: 0 0 8px; font-size: 14px; }
 .v-analytics .rp-answers { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -47,11 +47,11 @@
 .v-analytics .rp-rest th, .v-analytics .rp-rest td { color: var(--ink-3); font-style: italic; }
 .v-analytics .rp-good { color: var(--good); }
 .v-analytics .rp-bad { color: var(--crit); }
-.v-analytics .rp-note { margin: 0; padding: 8px 12px; border-radius: 6px; font-size: 13px; background: var(--good-soft); color: var(--ink); border: 1px solid var(--line); }
+.v-analytics .rp-note { margin: 0; padding: 8px 12px; border-radius: var(--radius-md); font-size: 13px; background: var(--good-soft); color: var(--ink); border: 1px solid var(--line); }
 .v-analytics .rp-note-warn { background: var(--warn-soft); }
 .v-analytics .rp-note-crit { background: var(--crit-soft); }
 .v-analytics .rp-defs { margin: 0 0 8px; padding-left: 18px; font-size: 13px; }
-.v-analytics .rp-mail { margin: 4px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; font-family: inherit; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+.v-analytics .rp-mail { margin: 4px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); font-family: inherit; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
 .v-analytics .rp-recips, .v-analytics .rp-history { list-style: none; margin: 4px 0; padding: 0; font-size: 12px; color: var(--ink-2); }
 .v-analytics .rp-digest { display: flex; flex-direction: column; gap: 10px; }
 
@@ -61,14 +61,14 @@
 .v-analytics .rp-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
 .v-analytics .rp-item-actions { display: flex; gap: 6px; }
 .v-analytics .rp-templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-.v-analytics .rp-template { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.v-analytics .rp-template { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
 .v-analytics .rp-template p { margin: 0; font-size: 14px; color: var(--ink-2); }
 .v-analytics .rp-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
-.v-analytics .rp-tile { grid-column: span 12; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.v-analytics .rp-tile { grid-column: span 12; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
 .v-analytics .rp-tile .rp-summary { font-size: 14px; }
 .v-analytics .rp-tile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: baseline; }
 .v-analytics .rp-tile-title { margin: 0; font-size: 14px; color: var(--ink-2); font-weight: 600; }
-.v-analytics .rp-ignores { font-size: 12px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 2px; padding: 2px 8px; }
+.v-analytics .rp-ignores { font-size: 12px; color: var(--ink-3); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 2px 8px; }
 .v-analytics .rp-tile-edit { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
 @media (min-width: 900px) { .v-analytics .rp-span-6 { grid-column: span 6; } }
 

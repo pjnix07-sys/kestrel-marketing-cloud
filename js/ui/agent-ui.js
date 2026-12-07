@@ -282,7 +282,7 @@
     var realized = null;
     if (r && fin(r.delta)) {
       var good = r.delta >= 0;
-      realized = html`<span className="ag-realized" style=${{ display: 'inline-block', marginLeft: 6, padding: '0 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: good ? 'var(--good-soft)' : 'var(--crit-soft)', color: good ? 'var(--good)' : 'var(--crit)' }}>
+      realized = html`<span className="ag-realized" style=${{ display: 'inline-block', marginLeft: 6, padding: '0 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: good ? 'var(--good-soft)' : 'var(--crit-soft)', color: good ? 'color-mix(in srgb, var(--good) 62%, var(--ink))' : 'var(--crit)' }}>
         ${'Realized ' + fmtUnit(r.delta, unit, true) + (r.method && METHOD[r.method] ? ' ' + METHOD[r.method] : '')}
       </span>`;
     } else if (p.measuring) {
@@ -803,19 +803,19 @@
     reviewer: '<path d="M3 8.5 6.5 12 13 4.5"/>', designer: '<path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 8v5.5"/>'   /* AV2-A3 */
   };
   var AGENT_COLOR = {
-    lead: '#112019', planner: '#4B58A6', analyst: '#3F7A2C', scout: '#17667F', copy: '#9A3F7A',
-    guard: '#8C6410', optimizer: '#B0443F', pacer: '#1F5C46', sendtime: '#2E6FA3', reviewer: '#6B4A9E', designer: '#A0521E'   /* AV2-A3 */
+    lead: 'var(--ink)', planner: '#4B58A6', analyst: '#3F7A2C', scout: '#176B87', copy: '#9A3F7A',
+    guard: '#8C6410', optimizer: '#B0443F', pacer: '#16805F', sendtime: '#2E6FA3', reviewer: '#6B4A9E', designer: '#A0521E'   /* AV2-A3 */
   };
-  function agentColor(id) { return AGENT_COLOR[id] || '#53645A'; }
+  function agentColor(id) { return AGENT_COLOR[id] || '#4C6573'; }
   // AgentMark: the agent's glyph, optionally in a filled square badge. props: id, size (px, default 16), badge (bool), title
   function AgentMark(p) {
     var size = p.size || 16, id = p.id, col = agentColor(id), g = AGENT_GLYPH[id] || '<circle cx="8" cy="8" r="4"/>';
     var svg = html`<svg className="ag-mark-svg" viewBox="0 0 16 16" width=${size} height=${size} aria-hidden="true" focusable="false"
-      style=${{ flex: 'none', fill: 'none', stroke: p.badge ? '#fff' : col, strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }}
+      style=${{ flex: 'none', fill: 'none', stroke: p.badge ? (id === 'lead' ? 'var(--panel)' : '#fff') : col, strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }}
       dangerouslySetInnerHTML=${{ __html: g }} />`;
     if (!p.badge) return svg;
     var box = Math.round(size * 1.6);
-    return html`<span className="ag-mark" title=${p.title || agentName(id)} style=${{ flex: 'none', width: box, height: box, borderRadius: 3, background: col, display: 'inline-grid', placeItems: 'center' }}>${svg}</span>`;
+    return html`<span className="ag-mark" title=${p.title || agentName(id)} style=${{ flex: 'none', width: box, height: box, borderRadius: 6, background: col, display: 'inline-grid', placeItems: 'center' }}>${svg}</span>`;
   }
   // AgentCursor: a named pointer for an agent that is mid-task inside a panel. Render it only while the work is real.
   // props: id, label (default the agent's name), style (position it: left/top), className

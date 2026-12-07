@@ -873,7 +873,7 @@
     var review = useSel(function (w) { return w.content && w.content.messages ? w.content.messages.order.filter(function (id) { var m = w.content.messages.byId[id]; return m && m.review === 'in_review'; }).length : 0; });
     var nMsgs = msgs ? msgs.order.length : 0;
     var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'Nothing here yet. Press New to make a message, a design or a page.'
-      : 'Everything you make, in one place: ' + plural(nMsgs, 'message', 'messages') + (review ? '; ' + review + ' waiting for review.' : '; none waiting for review.');
+      : plural(nMsgs, 'message', 'messages') + (review ? ', ' + review + ' in review.' : '.');
     function onKey(e, i) {
       var j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1;
       if (j < 0) return;
@@ -910,7 +910,7 @@
           : tab === 'library' && sub === 'form' ? h`<div><${Crumbs} label="Forms" />${MC.views.forms ? h`<${MC.views.forms} focus=${focus} />` : h`<p className="ct-empty">Forms are not available.</p>`}</div>`   /* P8-C */
           : tab === 'library' && sub === 'site' ? h`<div><${Crumbs} label="Sites and pages" />${MC.views.sites ? h`<${MC.views.sites} focus=${focus} />` : h`<p className="ct-empty">Sites are not available.</p>`}</div>`   /* P8-E */
           : tab === 'library' && sub === 'page' ? h`<div><${Crumbs} label="Landing pages" /><${LandingMount} /></div>`
-          : tab === 'library' ? h`<div>${/* P7B-W4 */ CD && CD.Tools ? h`<${CD.Tools} />` : null}<${Hub} ...${libProps} />
+          : tab === 'library' ? h`<div><${Hub} ...${libProps} />${/* P7B-W4 */ CD && CD.Tools ? h`<${CD.Tools} />` : null}
               ${CD && MC.ui.Details ? h`<${MC.ui.Details} id="ct-more-calendar" summary="Content calendar" open=${detailsOpen === 'calendar' ? true : null}><${CD.Calendar} /><//>
               <${MC.ui.Details} id="ct-more-kits" summary="Kits" open=${detailsOpen === 'kits' ? true : null}><${CD.Kits} /><//>` : null}</div>`
           : tab === 'assets' ? h`<${CreateMount} what="Assets" />`

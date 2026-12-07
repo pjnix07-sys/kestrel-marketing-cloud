@@ -585,8 +585,8 @@
   function ApprovalsPage() {
     var n = useSel(selAskCount) || 0, sg = useSel(selSuggestCount) || 0;
     // P8-A: the one Approvals page. The rail badge is the decisions; suggestions are counted apart and labelled.
-    var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? ', and agents have ' + plural1(sg, 'suggestion', 'suggestions') + '. ' : '. ') + 'Agents hold that work until you answer; everything else keeps running.'
-      : (sg ? 'No decision is blocking anything. Agents have ' + plural1(sg, 'suggestion', 'suggestions') + ' you can take or leave.' : 'Nothing is waiting for you. When an agent needs a decision, it shows up here.');
+    var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? '; ' + plural1(sg, 'suggestion', 'suggestions') + ' can wait.' : '.')
+      : (sg ? 'Nothing is blocked. ' + plural1(sg, 'suggestion', 'suggestions') + ' to take or leave.' : 'Nothing is waiting for you.');
     return html`<section className="app-page app-approvals-page">
       ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Approvals" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1><p className="app-page-lede">${lede}</p></header>`}
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
@@ -635,7 +635,7 @@
   function impactWords(pr) {
     var im = pr && pr.impact, IB = MC.ui && MC.ui.impactText;
     if (!im || !fin(im.delta)) return '';
-    return IB ? IB(im) : '';
+    return IB ? IB(im).replace(/ over [\d.]+ days?$/, '') : '';
   }
   function SuggestionRow(p) {
     var x = p.p, Btn = ui('Button'), PC = ui('ProposalCard'), Details = ui('Details'), bsel = p.bsel;
@@ -649,14 +649,23 @@
       try { MC.uiStore.addToast({ text: 'Approved: ' + x.title, tone: 'good', actions: [{ label: 'Undo', kind: 'dispatch', action: { type: 'proposal/undo', payload: { id: x.id } } }] }); } catch (e2) { /* shell not ready */ }
     }
     var impact = impactWords(x), when = MC.fmt && MC.fmt.rel && fin(x.tick) ? MC.fmt.rel(x.tick, now) : '';
+    var tgt = x.target || {}, wNow = MC.store.getState(), thumb = null, AM = ui('AgentMark');
+    if (tgt.kind === 'campaign' && ui('CampaignThumb') && ui('leadVariant')(wNow, tgt.id)) thumb = html`<${ui('CampaignThumb')} id=${tgt.id} world=${wNow} />`;
+    else if (tgt.kind === 'segment' && ui('audienceReach') && wNow.segments && wNow.segments.byId[tgt.id]) {
+      var rc = ui('audienceReach')(wNow, tgt.id);
+      if (rc) thumb = html`<span className="ap-aud" aria-hidden="true"><b className="num">${rc.total.toLocaleString('en-US')}</b><${ui('DotSwarm')} total=${rc.total} reach=${rc.reach} max=${20} /></span>`;
+    }
     return html`<article className=${cx('ap-row', open && 'is-open')} data-risk=${x.risk} aria-label=${x.title}>
       <div className="ap-line">
         ${p.canApprove && bsel && x.risk !== 'high' && ui('BulkPick') ? html`<${ui('BulkPick')} checked=${bsel.has(x.id)} label=${'Select: ' + x.title} onChange=${function (on) { bsel.toggle(x.id, on); }} />` : null}
+        ${AM ? html`<${AM} id=${x.agentId} size=${11} badge=${true} />` : null}
+        ${thumb}
         <button type="button" className="ap-main" aria-expanded=${open ? 'true' : 'false'} aria-controls=${bodyId} onClick=${function () { setOpen(!open); }}>
           <span className="ap-title">${x.title}</span>
-          <span className="ap-meta"><span className=${'ap-risk is-' + x.risk}>${(x.risk || 'low') + ' risk'}</span>${impact ? html`<span>${impact}</span>` : null}${when ? html`<span>${when}</span>` : null}</span>
+          <span className="ap-meta"><span className=${'ap-risk is-' + x.risk}>${(x.risk || 'low') + ' risk'}</span>${when ? html`<span>${when}</span>` : null}</span>
+          <span className="ap-det">Details</span>
         </button>
-        ${p.canApprove && Btn ? html`<${Btn} kind=${x.risk === 'low' ? 'primary' : 'secondary'} size="sm" className="ap-approve" onClick=${approve}>Approve<//>` : null}
+        ${p.canApprove && Btn ? html`<${Btn} kind=${x.risk === 'low' ? 'primary' : 'secondary'} size="sm" className="ap-approve" aria-label=${'Approve' + (impact ? ', ' + impact : '') + ': ' + x.title} onClick=${approve}><span>Approve</span>${impact ? html`<span className="ap-imp">${impact}</span>` : null}<//>` : null}
       </div>
       ${err ? html`<p className="app-msg app-msg--crit" role="alert">${err}</p>` : null}
       ${open ? html`<div className="ap-body" id=${bodyId}>
@@ -796,13 +805,12 @@
     var AskDetails = ui('Details'), undoInfo = null, UndoNote = MC.ui && MC.ui.UndoNote;   // reversible or not, before the answer (MC.catalog.askReversibility)
     try { undoInfo = MC.catalog.askReversibility(MC.store.getState(), m, a); } catch (e) { undoInfo = null; }
     return html`<article className="app-ask" aria-label=${'Ask from ' + leadName(a.agentId)}>
-      <p className="app-ask-from">${leadName(a.agentId)}<span className="app-ask-sep"> ${DOT} </span>${missionGoal(m)}</p>
+      <p className="app-ask-from">${ui('AgentMark') ? html`<${ui('AgentMark')} id=${a.agentId} size=${11} badge=${true} />` : null}<span>${leadName(a.agentId)}<span className="app-ask-sep"> ${DOT} </span>${missionGoal(m)}</span></p>
       <h3 className="app-ask-q">${a.question}</h3>
-      ${(imp.lo || imp.hi) ? html`<p className="app-ask-impact">Impact <b>${nfmt(imp.lo) + ' to ' + nfmt(imp.hi)}</b>${imp.metric ? ' ' + imp.metric : ''}</p>` : null}
       <div className="app-ask-opts" role="group" aria-label="Your answer">
         ${(a.options || []).map(function (o) {
           var def = o === a.default;
-          return html`<button key=${o} type="button" className=${cx('app-ask-btn', def && 'is-default')} disabled=${!can} onClick=${function () { answer(o); }}>${o}${def ? html`<span className="app-ask-def"> (default)</span>` : null}</button>`;
+          return html`<button key=${o} type="button" className=${cx('app-ask-btn', def && 'is-default')} disabled=${!can} onClick=${function () { answer(o); }}><span>${o}${def ? html`<span className="k-sr"> (default)</span>` : null}</span>${def && (imp.lo || imp.hi) ? html`<span className="app-ask-impactb" title=${'Expected impact' + (imp.metric ? ' on ' + imp.metric : '')}>${'+' + nfmt(imp.lo) + ' to ' + nfmt(imp.hi)}<span className="k-sr">${imp.metric ? ' ' + imp.metric : ''}</span></span>` : null}</button>`;
         })}
       </div>
       ${can ? null : html`<p className="app-ask-note">Your role can read this but not answer it.</p>`}
@@ -870,7 +878,6 @@
       ${MC.views && MC.views.ReviewQueue ? html`<section className="app-asks-sec"><${MC.views.ReviewQueue} /></section>` : null}
       <section aria-labelledby="props-h" className="app-asks-sec">
         <h3 id="props-h" className="app-asks-sub">${'Suggestions' + (nSug ? ' (' + nSug + ')' : '')}</h3>
-        <p className="ap-hint">Agents suggest these. Nothing waits on them; approve what you want, in one click or a group at a time.</p>
         <${ApprovalsPanel} only="needs" hideIds=${Object.keys(hiddenByDesk).length ? hiddenByDesk : null} />
       </section>
       <${Details} id="ap-past" summary="Applied by agents and history"><${ApprovalsPanel} only="past" /><//>

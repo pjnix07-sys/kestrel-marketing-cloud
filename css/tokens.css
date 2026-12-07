@@ -1,11 +1,11 @@
-/* Marketing Cloud - design tokens (mission-control palette, type, spacing, radii, motion; docs/DESIGN-DIRECTION.md).
+/* Marketing Cloud - design tokens ("The route" palette, Dec 7; was mission-control, type, spacing, radii, motion; docs/DESIGN-DIRECTION.md).
    Full light palette on bare :root. Dark mode only redefines tokens: once for the system
    preference (unless the person picked Light) and once for an explicit Dark choice. */
 
 @font-face {
-  font-family: "Schibsted Grotesk";
-  src: url("../assets/fonts/schibsted-grotesk-latin-wght-normal.woff2") format("woff2");
-  font-weight: 400 900;
+  font-family: "Bricolage Grotesque";
+  src: url("../assets/fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
   font-style: normal;
   font-display: swap;
 }
@@ -14,47 +14,48 @@
   color-scheme: light;
 
   /* mission-control palette. Legacy names (ground, surface, accent, agent...) are kept so every view restyles at once. */
-  --paper: #E7EBE3;      /* page ground */
-  --panel: #F4F6F0;      /* artifact panels, inputs */
+  --paper: #E6ECEE;      /* page ground */
+  --panel: #FBFCFC;      /* artifact panels, inputs */
   --ground: var(--paper);
   --surface: var(--panel);
-  --surface-2: #EDF0E7;
-  --ink: #112019;
-  --ink-2: #2F4137;
-  --ink-3: #53645A;      /* muted: 5.2:1 on paper */
+  --surface-2: #EEF2F4;
+  --ink: #102A3A;
+  --ink-2: #2A4557;
+  --ink-3: #4C6573;      /* muted: 5.2:1 on paper */
   --muted: var(--ink-3);
-  --line: #B4C0B5;       /* hairlines, lane rules */
-  --line-strong: #8A998F;
-  --ghost: #8A998F;      /* queued/idle: non-text only */
-  --control-border: #6F8176; /* inputs, checkboxes: >= 3:1 (WCAG 1.4.11) */
+  --line: #C3D0D6;       /* hairlines, lane rules */
+  --line-strong: #8FA3AD;
+  --ghost: #8FA3AD;      /* queued/idle: non-text only */
+  --control-border: #6B8290; /* inputs, checkboxes: >= 3:1 (WCAG 1.4.11) */
 
   /* moss: done work, positive, primary buttons */
-  --moss: #1F5C46;
-  --accent: var(--moss);
-  --accent-soft: #D5E4DA;
+  --moss: #116F51;
+  --accent: var(--lake);   /* primary action: route cobalt; moss stays "done" */
+  --accent-text: #2147D9;   /* cobalt for text and links: 5.9:1 on paper (fills keep --accent) */
+  --accent-soft: #DCE4FF;
   --on-accent: #FFFFFF;
 
   /* lake: in-progress work, selection, agent activity */
-  --lake: #17667F;
-  --lake-pale: #CFE2E8;
+  --lake: #2D5BFF;
+  --lake-pale: #DCE4FF;
   --agent: var(--lake);
   --agent-soft: var(--lake-pale);
   --on-agent: #FFFFFF;
 
   /* signal: hand-offs, the ask, "needs you". Sparingly. Text on signal is ink; --signal-ink is the text-safe orange. */
-  --signal: #FF5A1F;
-  --signal-ink: #B03A0C;
-  --signal-soft: #FBE3D8;
-  --on-signal: #112019;
+  --signal: #FF6A3D;
+  --signal-ink: #A8380F;
+  --signal-soft: #FCE2D8;
+  --on-signal: #102A3A;
 
   /* status */
   --good: var(--moss);
-  --good-soft: #D5E4DA;
+  --good-soft: #D3EDE3;
   --warn: #8A5A00;
   --warn-soft: #EFE3C6;
   --crit: #A8281F;
   --crit-soft: #F3DAD3;
-  --focus: #112019;
+  --focus: #102A3A;
 
   /* Chart tokens. Categorical slots are used in order, never cycled; direction of --seq-* is low to high magnitude
      (light to dark on light surfaces, dark to light on dark surfaces). Status colours (--good/--warn/--crit) stay separate.
@@ -81,19 +82,19 @@
   --seq-on-4: #FFFFFF;
   --seq-on-5: #FFFFFF;
   --div-neg: #D4571B;
-  --div-mid: #D9DDD5;
+  --div-mid: #D7DEE1;
   --div-pos: #1F6FBF;
-  --chart-grid: #D3DBD1;
+  --chart-grid: #D3DCE0;
   --chart-band: rgba(31, 111, 191, 0.14);
 
   /* elevation: drawers and popovers only (hairline + soft shadow, no blur layers) */
-  --shadow-pop: 0 6px 20px rgba(17, 32, 25, 0.14);
-  --scrim: rgba(17, 32, 25, 0.38);
+  --shadow-pop: 0 8px 24px rgba(16, 42, 58, 0.16);
+  --scrim: rgba(16, 42, 58, 0.40);
 
   /* type: one self-hosted family (Schibsted Grotesk), heavy weights for the goal sentence and big numbers.
      Scale 12/13/14/16/20/28/40 + goal clamp(32px, 4.2vw, 56px). */
-  --font-display: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
-  --font-ui: "Schibsted Grotesk", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Bricolage Grotesque", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Consolas, monospace; /* code blocks only; never chips or numbers */
   --text-xs: 12px;
   --text-sm: 13px;
@@ -123,9 +124,9 @@
   --space-7: 48px;
 
   /* radii: near-square, hairline structure */
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-pill: 999px;
 
   /* layout */
@@ -147,33 +148,35 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #0F1612;
-    --panel: #17211B;
-    --surface-2: #1D2921;
-    --ink: #E6ECE7;
-    --ink-2: #C3D0C7;
-    --ink-3: #9DB0A4;
-    --line: #2C3A31;
-    --line-strong: #4A5C50;
-    --ghost: #6C7F73;
-    --control-border: #7C8F83;
-    --moss: #4FA37F;
-    --accent-soft: #1E3A2E;
-    --on-accent: #0F1612;
-    --lake: #4FA9C4;
-    --lake-pale: #173038;
-    --on-agent: #0F1612;
-    --signal: #FF6A33;
-    --signal-ink: #FF8A5C;
-    --signal-soft: #3A2016;
-    --on-signal: #0F1612;
-    --good: #78C7A2;
-    --good-soft: #1E3A2E;
+    --paper: #0E1C27;
+    --panel: #152938;
+    --surface-2: #1B3243;
+    --ink: #E6EEF2;
+    --ink-2: #C2D2DB;
+    --ink-3: #97AEBB;
+    --line: #26404F;
+    --line-strong: #45606F;
+    --ghost: #5F7A89;
+    --control-border: #7A93A1;
+    --moss: #3FB58A;
+    --accent-soft: #1B2C5C;
+    --on-accent: #0E1C27;
+    --accent: var(--lake);
+    --accent-text: #9DB4FF;
+    --lake: #7C9BFF;
+    --lake-pale: #1B2C5C;
+    --on-agent: #0E1C27;
+    --signal: #FF6A3D;
+    --signal-ink: #FF8A66;
+    --signal-soft: #3A1F16;
+    --on-signal: #0E1C27;
+    --good: #6FD1A9;
+    --good-soft: #143A2E;
     --warn: #E0A94A;
     --warn-soft: #3A2E14;
     --crit: #F08A80;
     --crit-soft: #3D1B18;
-    --focus: #E6ECE7;
+    --focus: #E6EEF2;
     --chart-1: #338CED;
     --chart-2: #E76624;
     --chart-3: #00A888;
@@ -185,15 +188,15 @@
     --seq-3: #6199DC;
     --seq-4: #8DB8EC;
     --seq-5: #BCD6F6;
-    --seq-on-1: #E6ECE7;
-    --seq-on-2: #0F1612;
-    --seq-on-3: #0F1612;
-    --seq-on-4: #0F1612;
-    --seq-on-5: #0F1612;
+    --seq-on-1: #E6EEF2;
+    --seq-on-2: #0E1C27;
+    --seq-on-3: #0E1C27;
+    --seq-on-4: #0E1C27;
+    --seq-on-5: #0E1C27;
     --div-neg: #E76624;
-    --div-mid: #34423A;
+    --div-mid: #2E4554;
     --div-pos: #338CED;
-    --chart-grid: #26332A;
+    --chart-grid: #1F3646;
     --chart-band: rgba(51, 140, 237, 0.16);
     --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.5);
     --scrim: rgba(0, 0, 0, 0.55);
@@ -202,33 +205,35 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0F1612;
-  --panel: #17211B;
-  --surface-2: #1D2921;
-  --ink: #E6ECE7;
-  --ink-2: #C3D0C7;
-  --ink-3: #9DB0A4;
-  --line: #2C3A31;
-  --line-strong: #4A5C50;
-  --ghost: #6C7F73;
-  --control-border: #7C8F83;
-  --moss: #4FA37F;
-  --accent-soft: #1E3A2E;
-  --on-accent: #0F1612;
-  --lake: #4FA9C4;
-  --lake-pale: #173038;
-  --on-agent: #0F1612;
-  --signal: #FF6A33;
-  --signal-ink: #FF8A5C;
-  --signal-soft: #3A2016;
-  --on-signal: #0F1612;
-  --good: #78C7A2;
-  --good-soft: #1E3A2E;
+  --paper: #0E1C27;
+  --panel: #152938;
+  --surface-2: #1B3243;
+  --ink: #E6EEF2;
+  --ink-2: #C2D2DB;
+  --ink-3: #97AEBB;
+  --line: #26404F;
+  --line-strong: #45606F;
+  --ghost: #5F7A89;
+  --control-border: #7A93A1;
+  --moss: #3FB58A;
+  --accent-soft: #1B2C5C;
+  --on-accent: #0E1C27;
+  --accent: var(--lake);
+  --accent-text: #9DB4FF;
+  --lake: #7C9BFF;
+  --lake-pale: #1B2C5C;
+  --on-agent: #0E1C27;
+  --signal: #FF6A3D;
+  --signal-ink: #FF8A66;
+  --signal-soft: #3A1F16;
+  --on-signal: #0E1C27;
+  --good: #6FD1A9;
+  --good-soft: #143A2E;
   --warn: #E0A94A;
   --warn-soft: #3A2E14;
   --crit: #F08A80;
   --crit-soft: #3D1B18;
-  --focus: #E6ECE7;
+  --focus: #E6EEF2;
   --chart-1: #338CED;
   --chart-2: #E76624;
   --chart-3: #00A888;
@@ -240,15 +245,15 @@
   --seq-3: #6199DC;
   --seq-4: #8DB8EC;
   --seq-5: #BCD6F6;
-  --seq-on-1: #E6ECE7;
-  --seq-on-2: #0F1612;
-  --seq-on-3: #0F1612;
-  --seq-on-4: #0F1612;
-  --seq-on-5: #0F1612;
+  --seq-on-1: #E6EEF2;
+  --seq-on-2: #0E1C27;
+  --seq-on-3: #0E1C27;
+  --seq-on-4: #0E1C27;
+  --seq-on-5: #0E1C27;
   --div-neg: #E76624;
-  --div-mid: #34423A;
+  --div-mid: #2E4554;
   --div-pos: #338CED;
-  --chart-grid: #26332A;
+  --chart-grid: #1F3646;
   --chart-band: rgba(51, 140, 237, 0.16);
   --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.5);
   --scrim: rgba(0, 0, 0, 0.55);

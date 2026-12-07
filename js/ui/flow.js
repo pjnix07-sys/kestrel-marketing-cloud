@@ -370,7 +370,7 @@
       <div className="ch-head" style=${{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
         ${Legend && legendItems.length ? html`<${Legend} items=${legendItems} />` : html`<span></span>`}
         ${TableView ? html`<button type="button" className="ch-toggle" aria-pressed=${showTable ? 'true' : 'false'} onClick=${function () { setShowTable(!showTable); }}
-          style=${{ font: 'inherit', fontSize: 12, color: 'var(--accent)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, padding: '4px 8px', minHeight: 28, cursor: 'pointer', marginLeft: 'auto' }}>${showTable ? 'View as chart' : 'View as table'}</button>` : null}
+          style=${{ font: 'inherit', fontSize: 12, color: 'var(--accent-text)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, padding: '4px 8px', minHeight: 28, cursor: 'pointer', marginLeft: 'auto' }}>${showTable ? 'View as chart' : 'View as table'}</button>` : null}
       </div>
       <div ref=${ref} className="k-scroll-x" style=${{ overflowX: 'auto', maxWidth: '100%' }}>
         ${showTable && TableView ? html`<${TableView} table=${table} caption=${aria} />` : html`

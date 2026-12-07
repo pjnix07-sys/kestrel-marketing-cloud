@@ -555,6 +555,7 @@
     var head = h`<div className="aud-live-head">
       <p className="aud-big num"><strong>${fmtNum(count)}</strong> ${count === 1 ? 'person' : 'people'}${fin(p.prevCount) && p.prevCount !== count ? h` <span className="aud-muted aud-delta" id="aud-delta">was ${fmtNum(p.prevCount)}, ${count > p.prevCount ? '+' : '−'}${fmtNum(Math.abs(count - p.prevCount))}</span>` : null}</p>
       <p className="aud-muted num">${fmtPct(total ? count / total : 0)} of ${fmtNum(total)} ${DOT} Counted in ${fin(ev.ms) ? Math.max(1, Math.round(ev.ms)) : 1} ms${p.dropped ? ' ' + DOT + ' ' + plural(p.dropped, 'unfinished condition', 'unfinished conditions') + ' not counted' : ''}</p>
+      ${ui('DotSwarm') && total ? h`<${ui('DotSwarm')} total=${total} reach=${count} max=${60} className="aud-live-swarm" />` : null}
       <div className="aud-meter" aria-hidden="true"><span style=${{ width: (total ? Math.min(100, 100 * count / total) : 0) + '%' }}></span></div>
     </div>`;
     if (count === 0) {
@@ -703,7 +704,19 @@
     if (curCount !== null && cntRef.current.cur !== curCount) cntRef.current = { cur: curCount, prev: cntRef.current.cur };
     var proposals = useSel(function (w) { return w.proposals; });
     var guessP = null;
-    if (proposals && !leafCount && !b.editingId) (proposals.open || []).forEach(function (id) { var pr = proposals.byId[id]; if (!guessP && pr && pr.agentId === 'scout' && pr.status === 'pending' && segAction(pr)) guessP = pr; });
+    /* a best guess must reach someone: take the first Scout suggestion with people in it (a rule that matches nobody today is skipped); if none does, the first one */
+    if (proposals && !leafCount && !b.editingId) {
+      var firstP = null;
+      (proposals.open || []).forEach(function (id) {
+        var pr = proposals.byId[id];
+        if (guessP || !pr || pr.agentId !== 'scout' || pr.status !== 'pending' || !segAction(pr)) return;
+        if (!firstP) firstP = pr;
+        var w0 = world(), e0 = null;
+        try { e0 = w0 ? evaluate(w0, segAction(pr).rule) : null; } catch (e) { e0 = null; }
+        if (e0 && !e0.error && e0.count > 0) guessP = pr;
+      });
+      if (!guessP) guessP = firstP;
+    }
     var guess = guessP ? segAction(guessP) : null;
     var guessLive = React.useMemo(function () {
       var w = world();
@@ -863,7 +876,7 @@
                 return h`<li key=${live.world.profiles.id[i]}><button type="button" className="aud-link" onClick=${function () { p.onOpenProfile(i); }}>${live.world.profiles.name[i]}</button> <span className="aud-mono">${live.world.profiles.id[i]}</span></li>`; })}</ul>` : null}
               <${Btn} kind="primary" size="sm" id="aud-guess-use" onClick=${function () { update({ rule: clone(guess.rule), name: guess.name || '', parsed: null, prevRule: null }); }}>Start from this<//>
             </div>` : null}
-            <p className="aud-muted" id="aud-everyone">With no conditions this is everyone: <span className="num">${fmtNum(live.world && live.world.profiles ? live.world.profiles.n : 0)}</span> people. Describe who you want above, or add a condition.</p>
+            <p className="aud-muted" id="aud-everyone">With no conditions this is everyone: <span className="num">${fmtNum(live.world && live.world.profiles ? live.world.profiles.n : 0)}</span> people. Describe who you want, or add a condition.</p>
           </div>`
             : h`<${LiveAudience} world=${live.world} ev=${live.ev} traits=${live.traits} elims=${live.elims} errors=${live.errors}
             dropped=${live.dropped} ltvMax=${live.ltvMax} prevCount=${cntRef.current.prev} onOpenProfile=${p.onOpenProfile} />`}
@@ -910,11 +923,19 @@
       </div>
       <h3 className="aud-h3" id=${'aud-scout-' + pr.id}>${(s && s.name) || pr.title}</h3>
       ${includes ? h`<p className="aud-muted aud-small">Also adds it to a campaign.</p>` : null}
-      ${pr.rationale ? h`<p className="aud-scout-why">${pr.rationale}</p>` : null}
-      ${evidence.length ? h`<dl className="aud-evidence">${evidence.slice(0, 4).map(function (e, i) {
-        return h`<div key=${i + '-' + e.label}><dt>${e.label}</dt><dd className="num">${String(e.value)}</dd></div>`;
-      })}</dl>` : null}
-      ${plain ? h`<p className="aud-muted aud-small">${plain}</p>` : null}
+      ${(function () {
+        var pe = evidence.filter(function (e) { return /^(people|entered, not ordered|people in the segment)$/i.test(e.label); })[0], ev = null;
+        try { if (!pe && s && s.rule && MC.store.getState()) { var w0 = MC.store.getState(), rr = evaluate(w0, s.rule); if (rr && fin(rr.count)) ev = rr.count; } } catch (e0) { ev = null; }
+        var n = pe ? pe.value : ev;
+        return n != null ? h`<p className="aud-bigcount aud-scout-big"><b className="num">${typeof n === 'number' ? fmtNum(n) : String(n)}</b><span className="aud-muted">people</span></p>` : null;
+      })()}
+      ${more ? h`<div className="aud-scout-detail">
+        ${pr.rationale ? h`<p className="aud-scout-why">${pr.rationale}</p>` : null}
+        ${evidence.length ? h`<dl className="aud-evidence">${evidence.slice(0, 4).map(function (e, i) {
+          return h`<div key=${i + '-' + e.label}><dt>${e.label}</dt><dd className="num">${String(e.value)}</dd></div>`;
+        })}</dl>` : null}
+        ${plain ? h`<p className="aud-muted aud-small">${plain}</p>` : null}
+      </div>` : null}
       <div className="aud-scout-actions">
         <${Btn} kind="primary" size="sm" id=${'aud-scout-' + pr.id + '-create'} onClick=${approve}>${includes ? 'Approve' : 'Create segment'}<//>
         <${Btn} kind="ghost" size="sm" id=${'aud-scout-' + pr.id + '-dismiss'} onClick=${dismiss}>Dismiss<//>
@@ -1057,8 +1078,10 @@
     function cname(id) { var c = campaigns && campaigns.byId[id]; return c ? c.name : id; }
     var detailed = MC.hooks.useUi(function (s) { return s.detail === 'detailed'; });
     var columns = [
+      { key: 'count', label: 'People', sort: true, className: 'aud-col-count', render: function (r) {
+        var rc = ui('audienceReach') ? ui('audienceReach')(bworld, r.id) : null, DS = ui('DotSwarm');
+        return h`<span className="aud-bigcount"><b className="num">${fmtNum(r.count)}</b>${rc && DS ? h`<span className="aud-reach" title=${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}><${DS} total=${rc.total} reach=${rc.reach} max=${24} /><span className="k-sr">${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}</span></span>` : null}</span>`; } },
       { key: 'name', label: 'Name', render: function (r) { var sg = segments && segments.byId[r.id]; return sg && sg.static ? h`<span>${r.name} <span className="aud-tag">Saved list</span></span>` : r.name; } },
-      { key: 'count', label: 'Size', align: 'right', sort: true, format: function (v) { return fmtNum(v); } },
       { key: 'change7', label: '7d change', align: 'right', format: function (v) { return fin(v) ? (v > 0 ? '+' : v < 0 ? MINUS : '') + fmtNum(Math.abs(v)) : DASH; } },
       { key: 'meanProp', label: 'Avg propensity', align: 'right', format: function (v) { return fmtPct(v, 1); } },
       { key: 'meanLtv', label: 'Predicted LTV', align: 'right', format: function (v) { return fmtMoney(v); } },
@@ -1106,7 +1129,6 @@
             p.onTab('builder');
           }}>New audience<//></span>
         </div>
-        <p className="aud-muted aud-small">An audience is a group of customers who share traits. Size is how many people match today.${detailed ? '' : ' Switch to Detailed in Settings for propensity (predicted chance to buy), lifetime value and return.'}</p>
         ${VS && rows.length ? h`<${VS.Bar} list="audiences" spec=${vspec} rows=${rows} shown=${shownRows} state=${vs} label="segments" onState=${function (n) { setVs(n); setRev(rev + 1); }} />` : null}
         ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="aud-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived${BK.archivedCount(bworld, 'segment') ? ' (' + BK.archivedCount(bworld, 'segment') + ')' : ''}</label>
           <${MC.ui.BulkBar} kind="audience" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
@@ -1558,7 +1580,7 @@
     var biggest = segRows.slice().sort(function (a, b) { return (b.count || 0) - (a.count || 0); })[0];
     var sentence = !ready ? 'Loading customers' + ELL
       : !segRows.length ? 'No audiences yet. Create an audience to group customers you want to reach.'
-      : plural(segRows.length, 'audience', 'audiences') + ' (groups of customers)' + (biggest ? '; the largest is ' + biggest.name + ' with ' + fmtNum(biggest.count) + ' people.' : '.');
+      : plural(segRows.length, 'audience', 'audiences') + (biggest ? '; the largest is ' + biggest.name + ' with ' + fmtNum(biggest.count) + ' people.' : '.');
     var sfSt = React.useState(viewMemo.segFilter), segFilter = sfSt[0], setSegFilterSt = sfSt[1];
     var ovSt = React.useState(viewMemo.overlap), overlap = ovSt[0], setOverlapSt = ovSt[1];
     var Tabs = ui('Tabs');

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Concept 1: The route</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--fog:#E6ECEE;--card:#FBFCFC;--ink:#102A3A;--muted:#4C6573;--contour:#C3D0D6;--route:#2D5BFF;--done:#16805F;--ask:#F0562A}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Bricolage Grotesque",sans-serif;background:var(--fog);color:var(--ink);display:flex;min-height:100vh}
+.rail{width:64px;background:var(--ink);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0}
+.rail a{color:#9FB6C3;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;position:relative}
+.rail a:first-child{background:var(--route);color:#fff;margin-bottom:10px}
+.rail a.on{background:#1F4257;color:#fff}
+.rail b{position:absolute;top:4px;right:3px;background:var(--ask);color:#fff;font-size:10px;border-radius:9px;padding:1px 5px}
+main{flex:1;padding:36px 48px;position:relative;overflow:hidden}
+/* faint contour lines: the map metaphor, drawn as structure under the route */
+.contours{position:absolute;inset:0;z-index:0;opacity:.9}
+header{position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+h1{font-size:56px;line-height:1;font-weight:800;letter-spacing:-.02em;max-width:14ch}
+.pace{text-align:right}
+.pace strong{font-size:64px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.pace span{display:block;color:var(--muted);font-size:17px;margin-top:6px}
+.map{position:relative;z-index:1;margin-top:28px;height:520px}
+.map svg.route{position:absolute;inset:0;width:100%;height:100%}
+.stop{position:absolute;width:210px}
+.stop .who{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;margin-bottom:8px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--done);flex:none}
+.dot.work{background:var(--route)}
+.thing{background:var(--card);border-radius:10px;padding:12px;border:1px solid var(--contour)}
+.swarm{display:grid;grid-template-columns:repeat(16,1fr);gap:3px}
+.swarm i{aspect-ratio:1;border-radius:50%;background:var(--route)}
+.swarm i.no{background:var(--contour)}
+.cap{font-size:14px;color:var(--muted);margin-top:8px}
+.mail .subj{font-weight:700;font-size:15px}
+.mail .hero{height:58px;border-radius:6px;margin:8px 0;background:#1F5C46;position:relative;overflow:hidden}
+.mail .hero::before{content:"";position:absolute;left:18px;bottom:0;border:22px solid transparent;border-bottom:40px solid #C26A2E}
+.mail .hero::after{content:"";position:absolute;left:58px;bottom:0;border:16px solid transparent;border-bottom:30px solid #D98545}
+.mail .ln{height:6px;border-radius:3px;background:#DDE5E8;margin:5px 0}
+.bubble{background:#E3EAFF;border-radius:14px 14px 14px 4px;padding:10px 12px;font-size:14px}
+.split{display:flex;height:16px;border-radius:4px;overflow:hidden}
+.split i:nth-child(1){flex:9;background:var(--done)}.split i:nth-child(2){flex:9;background:var(--route)}.split i:nth-child(3){flex:22;background:#8FA8FF}
+.fork{position:absolute;right:0;top:120px;width:330px;background:var(--ink);color:#fff;border-radius:14px;padding:20px}
+.fork h2{font-size:22px;line-height:1.2;font-weight:700}
+.fork .opts{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.fork button{font:inherit;font-size:16px;font-weight:600;border:0;border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;cursor:pointer}
+.fork .yes{background:var(--ask);color:#fff}.fork .no{background:#1F4257;color:#fff}
+.fork small{display:block;color:#9FB6C3;font-size:14px;margin-top:12px}
+.end{position:absolute;right:12px;bottom:6px;text-align:right;font-weight:700;font-size:18px}
+.end span{display:block;font-weight:400;color:var(--muted);font-size:14px}
+</style></head><body>
+<div data-rail="rail"></div>
+<main>
+<svg class="contours" viewBox="0 0 1376 900" preserveAspectRatio="none" aria-hidden="true">
+  <g fill="none" stroke="#D6DFE3" stroke-width="1.2">
+    <path d="M-20 700 C 200 640, 380 760, 620 690 S 1100 560, 1400 640"/><path d="M-20 760 C 220 700, 400 820, 640 750 S 1100 630, 1400 700"/>
+    <path d="M-20 820 C 240 770, 420 880, 660 810 S 1120 700, 1400 770"/><path d="M-20 300 C 180 260, 420 360, 700 300 S 1120 200, 1400 260"/>
+    <path d="M-20 240 C 200 200, 440 300, 720 240 S 1120 140, 1400 200"/>
+  </g></svg>
+<header>
+  <h1>Win back 400 lapsed hikers by Dec 14</h1>
+  <div class="pace"><strong>68</strong><span>won back so far, 332 to go</span></div>
+</header>
+<section class="map" aria-label="How the agents are getting there">
+  <svg class="route" viewBox="0 0 1300 520" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M10 470 C 160 470, 200 330, 330 330 S 560 430, 690 300 S 820 210, 900 230" fill="none" stroke="#16805F" stroke-width="8" stroke-linecap="round"/>
+    <path d="M900 230 C 1000 250, 1120 420, 1290 470" fill="none" stroke="#F0562A" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/>
+    <path d="M900 230 C 980 280, 1040 470, 1120 500" fill="none" stroke="#9FB0B8" stroke-width="5" stroke-dasharray="2 12" stroke-linecap="round"/>
+    <circle cx="900" cy="230" r="13" fill="#F0562A"/><circle cx="900" cy="230" r="5" fill="#fff"/>
+  </svg>
+  <div class="stop" style="left:0;top:250px">
+    <div class="who"><span class="dot"></span>Audience Scout found them</div>
+    <div class="thing"><div class="swarm">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i class="no"></i><i></i><i></i><i></i><i></i><i></i><i class="no"></i><i></i><i></i><i></i>
+      <i></i><i></i><i class="no"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="no"></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i class="no"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="no"></i><i></i>
+    </div><div class="cap">2,140 hikers, 1,620 reachable by email</div></div>
+  </div>
+  <div class="stop" style="left:250px;top:30px">
+    <div class="who"><span class="dot"></span>Copy Drafter wrote three versions</div>
+    <div class="thing mail"><div class="subj">We saved your spot on the trail</div><div class="hero"></div><div class="ln"></div><div class="ln" style="width:70%"></div>
+    <div class="cap">Warmth version is winning</div></div>
+  </div>
+  <div class="stop" style="left:560px;top:360px">
+    <div class="who"><span class="dot"></span>Campaign Manager sent wave 1</div>
+    <div class="thing"><div class="bubble">Fernway: 15% off your next trail day. Ends Sunday.</div><div class="cap">Email, text and social, ended Dec 2</div></div>
+  </div>
+  <div class="stop" style="left:640px;top:40px">
+    <div class="who"><span class="dot work"></span>Budget Pacer is shifting spend</div>
+    <div class="thing"><div class="split"><i></i><i></i><i></i></div><div class="cap">$4,000, more to social, where it converts</div></div>
+  </div>
+  <div class="fork" role="group" aria-labelledby="ask">
+    <h2 id="ask">Wave 1 ended on Dec 2. Keep the 15% offer running to Dec 14?</h2>
+    <div class="opts"><button class="yes">Extend to Dec 14 <span>+190 to 260</span></button><button class="no">Leave it ended <span>+50 to 90</span></button></div>
+    <small>Campaign Manager asked. The offer stays inside your 15% limit</small>
+  </div>
+  <div class="end">400 by Dec 14<span>where the route ends</span></div>
+</section>
+</main>
+<script src="rail.js"></script>
+</body></html>
