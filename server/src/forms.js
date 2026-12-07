@@ -202,8 +202,9 @@ function create({ pool, key, box, connectors, credsOf, dp, production = false })
     const prog = form.progressive.enabled && known ? FL.progressive(form, Object.fromEntries(form.fields.map(f => [f.name, valueFromProfile(f, known)]).filter(x => x[1] !== undefined))) : { ask: [], skip: [] };
     const prefill = Object.assign({}, vals);
     form.fields.forEach(f => {
-      if (prefill[f.name] !== undefined || FL.DISPLAY[f.type] || f.type === 'hidden') return;
-      const fromUrl = req.query && typeof req.query[f.name] === 'string' ? FL.txt(req.query[f.name], 200) : undefined;
+      if (prefill[f.name] !== undefined || FL.DISPLAY[f.type] || f.type === 'hidden' || !f.prefill) return;   // only fields the builder marked "Prefill"; the starting value (f.default) is the fallback in renderField
+      const key = f.map || f.name, raw = req.query && typeof req.query[key] === 'string' ? req.query[key] : (req.query && f.map && typeof req.query[f.name] === 'string' ? req.query[f.name] : undefined);
+      const fromUrl = raw !== undefined ? FL.txt(raw, 200) : undefined;
       const fromProfile = valueFromProfile(f, known);
       if (fromProfile !== undefined) prefill[f.name] = fromProfile; else if (fromUrl !== undefined && f.type !== 'file' && f.type !== 'checkbox') prefill[f.name] = fromUrl;
     });
@@ -216,7 +217,7 @@ function create({ pool, key, box, connectors, credsOf, dp, production = false })
 ${pages.map((pg, i) => `<section class="page" data-p="${pg.id}"${pg.title ? ' aria-label="' + esc(pg.title) + '"' : ''}>${pg.title ? `<h2>${esc(t('page_' + pg.id, pg.title))}</h2>` : ''}<div class="row">${pg.fields.filter(f => !skipIds.has(f.id)).map(f => renderField(f, { t, vals: prefill, errs })).join('')}</div>${i === pages.length - 1 ? consentHtml(form, t, errs) : ''}</section>`).join('')}
 <div class="nav"><button type="button" class="btn ghost" id="mcf-back" hidden>Back</button><button type="button" class="btn ghost" id="mcf-next" hidden>Next</button><button type="submit" class="btn" id="mcf-submit">${esc(t('submit', form.settings.submitLabel))}</button></div>
 </form>`;
-    const cfg = { id: form.id, v: form.version, presentation: form.settings.presentation, fields: form.fields.map(f => ({ id: f.id, type: f.type, name: f.name, required: f.required, options: f.options, min: f.min, max: f.max, maxLength: f.maxLength, pattern: f.pattern, minDate: f.minDate, maxDate: f.maxDate, label: f.label, source: f.source, value: f.value, columns: f.columns, rows: f.rows })),
+    const cfg = { id: form.id, v: form.version, presentation: form.settings.presentation, progress: form.settings.progress === 'none' ? 'none' : 'bar', fields: form.fields.map(f => ({ id: f.id, type: f.type, name: f.name, required: f.required, options: f.options, min: f.min, max: f.max, maxLength: f.maxLength, pattern: f.pattern, minDate: f.minDate, maxDate: f.maxDate, label: f.label, source: f.source, value: f.value, columns: f.columns, rows: f.rows })),
       rules: form.rules, skip: prog.skip, hp, consentRequired: !!(c.enabled && c.required), consentOn: !!c.enabled, channels: c.channels, thanks: form.confirmation, msgs: FL.MESSAGES, embed: !!embed, goodbye: t('thanks', form.confirmation.message), welcome: known && (known.attrs || {}).first_name ? String(known.attrs.first_name).slice(0, 40) : '' };
     const json = JSON.stringify(cfg).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     const welcome = cfg.welcome ? `<p class="intro" id="mcf-welcome">Welcome back, ${esc(cfg.welcome)}. Just a few questions.</p>` : '';
