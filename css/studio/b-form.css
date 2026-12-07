@@ -125,3 +125,4 @@
 .bf-root .st-pal-wrap section { margin-bottom: 10px; }
 .bf-root .bf-frame .fm-meta, .bf-root .bf-frame .bf-cond { color: #4C6573; }
 @media (min-width: 1360px) { .bf-root .st-top { flex-wrap: nowrap; } .bf-root .st-name { width: 170px; } .bf-go { white-space: nowrap; } }
+.fm-vis .fm-known { font-size: 13px; }

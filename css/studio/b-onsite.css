@@ -72,6 +72,8 @@
 .cf-lay.cf-web:has(.cf-l-corner) .cf-browser { min-height: 700px; }
 .cf-scrim.cf-l-corner { align-items: flex-end; justify-content: flex-end; }
 .cf-scrim.cf-l-corner .cf-card { align-self: flex-end; max-height: 100%; }
+.cf-scrim.cf-l-corner .cf-card, .cf-scrim.cf-l-top .cf-card, .cf-scrim.cf-l-bottom .cf-card, .cf-scrim.cf-l-banner .cf-card, .cf-scrim.cf-l-slideup .cf-card { background: transparent; box-shadow: none; overflow: hidden; }
+.cf-scrim[class*="cf-l-"] .cf-card .sb-frame { background: transparent !important; }
 .cf-lay .cf-phone { min-height: 640px; }
 .cf-nothanks { margin: 0; padding: 4px 0 12px; text-align: center; font-size: 13px; text-decoration: underline; color: #4C6573; background: #fff; }
 .cf.is-dark .cf-nothanks { background: #152938; color: #9FB4C0; }

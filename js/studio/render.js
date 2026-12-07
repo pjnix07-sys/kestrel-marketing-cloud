@@ -603,7 +603,9 @@
       + '.mc-form{display:grid;gap:10px}.mc-form label{display:block;font-weight:600;font-size:14px;margin:0 0 4px}.mc-form input:not([type=checkbox]):not([type=radio]),.mc-form select,.mc-form textarea{width:100%;padding:9px 10px;border:1px solid color-mix(in srgb,var(--ink) 35%,transparent);border-radius:var(--radius);font:inherit;background:var(--paper);color:var(--ink)}.mc-form .btn{text-align:center}'
       + (lay === 'modal' ? 'main{margin:6vh auto;border-radius:12px;box-shadow:0 8px 28px rgba(17,32,25,.3)}' : lay === 'corner' ? 'main{margin:0 0 0 auto;max-width:360px;border-radius:12px 12px 0 0;box-shadow:0 8px 28px rgba(17,32,25,.3)}'
         : lay === 'top' || lay === 'banner' ? 'main{max-width:none;margin:0 0 auto;box-shadow:0 4px 14px rgba(17,32,25,.3)}' : lay === 'bottom' || lay === 'slideup' ? 'main{max-width:none;margin:auto 0 0;box-shadow:0 -4px 14px rgba(17,32,25,.3)}' + (lay === 'slideup' ? 'main{border-radius:16px 16px 0 0}' : '')
-        : lay === 'full' ? 'main{max-width:none;min-height:100vh}' : '');
+        : lay === 'full' ? 'main{max-width:none;min-height:100vh}' : '')
+      + (lay === 'modal' || lay === 'full' ? '' : 'html,body{background:transparent}')   /* an edge layout sits over the host page, so the page behind it shows */
+      + (lay === 'corner' || lay === 'bottom' || lay === 'slideup' ? 'html{height:100%}body{min-height:100%;display:flex;align-items:flex-end}main{width:100%}' : '');
     var rules = JSON.stringify({ layout: lay, close: cl, display: disp });
     return { css: css, meta: '<meta name="mc-display" content="' + esc(rules) + '">',
       attrs: ' data-mc-layout="' + esc(lay) + '" data-mc-close="' + esc(cl.button) + '"' + (dis ? ' data-mc-dismiss="' + esc(dis) + '"' : ''),

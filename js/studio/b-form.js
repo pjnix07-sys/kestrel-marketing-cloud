@@ -22,6 +22,8 @@
   function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } }
   function P() { return (MC.views && MC.views.formsParts) || {}; }
   function editing(el) { return !!el && (el.isContentEditable || /^(input|textarea)$/i.test(el.tagName)); }
+  // Prefill as people get it: on for a mapped question unless it was turned off.
+  function effPrefill(f) { return f.prefill === undefined ? !!f.map : (f.prefill && !!f.map); }
   function label(f) { return f.label || FL().TYPE_LABEL[f.type]; }
 
   /* ---------------- the palette: what you can add, grouped by kind ---------------- */
@@ -44,6 +46,7 @@
     if (type === 'phone') { base.label = 'Phone'; base.map = 'phone'; }
     if (type === 'name') base.label = 'Your name';
     if (type === 'address') base.label = 'Address';
+    if (!L.DISPLAY[type] && type !== 'hidden') base.prefill = !!base.map;   // on for mapped contact fields, off otherwise (an explicit value, so it never depends on a default)
     var nf = L.cleanField(base, {}, {}), names = {};
     d.fields.forEach(function (x) { names[x.name] = 1; }); var nm = nf.name, n = 2; while (names[nm]) nm = nf.name.slice(0, 36) + '_' + (n++); nf.name = nm;
     return nf;
@@ -221,10 +224,10 @@
         ${t === 'text' || t === 'textarea' || t === 'phone' ? h`<${MC.ui.Details} id="bf-pat" summary="Pattern check (advanced)"><${Inp} label="Must match (regular expression)" value=${f.pattern || ''} max=${120} onChange=${function (v) { set({ pattern: v }, key + 'pat'); }} /><//>` : null}
       <//>` : null}
       ${canMap ? h`<${Sec} title="Profile">
-        <${Sel} label="Saved to (profile field)" value=${f.map} options=${[{ value: '', label: 'Not saved to the person' }].concat(attrs.map(function (a) { return { value: a.key, label: a.label + (a.usable ? '' : ' (not reviewed yet)') }; }))} onChange=${function (v) { set(v ? { map: v } : { map: '', prefill: false }); }} />
+        <${Sel} label="Saved to (profile field)" value=${f.map} options=${[{ value: '', label: 'Not saved to the person' }].concat(attrs.map(function (a) { return { value: a.key, label: a.label + (a.usable ? '' : ' (not reviewed yet)') }; }))} onChange=${function (v) { set(v ? { map: v } : { map: '', prefill: undefined }); }} />
         ${map ? h`<p className="fm-err" role="alert">${map} <button type="button" className="fm-link" onClick=${function () { MC.nav.go('data', {}); p.onLeave(); }}>Open the data model</button></p>` : null}
-        ${t !== 'hidden' && t !== 'checkbox' ? h`<${Chk} label="Prefill from their profile when we know them" value=${!!f.prefill} onChange=${function (v) { set({ prefill: v && !!f.map }); }} />
-          <p className="st-f-note">${!f.map ? 'Pick a profile field to prefill from.' : (f.prefill ? 'Filled in from the link (?' + f.map + '=…) or the person\'s profile when we know them. The starting value is used when neither has an answer.' : 'Off: this question is never filled in from a link or a profile.')}</p>` : null}
+        ${t !== 'hidden' && t !== 'checkbox' ? h`<${Chk} label="Prefill from their profile or the link" value=${effPrefill(f)} onChange=${function (v) { set({ prefill: v && !!f.map }); }} />
+          <p className="st-f-note">${!f.map ? 'Pick a profile field to prefill from. Until then a link can still fill it by the question name (?' + f.name + '=…).' : (effPrefill(f) ? 'Filled in from the link (?' + f.map + '=…) or the person\'s profile when we know them. The starting value is used when neither has an answer.' : 'Off: this question is never filled in from a link or a profile.')}</p>` : null}
         ${t !== 'hidden' && !L.CHOICE[t] && t !== 'checkbox' ? h`<${Inp} label="Starting value (used when nothing is prefilled)" value=${f.default === undefined ? '' : f.default} max=${200} onChange=${function (v) { set({ default: v }, key + 'def'); }} />` : null}
         ${t !== 'hidden' && t !== 'email' ? h`<${Chk} label="Ask only until we know the answer (progressive)" value=${f.progressive} onChange=${function (v) { set({ progressive: v }); }} />` : null}
       <//>` : null}

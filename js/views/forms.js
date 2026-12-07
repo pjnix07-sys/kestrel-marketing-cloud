@@ -31,8 +31,17 @@
   function TryForm(p) {
     var React = R(), f = p.form, L = FL(), st = React.useState({}), a = st[0], setA = st[1], es = React.useState({}), errs = es[0], setErrs = es[1];
     var ms = React.useState(''), msg = ms[0], setMsg = ms[1], cs = React.useState({ email: false, sms: false }), cons = cs[0], setCons = cs[1], ps = React.useState(0), page = ps[0], setPage = ps[1];
-    var ds = React.useState(false), done = ds[0], setDone = ds[1];
-    var def = L.cleanForm(f), ev = L.evaluate(def, byId(def, a)), pages = L.pages(def).filter(function (x) { return !ev.pagesHidden[x.id]; });
+    var ds = React.useState(false), done = ds[0], setDone = ds[1], ks = React.useState(false), known = ks[0], setKnown = ks[1];
+    var def = L.cleanForm(f), ev, pages;
+    // What a known visitor would see: every question with Prefill on (a mapped one, unless turned off) filled from a sample person; the starting value otherwise.
+    var sample = FM().samplePerson(world()), start = {};
+    def.fields.forEach(function (x) {
+      if (L.DISPLAY[x.type] || x.type === 'hidden' || x.type === 'file' || x.type === 'checkbox') return;
+      var pv = known && x.prefill !== false && x.map ? sample[x.map] : undefined;
+      if (pv !== undefined && pv !== '' && (typeof pv === 'string')) start[x.name] = pv; else if (x.default) start[x.name] = x.default;
+    });
+    a = Object.assign({}, start, a);
+    ev = L.evaluate(def, byId(def, a)); pages = L.pages(def).filter(function (x) { return !ev.pagesHidden[x.id]; });
     function byId(d, ans) { var o = {}; d.fields.forEach(function (x) { if (ans[x.name] !== undefined) o[x.id] = ans[x.name]; }); return o; }
     var steps = p.mode === 'steps', units = [];
     if (steps) pages.forEach(function (pg) { pg.fields.filter(function (x) { return !ev.hidden[x.id]; }).forEach(function (x) { units.push([x]); }); });
@@ -54,6 +63,7 @@
     if (done) return h`<div className="fm-vis" style=${themeVars(def.theme)}><p className="fm-ok" role="status">${(ev.confirm && ev.confirm.value) || def.confirmation.message}</p><p className="fm-meta">This was a trial. It is saved in Responses marked Test, and nobody was messaged.</p>
       <${Btn} size="sm" onClick=${function () { setA({}); setErrs({}); setDone(false); setPage(0); }}>Try again<//></div>`;
     return h`<div className=${cx('fm-vis', p.phone && 'is-phone')} style=${themeVars(def.theme)}>
+      <label className="fm-opt fm-known"><input type="checkbox" checked=${known} onChange=${function (e) { setKnown(e.target.checked); setA({}); }} /> <span>Preview as a person we know (${sample.first_name}, sample)</span></label>
       <h3 className="fm-vis-h">${def.title || f.name}</h3>${def.intro ? h`<p className="fm-meta">${def.intro}</p>` : null}
       ${multi ? h`<div className="fm-bar" role="progressbar" aria-valuemin="1" aria-valuemax=${units.length} aria-valuenow=${cur + 1} aria-label="Progress"><span style=${{ width: Math.round((cur + 1) / units.length * 100) + '%' }}></span></div><p className="fm-meta" aria-live="polite">${(steps ? 'Question ' : 'Page ') + (cur + 1) + ' of ' + units.length}</p>` : null}
       <div className="fm-vis-fields">${shown.map(function (x) { return h`<${VisField} key=${x.id} f=${x} v=${a[x.name]} err=${errs[x.name]} onChange=${function (v) { set(x.name, v); }} />`; })}</div>

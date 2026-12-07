@@ -3708,6 +3708,12 @@ async function secBldC() {
     await check('bld-c: the thank-you view shows where people go after sending', /fernway\.co\/thanks/.test(await page.innerText('#bf-thanks')), '', page);
     await page.click('#fm-view-edit, label:has-text("Edit") >> nth=0'); await page.waitForSelector('#bf-frame');
     await check('bld-c: spam protection is stated in plain words', /spam protection/i.test(await page.innerText('.st-right')), '', page);
+    /* Try it as a person we know: mapped questions are prefilled from a sample person */
+    await page.click('#fm-view-try, label:has-text("Try it") >> nth=0'); await page.waitForSelector('.fm-known input');
+    const emptyEmail = await page.inputValue('.fm-vis input[type=email]'); await page.check('.fm-known input'); await page.waitForTimeout(100);
+    const knownEmail = await page.inputValue('.fm-vis input[type=email]');
+    await check('bld-c: Try it as a person we know prefills the mapped questions (and not for a new visitor)', emptyEmail === '' && /@/.test(knownEmail), emptyEmail + ' / ' + knownEmail, page);
+    await page.click('#fm-view-edit, label:has-text("Edit") >> nth=0'); await page.waitForSelector('#bf-frame');
     /* phone / desktop */
     await page.click('#fm-dev-phone, label:has-text("Phone") >> nth=0'); await page.waitForTimeout(100);
     const fw = await page.$eval('#bf-frame', e => e.getBoundingClientRect().width);
