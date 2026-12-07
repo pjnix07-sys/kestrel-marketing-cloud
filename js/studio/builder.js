@@ -63,6 +63,40 @@
   function readText(el) { return str(el.innerText !== undefined ? el.innerText : el.textContent).replace(/ /g, ' ').replace(/\n$/, ''); }
   function caretEnd(el) { try { var r = document.createRange(); r.selectNodeContents(el); r.collapse(false); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) { /* no selection API */ } }
 
+  /* ghost text: when Claude is on, a few words that finish what you are typing appear faintly after a pause (about 800 ms). Tab takes them, Escape drops them.
+     The shell provides B.GhostCtx = { on, pathOf(part), suggest(path, value) -> Promise<string>, accept(path, text) } (MC.ui.companion.useBuilder). Without Claude: nothing. */
+  var GhostCtx = React.createContext(null);
+  function atEnd(el) {
+    try {
+      if (el.tagName === 'TEXTAREA') return el.selectionStart === el.value.length && el.selectionEnd === el.value.length;
+      var s = window.getSelection(); if (!s || !s.rangeCount) return true;
+      var r = s.getRangeAt(0); if (!r.collapsed || !el.contains(r.endContainer)) return false;
+      var pre = document.createRange(); pre.selectNodeContents(el); pre.setStart(r.endContainer, r.endOffset);
+      return pre.toString().replace(/\n$/, '').length === 0;
+    } catch (e) { return true; }
+  }
+  function useGhost(bid, value, editing, getEl) {
+    var g = React.useContext(GhostCtx), st = React.useState(''), text = st[0], setText = st[1], tok = React.useRef(0), skip = React.useRef(false);
+    var path = g && g.on && bid && editing ? g.pathOf(bid) : '';
+    React.useEffect(function () {
+      setText('');
+      if (!path) return undefined;
+      if (skip.current) { skip.current = false; return undefined; }
+      if (Array.from(str(value)).length < 12) return undefined;
+      var my = ++tok.current, t = window.setTimeout(function () {
+        var el = getEl ? getEl() : null; if (el && !atEnd(el)) return;
+        g.suggest(path, value).then(function (c) { if (tok.current === my && c) setText(c); });
+      }, 800);
+      return function () { window.clearTimeout(t); tok.current++; };
+    }, [value, path]);
+    return {
+      text: text, path: path,
+      accept: function (apply) { if (!text) return false; var t = text; skip.current = true; setText(''); apply(str(value) + t); g.accept(path, t); return true; },
+      dismiss: function () { if (!text) return false; setText(''); return true; }
+    };
+  }
+  B.GhostCtx = GhostCtx; B.useGhost = useGhost;
+
   // Editable: text you edit where it sits in the frame. At rest it draws `view` (the way it will look, with chips and cut marks); a click selects the part
   // and swaps in the raw text to type into. Plain text only. Enter ends a one-line edit; Escape leaves. props: value, onChange(text), onSelect(), selected,
   // view(value) -> nodes, multiline, tag, className, label, id, bid, placeholder, readOnly, onEnd
@@ -75,13 +109,15 @@
     React.useLayoutEffect(function () { if (editing && ref.current && readText(ref.current) !== value) { ref.current.textContent = value; caretEnd(ref.current); } }, [value]);
     var Tag = p.tag || 'div', ro = !!p.readOnly, cls = cx('bld-ed', p.className, p.selected && 'is-sel', editing && 'is-editing', !value && 'is-empty');
     function start() { if (p.onSelect) p.onSelect(); if (!ro) setEditing(true); }
+    var gh = useGhost(p.bid, value, editing && !ro, function () { return ref.current; });
     if (editing && !ro) {
-      return h`<${Tag} key="edit" ref=${ref} id=${p.id} className=${cls} data-bid=${p.bid} contentEditable="plaintext-only" suppressContentEditableWarning=${true} role="textbox" aria-multiline=${p.multiline ? 'true' : 'false'}
+      return h`<${Tag} key="edit" ref=${ref} id=${p.id} className=${cls} data-bid=${p.bid} data-ghost=${gh.text || undefined} aria-description=${gh.text ? 'Suggestion: ' + gh.text + '. Press Tab to accept, Escape to dismiss.' : undefined} contentEditable="plaintext-only" suppressContentEditableWarning=${true} role="textbox" aria-multiline=${p.multiline ? 'true' : 'false'}
         aria-label=${p.label} spellCheck="true"
         onInput=${function (e) { var t = readText(e.currentTarget); if (!p.multiline) t = t.replace(/\n/g, ' '); if (t !== value && p.onChange) p.onChange(t); }}
         onBlur=${function () { setEditing(false); if (p.onEnd) p.onEnd(); }}
         onKeyDown=${function (e) {
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); return; }
+          if (e.key === 'Tab' && !e.shiftKey && gh.text) { e.preventDefault(); gh.accept(function (t) { if (p.onChange) p.onChange(p.multiline ? t : t.replace(/\n/g, ' ')); }); return; }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (gh.dismiss()) return; e.currentTarget.blur(); return; }
           if (e.key === 'Enter' && !p.multiline) { e.preventDefault(); e.currentTarget.blur(); }
         }}
         onPaste=${function (e) { e.preventDefault(); var t = (e.clipboardData || window.clipboardData).getData('text'); if (!p.multiline) t = t.replace(/\s*\n\s*/g, ' '); document.execCommand('insertText', false, t); }}></${Tag}>`;
@@ -104,11 +140,11 @@
     var label = p.label || 'text', who = (MC.threads && MC.threads.shortRole) ? MC.threads.shortRole('copy') : 'Agent';
     return h`<div className=${cx('bld-pend', p.className)} style=${{ '--ag': p.agent.color }} role="group" aria-label=${'Suggested change to the ' + label} data-pending=${p.field}>
       <span className="bld-pend-tag">${who} suggests</span>
-      <div className="bld-pend-text"><${CP.DiffText} before=${pd.item.before} after=${pd.item.after} /></div>
+      <div className="bld-pend-text"><${CP.ChangeText || CP.DiffText} before=${pd.item.before} after=${pd.item.after} /></div>
       <div className="bld-pend-acts"><button type="button" className="bld-pend-keep" onClick=${function (e) { e.stopPropagation(); p.agent.keep([p.field]); }} aria-label=${'Keep the change to the ' + label}>Keep</button>
         <button type="button" className="bld-pend-drop" onClick=${function (e) { e.stopPropagation(); p.agent.drop([p.field]); }} aria-label=${'Drop the change to the ' + label}>Drop</button></div></div>`;
   }
-  B.ui = { AgentTag: AgentTag, Pending: Pending, Field: Field, Counter: Counter, Meter: Meter, Editable: Editable, Icon: Icon, Btn: Btn, Seg: Seg, cx: cx, plural: plural, str: str, clone: clone, imageOptions: imageOptions, DOT: DOT, ELL: ELL };
+  B.ui = { useGhost: useGhost, GhostCtx: GhostCtx, AgentTag: AgentTag, Pending: Pending, Field: Field, Counter: Counter, Meter: Meter, Editable: Editable, Icon: Icon, Btn: Btn, Seg: Seg, cx: cx, plural: plural, str: str, clone: clone, imageOptions: imageOptions, DOT: DOT, ELL: ELL };
 
   /* ======================= the checks (from MC.channels lint) ======================= */
   function Checks(p) {
@@ -254,7 +290,7 @@
       if (!doc.id && p.messageId) dispatch('studio/attach', { id: id, to: { kind: 'message', id: p.messageId, channel: kind } });
       var saved = Object.assign({}, doc, { id: id, version: rec.version });
       setHist(function (s) { return Object.assign({}, s, { doc: saved }); }); setSaved(M.toJSON(saved)); setMsg({ text: 'Saved.', tone: 'good' });
-      if (cp) { try { cp.onSave(res, saved, { labels: spec.fieldLabels, partOf: function (k) { return spec.fieldPart ? spec.fieldPart(k) : null; } }); } catch (e) { /* the review is a courtesy; saving already worked */ } }
+      if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy; saving already worked */ } }
       return saved;
     }
     function close(force) { if (!force && dirty) { setConfirmClose(true); return; } S.close(); if (p.onClose) p.onClose(); }
@@ -264,7 +300,13 @@
     function showPart(id) { select(id); if (narrow) setMtab('edit'); }
 
     /* ---- the companion (opt-in with spec.companion, js/ui/companion.js): the agent beside you, presence and pending edits on the frame ---- */
-    var CPN = MC.ui && MC.ui.companion, cp = spec.companion && CPN && CPN.useBuilder ? CPN.useBuilder({ world: world, kind: kind, doc: doc, spec: spec, selId: selId, selLabel: selItem ? selItem.label : '', fields: f, commit: function (fn) { commit(fn); }, select: showPart, announce: setAnnounce }) : null;
+        function lintIssues() {   // the builder's own checks, as the reviewer's findings: each with the fields as they would be after its fix
+      return res.issues.map(function (i) {
+        var after = null; if (i.fix) { try { after = C.applyFix(doc, i).fields; } catch (e) { after = null; } }
+        return { id: i.id, severity: i.severity, rule: i.rule, title: i.title, detail: i.detail, field: i.field, part: partOf(i) || (spec.fieldPart && i.field ? spec.fieldPart(i.field) : '') || '', fixLabel: i.fix ? i.fix.label : '', after: after };
+      });
+    }
+    var CPN = MC.ui && MC.ui.companion, cp = spec.companion && CPN && CPN.useBuilder ? CPN.useBuilder({ world: world, kind: kind, doc: doc, spec: spec, selId: selId, selLabel: selItem ? selItem.label : '', fields: f, commit: function (fn) { commit(fn); }, select: showPart, announce: setAnnounce, lintIssues: lintIssues }) : null;
 
     /* ---- the Ask-the-agent bar: the sentence goes to the drafter and comes back as a proposal you accept ---- */
     function askAgent() {
@@ -306,7 +348,7 @@
     var palette = (spec.palette(f, ctx) || []);
     var addPane = h`<div className="bld-add" id="bld-add"><p className="bld-help">Click to add it to the ${spec.noun || 'message'}.</p>
       <ul className="bld-add-list">${palette.map(function (it) {
-        return h`<li key=${it.id}><button type="button" className="bld-add-b" id=${'bld-add-' + it.id} disabled=${!!it.disabled || !role.edit} aria-describedby=${'bld-add-' + it.id + '-n'} onClick=${function () { addItem(it); }}>
+        return h`<li key=${it.id}><button type="button" className="bld-add-b" id=${'bld-add-' + it.id} title=${it.label} disabled=${!!it.disabled || !role.edit} aria-describedby=${'bld-add-' + it.id + '-n'} onClick=${function () { addItem(it); }}>
           <span className="bld-add-i" aria-hidden="true"><${Icon} name=${it.icon || 'plus'} /></span><span className="bld-add-t"><b>${it.label}</b><small id=${'bld-add-' + it.id + '-n'}>${it.disabled || it.note || ''}</small></span></button></li>`;
       })}</ul></div>`;
     var structPane = h`<div className="bld-struct" id="bld-struct"><p className="bld-help">Drag to reorder, or select and press Alt with an arrow key. Delete removes.</p>
@@ -318,7 +360,7 @@
           onDragOver=${function (e) { if (drag && items[i].movable !== false && drag.id !== it.id) { e.preventDefault(); if (drag.over !== it.id) setDrag({ id: drag.id, over: it.id }); } }}
           onDrop=${function (e) { e.preventDefault(); if (drag) moveTo(drag.id, i); setDrag(null); }}
           onDragEnd=${function () { setDrag(null); }}>
-          <button type="button" className="bld-part-b" id=${'bld-part-' + it.id} data-part=${it.id} aria-pressed=${on ? 'true' : 'false'} tabIndex=${on ? 0 : -1}
+          <button type="button" className="bld-part-b" id=${'bld-part-' + it.id} title=${it.label} data-part=${it.id} aria-pressed=${on ? 'true' : 'false'} tabIndex=${on ? 0 : -1}
             onClick=${function () { select(it.id); }}
             onKeyDown=${function (e) {
               if (e.altKey) return;
@@ -339,11 +381,12 @@
       ${Insp ? h`<${Insp} ...${fprops} />` : null}
       <${Checks} res=${res} onFix=${applyFix} onFixAll=${fixAll} partOf=${partOf} onShow=${showPart} />
       ${sendInfo !== null && MC.ui.Details ? h`<${MC.ui.Details} id="ch-send" summary="What a test would send"><pre className="ch-json" tabIndex="0">${sendInfo}</pre><p className="ch-note">Nothing is sent from here yet. This is exactly what would go to your own phone.</p><//>` : null}</div>`;
-    var canvas = h`<div className="bld-stage" id="bld-stage" onClick=${function () { /* a click on empty canvas keeps the selection */ }}><${Frame} ...${fprops} /></div>`;
+    var vgrid = cp && cp.agent.variants && S.VariantGrid ? h`<${S.VariantGrid} agent=${cp.agent} Frame=${Frame} fprops=${fprops} />` : null;
+    var canvas = h`<div className=${cx('bld-stage', vgrid && 'has-variants')} id="bld-stage" onClick=${function () { /* a click on empty canvas keeps the selection */ }}>${vgrid || h`<${Frame} ...${fprops} />`}</div>`;
 
     var platOpts = (spec.platforms || []).map(function (x) { return { value: x.id, label: x.label }; });
     var phoneTabs = [['frame', 'Preview'], ['add', 'Add'], ['parts', 'Structure'], ['edit', 'Edit']];
-    return h`<div className=${cx('st-root', 'ch-root', 'bld-root', narrow && 'is-narrow')} ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" data-kind=${kind} onKeyDown=${onKeyDown}>
+    return h`<${GhostCtx.Provider} value=${cp ? cp.ghost : null}><div className=${cx('st-root', 'ch-root', 'bld-root', narrow && 'is-narrow')} ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" data-kind=${kind} onKeyDown=${onKeyDown}>
       <header className="st-top">
         <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the studio. You have unsaved changes' : 'Close the studio'} onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
         <input className="st-name" id="st-name" aria-label="Design name" value=${doc.name} placeholder=${'Untitled ' + M.KIND_LABEL[kind].toLowerCase()} maxLength="80" onChange=${function (e) { setName(e.target.value); }} />
@@ -386,11 +429,12 @@
         ${(narrow && !flat && mtab !== 'edit') ? null : h`<aside className=${cx('st-right', 'bld-right')} aria-label="Inspector and checks">${inspector}</aside>`}
         ${cp && cp.pane ? cp.pane : null}
       </div>
+      ${cp && S.FrameLayer && !flat ? h`<${S.FrameLayer} agent=${cp.agent} rootRef=${root} />` : null}
       ${previewing && MC.ui.Drawer ? h`<${MC.ui.Drawer} open=${true} id="bld-preview" title=${'Preview: ' + M.KIND_LABEL[kind]} width=${520} onClose=${function () { setPreviewing(false); }}>
         <div className="bld-pv"><div className="bld-pv-b">${platOpts.length > 1 ? h`<${Seg} id="bld-pv-platform" label="Device" options=${platOpts} value=${platform} onChange=${setPlatform} />` : null}
         <button type="button" className="k-btn k-btn--secondary k-btn--sm" aria-pressed=${dark ? 'true' : 'false'} onClick=${function () { setDark(!dark); }}>${dark ? 'Light' : 'Dark'}</button></div>
         <div className="bld-stage"><${Frame} ...${Object.assign({}, fprops, { selectedId: null, readOnly: true, onSelect: function () {}, onEditText: function () {} })} /></div></div><//>` : null}
-    </div>`;
+    </div><//>`;
   }
   S.ChannelBuilder = ChannelBuilder;
 })();

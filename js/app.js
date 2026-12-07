@@ -304,7 +304,7 @@
   }
   MC.nav.go = function (route, focus) {
     if (route === 'home') { setUi({ missionFocus: null }); navTo('home', null, 'home'); return; }
-    if (route === 'approvals') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'approvals'); return; }
+    if (route === 'approvals' || route === 'inbox') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'approvals'); return; }
     if (route === 'plan') { MC.nav.go('missions', 'budget'); return; }   // P8-A: Plan is Goals, "Budget and scenarios"
     if (route === 'missions') {
       var id = typeof focus === 'string' ? focus : (focus && typeof focus === 'object' && focus.id) || null;
@@ -347,6 +347,7 @@
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
     if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
+    if (r === 'inbox') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); try { window.history.replaceState(null, '', '#approvals'); } catch (e) { /* no history */ } return; }   /* lane Q: #inbox is the agent inbox, the first tab of Approvals */
     if (r === 'plan') { MC.uiStore.set({ route: 'missions', missionFocus: null, goalsView: 'budget' }); try { window.history.replaceState(null, '', '#goals/budget'); } catch (e) { /* no history */ } return; }
     if (r === 'data') {   // P8-A
       var dt = null; try { dt = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { dt = null; }
@@ -1338,6 +1339,7 @@
     var first = useRef(true);
     useLazyVersion();
     useSearchHotkey();
+    useEffect(function () { if (ready && MC.moments && MC.moments.start) MC.moments.start(); }, [ready]);   /* lane Q: the watchers behind the moments (idle, a new day, a goal crossing its pace line) */
     useEffect(function () {
       if (!ready) return undefined;
       if (tourWanted) loadLazy('tour').catch(report);

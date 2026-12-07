@@ -318,7 +318,7 @@
         if (!sy.ok) { toast('Saved the design, but the page was not updated: ' + sy.error, 'crit'); return saved; }
         toast(sy.changed ? 'Saved. The page now reads your changes.' + (sy.dropped ? ' ' + sy.dropped + (sy.dropped === 1 ? ' section' : ' sections') + ' with no words stay only in this design.' : '') : 'Saved.', 'good'); return saved;
       }
-      toast('Saved.', 'good'); return saved;
+      toast('Saved.', 'good'); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return saved;
     }
     function close(force) {
       if (!force && dirty) { setConfirmClose(true); return; }
@@ -410,6 +410,17 @@
     };
     var warn = issues.filter(function (i) { return i.level === 'warn' || i.level === 'error'; });
     var lintRes = null; try { if (S.lint && S.lint.Panel) lintRes = S.lint.lint(doc, { world: world }); } catch (e) { lintRes = null; }
+    /* ---- the agent beside you (js/ui/companion.js): the words of this design as a flat view; what it suggests is drawn next to the block, and Keep goes through commit ---- */
+    var CPN = MC.ui && MC.ui.companion, cpOn = !!(CPN && CPN.useBuilder && S.agentView && MC.threads && MC.threads.builderCfg && MC.threads.builderCfg(doc.kind) && !doc.site);
+    function lintIssues() {
+      return (lintRes ? lintRes.issues : []).map(function (i) {
+        var after = null; if (i.fix) { try { after = S.agentView.toFields(S.lint.applyFix(doc, i, { world: world })); } catch (e) { after = null; } }
+        return { id: i.id, severity: i.severity, rule: i.rule, title: i.title, detail: i.detail, part: i.nodeId || 'root', fixLabel: i.fix ? i.fix.label : '', after: after };
+      });
+    }
+    var vf = cpOn ? S.agentView.toFields(doc) : null;
+    var cp = cpOn ? CPN.useBuilder({ world: world, kind: doc.kind, doc: doc, spec: { companion: { name: doc.kind === 'email' ? 'email' : (doc.kind === 'web' ? 'pop-up' : 'in-app message'), role: 'copy' } }, selId: selectedId || 'root', selLabel: selectedId && vf.nodes[selectedId] ? vf.nodes[selectedId].label : (doc.kind === 'email' ? 'Email' : 'Message'), fields: vf,
+      commit: function (fn) { commit(function (d) { var a = S.agentView.toFields(d), b = fn(a); return S.agentView.apply(d, a, b); }); }, select: function (part) { setSelected(part && part !== 'root' ? part : null); }, announce: function (m) { toast(m, 'info'); }, lintIssues: lintIssues }) : null;
     var zoomLabel = zoom === 'fit' ? 'Fit' : Math.round(zoom * 100) + '%';
     function stepZoom(dir) { var cur = zoom === 'fit' ? (document.querySelector('.st-frame') && parseFloat(document.querySelector('.st-frame').style.zoom)) || 1 : zoom, nz = Math.max(0.25, Math.min(2, Math.round((cur + dir * 0.25) * 100) / 100)); setZoom(nz); }
     var R = S.render, Code = S.CodeEditor;
@@ -443,7 +454,7 @@
       ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); ask(); }}>
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make the hero shorter, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" busy=${agent.busy} disabled=${!agent.prompt.trim()}>${agent.busy ? 'Thinking' : 'Ask'}<//></form>` : null}
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" busy=${agent.busy} disabled=${!agent.prompt.trim()}>${agent.busy ? 'Thinking' : 'Ask'}<//>${cp ? cp.status : null}</form>` : null}
       ${role.edit && proposals.length ? h`<section className="st-props" id="st-props" aria-label="The Designer proposes"><span className="st-props-l"><strong>Designer</strong> proposes</span>
         <ul className="st-props-list">${proposals.map(function (pr) { return h`<li key=${pr.id} className="st-prop"><div><strong>${pr.title}</strong><p className="st-f-note">${pr.why}</p></div>
           <span className="st-prop-acts"><${Btn} size="sm" kind="primary" id=${'st-prop-' + pr.id} onClick=${function () { applyProposal(pr); }}>${pr.id === 'adapt' ? 'Make the drafts' : 'Apply'}<//><${Btn} size="sm" kind="ghost" aria-label=${'Not now: ' + pr.title} onClick=${function () { skipProposal(pr.id); }}>Not now<//></span></li>`; })}</ul></section>` : null}
@@ -456,7 +467,7 @@
           <${Btn} size="sm" id="st-agent-discard" onClick=${function () { finishAgent(false); }}>${agent.result.steps.length ? 'Discard all' : 'Close'}<//></footer></section>` : null}
       ${narrow ? h`<div className="st-mtabs" role="tablist"><button role="tab" type="button" aria-selected=${mtab === 'canvas' ? 'true' : 'false'} className=${cx('st-mtab', mtab === 'canvas' && 'is-on')} onClick=${function () { setMtab('canvas'); }}>Preview</button>
         <button role="tab" type="button" aria-selected=${mtab === 'settings' ? 'true' : 'false'} className=${cx('st-mtab', mtab === 'settings' && 'is-on')} onClick=${function () { setMtab('settings'); }}>Settings</button></div>` : null}
-      <div className=${cx('st-work', narrow && 'is-narrow')}>
+      <div className=${cx('st-work', narrow && 'is-narrow', cp && cp.open && 'has-cp')}>
         ${narrow ? null : h`<aside className="st-left" aria-label="Blocks and layers"><div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
 ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-selected=${left === 'layers' ? 'true' : 'false'} className=${cx('st-tab', left === 'layers' && 'is-on')} onClick=${function () { setLeft('layers'); }}>Layers</button>`}</div>
           <div className="st-left-body">${left === 'add' ? palette : layers}</div></aside>`}
@@ -465,7 +476,9 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
           ${ons ? h`<${ons.LayoutBar} doc=${doc} world=${world} readonly=${!role.edit} onDocPatch=${docPatch} onOpenWhen=${function () { setRtab('when'); if (narrow) setMtab('settings'); }} />` : null}
           ${canvas}</main>`}
         ${narrow && mtab !== 'settings' ? null : h`<aside className="st-right" aria-label="Settings">${inspector}</aside>`}
+        ${cp && cp.pane ? cp.pane : null}
       </div>
+      ${cp && S.FrameLayer ? h`<${S.FrameLayer} agent=${cp.agent} rootRef=${root} />` : null}
       ${modal ? h`<div className="st-modal-wrap"><form className="st-modal" role="dialog" aria-label="Save as a reusable section" onSubmit=${function (e) { e.preventDefault(); saveModule(); }}>
         <h3>Save as a reusable section</h3><p className="st-f-note">Use it in other designs. If you change it later, you choose whether every copy updates.</p>
         <label className="st-f st-f--wide"><span className="st-f-l">Name</span><input className="st-in" id="st-mod-name" autoFocus value=${modal.name} maxLength="60" onChange=${function (e) { setModal(Object.assign({}, modal, { name: e.target.value, error: null })); }} /></label>

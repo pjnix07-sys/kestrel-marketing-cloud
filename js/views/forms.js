@@ -341,10 +341,12 @@
     var f = p.form, w = world(), c = FM().counts(w, f.id), tab = p.tab;
     var tone = f.status === 'live' ? (FM().changedSincePublish(f) ? 'warn' : 'good') : 'neutral';
     return h`<section className="fm-form" aria-label=${'Form ' + f.name}>
-      <header className="fm-head"><div><h3 className="fm-h3">${f.name}</h3>${MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'form', id: f.id }} label="Ask" />` : null}
+      <header className="fm-head"><div><h3 className="fm-h3">${f.name}</h3>${MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'form', id: f.id }} label="Ask" />` : null}${/* Lane R: where people leave this form, and a test of the fix */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="forms" route="content" part="form" object=${{ kind: 'form', id: f.id }} label=${'the form “' + f.name + '”'} roleId="designer" entry="Ask about this form"
+          intro=${function (w2) { return MC.pageAgents.intro.forms(w2, f.id); }} />` : null}
         <p className="fm-meta">${f.status === 'live' ? 'Live' : (f.status === 'closed' ? 'Closed' : 'Draft')}${f.author && String(f.author).indexOf('agent:') === 0 ? ' ' + DOT + ' drafted by the Designer' : ''}${c.fresh ? ' ' + DOT + ' ' + c.fresh + ' new' : ''}</p></div>
         <${Pill} tone=${tone}>${f.status === 'live' ? (FM().changedSincePublish(f) ? 'Live, with unpublished changes' : 'Live') : (f.status === 'closed' ? 'Closed' : 'Draft')}<//></header>
       <div className="fm-tabs" role="tablist" aria-label="Form sections">${TABS.map(function (t) { return h`<button key=${t[0]} type="button" role="tab" id=${'fm-tab-' + t[0]} aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="fm-panel" className=${cx('fm-tab', tab === t[0] && 'is-on')} onClick=${function () { p.onTab(t[0]); }}>${t[1]}${t[0] === 'responses' && c.submits ? ' (' + c.submits + ')' : ''}</button>`; })}</div>
+      ${MC.ui && MC.ui.FormTests ? h`<${MC.ui.FormTests} formId=${f.id} />` : null}
       <div id="fm-panel" role="tabpanel" aria-labelledby=${'fm-tab-' + tab}>${tab === 'build' ? h`<${BuildTab} key=${f.id} form=${f} />` : tab === 'responses' ? h`<${Responses} key=${f.id} form=${f} />` : tab === 'results' ? h`<${Results} key=${f.id} form=${f} />` : h`<${Share} key=${f.id} form=${f} />`}</div>
     </section>`;
   }
@@ -373,7 +375,8 @@
       <div><strong>Designer proposes: take “${x.label}” out of “${f.name}”</strong>
         <p className="fm-meta">${leave}% of the people who reach it leave there (${x.reached} reached it, ${x.filled} filled it in). About ${lift} more ${lift === 1 ? 'person' : 'people'} a month would finish. An estimate from this form's own drop-off, not a promise.</p>
         <div className="fm-dropbar" role="img" aria-label=${leave + ' percent leave at this question'}><span style=${{ width: Math.min(100, leave) + '%' }}></span></div></div>
-      <div className="fm-actions"><${Btn} kind="primary" size="sm" id="fm-prop-approve" onClick=${approve}>Approve<//><${Btn} kind="ghost" size="sm" onClick=${function () { memo.sel = f.id; memo.tab = 'results'; p.onDone(); }}>See the results<//></div>
+      <div className="fm-actions"><${Btn} kind="primary" size="sm" id="fm-prop-approve" onClick=${approve}>Approve<//><${Btn} kind="secondary" size="sm" id="fm-prop-test" onClick=${function () { memo.sel = f.id; memo.tab = 'results'; memo.creating = false; p.onDone(); setTimeout(function () { if (MC.ui.pageAsk) MC.ui.pageAsk('forms', 'Where do people leave this form?'); }, 60); }}>Run it as a test<//>
+        <${Btn} kind="ghost" size="sm" onClick=${function () { memo.sel = f.id; memo.tab = 'results'; p.onDone(); }}>See the results<//></div>
       ${msg ? h`<p className="fm-ok-line" role="status">${msg}</p>` : null}</section>`;
   }
   /* ---------------- the page ---------------- */

@@ -644,6 +644,9 @@
         };
       });
     }
+    // a running total (or any count) cannot be below zero: the uncertainty bands stop at the floor, so the y-axis never reaches a negative amount
+    var floor = fin(p.floor) ? p.floor : (p.cumulative ? 0 : null);
+    if (floor !== null) fc = fc.map(function (q) { return Object.assign({}, q, { lo80: fin(q.lo80) ? Math.max(floor, q.lo80) : q.lo80, lo95: fin(q.lo95) ? Math.max(floor, q.lo95) : q.lo95 }); });
     var last = null;
     for (var i = actual.length - 1; i >= 0; i--) if (fin(actual[i].y)) { last = actual[i]; break; }
     var fcPts = fc.map(function (q) { return { x: q.x, y: q.mean }; });

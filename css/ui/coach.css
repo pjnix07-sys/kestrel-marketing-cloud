@@ -1,0 +1,91 @@
+/* Lane R: the agent inside a work page, coach mode, what the team has learned. Route tokens only. Flat: no blur, no gradients, no side stripes, no emoji. */
+.pa { display: inline-flex; }
+.pa-entry { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--accent-text); background: var(--panel); border: 1.5px solid var(--line); border-radius: var(--radius-md); cursor: pointer; }
+.pa-entry:hover { border-color: var(--ink-3); }
+.pa-entry:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pa-entry[aria-expanded="true"] { border-color: var(--accent); }
+@media (pointer: coarse), (max-width: 599.98px) { .pa-entry { min-height: 44px; } }
+
+/* the pane on a work page: the same right-hand column as Home */
+.cp--page { position: fixed; top: 0; right: 0; bottom: 0; width: var(--cp-w); z-index: 40; border-left: 1px solid var(--line); }
+@media (max-width: 1099.98px) { .cp--page { box-shadow: var(--shadow-pop); } }
+@media (max-width: 599.98px) {
+  .cp--page { top: auto; left: 0; right: 0; width: auto; bottom: calc(var(--bbar-h, 56px) + env(safe-area-inset-bottom, 0px)); height: min(68vh, 560px); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
+  body.cp-page-open .app-main { padding-bottom: calc(var(--space-7) + min(68vh, 560px)); }
+}
+
+/* coach mode */
+.cp-coach { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.cp-coach-t { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+.cp-coach-steps { margin: 2px 0 0; padding-left: 20px; font-size: 13px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
+.cp-link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; min-height: 24px; }
+.cp-link-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 599.98px) { .cp-link-btn { min-height: 44px; } }
+.cp-learned { display: flex; flex-direction: column; gap: 4px; }
+.cp-learned-t { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+
+/* parts */
+.pp-seg, .pp-walk, .pp-story, .pp-goal, .pp-ftest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pp-seg-n { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.pp-big { font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: 0; }
+.pp-delta, .pp-sub, .pp-cap { font-size: 12.5px; color: var(--ink-3); margin: 0; }
+.pp-read { margin: 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.4; }
+.pp-q { margin: 0; font-weight: 650; font-size: 13.5px; line-height: 1.35; }
+.pp-ov { display: flex; flex-direction: column; gap: 4px; }
+.pp-ov-r { margin: 0; display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 12.5px; color: var(--ink-2); }
+.pp-ov-bar { height: 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; display: block; }
+.pp-ov-bar > span { display: block; height: 100%; background: var(--chart-1, var(--accent)); }
+.pp-widen { display: flex; flex-direction: column; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.pp-opt { display: flex; flex-direction: column; gap: 6px; }
+.pp-opt-t { margin: 0; font-size: 13px; line-height: 1.4; }
+.pp-walk-who { margin: 0; font-size: 13.5px; }
+.pp-step { padding: 10px; border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--panel); }
+.pp-step.is-skipped { border-color: var(--warn); }
+.pp-step-t, .pp-step-d { margin: 0; font-size: 13.5px; line-height: 1.4; }
+.pp-step-t { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pp-step-w { color: var(--ink-3); font-size: 12.5px; }
+.pp-bad { color: var(--crit-text, var(--crit)); }
+.pp-flags, .pp-drv { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
+.pp-fig { margin: 0; }
+.pp-story-h { margin: 0; font-size: 13.5px; line-height: 1.4; }
+.pp-goal-t { margin: 0; font-size: 14px; }
+.pp-ftest-t { margin: 0; font-size: 14px; }
+
+/* on the page */
+.pa-chart, .pa-chart-ok { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.pa-chart-ok { color: var(--ink-3); }
+.pa-chart-r { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.pa-chart-t { flex: 1 1 260px; min-width: 0; line-height: 1.4; }
+.pa-week, .pa-map, .pa-drift { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.pa-week-k { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+.pa-week-t, .pa-map-t, .pa-map-qt { margin: 0; font-size: 14px; line-height: 1.45; }
+.pa-map-q { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pa-drift-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pa-drift-r, .pa-ftest { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 13.5px; }
+.pa-drift-t { flex: 1 1 260px; min-width: 0; line-height: 1.4; }
+.pa-ftests { list-style: none; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+
+/* What the team has learned */
+.lp-sec { margin: 16px 0; }
+.lp { display: flex; flex-direction: column; gap: 12px; }
+.lp-lede { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.45; }
+.lp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lp-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.lp-row.is-off { opacity: 0.8; }
+.lp-row.is-off .lp-t { text-decoration: line-through; color: var(--ink-3); }
+.lp-main { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.lp-t { margin: 0; font-size: 14px; line-height: 1.4; }
+.lp-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--ink-3); align-items: center; }
+.lp-pill { padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 999px; font-weight: 600; color: var(--ink-2); }
+.lp-pill.is-applied { border-color: var(--accent); color: var(--accent-text); }
+.lp-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lp-edit .k-input { width: 100%; }
+.lp-err { margin: 0; color: var(--crit-text, var(--crit)); font-size: 12.5px; }
+.lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lp-coach { padding-top: 8px; border-top: 1px solid var(--line); }
+.lp-coach-l { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 36px; }
+@media (pointer: coarse), (max-width: 599.98px) { .lp-coach-l { min-height: 44px; } .lp-coach-l input { width: 22px; height: 22px; } }
+
+/* the lit step on the journey canvas */
+.jc-node.is-walk rect:first-child { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 0; }
+.jc-node.is-walk { filter: none; }

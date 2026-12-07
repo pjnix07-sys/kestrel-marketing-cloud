@@ -169,6 +169,7 @@
     kind: 'ad-search', label: 'Search ad', noun: 'ad', defaultSelected: 'h0', platformLabel: 'Device',
     fieldPart: function (field) { return { headlines: 'h0', descriptions: 'd0', path1: 'url', path2: 'url', finalUrl: 'url', sitelinks: 's0', callouts: 'c0' }[field] || null; },
     fieldLabels: { headlines: 'headlines', descriptions: 'descriptions', path1: 'path 1', path2: 'path 2', finalUrl: 'final URL', sitelinks: 'sitelinks', callouts: 'callouts' },
+    companion: { name: 'search ad', role: 'copy' },
     askHint: 'Describe the offer and the agent drafts the headlines and descriptions: “winter jackets, 20% off this weekend”…',
     platforms: [{ id: 'desktop', label: 'Desktop' }, { id: 'mobile', label: 'Mobile' }], defaultPlatform: 'desktop',
     structure: function (f) {
@@ -287,7 +288,7 @@
     var f = p.f, mi = CH().metaInfo(f), sel = p.selected, lk = CH().lockOf(p.world, 'ad-display', 'primaryText'), ro = lk !== 'editable' && !p.role.brand, K0 = K(), txt = str(f.primaryText);
     var cut = len(txt) > mi.primaryShown;
     return h`<div className="bx-prim"><${K0.Part} id="primary" tab=${!sel} label=${'Primary text. ' + mi.primary + ' characters.'} className=${cx('bx-cap', !txt.trim() && 'is-empty')} selected=${sel} onSelect=${p.onSelect}>
-      ${sel ? h`<${K0.HlText} id="bx-primary-text" label="Primary text" value=${txt} fold=${mi.primaryShown} readOnly=${ro} placeholder="Primary text" onChange=${function (v) { p.edit('primary', v); }} />`
+      ${sel ? h`<${K0.HlText} id="bx-primary-text" label="Primary text" ghostBid="primary" value=${txt} fold=${mi.primaryShown} readOnly=${ro} placeholder="Primary text" onChange=${function (v) { p.edit('primary', v); }} />`
         : (cut ? [Array.from(txt).slice(0, mi.primaryShown).join(''), h`<span key="m" className="bx-more"> ${ELL} See more</span>`] : (txt || 'Primary text'))}<//>
       ${sel ? h`<p className="bx-live" role="status"><span id="bx-primary-count" className=${cx('ch-count', cut && 'is-warn')}>${mi.primary} ${DOT} first ${mi.primaryShown} show</span></p>` : null}</div>`;
   }
@@ -397,6 +398,7 @@
     kind: 'ad-display', label: 'Display ad', noun: 'ad', platforms: [], defaultSelected: ROOT,
     fieldPart: function (field) { return { primaryText: 'primary', headline: 'headline', description: 'description', cta: 'cta', url: 'cta', imageId: 'card-0', cards: 'card-0', ratio: 'card-0', overlay: 'overlay', placement: 'ad' }[field] || null; },
     fieldLabels: { primaryText: 'primary text', headline: 'headline', description: 'description', cta: 'button', url: 'link', imageId: 'picture', cards: 'cards', placement: 'placement', ratio: 'picture shape' },
+    companion: { name: 'display ad', role: 'copy' },
     askHint: 'Describe the ad and the agent drafts it: “winter jackets, free returns, speak to hikers”…',
     structure: function (f) {
       var pics = mpics(f), car = mcards(f), out = [{ id: ROOT, label: 'Ad', icon: 'ads', removable: false, movable: false }];

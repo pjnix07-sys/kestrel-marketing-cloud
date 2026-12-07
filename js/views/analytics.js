@@ -558,6 +558,7 @@
       </p>
       ${split === 'total' && fc && !fc.ready && actual.length ? html`<p className="an-note">Forecast appears after 7 days of data.</p>` : null}
       ${chart}
+      ${/* Lane R: the Analyst marks what broke from its expected range, with Why? */ split === 'total' && MC.ui.ChartAgent ? html`<${MC.ui.ChartAgent} metric=${metric} />` : null}
       ${openP ? html`<div className="an-callout" role="region" aria-label="Agent change details">
           <div className="an-callout-head"><strong>Agent change</strong><${Btn} kind="ghost" onClick=${function () { setOpenP(null); }}>Close<//></div>
           ${PC ? html`<${PC} id=${openP} showTarget=${true} flat=${true} />` : html`<p className="an-note">${openP}</p>`}
@@ -1490,6 +1491,7 @@
     var tab = TAB_IDS.indexOf(raw.tab) >= 0 ? raw.tab : 'overview';
     var overview = html`<div id="analytics-overview" className="an-overview">
       <${AnswerHead} f=${f} />
+      ${/* Lane R: the one change this week's data supports */ MC.ui.WeeklyChange ? html`<${MC.ui.WeeklyChange} />` : null}
       <${FilterBar} focus=${focus} campaigns=${list} />
       <div className="an-grid">
         <div className="an-cell an-span-12"><${Performance} f=${f} showAgents=${focus.showAgents} /></div>
@@ -1504,6 +1506,7 @@
       <header className="an-pagehead">
         <h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
         <${AsOf} />
+        ${/* Lane R: ask the Analyst why a number moved, or what to change this week */ MC.ui.PageAgent && MC.pageAgents ? html`<${MC.ui.PageAgent} id="analytics" route="analytics" part="chart" label="your results" roleId="analyst" entry="Ask about these results" intro=${MC.pageAgents.intro.analytics} />` : null}
       </header>
       <${ResultsTabs} tab=${tab} />
       <div id="analytics-tab-panel" role="tabpanel" aria-labelledby=${'analytics-tabs-' + tab} className="an-tabpanel">

@@ -123,7 +123,7 @@
   }
   var BAND = 30, WIGGLE = 14;
 
-  RT.layout = function (mod, W, compact) {
+  RT.layout = function (mod, W, compact, extra) {
     var n = mod.stations.length, fork = !!mod.ask, cardMax = compact ? 128 : 178, zoneW = fork && !compact && W >= 980 ? 344 : 0;
     var xStart = 16, xf = fork ? (zoneW ? W - zoneW - 36 : Math.max(220, W - 300)) : 0, stationsEnd = fork ? xf - 28 : W - 140 - 24;
     var usable = Math.max(60, stationsEnd - xStart - 20), slot = n ? usable / n : usable;
@@ -136,7 +136,9 @@
       x = xStart + 10 + slot * (i + 0.5);
       st.push({ i: i, side: side, x: r1(x), left: r1(clamp(x - cardW / 2, 4, Math.max(4, limitR - cardW))) });
     }
-    var topPad = hasAbove ? cardMax + BAND + 14 : 56, botPad = hasBelow ? cardMax + BAND + 14 : (fork ? (compact ? 134 : 124) : 56);
+    /* lane Q: a station can be taller than the budget (its label wraps to three lines in a narrow card, its thumbnail has a two-line caption). Route measures the
+       stops after drawing and passes what is missing as `extra`, so a label never runs over the goal's title or status line above the route. */
+    var topPad = hasAbove ? cardMax + ((extra && extra.above) || 0) + BAND + 14 : 56, botPad = hasBelow ? cardMax + ((extra && extra.below) || 0) + BAND + 14 : (fork ? (compact ? 134 : 124) : 56);
     var yMid = topPad, H = topPad + botPad;
     if (fork && zoneW) H = Math.max(H, 470);
     st.forEach(function (s, j) {
@@ -266,7 +268,17 @@
   /* ======================= the route ======================= */
   function Route(p) {
     var Rc = React(), ref = Rc.useRef(null), W = MC.hooks.useWidth(ref), w = p.world, m = p.m, compact = !!p.compact;
-    var mod = RT.model(w, m), g = W ? RT.layout(mod, W, compact) : null, vertical = g && g.mode === 'v';
+    var mod = RT.model(w, m), xs = Rc.useState(null), measured = xs[0], setMeasured = xs[1];
+    var mkey = W + ':' + (compact ? 'c' : 'f') + ':' + mod.stations.map(function (x) { return x.key + x.status; }).join(',') + (mod.ask ? ':ask' : '');
+    var ex = measured && measured.key === mkey ? measured : { key: mkey, above: 0, below: 0 };
+    var g = W ? RT.layout(mod, W, compact, ex) : null, vertical = g && g.mode === 'v';
+    Rc.useLayoutEffect(function () {
+      var root = ref.current; if (!root || !g || g.mode !== 'h') return;
+      var a = 0, b = 0, cm = compact ? 128 : 178;
+      root.querySelectorAll('.rt-stop').forEach(function (el) { var hh = el.offsetHeight; if (el.classList.contains('side-above')) a = Math.max(a, hh); else b = Math.max(b, hh); });
+      var na = Math.max(0, Math.ceil(a - cm)), nb = Math.max(0, Math.ceil(b - cm));
+      if (na > ex.above + 1 || nb > ex.below + 1) setMeasured({ key: mkey, above: Math.max(ex.above, na), below: Math.max(ex.below, nb) });
+    });
     var ask = mod.ask, showCard = !!ask && !compact && !!p.onAnswer, qid = p.qid || 'mr-ask-q';
     var card = showCard ? html`<${ForkCard} ask=${ask} m=${m} world=${w} count=${mod.asks.length} busy=${p.busy} disabled=${p.disabled} error=${p.error} onAnswer=${p.onAnswer} qid=${qid} />` : null;
     var Pace = null, end = html`<div className=${cx('rt-end', mod.over && 'is-over')}><b>${mod.endText}</b>${mod.endSub ? html`<span>${mod.endSub}</span>` : null}</div>`;
@@ -316,6 +328,33 @@
     </div>`;
   }
 
+  /* A re-plan drawn on the route before you accept it (lane Q). The same line as the goal's route: thick where it is done, dotted where it is still to come.
+     Steps that stay are plain nodes; a step the change adds is a ring with a plus; a step it drops is struck through. What moves (deadline, target,
+     status) is listed under the line. Real plan steps only; nothing animates. Props: world, m, added [{title}], dropped [{id, title}], moved [{what, from, to}], status. */
+  function RouteDiff(p) {
+    var m = p.m, plan = m.plan || EMPTY, done = plan.filter(function (s) { return s.status === 'done' || s.status === 'skipped'; }).length;
+    var rest = plan.filter(function (s) { return s.status !== 'done' && s.status !== 'skipped'; }), drop = {};
+    (p.dropped || EMPTY).forEach(function (d) { drop[d.id] = 1; });
+    var added = p.added || EMPTY, moved = p.moved || EMPTY, o = m.objective || {};
+    var label = 'The route after this change: ' + (added.length ? added.length + ' added' : 'none added') + ', ' + ((p.dropped || EMPTY).length ? p.dropped.length + ' dropped' : 'none dropped') + (moved.length ? ', ' + moved.map(function (x) { return x.what; }).join(' and ').toLowerCase() + ' changes' : '') + '.';
+    return html`<div className="rtd" role="group" aria-label=${label} data-added=${added.length} data-dropped=${(p.dropped || EMPTY).length}>
+      <ol className="rtd-track">
+        ${done ? html`<li className="rtd-node is-done"><span className="rtd-dot" aria-hidden="true"></span><span className="rtd-t">${done} ${done === 1 ? 'step' : 'steps'} done</span></li>` : null}
+        ${rest.map(function (s) {
+          var gone = !!drop[s.id];
+          return html`<li key=${s.id} className=${cx('rtd-node', gone ? 'is-drop' : 'is-keep')} data-step=${s.id}><span className="rtd-dot" aria-hidden="true"></span>
+            <span className="rtd-t">${gone ? html`<span className="rtd-sr">Dropped: </span>` : null}<s className=${gone ? 'rtd-s' : 'rtd-n'}>${trunc(s.title, 56)}</s></span></li>`;
+        })}
+        ${added.map(function (a, i) { return html`<li key=${'a' + i} className="rtd-node is-add" data-add=${i}><span className="rtd-dot" aria-hidden="true"></span><span className="rtd-t"><span className="rtd-sr">Added: </span><b>+ ${trunc(a.title, 56)}</b></span></li>`; })}
+        <li className="rtd-node rtd-end"><span className="rtd-dot" aria-hidden="true"></span><span className="rtd-t">${(function () { try { return fm(m, o.target) + (o.metric === 'revenue' ? '' : ' ' + (L().metricNoun ? L().metricNoun(o.metric) : '')) + (fin(o.by) ? ' by ' + dayShort(o.by) : ''); } catch (e) { return 'The goal'; } })()}</span></li>
+      </ol>
+      ${moved.length || p.status ? html`<ul className="rtd-moved" aria-label="What moves">
+        ${moved.map(function (x, i) { return html`<li key=${i}><b>${x.what}</b> ${x.from ? html`<s>${x.from}</s> ` : null}${x.to ? html`${x.from ? '→ ' : ''}${x.to}` : null}</li>`; })}
+        ${p.status && !moved.length ? html`<li><b>Goal</b> ${p.status}</li>` : null}</ul>` : null}
+    </div>`;
+  }
+
+  MC.ui.RouteDiff = RouteDiff;
   MC.ui.Route = Route;
   MC.ui.RoutePace = RoutePace;
   MC.ui.MiniRoute = MiniRoute;

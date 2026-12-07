@@ -80,8 +80,8 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
 
 /* ---- in a builder: the pane is a fourth column when there is room, an overlay when there is not ---- */
 .cp--builder { border-left: 1px solid var(--line); }
-@media (min-width: 1400px) { .bld-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 260px minmax(0, 1fr) 340px var(--cp-w); } }
-@media (max-width: 1399.98px) and (min-width: 900px) { .bld-work.has-cp .cp--builder { position: absolute; top: 0; right: 0; bottom: 0; width: min(var(--cp-w), 92vw); z-index: 6; box-shadow: var(--shadow-pop); } .bld-work.has-cp { position: relative; } }
+@media (min-width: 1400px) { .st-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 260px minmax(0, 1fr) 340px var(--cp-w); } }
+@media (max-width: 1399.98px) and (min-width: 900px) { .st-work.has-cp .cp--builder { position: absolute; top: 0; right: 0; bottom: 0; width: min(var(--cp-w), 92vw); z-index: 6; box-shadow: var(--shadow-pop); } .st-work.has-cp { position: relative; } }
 
 /* ---- phones: a bottom sheet above the bottom bar (and in the builder, above everything) ---- */
 @media (max-width: 599.98px) {
@@ -89,14 +89,14 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
   .cp--home { top: auto; left: 0; right: 0; width: auto; bottom: calc(var(--bbar-h, 56px) + env(safe-area-inset-bottom, 0px)); height: min(68vh, 560px); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
   body.cp-strip-on .app-main { padding-bottom: calc(var(--space-7) + 56px); }
   body.cp-open .app-main { padding-bottom: calc(var(--space-7) + min(68vh, 560px)); }
-  .cp--builder, .bld-work.has-cp .cp--builder { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(70vh, 560px); z-index: 60; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
+  .cp--builder, .st-work.has-cp .cp--builder { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(70vh, 560px); z-index: 60; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
   .cp-x { width: 44px; height: 44px; }
   .cp .k-btn, .cp-in { min-height: 44px; }
   .cp-trail summary { min-height: 44px; }
   .cp-strip--bar { flex: 1 1 100%; margin-left: 0; }
 }
 @media (max-width: 899.98px) { .bld-work.is-narrow.has-cp { grid-template-columns: minmax(0, 1fr); } .bld-root .cp-strip--bar { flex: 1 1 100%; margin-left: 0; } }
-@media (max-width: 899.98px) and (min-width: 600px) { .bld-work.has-cp .cp--builder { position: fixed; left: auto; right: 0; top: 0; bottom: 0; width: min(var(--cp-w), 92vw); z-index: 60; box-shadow: var(--shadow-pop); } }
+@media (max-width: 899.98px) and (min-width: 600px) { .st-work.has-cp .cp--builder { position: fixed; left: auto; right: 0; top: 0; bottom: 0; width: min(var(--cp-w), 92vw); z-index: 60; box-shadow: var(--shadow-pop); } }
 @media (pointer: coarse) { .cp .k-btn { min-height: 44px; } }
 @media (prefers-reduced-motion: no-preference) { .cp-turn.is-agent { animation: cp-in 0.2s ease-out; } @keyframes cp-in { from { opacity: 0; } to { opacity: 1; } } }
 
@@ -120,3 +120,60 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
 .cp-strip--bar.is-open { flex: 0 0 auto; }
 .cp-strip--bar.is-open .cp-strip-t { display: none; }
 @media (max-width: 599.98px) { .cp .ch-toggle { min-height: 44px !important; min-width: 44px; } }
+
+/* ---- active agents P: a rewrite shows the new text, a compact summary in the pane, versions, findings, adapt, quick asks, usage ---- */
+.cp-ct { display: flex; flex-direction: column; gap: 6px; }
+.cp-ct-new { overflow-wrap: anywhere; white-space: pre-wrap; }
+.cp-ct-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cp-ct-mark { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; padding: 1px 6px; border: 1px solid currentColor; border-radius: 3px; color: var(--ink-3); }
+.cp-ct-tog { padding: 4px 0; min-height: 28px; font: inherit; font-size: 12.5px; color: var(--accent-text); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.cp-ct-tog:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bld-pend .cp-ct-mark { color: #555; }
+.bld-pend .cp-ct-tog { color: #0B5B6B; }
+.bld-phone.is-dark .bld-pend .cp-ct-mark { color: #bbb; }
+.bld-phone.is-dark .bld-pend .cp-ct-tog { color: #8fd3e0; }
+@media (max-width: 899.98px) { .cp-ct-tog { min-height: 44px; } }
+.cp-edit-s { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cp-edit-l { font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.cp-edit-n { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cp-edit .k-details, .cp-edit details { font-size: 13px; }
+.cp-vars, .cp-adapt { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cp-var-l, .cp-finds, .cp-adapt-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cp-var { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.cp-var.is-picked { border-color: var(--moss); }
+.cp-var-h { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.cp-var-n { color: var(--ink-3); font-size: 12.5px; }
+.cp-var-t { margin: 0; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.cp-var-d, .cp-var-p { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+.cp-find { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.cp-find.is-done { background: var(--surface-2); }
+.cp-pin { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 12px; font-weight: 800; color: #fff; background: #8A4B00; }
+.cp-find.is-error .cp-pin { background: #A8281F; }
+.cp-find-b { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cp-find-t, .cp-find-d { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.cp-find-d { color: var(--ink-2); font-size: 13px; }
+.cp-find-c { margin-left: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.cp-adapt-s { margin: 0; font-size: 13px; color: var(--ink-2); text-transform: capitalize; }
+.cp-adapt-l li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.cp-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; flex: none; background: var(--panel); border-top: 1px solid var(--line); }
+.cp-chip { min-height: 32px; padding: 4px 12px; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px; cursor: pointer; }
+.cp-chip:hover { border-color: var(--ink-3); }
+.cp-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 899.98px) { .cp-chip { min-height: 44px; padding: 6px 14px; } }
+.cp-quick + .cp-reply { border-top: 0; }
+.cp-usage { margin: 0; padding: 6px 14px 10px; font-size: 12px; color: var(--ink-3); flex: none; background: var(--panel); font-variant-numeric: tabular-nums; }
+
+/* phones: the thread is a half-height sheet with the frame above it; drag the grip (or press it) to fill the screen */
+.cp-grab { display: none; }
+@media (max-width: 599.98px) {
+  .cp--builder, .st-work.has-cp .cp--builder, .st-work.has-cp .cp--builder { height: min(38vh, 320px); }
+  .cp--builder.is-full { height: calc(100vh - 56px) !important; }
+  .cp-grab { display: flex; align-items: center; justify-content: center; flex: none; width: 100%; min-height: 44px; margin: 0; padding: 0; background: transparent; border: 0; cursor: grab; touch-action: none; }
+  .cp-grab-i { width: 44px; height: 5px; border-radius: 3px; background: var(--ink-3); }
+  .cp-grab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .cp--builder .cp-head { padding-top: 0; }
+  .cp-quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .cp-chip { flex: none; white-space: nowrap; }
+  .st-work.has-cp, .st-work.has-cp .bld-canvas, .st-work.has-cp .st-center { scroll-padding-bottom: var(--cp-sheet-h, 0px); }
+  .st-work.has-cp.is-narrow { padding-bottom: var(--cp-sheet-h, 0px); }
+}

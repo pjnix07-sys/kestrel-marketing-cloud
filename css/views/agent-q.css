@@ -1,0 +1,96 @@
+/* Lane Q of the active-agents round: the agent inbox, decision cards, the brief's new parts, the goal thread, co-planning and pre-flight.
+   Route tokens only. Flat: no blur, no gradients, no side stripes, no emoji. Targets are 44 px on phones. */
+.qinbox { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.qi-lede { margin: 0; color: var(--ink-2); font-size: 14.5px; }
+.qi-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.qi-chip { font: inherit; font-size: 13px; min-height: 32px; padding: 3px 12px; border-radius: 16px; border: 1.5px solid var(--line-strong); background: var(--panel); color: var(--ink); cursor: pointer; }
+.qi-chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.qi-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.qi-batch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.qi { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); min-width: 0; }
+.qi.is-question { border-color: var(--line-strong); }
+.qi-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); }
+.qi-tag { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 700; letter-spacing: .01em; border: 1.5px solid var(--line-strong); color: var(--ink); background: var(--surface); }
+.qi-tag.is-question { border-color: var(--signal); }
+.qi-tag.is-review { border-color: var(--lake); }
+.qi-tag.is-notify { border-color: var(--ink-3); color: var(--ink-2); }
+.qi-tag.is-run { border-color: var(--moss); }
+.qi-title { margin: 0; font-size: 15.5px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.qi-text { margin: 0; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
+.qi-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.qi-foot { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; }
+.qi-foot > .k-details, .qi-foot > details { flex: 1 1 auto; min-width: 180px; }
+.qi .dcard { border: 0; padding: 0; }
+.qi .dcard.is-done { opacity: 1; }
+.qi-thread { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.qi-turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.qi-reply { display: flex; gap: 8px; }
+.qi-in { flex: 1 1 auto; min-width: 0; }
+.qi-loop { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.qi.is-paused { background: var(--surface-2); }
+
+/* the decision card */
+.dcard { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--ink-3); border-radius: var(--radius-md); background: var(--panel); min-width: 0; }
+.dcard.is-done { opacity: .75; }
+.dcard-t { margin: 0; font-size: 15.5px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.dcard-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dcard-side { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
+.dcard-who { margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.dcard-stance { flex: 1 1 100%; color: var(--ink-3); font-size: 12.5px; }
+.dcard-text { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.dcard-ev { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--ink-2); }
+.dcard-ev li { display: flex; gap: 8px; flex-wrap: wrap; }
+.dcard-ev span { color: var(--ink-3); }
+.dcard-ev b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dcard-reco { margin: 0; font-size: 14px; line-height: 1.4; }
+.dcard-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp .dcard-sides { grid-template-columns: 1fr; }
+.cp .dcard { padding: 10px 12px; }
+
+/* the brief, the goal thread and the launch thread inline */
+.cp-budget { margin: 0; padding: 6px 14px 10px; font-size: 12.5px; color: var(--ink-3); }
+.cp--goal, .cp--launch, .cp--plan { position: static; width: auto; max-height: 560px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.cp--goal .cp-log, .cp--launch .cp-log, .cp--plan .cp-log { min-height: 120px; }
+.rp, .pm, .pf { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
+.pm-l, .pf-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pm-r { display: flex; flex-direction: column; gap: 4px; }
+.pm-t { margin: 0; font-size: 14px; font-weight: 650; }
+.pm-w { margin: 0; font-size: 13px; color: var(--ink-2); }
+.pf-r { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 13.5px; }
+.pf-s { flex: none; min-width: 74px; font-size: 12px; font-weight: 700; padding: 1px 6px; border: 1.5px solid var(--line-strong); border-radius: 4px; text-align: center; }
+.pf-s.is-fixed { border-color: var(--moss); }
+.pf-s.is-ask { border-color: var(--signal); }
+.pf-t { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.pp { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.pp div { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.pp dt { color: var(--ink-3); min-width: 84px; }
+.pp dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* co-planning: the preview beside the brief */
+.cop { display: flex; flex-direction: column; gap: 12px; }
+.cop-h { margin: 0; font-size: 15px; font-weight: 700; }
+.cop-said { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.cop-said li { padding: 3px 10px; border: 1.5px solid var(--line-strong); border-radius: 14px; font-size: 13px; background: var(--panel); }
+.cop-ask { padding: 10px 12px; border: 1.5px solid var(--signal); border-radius: var(--radius-md); background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+.cop-ask p { margin: 0; font-size: 14px; font-weight: 600; }
+.cop-note { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+
+/* Home: the goal route label and the pane's side */
+@media (pointer: coarse), (max-width: 599.98px) { .qi-chip { min-height: 44px; } .qi .k-btn, .dcard .k-btn, .rp .k-btn, .pm .k-btn, .pf .k-btn, .qi-in { min-height: 44px; } }
+@media (max-width: 759.98px) { .dcard-sides { grid-template-columns: 1fr; } .qi-reply { flex-direction: column; } .qi-reply .k-btn { align-self: flex-start; } }
+
+/* the goal thread under the route */
+.gq { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 6px; max-width: 760px; }
+.gq-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.gq-chip { font: inherit; font-size: 13px; min-height: 32px; padding: 3px 12px; border-radius: 16px; border: 1.5px solid var(--line-strong); background: var(--panel); color: var(--ink); cursor: pointer; }
+.gq-chip:hover { border-color: var(--ink-3); }
+.gq-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 599.98px) { .gq-chip { min-height: 44px; } .cp--goal { max-height: none; } }
+.cm-preflight { margin: 4px 0 12px; }
+.cp--goal { max-height: 720px; }
+.cp--goal .cp-log { min-height: 300px; }
+.cp--launch .cp-log { min-height: 200px; }
+.cop-read { margin: 0; font-size: 14.5px; line-height: 1.45; }
+.cp-did-r .k-btn, .pf-r .k-btn { flex: none; min-width: 64px; white-space: nowrap; }
+.cp-did-r .cp-state { flex: none; }

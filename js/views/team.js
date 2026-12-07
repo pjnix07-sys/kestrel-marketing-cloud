@@ -174,6 +174,7 @@
         <ul className="tb-revs">${revs.map(function (x) { return html`<${ReversionCard} key=${x.agentId + x.key} x=${x} />`; })}</ul></section>` : null}
       ${MC.views.SessionHost ? html`<${MC.views.SessionHost} route="agents" />` : null}
       <div className="tb-grid">${roles.map(function (r) { return html`<${RoleCard} key=${r.id} role=${r} w=${w} />`; })}</div>
+      ${/* Lane R: visible memory (G7) */ ui('LearnedPanel') ? html`<${ui('LearnedPanel')} />` : null}
       <${Details} id="tb-week" summary="Weekly brief and hand-offs"><div className="tb-top"><${Brief} w=${w} /><${Handoffs} w=${w} /></div><//>
       <p className="tb-none"><${Jump} to=${{ route: 'agents', focus: { tab: 'team' } }}>Settings, limits and run history for each skill<//></p>
     </div>`;

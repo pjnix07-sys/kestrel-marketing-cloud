@@ -65,13 +65,18 @@
   };
   // A textarea you type in, with the words past the fold tinted behind it (the "highlighter" layer), so the cut is where you type.
   K.HlText = function HlText(p) {
-    var ref = React.useRef(null), text = str(p.value), cut = p.fold > 0 ? Array.from(text) : null;
+    var ref = React.useRef(null), text = str(p.value), cut = p.fold > 0 ? Array.from(text) : null, B0 = S.builders, UG = B0 && B0.useGhost;
+    var gh = UG ? UG(p.ghostBid, text, !!p.ghostBid && !p.readOnly, function () { return ref.current; }) : { text: '', accept: function () { return false; }, dismiss: function () { return false; } };
     React.useEffect(function () { if (K.focusNext && ref.current) { K.focusNext = false; ref.current.focus(); var n = ref.current.value.length; try { ref.current.setSelectionRange(n, n); } catch (e) { /* not focusable yet */ } } }, []);
     var head = cut ? cut.slice(0, p.fold).join('') : text, tail = cut ? cut.slice(p.fold).join('') : '';
     return h`<div className=${cx('bx-hl', p.className)}>
-      <div className="bx-hl-b" aria-hidden="true">${head}${tail ? h`<mark>${tail}</mark>` : null}${'​'}${text.slice(-1) === '\n' ? ' ' : ''}</div>
-      <textarea ref=${ref} id=${p.id} className="bx-hl-t" aria-label=${p.label} value=${text} placeholder=${p.placeholder} readOnly=${!!p.readOnly} rows="1" spellCheck="true"
-        onClick=${function (e) { e.stopPropagation(); }} onKeyDown=${function (e) { if (e.key === 'Escape') { e.target.blur(); } }} onChange=${function (e) { p.onChange(e.target.value); }}></textarea></div>`;
+      <div className="bx-hl-b" aria-hidden="true">${head}${tail ? h`<mark>${tail}</mark>` : null}${gh.text ? h`<span className="bx-ghost" data-ghost-text="1">${gh.text}</span>` : null}${'\u200b'}${text.slice(-1) === '\n' ? ' ' : ''}</div>
+      <textarea ref=${ref} id=${p.id} className="bx-hl-t" aria-label=${p.label} aria-description=${gh.text ? 'Suggestion: ' + gh.text + '. Press Tab to accept, Escape to dismiss.' : undefined} value=${text} placeholder=${p.placeholder} readOnly=${!!p.readOnly} rows="1" spellCheck="true"
+        onClick=${function (e) { e.stopPropagation(); }}
+        onKeyDown=${function (e) {
+          if (e.key === 'Tab' && !e.shiftKey && gh.text) { e.preventDefault(); gh.accept(function (v) { p.onChange(v); }); return; }
+          if (e.key === 'Escape') { if (gh.dismiss()) { e.stopPropagation(); return; } e.target.blur(); }
+        }} onChange=${function (e) { p.onChange(e.target.value); }}></textarea></div>`;
   };
   K.initial = function (name) { return Array.from(str(name).trim())[0] || 'B'; };
   K.handle = function (name) { return str(name).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'brand'; };
@@ -128,7 +133,7 @@
     return h`<div className=${cx('bx-caption', 'is-' + n)}>
       <${K.Part} id="caption" tab=${!sel} label=${'Caption. ' + i.chars + ' of ' + i.max + ' characters.'} className=${cx('bx-cap', !str(f.text).trim() && 'is-empty')} selected=${sel} onSelect=${p.onSelect}>
         ${n !== 'x' && n !== 'linkedin' ? h`<b className="bx-who">${K.handle(p.brand)}</b> ` : null}
-        ${sel ? h`<${K.HlText} id="bx-caption-text" label="Caption" value=${f.text} fold=${fold} readOnly=${ro} placeholder="Write the post." onChange=${function (v) { p.edit('caption', v); }} />${tail ? h`<span className="bx-tail"><${Words} net=${n} text=${tail} /></span>` : null}` : read}
+        ${sel ? h`<${K.HlText} id="bx-caption-text" label="Caption" ghostBid="caption" value=${f.text} fold=${fold} readOnly=${ro} placeholder="Write the post." onChange=${function (v) { p.edit('caption', v); }} />${tail ? h`<span className="bx-tail"><${Words} net=${n} text=${tail} /></span>` : null}` : read}
       <//>
       ${sel ? h`<p className="bx-live" role="status"><span id="bx-caption-count" className=${cx('ch-count', over && 'is-over')}>${i.chars.toLocaleString()}/${i.max.toLocaleString()}</span>
         ${fold ? h`<span className="ch-count">${DOT} the fold falls after ${fold}${i.chars > fold ? '' : ': you are above it'}</span>` : h`<span className="ch-count">${DOT} ${Math.max(0, i.max - i.chars)} left</span>`}
@@ -311,6 +316,7 @@
     structure: structure, palette: palette, move: move, remove: remove, setText: editText,
     fieldPart: function (field) { return FIELD_PART[field] || null; },
     fieldLabels: { network: 'network', text: 'caption', imageId: 'picture', ratio: 'picture shape', alt: 'alt text', cards: 'pictures', tags: 'hashtags', firstComment: 'first comment' },
+    companion: { name: 'post', role: 'copy' },
     askHint: 'Describe the post and the agent drafts it: “announce the winter jackets, friendly, two hashtags”…',
     Frame: SocialFrame, Inspector: SocialInspector
   };

@@ -1,0 +1,66 @@
+/* Active agents P: the layer over the frame (presence, suggested changes, pins), ghost text, the versions grid, and the room the pane needs.
+   Flat, route tokens only; no gradients, blur or side stripes. Colour is never the only signal: pins carry numbers, changes carry words. */
+.cpl-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.cpl-presence, .cpl-hl { position: absolute; border-radius: 6px; outline: 2px solid var(--ag, var(--lake)); outline-offset: 0; pointer-events: none; }
+.cpl-hl { outline-style: dashed; }
+.cpl-tag { position: absolute; right: 4px; top: -19px; padding: 2px 8px 3px; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; color: #fff; background: var(--ag, var(--lake)); border-radius: 3px 3px 0 0; }
+.cpl-card { position: absolute; pointer-events: auto; box-shadow: var(--shadow-pop); box-sizing: border-box; z-index: 2; }
+.cpl-pinwrap { position: absolute; pointer-events: none; z-index: 3; }
+.cpl-pin { pointer-events: auto; position: relative; min-width: 26px; min-height: 26px; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 50%; background: #8A4B00; color: #fff; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+.cpl-pin.is-error { background: #A8281F; }
+.cpl-pin.is-on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cpl-pin:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@media (pointer: coarse), (max-width: 899.98px) { .cpl-pin::after { content: ""; position: absolute; inset: -9px; } }
+.cpl-pop { pointer-events: auto; position: absolute; top: 32px; right: -8px; width: 250px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
+.cpl-pop p { margin: 0; }
+.cpl-pop-c { font-size: 11.5px; font-weight: 700; color: var(--ink-3); }
+.cpl-pop-d { color: var(--ink-2); font-size: 13px; }
+.cpl-pop-a { display: flex; gap: 8px; margin-top: 6px; }
+.cpl-pop-a button { min-height: 32px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 650; border-radius: 6px; cursor: pointer; border: 1.5px solid var(--ink); color: var(--ink); background: var(--panel); }
+.cpl-pop-a .cpl-fix { background: var(--ink); color: var(--panel); }
+.cpl-pop-a button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 899.98px) { .cpl-pop-a button { min-height: 44px; min-width: 64px; } .cpl-card .bld-pend-acts button { min-height: 44px; } }
+
+/* ghost text: faint words after the caret; Tab takes them, Escape drops them */
+.bld-ed[data-ghost]::after { content: attr(data-ghost); opacity: 0.5; font-style: normal; pointer-events: none; }
+.bx-ghost { opacity: 0.5; }
+
+/* the left rail steps aside when the pane is open, so the frame keeps its room (>= 560px at 1440) */
+@media (min-width: 1400px) {
+  .st-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 64px minmax(0, 1fr) 340px var(--cp-w); }
+  .st-work.has-cp .st-left .st-tabs { flex-direction: column; gap: 2px; padding: 4px; }
+  .st-work.has-cp .st-left .st-tab { padding: 6px 2px; font-size: 11px; text-align: center; min-height: 32px; }
+  .st-work.has-cp .bld-help { display: none; }
+  .st-work.has-cp .st-left .st-left-body { padding: 4px; overflow-x: hidden; }
+  .st-work.has-cp .bld-add-b, .st-work.has-cp .bld-part-b { padding: 8px 0; justify-content: center; gap: 0; }
+  .st-work.has-cp .bld-add-t b, .st-work.has-cp .bld-add-t small, .st-work.has-cp .bld-part-l, .st-work.has-cp .bld-grip, .st-work.has-cp .bld-part-acts { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .st-work.has-cp .bld-part { padding: 0; }
+}
+
+/* three versions side by side in the real frame */
+.bld-stage.has-variants { display: block; padding: 12px; }
+.cpv { width: 100%; }
+.cpv-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.cpv-h h3 { margin: 0; font-size: 15px; }
+.cpv-x { min-height: 32px; padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line-strong); border-radius: 6px; cursor: pointer; }
+.cpv-l { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.cpv-i { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.cpv-t, .cpv-d, .cpv-p { margin: 0; font-size: 12.5px; }
+.cpv-d, .cpv-p { color: var(--ink-3); }
+.cpv-f { overflow: hidden; height: 360px; pointer-events: none; }
+.cpv-f > * { zoom: 0.55; transform-origin: top left; }
+.cpv-use { align-self: stretch; }
+@media (max-width: 1100px) { .cpv-l { grid-template-columns: 1fr; } .cpv-f { height: 300px; } }
+@media (max-width: 899.98px) { .cpv-x, .cpv-use { min-height: 44px; } }
+
+/* the same icon strip for the email studio and the form builder (their rails hold blocks and layers) */
+@media (min-width: 1400px) {
+  .st-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 64px minmax(0, 1fr) 300px var(--cp-w); }
+  .st-work.has-cp .st-left .st-sec-h, .st-work.has-cp .st-left .st-pal span, .st-work.has-cp .st-left .st-pal-badge, .st-work.has-cp .st-left .st-f-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .st-work.has-cp .st-left .st-pal-grid { grid-template-columns: 1fr; }
+  .st-work.has-cp .st-left .st-pal { justify-content: center; padding: 8px 0; }
+  .st-work.has-cp .st-left .st-tabs { flex-direction: column; }
+  .st-work.has-cp .st-left .st-tab { padding: 6px 2px; font-size: 11px; text-align: center; }
+  .st-work.has-cp .st-left .st-left-body > *:not(.st-pal-wrap):not(.bld-add):not(.bld-struct) { display: none; }
+  .bld-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 64px minmax(0, 1fr) 340px var(--cp-w); }
+}

@@ -505,7 +505,7 @@
     }
     return html`<section className="mr-steer" aria-labelledby="mr-steer-h" data-tour="lead">
       <h2 id="mr-steer-h" className="mr-h">Steer</h2>
-      <p className="mr-steer-hint">Say what to change, in plain language. Limits, deadline, channels, pause or stop.</p>
+      <p className="mr-steer-hint">Say what to change, in plain language. Limits, deadline, channels, pause or stop. This applies at once; to see the change on the route first, reply to the Lead above the plan.</p>
       <label className="mr-sr" htmlFor="mr-steer-input">Steer this goal in plain language</label>
       <textarea id="mr-steer-input" ref=${taRef} rows="3" value=${text} placeholder="Keep the discount under 10%, skip SMS…"
         onChange=${function (e) { setText(e.target.value); }}
@@ -813,6 +813,7 @@
         ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}
       </header>
       ${Route ? html`<${Route} world=${w} m=${m} busy=${busy} error=${error} onAnswer=${answer} qid="mr-ask-q" />` : null}
+      <${GoalThread} m=${m} />
       <div className="mr-main">
         <div className="mr-center">
           <div className="mr-facts"><${Meta} world=${w} m=${m} progress=${pr} /><${MissionLinks} world=${w} m=${m} /></div>
@@ -841,6 +842,34 @@
       </div>
     </section>`;
   }
+
+  /* ======================= lane Q: steer by replying in the goal's thread ======================= */
+  /* The companion pane on the goal page. You reply in a sentence; the Lead answers with the change drawn on the route (steps added, dropped, moved) and
+     you accept it, which is the same mission/steer action the Steer box makes. "What would make this miss?" gives the pre-mortem with a step for each risk. */
+  function usePaneOpen(surface) {
+    var React = R(), st = React.useState(0), CP = MC.ui && MC.ui.companion;
+    React.useEffect(function () { if (!CP || !CP.subscribe) return undefined; return CP.subscribe(function () { st[1](function (n) { return n + 1; }); }); }, []);
+    return !!(CP && CP.isOpen && CP.isOpen(surface));
+  }
+  function GoalThread(p) {
+    var React = R(), m = p.m, CP = MC.ui && MC.ui.companion, T = MC.threads, open = usePaneOpen('goal');
+    var info = React.useMemo(function () { return MC.moments.goalInfo(m); }, [m.id, m.goalText]);
+    var host = React.useMemo(function () {
+      return { send: function (t, extra) { CP.setOpen('goal', true); return T.send(assign2({}, info, { model: T.SONNET }), t, extra); }, keep: function () {}, drop: function () {}, stale: function () { return false; } };
+    }, [info]);
+    React.useEffect(function () {
+      if (!MC.moments) return undefined;
+      return MC.moments.subscribe(function (mo) { var th = T.get(getWorld(), mo.threadId); if (th && th.key === T.key(info)) CP.setOpen('goal', true); });
+    }, [info]);
+    React.useEffect(function () { return function () { CP.setOpen('goal', false); }; }, [m.id]);
+    if (!CP || !CP.Pane || !T) return null;
+    var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'Skip SMS', 'Keep the discount under 10%'];
+    return html`<section className="gq" id="goal-thread" aria-label="Talk to the Lead about this goal">
+      ${open ? html`<${CP.Pane} surface="goal" info=${info} host=${host} className="cp--goal" />` : html`<${CP.Status} surface="goal" info=${info} />`}
+      ${chips.length ? html`<div className="gq-chips" role="group" aria-label="Things to say">${chips.map(function (c) { return html`<button key=${c} type="button" className="gq-chip" onClick=${function () { host.send(c); }}>${c}</button>`; })}</div>` : null}
+    </section>`;
+  }
+  function assign2() { return Object.assign.apply(Object, arguments); }
 
   function Goals(props) {
     useStoreTick();

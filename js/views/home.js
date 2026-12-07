@@ -212,9 +212,23 @@
       ${msg ? html`<p className="dec-err" role="alert">${msg}</p>` : null}
     </li>`;
   }
+  // Is the Home brief open in the companion pane? (lane Q: then the decisions it already shows are not listed twice)
+  function usePaneOpen() {
+    var React = window.React, st = React.useState(0), CP = MC.ui && MC.ui.companion;
+    React.useEffect(function () { if (!CP || !CP.subscribe) return undefined; return CP.subscribe(function () { st[1](function (n) { return n + 1; }); }); }, []);
+    return !!(CP && CP.isOpen && CP.isOpen('home'));
+  }
+  // The decisions the brief turn in the Home thread shows right now: { 'a:<goal>:<ask>': 1, 'p:<proposal>': 1 }
+  function briefShown(w) {
+    try {
+      var T = MC.threads, th = T.byKey(w, 'home||'), turn = null, i;
+      if (th) for (i = th.turns.length - 1; i >= 0; i--) if (th.turns[i].by === 'agent' && th.turns[i].moment && th.turns[i].moment.id === 'brief') { turn = th.turns[i]; break; }
+      return turn && MC.decisions ? MC.decisions.shownKeys(turn) : {};
+    } catch (e) { return {}; }
+  }
   function Decisions(p) {
     var w = p.world, PC = ui('ProposalCard'), asks = [], props = [];
-    var snap = null;
+    var snap = null, paneOpen = usePaneOpen(), inBrief = paneOpen ? briefShown(w) : {}, nBrief = Object.keys(inBrief).length;
     try { snap = MC.metrics.asks(w); } catch (e) { snap = null; }
     if (snap) {
       snap.missionAsks.forEach(function (x) { var m = w.missions.byId[x.missionId]; if (m) asks.push({ ask: x.ask, m: m }); });
@@ -222,18 +236,31 @@
     }
     var reviews = snap ? (snap.reviews || 0) : 0;
     var n = asks.length + props.length + reviews;   // the one count (MC.metrics.asks): decisions, suggestions and content reviews
-    return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
-      <h2 id="hm-dec-h" className="hm-h">Waiting on you${asks.length + reviews ? html` <span className="hm-count">${asks.length + reviews}</span>` : null}</h2>
-      ${n ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}</p>` : null}
-      ${n ? html`<ul className="dec-list">
+    var total = n;
+    /* lane Q: while the brief is open beside the page it already shows the decisions worth your time, answerable there. The list here drops those
+       and says how many more wait in the inbox, so nothing is on screen twice. Close the pane and the whole list is back. */
+    if (nBrief) {
+      var shownAsks = asks.filter(function (x) { return inBrief['a:' + x.m.id + ':' + x.ask.id]; }).length, shownProps = props.filter(function (x) { return inBrief['p:' + x.id]; }).length;
+      asks = asks.filter(function (x) { return !inBrief['a:' + x.m.id + ':' + x.ask.id]; });
+      props = props.filter(function (x) { return !inBrief['p:' + x.id]; });
+      n = asks.length + props.length + reviews;
+      void shownAsks; void shownProps;
+    }
+    var nMore = asks.length + props.length + reviews;
+    return html`<section className="hm-sec" aria-labelledby="hm-dec-h" data-in-brief=${nBrief ? String(nBrief) : null}>
+      <h2 id="hm-dec-h" className="hm-h">Waiting on you${(snap ? snap.missionAsks.length : 0) + reviews ? html` <span className="hm-count">${(snap ? snap.missionAsks.length : 0) + reviews}</span>` : null}</h2>
+      ${total ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}</p>` : null}
+      ${nBrief && nMore ? html`<p className="hm-more" id="home-more-inbox"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${nMore + ' more in the inbox'}</a><span className="hm-quiet"> besides the ${nBrief === 1 ? 'one' : nBrief} in the brief.</span></p>` : null}
+      ${nBrief && !nMore ? html`<p className="hm-quiet" id="home-in-brief">${nBrief === 1 ? 'The one decision is' : 'These decisions are'} in the brief beside this page.</p>` : null}
+      ${n && !nBrief ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}
         ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} world=${w} />`; })}
         ${reviews ? html`<li key="reviews" className="dec-row dec-review" data-review="1"><p className="dec-from"><b>Content review</b></p>
           <h3 className="dec-q dec-q--sm">${plural(reviews, 'message needs', 'messages need')} your review</h3>
           <div className="dec-act"><button type="button" className="dec-btn is-default" onClick=${function () { go('approvals'); }}>Review</button></div></li>` : null}
       </ul>
-      ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in Approvals</a></p>` : null}`
-      : html`<p className="hm-quiet">Nothing is waiting on you. Agents ask here when a choice is yours to make.</p>`}
+      ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in the inbox</a></p>` : null}`
+      : (!total ? html`<p className="hm-quiet">Nothing is waiting on you. Agents ask here when a choice is yours to make.</p>` : null)}
     </section>`;
   }
 

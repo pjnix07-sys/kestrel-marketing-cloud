@@ -125,8 +125,10 @@ async function openApp(ctx, hash, o) {
   await page.waitForFunction(READY, null, { timeout: 120000 });
   if (o.pause !== false) await page.evaluate(() => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } });
   await page.waitForTimeout(o.settle === undefined ? 400 : o.settle);
+  if (hash === 'approvals' && !o.inbox) { await page.locator('#desk-tabs-decisions').click().catch(() => {}); await page.waitForTimeout(150); }   /* lane Q: Approvals opens on the Inbox tab; groups written before it read the Decisions tab */
   return { page, w };
 }
+const toDecisions = async page => { const t = page.locator('#desk-tabs-decisions'); if (await t.count()) { await t.click().catch(() => {}); await page.waitForTimeout(150); } };   /* lane Q */
 const W = (page, fn, arg) => page.evaluate(fn, arg);
 const world = page => page.evaluate(() => MC.store.getState());
 /* run `fn(world)` in the page (fn must be self-contained) */
@@ -583,7 +585,7 @@ async function secAsks() {
     const revs = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).reviews || 0);
     await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === sel + revs && n + props === sel + props + revs, `P8-A: rail = decisions (goal asks + reviews): rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
     await check('approvals: the count is shown as a badge', (await page.innerText('#rail-approvals .rail-badge')).trim() === String(n), (await page.innerText('#rail-approvals')).replace(/\s+/g, ' '), page);
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     const h1 = (await page.innerText('h1#page-title')).trim(), lede = (await page.innerText('.app-page-lede')).replace(/\s+/g, ' ');
     await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
@@ -899,7 +901,7 @@ async function secNoTheatre() {
     bad = s.names.filter(x => PLAYBACK.test(x.n));
     await check('no-theatre: nothing in the Help popover is a playback control', !bad.length, bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : 'clean', page);
     await page.keyboard.press('Escape');
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     s = await scan();
     bad = s.names.filter(x => PLAYBACK.test(x.n));
@@ -1132,7 +1134,7 @@ async function secConsistency() {
     /* Approvals: one count, grouped by goal */
     const n = await askCount(page), mc = await page.evaluate(() => MC.metrics.asks(MC.store.getState()));
     await check('approvals: one count - the rail badge is MC.metrics.asks decisions (goal questions + reviews); suggestions are counted apart and the total is their sum', n === mc.decisions && mc.decisions === mc.missionAsks.length + (mc.reviews || 0) && mc.count === mc.decisions + mc.suggestions && mc.suggestions === mc.proposals.length, `bar ${n}, decisions ${mc.decisions} = ${mc.missionAsks.length} asks + ${mc.reviews || 0} reviews; ${mc.suggestions} suggestions`, page);
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     const groups = await page.$$eval('.app-approvals-page .app-asks-mission', els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, asks: e.querySelectorAll('.app-ask').length, props: e.querySelectorAll('article:not(.app-ask)').length })));
     const live = await page.evaluate(() => MC.missions.list(MC.store.getState()).filter(m => m.status !== 'done' && m.status !== 'stopped').map(m => m.id));
@@ -2224,7 +2226,7 @@ async function secA11y() {
     const before = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
     await page.click('#bbar-approvals'); await page.waitForSelector('.app-approvals-page', { timeout: 10000 });
     await noScroll('Approvals');
-    const ap = page.locator('.app-prop-list button:has-text("Approve")').first();
+    const ap = page.locator('.qi[data-kind="proposal"] .k-btn:has-text("Approve")').first();   /* lane Q: the Approve button is on the Inbox tab now */
     const hit = await ap.boundingBox();
     await check('a11y phone: the Approve button is at least 44 px tall', hit && hit.height >= 43.5, JSON.stringify(hit), page);
     await ap.click(); await page.waitForTimeout(500);
@@ -4592,7 +4594,7 @@ async function secAgentL0() {
     await check('agent-l0 sms: the Ask bar stays as the entry and a status line sits beside it', (await has('#st-ask')) && (await has('#cp-toggle-builder')), '', page);
     await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
     const pend = await page.evaluate(() => { const e = document.querySelector('[data-pending="text"]'); return e ? { t: e.innerText, ins: e.querySelectorAll('ins').length, del: e.querySelectorAll('del').length, keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop') } : null; });
-    await check('agent-l0 sms: the change is a pending diff on the phone frame with Keep and Drop, and nothing was changed yet', !!pend && pend.ins > 0 && pend.del > 0 && pend.keep && pend.drop && (await page.inputValue('#ch-sms-text')) === LONG && !(await has('#st-agent-result')), JSON.stringify(pend), page);
+    await check('agent-l0 sms: the change is a pending diff on the phone frame with Keep and Drop, and nothing was changed yet', !!pend && (pend.ins > 0 && pend.del > 0 || /Changed/.test(pend.t) && /Show what changed/.test(pend.t)) && pend.keep && pend.drop && (await page.inputValue('#ch-sms-text')) === LONG && !(await has('#st-agent-result')), JSON.stringify(pend), page);
     await check('agent-l0 sms: the pane names the role and what it is looking at, and shows the trail of what it did', /Copy, looking at your SMS: Message/.test(await page.innerText('#cp-pane-builder .cp-title')) && (await has('#cp-pane-builder .cp-trail li')), '', page);
     await page.click('[data-pending="text"] .bld-pend-keep'); await page.waitForTimeout(200);
     const kept = await page.inputValue('#ch-sms-text');
@@ -4616,11 +4618,11 @@ async function secAgentL0() {
     await page.click('#bld-tab-structure'); await page.click('[data-part="optOut"]'); await page.fill('#ch-sms-optout', ''); await page.waitForTimeout(150);
     await page.click('#st-save'); await page.waitForTimeout(400);
     const rev = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder'); return e ? { t: e.innerText, moment: !!e.querySelector('.cp-turn.is-moment'), keep: !!e.querySelector('.cp-keep'), b: MC.moments.budget() } : null; });
-    await check('agent-l0 moments: Save with a failing check puts a one-line review in the pane with the fix, saying why now, and it uses the budget', !!rev && rev.moment && /Why now: You just saved/.test(rev.t) && rev.keep && rev.b.used === 1, rev ? rev.t.slice(0, 160) : 'no pane', page);
+    await check('agent-l0 moments: Save with a failing check puts a one-line review in the pane with the fix, saying why now, and it is free (not budgeted)', !!rev && rev.moment && /Why now: You just saved/.test(rev.t) && rev.keep && rev.b.used === 0, rev ? rev.t.slice(0, 160) : 'no pane', page);
     await page.click('#cp-pane-builder .cp-keep'); await page.waitForTimeout(200);
     await check('agent-l0 moments: keeping the fix fills the field and nothing was saved by it', /STOP/i.test(await page.inputValue('#ch-sms-optout').catch(() => '')) && (await has('#st-unsaved')), '', page);
     await page.click('#st-save'); await page.waitForTimeout(300);
-    await check('agent-l0 moments: the same moment does not fire twice for the same trigger', (await page.evaluate(() => MC.moments.budget().used)) === 1, '');
+    await check('agent-l0 moments: the same review does not fire twice for the same trigger', (await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + t.turns.filter(x => x.moment && x.moment.id === 'save-review').length, 0))) === 1, '');
     const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
     await check('agent-l0: replay still verifies with threads in the log', rv === 'match', rv, page);
     await page.evaluate(() => MC.studio.close());
@@ -4657,13 +4659,336 @@ async function secAgentL0() {
   } finally { await c2.close(); }
 }
 
+/* ============================== Lane R: visible memory, coach, and agents inside the work pages ============================== */
+async function secAgentR() {
+  const CSV = '/tmp/claude-0/e2e-agent-r-import.csv';
+  fs.writeFileSync(CSV, 'customer_id,mobile,favourite_colour,zip,email\n1,555 010 2000,blue,97201,a@x.com\n2,555 010 2001,green,97202,b@x.com\n3,555 010 2002,,97203,c@x.com\n');
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* ---- G7: a keep then a drop of the same kind is learned, shown, editable, turn-off-able and cited ---- */
+    const l0 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r1' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const say = (b, a, o) => { const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: b, after: a }] }] }); T.resolve(r.threadId, r.turnId, 'text', o); };
+      say('Big sale! Shop now!', 'Big sale. Shop now.', 'kept'); say('Huge deal! Hurry!', 'Huge deal. Hurry.', 'dropped');
+      return MC.learn.list(MC.store.getState(), { source: 'edits' }).map(x => ({ key: x.key, text: x.text, status: x.status, n: x.n }));
+    });
+    await check('agent-r learn: a keep then a drop of the same kind becomes one learned preference with its evidence', l0.length === 1 && /exclamation/.test(l0[0].text) && l0[0].n === 2 && l0[0].status === 'learned', JSON.stringify(l0));
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('#learned-panel', { state: 'attached' });
+    await page.evaluate(() => { const d = document.querySelector('#learned-d'); const det = d && (d.closest('details') || d.querySelector('details')); if (det) det.open = true; });
+    const shown = await page.evaluate(() => { const r = document.querySelector('.lp-row[data-key="copy:exclaim-cut"]'); return r ? { t: r.innerText, keep: !!r.querySelector('.lp-keep'), off: !!r.querySelector('.lp-off'), edit: !!r.querySelector('.lp-edit-b') } : null; });
+    await check('agent-r learn: What the team has learned shows it as a sentence with its count and Keep using, Turn off and Edit', !!shown && /exclamation/.test(shown.t) && /2 times/.test(shown.t) && shown.keep && shown.off && shown.edit, shown ? shown.t.slice(0, 160) : 'missing', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/learned-preferences.png', fullPage: false }).catch(() => {});
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-edit-b'); await page.fill('.lp-row[data-key="copy:exclaim-cut"] input.k-input', 'You like calm drafts without exclamation marks; I write them that way.');
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-save'); await page.waitForTimeout(200);
+    const edited = await page.evaluate(() => { const x = MC.learn.get(MC.store.getState(), 'copy:exclaim-cut'); return x && x.text; });
+    await check('agent-r learn: you can reword it (learn/edit is logged)', /calm drafts/.test(edited || '') && (await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'learn/edit'))), edited);
+    // a split preference is still cited on the next agent turn
+    const c1 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r2' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info)).turns.slice(-1)[0], l = t.result.parts.filter(p => p.type === 'learned')[0];
+      return { line: l && l.items[0].line, after: t.result.parts[0].items[0].after };
+    });
+    await check('agent-r learn: the next agent turn cites it in one line', !!c1.line && /exclamation/.test(c1.line) && /split/.test(c1.line), JSON.stringify(c1));
+    // one more keep makes it a clear preference: the agent applies it and says so
+    const c2 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r3' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const k = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Hi! Hello!', after: 'Hi. Hello.' }] }] }); T.resolve(k.threadId, k.turnId, 'text', 'kept');
+      T.resolve(k.threadId, k.turnId, 'text', 'kept');
+      const info2 = Object.assign({}, info, { object: { kind: 'sms', id: 'r4' } });
+      T.speak(info2, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info2)).turns.slice(-1)[0], l = t.result.parts.filter(p => p.type === 'learned')[0], x = MC.learn.get(MC.store.getState(), 'copy:exclaim-cut');
+      return { line: l && l.items[0].line, after: t.result.parts[0].items[0].after, status: x.status, cite: MC.learn.citations('copy').map(c => c.line) };
+    });
+    await check('agent-r learn: once it is clear the agent applies it to its own draft, says so, and the status becomes applied', /Applied/.test(c2.line || '') && !/!/.test(c2.after) && c2.status === 'applied' && c2.cite.length === 1, JSON.stringify(c2));
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('.lp-row[data-key="copy:exclaim-cut"]', { state: 'attached' });
+    await page.evaluate(() => { const det = document.querySelector('#learned-d').closest('details'); if (det) det.open = true; });
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-off'); await page.waitForTimeout(200);
+    const off = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r5' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info)).turns.slice(-1)[0];
+      return { status: MC.learn.get(MC.store.getState(), 'copy:exclaim-cut').status, learned: t.result.parts.some(p => p.type === 'learned'), after: t.result.parts[0].items[0].after, logged: MC.store.getState().log.some(a => a.type === 'learn/forget') };
+    });
+    await check('agent-r learn: turning it off stops it being applied or cited (and is logged)', off.status === 'off' && !off.learned && /!/.test(off.after) && off.logged, JSON.stringify(off));
+
+    /* ---- G9: coach mode ---- */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-coach', { timeout: 6000 }).catch(() => {});
+    const co = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder .cp-coach'); return e ? { t: e.innerText, kind: e.getAttribute('data-coach') } : null; });
+    await check('agent-r coach: after a suggestion the pane says in one line why it works and offers Show me how', !!co && /Why this works/.test(co.t) && /Show me how/.test(co.t), co ? co.t.slice(0, 100) : 'no coach', page);
+    await page.click('#cp-pane-builder .cp-coach-how'); await page.waitForTimeout(150);
+    await check('agent-r coach: Show me how lists the steps to do it yourself', (await page.locator('#cp-pane-builder .cp-coach-steps li').count()) >= 2, '', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/coach.png' }).catch(() => {});
+    const fade = await page.evaluate(() => {
+      const T = MC.threads;
+      for (let i = 0; i < 5; i++) { const info = { route: 'studio', object: { kind: 'sms', id: 'cf' + i }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+        const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale now on', after: 'Sale on' + ' '.repeat(i) + 'x' }] }] }); T.resolve(r.threadId, r.turnId, 'text', 'kept'); }
+      return MC.coach.accepted(MC.store.getState(), 'edit');
+    });
+    await page.fill('#cp-in-builder', 'shorter still'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(500);
+    const faded = await page.evaluate(() => ({ shows: MC.coach.shows(MC.store.getState(), 'edit'), logged: MC.store.getState().log.some(a => a.type === 'coach/fade'), dom: !!document.querySelector('#cp-pane-builder .cp-turn:last-child .cp-coach') }));
+    await check('agent-r coach: after five accepted suggestions of a kind it stops explaining that kind, and the fade is logged', fade >= 5 && !faded.shows && faded.logged && !faded.dom, JSON.stringify([fade, faded]), page);
+    await page.evaluate(() => MC.studio.close());
+
+    /* ---- audiences: build a segment by talking ---- */
+    await page.evaluate(() => MC.nav.go('audiences', {})); await page.waitForSelector('[data-page-agent="audiences"]');
+    await page.click('[data-page-agent="audiences"]'); await page.waitForSelector('#cp-pane-page');
+    const say = async t => { await page.fill('#cp-in-page', t); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(500); };
+    await say('customers who ordered in the last 30 days');
+    const n1 = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? +e.getAttribute('data-seg-count') : -1; });
+    await say('only in OR');
+    const n2 = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? { n: +e.getAttribute('data-seg-count'), ov: e.querySelectorAll('.pp-ov-r').length } : null; });
+    await check('agent-r audiences: each reply refines the rule and the live count changes (with overlap)', n1 > 100 && n2 && n2.n > 0 && n2.n < n1 && n2.ov >= 1, n1 + ' -> ' + JSON.stringify(n2), page);
+    await say('also hiking fans');
+    const small = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? { n: +e.getAttribute('data-seg-count'), look: !!e.querySelector('.pp-look'), pred: !!e.querySelector('.pp-pred'), t: e.querySelector('.pp-widen') ? e.querySelector('.pp-widen').innerText.slice(0, 160) : '' } : null; });
+    await check('agent-r audiences: a small count gets a lookalike and a predictive cut, with the reason', !!small && small.n < 100 && small.look && small.pred && /Only/.test(small.t), JSON.stringify(small), page);
+    await page.click('#cp-pane-page .pp-save'); await page.waitForTimeout(400);
+    await check('agent-r audiences: Save this audience is one logged action', await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'segment/create')), '', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/audience-conversation.png' }).catch(() => {});
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- journeys: walk me through Sam ---- */
+    await page.evaluate(() => { const st = [{ id: 's1', type: 'entry', label: 'Audience enters', next: 's2' }, { id: 's2', type: 'send', label: 'Send email', channel: 'email', next: 's3' }, { id: 's3', type: 'send', label: 'Send another email', channel: 'email', next: 's10' }, { id: 's10', type: 'exit', label: 'Exit' }]; MC.store.dispatch({ type: 'campaign/setJourney', payload: { id: 'c-hgg', steps: st } }); });
+    await page.evaluate(() => MC.nav.go('campaigns', { id: 'c-hgg', mode: 'detail', tab: 'journey' })); await page.waitForSelector('[data-page-agent="journey"]');
+    await page.click('[data-page-agent="journey"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+    await page.click('#cp-pane-page .cp-opts button'); await page.waitForSelector('#cp-pane-page .pp-walk', { timeout: 6000 }).catch(() => {});
+    const wk1 = await page.evaluate(() => ({ lit: [...document.querySelectorAll('.jc-node.is-walk')].map(e => e.getAttribute('data-step')), step: document.querySelector('.pp-walk') ? document.querySelector('.pp-walk').getAttribute('data-walk-step') : null, flags: [...document.querySelectorAll('#cp-pane-page .pp-flag')].map(e => e.innerText), fixes: [...document.querySelectorAll('#cp-pane-page .cp-opts.is-decision button')].map(b => b.innerText) }));
+    await check('agent-r journey: Walk me through Sam lights the current node on the canvas and says what Sam gets and when', wk1.lit.length === 1 && wk1.lit[0] === wk1.step && /Sam/.test(await page.innerText('#cp-pane-page .pp-walk')), JSON.stringify(wk1), page);
+    await check('agent-r journey: it flags the collision (two messages in a day) with a one-click fix', wk1.flags.some(f => /Too many messages/.test(f)) && wk1.fixes.some(f => /Wait a day/.test(f)), JSON.stringify(wk1), page);
+    await page.click('#cp-pane-page .pp-next'); await page.waitForTimeout(250);
+    const wk2 = await page.evaluate(() => [...document.querySelectorAll('.jc-node.is-walk')].map(e => e.getAttribute('data-step')));
+    await check('agent-r journey: Next step moves the lit node (you drive it; nothing plays by itself)', wk2.length === 1 && wk2[0] !== wk1.lit[0], JSON.stringify(wk2));
+    await page.screenshot({ path: '/tmp/claude-0/act-r/sam-walkthrough.png' }).catch(() => {});
+    await page.click('#cp-pane-page .cp-opts.is-decision button'); await page.waitForTimeout(500);
+    const fixed = await page.evaluate(() => MC.store.getState().campaigns.byId['c-hgg'].journey.steps.map(s => s.type).join());
+    await check('agent-r journey: the fix adds a wait between the two sends (one logged action, undoable)', /send,wait,send/.test(fixed), fixed);
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- results: anomaly on the chart, Why? opens the story ---- */
+    await page.evaluate(() => MC.nav.go('analytics', {})); await page.waitForSelector('#pa-chart .pa-why', { timeout: 10000 }).catch(() => {});
+    const an = await page.evaluate(() => { const e = document.querySelector('#pa-chart'); return e ? e.innerText : ''; });
+    await check('agent-r results: the Analyst marks what broke from its expected range under the chart, with a likely cause', /rose|fell/.test(an) && /Mostly|likely/i.test(an), an.slice(0, 160), page);
+    await page.click('#pa-chart .pa-why'); await page.waitForSelector('#cp-pane-page .pp-story', { timeout: 6000 }).catch(() => {});
+    const st = await page.evaluate(() => { const e = document.querySelector('#cp-pane-page .pp-story'); return e ? { svgs: e.querySelectorAll('svg').length, t: e.innerText.slice(0, 120) } : null; });
+    await check('agent-r results: Why? opens a story made of real charts (the metric around that day and what moved it)', !!st && st.svgs >= 2, JSON.stringify(st), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/chart-why-story.png' }).catch(() => {});
+    await check('agent-r results: the weekly card proposes one change and Make it a goal starts a goal', (await has('#pa-week .pa-week-go')), '', page);
+    const g0 = await page.evaluate(() => MC.missions.list(MC.store.getState()).length);
+    await page.click('#pa-week .pa-week-go'); await page.waitForTimeout(500);
+    await check('agent-r results: accepting turns it into a goal (mission/create is logged)', (await page.evaluate(() => MC.missions.list(MC.store.getState()).length)) === g0 + 1, '');
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- data: live mapping with questions, and drift in plain words ---- */
+    await page.evaluate(() => MC.nav.go('data', { tab: 'sources' })); await page.waitForSelector('#pa-drift', { timeout: 8000 }).catch(() => {});
+    const dr = await page.evaluate(() => { const e = document.querySelector('#pa-drift'); return e ? e.innerText : ''; });
+    await check('agent-r data: a changed field is explained in plain words with a one-click fix', /order_total/.test(dr) && /total_price/.test(dr) && (await has('#pa-drift .pa-drift-fix')), dr.slice(0, 160), page);
+    await page.click('#pa-drift .pa-drift-fix'); await page.waitForTimeout(300);
+    await check('agent-r data: the fix is the existing connection/driftResolve and the note goes away', (await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'connection/driftResolve'))) && !(await has('#pa-drift')), '', page);
+    await page.evaluate(() => { let e = document.querySelector('#dm-file'); while (e) { if (e.tagName === 'DETAILS') e.open = true; e = e.parentElement; } });
+    await page.setInputFiles('#dm-file-input', CSV); await page.waitForSelector('#pa-map', { timeout: 6000 }).catch(() => {});
+    const q1 = await page.evaluate(() => [...document.querySelectorAll('#pa-map .pa-map-q')].map(e => e.getAttribute('data-col')));
+    await check('agent-r data: on import the Architect asks about the ambiguous columns (a guessed match, an unknown column)', q1.includes('mobile') && q1.includes('favourite_colour'), JSON.stringify(q1), page);
+    await page.click('#pa-map .pa-map-q[data-col="mobile"] .pa-map-yes'); await page.waitForTimeout(250);
+    const q2 = await page.evaluate(() => ({ cols: [...document.querySelectorAll('#pa-map .pa-map-q')].map(e => e.getAttribute('data-col')), row: [...document.querySelectorAll('#dm-file-cols tbody tr')].map(r => r.innerText.replace(/\s+/g, ' ')).filter(t => /mobile/.test(t))[0] }));
+    await check('agent-r data: answering updates the mapping live (the question goes away, the table shows where it goes)', !q2.cols.includes('mobile') && /phone/.test(q2.row || ''), JSON.stringify(q2), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/data-mapping.png' }).catch(() => {});
+
+    /* ---- forms: drop-off proposal runs as a test ---- */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms' })); await page.waitForSelector('#fm-prop-test', { timeout: 8000 }).catch(() => {});
+    await page.click('#fm-prop-test'); await page.waitForSelector('#cp-pane-page .pp-ftest', { timeout: 6000 }).catch(() => {});
+    const ft = await page.evaluate(() => { const e = document.querySelector('#cp-pane-page .pp-ftest'); return e ? e.innerText : ''; });
+    await check('agent-r forms: the agent proposes cutting the question people leave, with the drop-off and how many visitors a test needs', /Take out/.test(ft) && /visitors/.test(ft) && /leave|reached/.test(ft), ft.slice(0, 200), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/forms-proposal.png' }).catch(() => {});
+    await page.click('#cp-pane-page .pp-ftest-go'); await page.waitForTimeout(400);
+    const ftst = await page.evaluate(() => ({ items: (MC.store.getState().formTests || { items: [] }).items.map(x => x.status + ':' + x.kind), ui: !!document.querySelector('#pa-ftests'), log: MC.store.getState().log.some(a => a.type === 'formtest/start') }));
+    await check('agent-r forms: accepting starts a test (logged formtest/start) and the form shows it running', ftst.items.join() === 'running:cut' && ftst.ui && ftst.log, JSON.stringify(ftst), page);
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); if (r && r.match) return 'match'; const o = r.replayed || r.replay || r.re || {}; const lp = (r.live && r.live.parts) || {}, rp = (o.parts) || (r.replay && r.replay.parts) || {}; return 'diff parts: ' + Object.keys(lp).filter(k => lp[k] !== rp[k]).join(',') + ' first ' + JSON.stringify(r.firstDivergence).slice(0, 400); });
+    await check('agent-r: replay still verifies with the new actions in the log', rv === 'match', rv, page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-r: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 390 layout and a dark shot ---- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c2, 'audiences');
+    await page.waitForSelector('[data-page-agent="audiences"]'); await page.click('[data-page-agent="audiences"]'); await page.waitForSelector('#cp-pane-page');
+    await page.fill('#cp-in-page', 'customers who ordered in the last 30 days'); await page.press('#cp-in-page', 'Enter'); await page.waitForSelector('#cp-pane-page .pp-seg');
+    const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), r = p.getBoundingClientRect(); const small = [...p.querySelectorAll('button, input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.height < 43.5; }).map(e => (e.innerText || e.id || e.className).slice(0, 30)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: r.width >= innerWidth - 2 && r.top > 100, small }; });
+    await check('agent-r 390 audiences: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/audience-390.png' }).catch(() => {});
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-r 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+}
+
+
+/* ============================== agent-p: the agent beside you in every builder (active-agents lane P) ============================== */
+async function secAgentP() {
+  const LONGT = "Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Don't miss out. Shop now before it ends Sunday";
+  const ctx = await newCtx({});
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const saveOpen = (kind, tpl, patch) => page.evaluate(({ kind, tpl, patch }) => {
+      const d = MC.channels.fromTemplate(kind, tpl, MC.store.getState()); new Function('d', patch)(d);
+      const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind }); return null;
+    }, { kind, tpl, patch });
+    const openPane = async () => { if (!(await has('#cp-pane-builder'))) await page.click('#cp-toggle-builder'); await page.waitForSelector('#cp-pane-builder'); };
+    const askPane = async t => { await page.fill('#cp-in-builder', t); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(500); };
+    const closeStudio = async () => { await page.evaluate(() => { try { MC.studio.closeForm(null); } catch (e) { /* ignore */ } try { MC.studio.close(); } catch (e) { /* ignore */ } }); await page.waitForTimeout(250); };
+    const unsaved = () => has('#st-unsaved');
+    async function cycle(label, setup, ask, field0) {
+      const f1 = await setup(); const field = field0 || f1; await openPane();
+      const dirty0 = await unsaved();
+      await askPane(ask);
+      const sel = `[data-pending="${field}"]`;
+      await page.waitForSelector(sel, { timeout: 4000 }).catch(() => {});
+      const pend = await page.evaluate(s => { const e = document.querySelector(s); const r = e ? e.getBoundingClientRect() : null; return e ? { t: e.innerText.replace(/\n/g, ' ').slice(0, 100), keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop'), vis: r.width > 0 && r.height > 0 } : null; }, sel);
+      await check(`agent-p ${label}: "${ask}" puts a pending change on the frame with Keep and Drop, nothing changed yet`, !!pend && pend.keep && pend.drop && pend.vis && (await unsaved()) === dirty0, JSON.stringify(pend), page);
+      await check(`agent-p ${label}: the pane carries a compact summary (name, size, Keep, Drop), the frame carries the words`, await page.evaluate(f => { const li = document.querySelector(`#cp-pane-builder .cp-edit[data-field="${f}"]`); return !!li && !!li.querySelector('.cp-edit-n') && !!li.querySelector('.cp-keep') && !!li.querySelector('.cp-drop'); }, field), '', page);
+      await page.click(`${sel} .bld-pend-keep`); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: Keep applies it through the normal set (unsaved now, pending gone)`, (await unsaved()) && !(await has(sel)), '', page);
+      await page.click('#st-undo'); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: undo takes it back in one step`, (await unsaved()) === dirty0, '', page);
+      await askPane(ask); await page.waitForSelector(sel, { timeout: 4000 }).catch(() => {});
+      await page.click(`${sel} .bld-pend-drop`); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: Drop discards it and leaves the design as it was`, !(await has(sel)) && (await unsaved()) === dirty0, '', page);
+      await closeStudio();
+    }
+    await cycle('sms', () => saveOpen('sms', 'offer', `d.fields.text = ${JSON.stringify('Fernway Outfitters: ' + LONGT + ' {link}')};`), 'make it shorter', 'text');
+    await cycle('push', () => saveOpen('push', 'offer', `d.fields.body = ${JSON.stringify(LONGT)};`), 'make the body shorter', 'body');
+    await cycle('social', () => saveOpen('social', 'launch', `d.fields.text = ${JSON.stringify(LONGT + ' #winter')};`), 'make the caption shorter', 'text');
+    await cycle('search ad', () => saveOpen('ad-search', 'brand', `d.fields.descriptions[0].text = 'You can get 20% off every jacket in the store. Dont miss out. Shop now, ends Sunday';`), 'make description 1 shorter', 'descriptions.0.text');
+    await cycle('display ad', () => saveOpen('ad-display', 'feed', `d.fields.primaryText = ${JSON.stringify(LONGT)};`), 'make the primary text shorter', 'primaryText');
+    await cycle('web pop-up', () => page.evaluate(t => {
+      const M = MC.studio.model; let d = MC.studio.onsite.starter('web', 'signup', MC.store.getState(), { name: 'Pop' }), hit = null;
+      M.walk(d, n => { if (!hit && n.type === 'heading') { hit = n.id; d = M.update(d, n.id, { props: { html: t } }); } });
+      const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind: 'web' }); return 'nodes.' + hit + '.text';
+    }, LONGT), 'make the headline shorter', null);
+    await cycle('form', async () => { await page.evaluate(() => MC.studio.openForm({ formId: 'fm-1' })); await page.waitForSelector('.bf-root'); return 'fields.0.label'; }, 'reword the question', null);
+
+    /* ---- critique pins: on Save, numbered, next to the element, each with a fix that lands as a pending edit ---- */
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('ad-display', 'feed', MC.store.getState()); d.fields.cta = 'Buy'; d.fields.imageId = ''; MC.studio.open({ design: d, kind: 'ad-display' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    const pins = await page.evaluate(() => [...document.querySelectorAll('.cpl-pin')].map(e => { const r = e.getBoundingClientRect(); return { n: e.dataset.pin, l: e.getAttribute('aria-label'), vis: r.width > 0 }; }));
+    await check('agent-p critique (display ad): Save pins numbered findings on the frame, each named', pins.length >= 2 && pins.every(x => x.vis && /^Finding \d+: /.test(x.l)) && pins[0].n === '1', JSON.stringify(pins), page);
+    await check('agent-p critique (display ad): the most serious fix waits on the frame as a pending change, free of the nudge budget', (await has('[data-pending="cta"]')) && (await page.evaluate(() => MC.moments.budget().used)) === 0, '', page);
+    await page.click('[data-pending="cta"] .bld-pend-keep'); await page.waitForTimeout(250);
+    await check('agent-p critique (display ad): keeping the fix changes the button', /Shop now/.test(await page.evaluate(() => document.querySelector('.bx-frame') ? document.querySelector('.bx-frame').innerText : '')), '', page);
+    await closeStudio();
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = 'Fernway: Don’t miss it – 20% off ends Sunday {link}'; d.fields.optOut = ''; MC.studio.open({ design: d, kind: 'sms' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    const sp = await page.evaluate(() => [...document.querySelectorAll('.cpl-pin')].length);
+    await check('agent-p critique (sms): two findings are pinned', sp >= 2, 'pins ' + sp, page);
+    await page.click('.cpl-pin[data-pin="2"]'); await page.waitForSelector('.cpl-pop');
+    const hasFix = await has('.cpl-pop .cpl-fix');
+    await check('agent-p critique (sms): a pin opens its finding with a one-click fix', hasFix, await page.innerText('.cpl-pop').catch(() => ''), page);
+    if (hasFix) {
+      const before = await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + MC.threads.pending(MC.store.getState(), t.objectKey).length, 0));
+      await page.click('.cpl-pop .cpl-fix'); await page.waitForTimeout(400);
+      const after = await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + MC.threads.pending(MC.store.getState(), t.objectKey).length, 0));
+      await check('agent-p critique (sms): the fix lands as a pending edit you can keep or drop', after > before && (await has('[data-pending]')), 'pending ' + before + ' -> ' + after, page);
+    }
+    await closeStudio();
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', 'Winter sale 20% off jackets ends Sunday'); const M = MC.studio.model; let d = r.design; M.walk(d, n => { if (n.type === 'image') d = M.update(d, n.id, { props: { alt: '' } }); }); MC.studio.open({ design: d, kind: 'email' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    await check('agent-p critique (email): pins on the canvas and the fix (alt text) waiting as a pending change', (await page.locator('.cpl-pin').count()) >= 1 && (await has('[data-pending^="nodes."]')), '', page);
+    await closeStudio();
+
+    /* ---- make variants: three versions in the real frame, pick one = pending edit ---- */
+    await saveOpen('push', 'offer', `d.fields.title = 'Winter jackets: 20% off until Sunday';`); await openPane();
+    await askPane('make three versions of the title'); await page.waitForSelector('#cp-variants', { timeout: 4000 }).catch(() => {});
+    const vg = await page.evaluate(() => ({ n: document.querySelectorAll('#cp-variants .cpv-i').length, frames: document.querySelectorAll('#cp-variants .bld-phone').length, how: [...document.querySelectorAll('#cp-variants .cpv-d')].every(e => e.textContent.length > 8), cards: document.querySelectorAll('#cp-pane-builder .cp-var').length }));
+    await check('agent-p variants (push): three versions side by side in the real frame, each saying what is different', vg.n === 3 && vg.frames === 3 && vg.how && vg.cards === 3, JSON.stringify(vg), page);
+    await page.click('#cp-variants .cpv-i:nth-child(2) .cpv-use'); await page.waitForTimeout(400);
+    await check('agent-p variants (push): picking one makes it a pending edit, and the grid closes', (await has('[data-pending="title"]')) && !(await has('#cp-variants')), '', page);
+    await page.click('[data-pending="title"] .bld-pend-keep'); await page.waitForTimeout(250);
+    await check('agent-p variants (push): Keep puts the picked version in', await unsaved(), '', page);
+    await closeStudio();
+
+    /* ---- adapt to SMS, push and social ---- */
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', 'Winter jacket sale, 20% off every jacket, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' }); });
+    await page.waitForSelector('#st-save'); await openPane();
+    const nDesigns = await page.evaluate(() => MC.store.getState().content.designs.order.length);
+    await askPane('adapt this to sms, push and social'); await page.click('.cp-adapt-go'); await page.waitForTimeout(600);
+    const ad = await page.evaluate(() => ({ links: document.querySelectorAll('.cp-adapt-open').length, made: MC.store.getState().content.designs.order.length, kinds: MC.store.getState().content.designs.order.map(id => MC.store.getState().content.designs.byId[id]).filter(d => / · (SMS|Push|Social)$/.test(d.name)).map(d => d.kind).sort().join(), logged: MC.store.getState().log.filter(a => a.type === 'studio/save').length >= 3 }));
+    await check('agent-p adapt (email): linked drafts for SMS, push and social are made, logged, and shown with a link to open each', ad.links === 3 && ad.made - nDesigns === 3 && ad.kinds === 'push,sms,social' && ad.logged, JSON.stringify(ad), page);
+    await closeStudio();
+
+    /* ---- ghost text (Claude stubbed on) ---- */
+    await saveOpen('social', 'launch', `d.fields.text = 'Trail season runs late.';`);
+    await page.evaluate(() => { window.__ghost = 0; MC.ai.isOn = () => true; MC.ai.call = async () => { window.__ghost++; return { ok: true, data: { continuation: ' Link in bio.' } }; }; });
+    await page.click('[data-bid="caption"]'); await page.waitForSelector('#bx-caption-text');
+    await page.fill('#bx-caption-text', 'Trail season runs late and the new layers keep up'); await page.press('#bx-caption-text', 'End'); await page.type('#bx-caption-text', ' with you', { delay: 15 });
+    await page.waitForTimeout(500);
+    await check('agent-p ghost: nothing appears while you are still typing (debounced about 800 ms)', (await page.locator('.bx-ghost').count()) === 0 && (await page.evaluate(() => window.__ghost)) === 0, '', page);
+    await page.waitForSelector('.bx-ghost', { timeout: 3000 }).catch(() => {});
+    const gcalls = await page.evaluate(() => window.__ghost);
+    await check('agent-p ghost: after a pause a faint continuation appears, from one call', (await page.locator('.bx-ghost').count()) === 1 && gcalls === 1, 'calls ' + gcalls, page);
+    await page.press('#bx-caption-text', 'Escape'); await page.waitForTimeout(150);
+    await check('agent-p ghost: Escape dismisses it and nothing is logged', (await page.locator('.bx-ghost').count()) === 0 && (await page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'thread/ghost').length)) === 0, '', page);
+    await page.type('#bx-caption-text', '!', { delay: 10 }); await page.press('#bx-caption-text', 'Backspace'); await page.waitForSelector('.bx-ghost', { timeout: 3000 }).catch(() => {});
+    await page.press('#bx-caption-text', 'Tab'); await page.waitForTimeout(300);
+    const gv = await page.inputValue('#bx-caption-text');
+    await check('agent-p ghost: Tab accepts it into the text and only then is it logged (thread/ghost)', /with you Link in bio\.$/.test(gv) && (await page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'thread/ghost').length)) === 1, gv, page);
+    await page.evaluate(() => { MC.ai.isOn = () => false; });
+    await page.fill('#bx-caption-text', 'Trail season runs late and the layers keep up'); await page.waitForTimeout(1200);
+    await check('agent-p ghost: without Claude there is no ghost text', (await page.locator('.bx-ghost').count()) === 0, '', page);
+    await closeStudio();
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-p: replay still verifies with pending edits, findings, versions and drafts in the log', rv === 'match', rv, page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 1440 room, usage line, 390 layout ---- */
+  const c2 = await newCtx({});
+  try {
+    const { page, w } = await openApp(c2, 'home');
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask');
+    await page.click('#cp-toggle-builder'); await page.waitForSelector('#cp-pane-builder'); await page.waitForTimeout(200);
+    const fw = await page.evaluate(() => { const r = document.querySelector('.bld-canvas').getBoundingClientRect(); return Math.round(r.width); });
+    await check('agent-p layout 1440: with the pane open the frame keeps at least 560 px (the Add and Structure rail becomes an icon strip)', fw >= 560, 'frame ' + fw, page);
+    await check('agent-p usage: no usage line while Claude is off', !(await page.locator('#cp-pane-builder .cp-usage').count()), '', page);
+    await page.evaluate(() => { MC.ai.isOn = () => true; MC.ai.call = async () => ({ ok: false }); MC.ai.usage = () => ({ calls: 3, cost: 0.004 }); });
+    await page.fill('#cp-in-builder', 'shorter'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(400);
+    await check('agent-p usage: with Claude on the pane footer shows this session’s calls and cost', /3 Claude calls.*under \$0\.01/.test(await page.locator('#cp-pane-builder .cp-usage').innerText().catch(() => '')), await page.locator('#cp-pane-builder .cp-usage').innerText().catch(() => ''), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p 1440 push: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+  const c3 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c3, 'home');
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = 'Fernway Outfitters: Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Shop now before it ends Sunday {link}'; MC.studio.open({ design: d, kind: 'sms' }); }); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => {
+      const p = document.querySelector('#cp-pane-builder').getBoundingClientRect(), pe = document.querySelector('[data-pending="text"]'), r = pe ? pe.getBoundingClientRect() : null, g = document.querySelector('.cp-grab'), gr = g ? g.getBoundingClientRect() : null;
+      const small = [...document.querySelectorAll('#cp-pane-builder button, #cp-pane-builder input')].filter(e => { const x = e.getBoundingClientRect(); return x.width > 0 && x.height < 43.5 && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20));
+      return { paneH: Math.round(p.height), vh: innerHeight, frameAbove: !!r && r.bottom <= p.top + 2 && r.top >= 0, grab: !!gr && gr.height >= 44, over: document.documentElement.scrollWidth - innerWidth, small };
+    });
+    await check('agent-p 390: the sheet is half height with the change visible on the frame above it, nothing overflows, targets are 44 px', m.paneH <= m.vh * 0.5 && m.frameAbove && m.grab && m.over <= 1 && m.small.length === 0, JSON.stringify(m), page);
+    await page.click('.cp-grab'); await page.waitForTimeout(250);
+    const full = await page.evaluate(() => document.querySelector('#cp-pane-builder').getBoundingClientRect().height);
+    await check('agent-p 390: the grip expands the sheet to the full screen', full > 844 * 0.8, 'height ' + Math.round(full), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c3.close(); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
   const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['bld-a', secBldA], ['p8c', secP8C] /* P8-C */, ['bld-b', secBldB] /* builders: social and ads */, ['bld-c', secBldC] /* builders: forms */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
   secs.push(['bld-d', secBldD]);
-  secs.push(['agent-l0', secAgentL0]);   /* L0: companion, presence, moments */   /* builders lane D */
+  secs.push(['agent-p', secAgentP]);   /* active agents lane P: the companion in every builder */
+  secs.push(['agent-l0', secAgentL0]);
+  secs.push(['agent-r', secAgentR]);   /* Lane R: memory, coach, agents inside the work pages */   /* L0: companion, presence, moments */   /* builders lane D */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

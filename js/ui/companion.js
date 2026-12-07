@@ -88,6 +88,30 @@
     })}</span>`;
   }
   CP.DiffText = DiffText;
+  // How much of the old text a change replaces: 0 to 1. A rewrite (most words changed) reads badly as a word diff, so it is shown as the new text.
+  function changeFrac(a, b) {
+    var segs = wordDiff(a, b), words = function (v) { return String(v || '').split(/\s+/).filter(Boolean).length; }, del = 0, ins = 0, same = 0;
+    segs.forEach(function (x) { var n = words(x.v); if (x.t === 'del') del += n; else if (x.t === 'ins') ins += n; else same += n; });
+    var o = same + del, n = same + ins;
+    return Math.max(o ? del / o : 0, n ? ins / n : 0);
+  }
+  CP.changeFrac = changeFrac;
+  CP.isRewrite = function (a, b) { return !!String(a || '').trim() && changeFrac(a, b) >= 0.4; };
+  // ChangeText: a small edit is the marked word diff; a rewrite is the NEW text with a quiet "Changed" marker and a "Show what changed" toggle.
+  function ChangeText(p) {
+    var st = useState(false), show = st[0], setShow = st[1], rewrite = CP.isRewrite(p.before, p.after);
+    if (!rewrite) return html`<${DiffText} before=${p.before} after=${p.after} className=${p.className} />`;
+    return html`<span className=${cx('cp-ct', p.className)}>
+      ${show ? html`<${DiffText} before=${p.before} after=${p.after} />` : html`<span className="cp-ct-new">${p.after}</span>`}
+      <span className="cp-ct-bar"><span className="cp-ct-mark">${show ? 'Changes shown' : 'Changed'}</span>
+        <button type="button" className="cp-ct-tog" aria-pressed=${show ? 'true' : 'false'} onClick=${function (e) { e.stopPropagation(); setShow(!show); }}>${show ? 'Hide what changed' : 'Show what changed'}</button></span></span>`;
+  }
+  CP.ChangeText = ChangeText;
+  function sizeLine(before, after) {
+    if (typeof after !== 'string') return 'changes';
+    var a = Array.from(String(before || '')).length, b = Array.from(after).length;
+    return before ? a + ' ' + String.fromCharCode(8594) + ' ' + b + ' characters' : 'new, ' + b + ' characters';
+  }
 
   /* ======================= running a logged action from a button ======================= */
   function runAct(act) {
@@ -131,14 +155,15 @@
     return html`<div className="cp-diff" role="group" aria-label="Suggested changes">
       <ul className="cp-edits">${part.items.map(function (it) {
         var st = resolvedOf(turn, it.key), isOpen = !!mine[it.key], stale = isOpen && host && host.stale && host.stale(it), status = st === 'kept' ? 'Kept' : (st === 'dropped' ? 'Dropped' : (stale ? 'You changed this since. Ask again for a new one.' : (!isOpen ? 'Replaced by a newer suggestion.' : '')));
+        var Det = ui('Details'), words = html`<p className="cp-edit-t"><${ChangeText} before=${it.before} after=${it.after} /></p>`;
         return html`<li key=${it.key} className=${cx('cp-edit', st && 'is-' + st, stale && 'is-stale', !isOpen && !st && 'is-old')} data-field=${it.field || ''}>
-          <p className="cp-edit-l">${it.label}</p>
-          <p className="cp-edit-t"><${DiffText} before=${it.before} after=${it.after} /></p>
+          <p className="cp-edit-s"><b className="cp-edit-l">${it.label}</b> <span className="cp-edit-n">${sizeLine(it.before, it.after)}</span></p>
           ${status ? html`<p className="cp-state">${status}</p>` : null}
           ${isOpen && !stale && host ? html`<div className="cp-acts">
             <${Btn} kind="primary" size="sm" className="cp-keep" onClick=${function () { host.keep([it]); }} aria-label=${'Keep the change to ' + it.label.toLowerCase()}>Keep<//>
             <${Btn} kind="secondary" size="sm" className="cp-drop" onClick=${function () { host.drop([it]); }} aria-label=${'Drop the change to ' + it.label.toLowerCase()}>Drop<//>
-            ${it.part && host.select ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { host.select(it.part); }}>Show<//>` : null}</div>` : null}
+            ${it.part && host.select ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { host.select(it.part); }}>Show on the frame<//>` : null}</div>` : null}
+          ${Det ? html`<${Det} summary="The words">${words}<//>` : words}
         </li>`;
       })}</ul>
       ${openItems.length > 1 && host ? html`<div className="cp-acts"><${Btn} kind="primary" size="sm" className="cp-keep-all" onClick=${function () { host.keep(openItems); }}>Keep all (${openItems.length})<//><${Btn} kind="ghost" size="sm" className="cp-drop-all" onClick=${function () { host.drop(openItems); }}>Drop all<//></div>` : null}
@@ -197,10 +222,57 @@
       })}</ul></div>`;
   });
 
+  /* ---- three versions to pick from ---- */
+  function pct(x) { return (x * 100).toFixed(1).replace(/\.0$/, '') + '%'; }
+  CP.register('variants', function VariantsPart(p) {
+    var part = p.part, turn = p.turn, host = p.host, st = resolvedOf(turn, 'vars');
+    return html`<div className="cp-vars" role="group" aria-label=${part.title || 'Versions'}>
+      ${part.title ? html`<p className="cp-q">${part.title}</p>` : null}
+      <ol className="cp-var-l">${part.items.map(function (v, i) {
+        var pr = v.predict, on = resolvedOf(turn, 'var:' + v.key) === 'picked';
+        return html`<li key=${v.key} className=${cx('cp-var', on && 'is-picked')} data-variant=${v.key}>
+          <p className="cp-var-h"><b>${v.label}</b><span className="cp-var-n">${v.chars} characters</span></p>
+          <p className="cp-var-t">${v.edits[0].after}</p>
+          <p className="cp-var-d">${v.how}</p>
+          ${pr ? html`<p className="cp-var-p">Copy model: score ${pr.score}${pr.delta ? ' (' + (pr.delta > 0 ? '+' : '') + pr.delta + ' vs now)' : ''}, click rate about ${pct(pr.lo)} to ${pct(pr.hi)}. An estimate, not a test.</p>` : null}
+          ${st && !on ? null : (on ? html`<p className="cp-state">Picked. Keep or drop it on the frame.</p>` : html`<div className="cp-acts"><${Btn} kind=${i === 0 ? 'primary' : 'secondary'} size="sm" className="cp-var-use" onClick=${function () { host.pickVariant(v, turn, p.thread); }} aria-label=${'Use ' + v.label.toLowerCase()}>Use this one<//></div>`)}</li>`;
+      })}</ol>
+      ${!st ? html`<div className="cp-acts"><${Btn} kind="ghost" size="sm" onClick=${function () { host.dismissVariants(turn, p.thread); }}>None of these<//></div>` : (st === 'dismissed' ? html`<p className="cp-state">Not used.</p>` : null)}
+    </div>`;
+  });
+
+  /* ---- what a review found (the same findings are pinned on the frame) ---- */
+  CP.register('findings', function FindingsPart(p) {
+    var part = p.part, turn = p.turn, host = p.host;
+    return html`<ol className="cp-finds" aria-label="What the review found">${part.items.map(function (x) {
+      var st = resolvedOf(turn, 'f:' + x.key), stale = host && host.findingStale && host.findingStale(x);
+      return html`<li key=${x.key} className=${cx('cp-find', 'is-' + x.severity, (st || stale) && 'is-done')} data-finding=${x.key}>
+        <span className="cp-pin" aria-hidden="true">${x.n}</span>
+        <div className="cp-find-b"><p className="cp-find-t"><b>${x.title}</b> <span className="cp-find-c">${x.category}</span></p>
+          ${x.detail ? html`<p className="cp-find-d">${x.detail}</p>` : null}
+          ${st ? html`<p className="cp-state">${st === 'fixed' ? 'Fix is on the frame.' : 'Dismissed.'}</p>` : (stale ? html`<p className="cp-state">Already changed.</p>` : html`<div className="cp-acts">
+            ${x.fix && host ? html`<${Btn} kind="secondary" size="sm" className="cp-fix" onClick=${function () { host.fixFinding(x, turn, p.thread); }}>${x.fixLabel || 'Fix it'}<//>` : null}
+            ${x.part && host && host.select ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { host.select(x.part); }}>Show<//>` : null}
+            ${host ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { host.dismissFinding(x, turn, p.thread); }} aria-label=${'Dismiss: ' + x.title}>Dismiss<//>` : null}</div>`)}</div></li>`;
+    })}</ol>`;
+  });
+
+  /* ---- adapt to other channels ---- */
+  var KIND_NAME = { sms: 'text message', push: 'push notification', social: 'social post' };
+  CP.register('adapt', function AdaptPart(p) {
+    var part = p.part, turn = p.turn, host = p.host, res = turn.resolved || {}, made = Object.keys(res).filter(function (k) { return /^adapt:/.test(k) && res[k] === 'made'; }).map(function (k) { var m = /^adapt:([a-z]+):(.+)$/.exec(k); return m ? { kind: m[1], id: m[2] } : null; }).filter(Boolean);
+    var done = res['adapt'] === 'applied';
+    return html`<div className="cp-adapt">
+      <p className="cp-adapt-s">${part.kinds.map(function (k) { return KIND_NAME[k]; }).join(', ')}</p>
+      ${done ? html`<ul className="cp-adapt-l">${made.map(function (m) { return html`<li key=${m.id}><span>${KIND_NAME[m.kind] || m.kind}</span> <${Btn} kind="secondary" size="sm" className="cp-adapt-open" onClick=${function () { host.openDraft(m); }} aria-label=${'Open the ' + (KIND_NAME[m.kind] || m.kind) + ' draft'}>Open the draft<//></li>`; })}
+        ${!made.length ? html`<li className="cp-state">None of them had enough to go on. Add the offer and the date, then ask again.</li>` : null}</ul>` : html`<div className="cp-acts"><${Btn} kind="primary" size="sm" className="cp-adapt-go" onClick=${function () { host.adapt(part, turn, p.thread); }}>Make the drafts<//></div>`}
+    </div>`;
+  });
+
   /* ======================= one turn ======================= */
   function Trail(p) {
-    var r = p.turn.result || {}, steps = r.steps || [], brain = p.turn.brain === 'claude' ? 'Written by Claude.' : 'Written by rules.';
-    if (!steps.length) return null;
+    var r = p.turn.result || {}, steps = (r.steps || []).filter(function (x) { return typeof x === 'string' && x.trim(); }), brain = p.turn.brain === 'claude' ? 'Written by Claude.' : 'Written by rules.';
+    if (!steps.length) return null;   // never an empty "What I did"
     return html`<details className="cp-trail" open=${!!p.open}><summary>What I did</summary><ol className="cp-steps">${steps.map(function (s, i) { return html`<li key=${i}>${s}</li>`; })}</ol><p className="cp-brain">${brain}</p></details>`;
   }
   function AgentTurn(p) {
@@ -210,7 +282,7 @@
       return html`<li className="cp-turn is-agent is-working" data-turn=${turn.id}>
         <p className="cp-who"><${Mark} id=${T().agentOf(turn.roleId)} size=${14} /> <b>${role}</b></p>
         <p className="cp-say" role="status">${live.text === 'brief' ? role + ' is writing your brief.' : role + ' is ' + (live.field ? 'editing your ' + (live.part && live.part !== 'text' ? live.part : 'message').toLowerCase() : 'working on it') + '.'}</p>
-        <ol className="cp-steps cp-live" aria-label="What is happening now">${live.steps.map(function (s, i) { return html`<li key=${i}>${s}</li>`; })}</ol></li>`;
+        ${live.steps.length ? html`<ol className="cp-steps cp-live" aria-label="What is happening now">${live.steps.map(function (s, i) { return html`<li key=${i}>${s}</li>`; })}</ol>` : null}</li>`;
     }
     var res = turn.result || { parts: [] };
     return html`<li className=${cx('cp-turn', 'is-agent', turn.moment && 'is-moment')} data-turn=${turn.id} data-role=${turn.roleId}>
@@ -246,8 +318,42 @@
       onClick=${function () { CP.setOpen(p.surface, !open); }}>
       <${Mark} id=${agent} size=${14} /><span className="cp-strip-t">${text}</span><span className="cp-strip-a">${open ? 'Hide' : 'Open'}</span></button>`;
   }
+  // This session's Claude calls and what they cost (MC.ai usage), shown only while Claude is on.
+  function Usage() {
+    var st = useState(0), set = st[1];
+    useEffect(function () { return MC.ai && MC.ai.subscribe ? MC.ai.subscribe(function () { set(function (n) { return n + 1; }); }) : undefined; }, []);
+    var on = false, u = null; try { on = !!(MC.ai && MC.ai.isOn && MC.ai.isOn()); u = on && MC.ai.usage ? MC.ai.usage() : null; } catch (e) { on = false; }
+    if (!on || !u) return null;
+    var c = u.cost || 0, money = c < 0.005 ? 'under $0.01' : 'about $' + c.toFixed(2);
+    return html`<p className="cp-usage">This session: ${u.calls || 0} Claude ${(u.calls || 0) === 1 ? 'call' : 'calls'} ${String.fromCharCode(183)} ${money}</p>`;
+  }
+  CP.Usage = Usage;
+  var QUICK = ['Shorter', 'Make three versions', 'Check this'];
+  // phones: the pane is a half-height sheet with the frame visible above it; drag the grip, or press it, to take the whole screen
+  var sheet = { full: false, h: 0 };
+  function setSheetVar(px) { try { document.documentElement.style.setProperty('--cp-sheet-h', px ? px + 'px' : '0px'); } catch (e) { /* no document */ } }
+  function Grab(p) {
+    var ref = useRef(null);
+    function apply(h) { var el = p.paneRef.current; if (!el) return; var max = window.innerHeight - 56, min = 140; h = Math.max(min, Math.min(max, h)); el.style.height = h + 'px'; sheet.h = h; setSheetVar(h); }
+    function onDown(e) {
+      var el = p.paneRef.current; if (!el) return; var y0 = e.clientY, h0 = el.getBoundingClientRect().height, moved = false;
+      function mv(ev) { if (Math.abs(ev.clientY - y0) > 4) moved = true; apply(h0 + (y0 - ev.clientY)); }
+      function up() { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); if (!moved) toggle(); }
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    }
+    function toggle() { var el = p.paneRef.current; if (!el) return; sheet.full = !sheet.full; el.classList.toggle('is-full', sheet.full); el.style.height = ''; var h = el.getBoundingClientRect().height; sheet.h = h; setSheetVar(sheet.full ? 0 : h); if (ref.current) ref.current.setAttribute('aria-expanded', sheet.full ? 'true' : 'false'); }
+    return html`<button type="button" className="cp-grab" ref=${ref} aria-expanded="false" aria-label="Resize the conversation. Drag, or press to fill the screen or go back to half" onPointerDown=${onDown}
+      onKeyDown=${function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowUp') { e.preventDefault(); apply((p.paneRef.current ? p.paneRef.current.getBoundingClientRect().height : 300) + 60); } else if (e.key === 'ArrowDown') { e.preventDefault(); apply((p.paneRef.current ? p.paneRef.current.getBoundingClientRect().height : 300) - 60); } }}><span className="cp-grab-i" aria-hidden="true"></span></button>`;
+  }
   function Pane(p) {
     useCp();
+    var paneRef = useRef(null);
+    useEffect(function () {
+      if (p.surface !== 'builder') return undefined;
+      var el = paneRef.current, ph = window.matchMedia && window.matchMedia('(max-width: 599.98px)').matches;
+      if (ph && el) { sheet.full = false; setSheetVar(el.getBoundingClientRect().height); }
+      return function () { setSheetVar(0); };
+    }, []);
     var w = world(), info = p.info, surface = p.surface, th = T().byKey(w, T().key(info)), host = p.host, logRef = useRef(null), inRef = useRef(null);
     var ts = useState(''), text = ts[0], setText = ts[1];
     var role = th ? th.roleId : (info.builder ? 'copy' : 'lead'), turns = th ? th.turns : [], lastAgent = T().latestAgentTurn(th), n = turns.length;
@@ -256,7 +362,8 @@
     var h = host;
     var steps = assign({}, h, { reply: send, redo: function (c, turn) { var prior = null; for (var i = 0; i < turns.length; i++) if (turns[i].id === turn.id && i > 0) prior = turns[i - 1]; host.send(prior ? prior.text : 'Help me with this', c); } });
     var title = T().shortRole(role) + ', looking at ' + (th ? th.label : info.label);
-    return html`<aside className=${cx('cp', 'cp--' + surface, p.className)} id=${'cp-pane-' + surface} aria-label=${'Companion. ' + title} data-surface=${surface}>
+    return html`<aside className=${cx('cp', 'cp--' + surface, p.className)} id=${'cp-pane-' + surface} aria-label=${'Companion. ' + title} data-surface=${surface} ref=${paneRef}>
+      ${surface === 'builder' ? html`<${Grab} paneRef=${paneRef} />` : null}
       <header className="cp-head">
         <${Mark} id=${T().agentOf(role)} size=${16} />
         <h2 className="cp-title" id=${'cp-title-' + surface}>${title}</h2>
@@ -267,12 +374,15 @@
         ${turns.length ? turns.map(function (t) { return t.by === 'you' ? html`<${YouTurn} key=${t.id} turn=${t} />` : html`<${AgentTurn} key=${t.id} thread=${th} turn=${t} host=${steps} latest=${lastAgent && lastAgent.id === t.id} />`; })
           : html`<li className="cp-empty">${info.builder ? 'Ask for a change to the ' + (info.partLabel || 'message').toLowerCase() + ', for example “make it shorter”. I will show it on the phone and you decide.' : 'Ask the team something, or wait: I will tell you when something needs you.'}</li>`}
       </ol>
+      ${info.builder ? html`<div className="cp-quick" role="group" aria-label="Quick asks">${QUICK.concat(host.canAdapt ? ['Adapt to SMS, push and social'] : []).map(function (q) { return html`<button key=${q} type="button" className="cp-chip" onClick=${function () { send(q); }}>${q}</button>`; })}</div>` : null}
       <form className="cp-reply" onSubmit=${function (e) { e.preventDefault(); send(text); }}>
         <label className="cp-sr" htmlFor=${'cp-in-' + surface}>${'Reply to ' + T().shortRole(role)}</label>
         <input id=${'cp-in-' + surface} ref=${inRef} className="cp-in" type="text" autoComplete="off" maxLength="400" value=${text} onChange=${function (e) { setText(e.target.value); }}
           placeholder=${info.builder ? 'Reply: “shorter”, “keep the price”' : 'Ask the team'} />
         <${Btn} kind="primary" size="sm" type="submit" className="cp-send" disabled=${text.trim().length < 2}>Send<//>
       </form>
+      <${Usage} />
+      ${/* lane Q: the quiet nudge budget line (CP.footer is set in js/views/inbox.js; hidden until one nudge is used) */ CP.footer ? html`<${CP.footer} />` : null}
     </aside>`;
   }
   CP.Status = Status;
@@ -307,20 +417,38 @@
   };
 
   /* ======================= builders (the shell calls this) ======================= */
-  /* useBuilder({ world, kind, doc, selId, selLabel, fields, commit, select, spec }) ->
-       { info, host, agent, ask(text), onSave(res, doc), pane, status, open }
-     `agent` goes to the frame: { pending: {field: {item, threadId, turnId, key}}, presence: {field, part, label, color}|null, keep(fields), drop(fields) }. */
+  /* useBuilder({ world, kind, doc, selId, selLabel, fields, commit(fn on fields), select(part), spec, lintIssues() }) ->
+       { info, host, agent, ask(text), onSave(), pane, status, open, ghost }
+     `fields` is the object the agent edits: a builder's own fields, or a view of the document that the shell translates back in `commit`.
+     `agent` goes to the frame: { pending: {field: {item, threadId, turnId, key}}, presence: {field, part, label, color}|null, pins: [finding], variants,
+       color, inline, keep(fields), drop(fields), fixPin(f), dismissPin(f), pickVariant(v), dismissVariants() }.
+     lintIssues() -> [{ id, severity, rule, title, detail, field?, part?, fixLabel?, after?: fields-after-the-fix }] from the builder's own checks. */
+  var cleared = {};   // objectKey -> the findings turn the last clean save superseded (UI only)
+  function sameBefore(cur, before) {
+    if (typeof cur === 'string') return cur === before;
+    if (cur === undefined || cur === null || cur === '') return before === '' || before === 'empty';
+    return T().show(cur) === before;
+  }
   CP.useBuilder = function (o) {
     useCp();
     MC.hooks.useSelect(function (x) { return x && x.threads; });   // the store mutates the world in place: the threads slice is what changes
-    var cfg = o.spec && o.spec.companion, w = world() || o.world, seq = useRef(null);
+    var cfg = o.spec && o.spec.companion, bcfg = T().builderCfg(o.kind) || {}, w = world() || o.world, seq = useRef(null);
     if (seq.current === null) seq.current = o.doc.id || ('new-' + ((w.threads && w.threads.seq) || 0));
     var objId = seq.current;   // fixed for this open, so a first Save (which gives the design an id) does not lose the thread
     var object = { kind: o.kind, id: objId }, objectKey = T().objectKey(object), partLabel = o.selLabel || 'Message';
     var info = { route: 'studio', object: object, part: o.selId || 'text', label: 'your ' + (cfg && cfg.name || o.kind) + ': ' + partLabel, partLabel: partLabel, builder: o.kind, fields: o.fields, roleId: cfg && cfg.role || 'copy' };
     var fieldsRef = useRef(o.fields); fieldsRef.current = o.fields;
     var ctxRef = useRef(info); ctxRef.current = info;
+    var oRef = useRef(o); oRef.current = o;
     function current(field) { return T().getPath(fieldsRef.current, field); }
+    function issuesNow(forAsk) {
+      var raw = []; try { raw = oRef.current.lintIssues ? oRef.current.lintIssues() || [] : []; } catch (e) { report(e); raw = []; }
+      var cctx = { builder: o.kind, fields: fieldsRef.current };
+      return raw.map(function (i) {
+        var fix = i.after ? T().diffItems(fieldsRef.current, i.after, cctx) : null;
+        return { id: i.id, severity: i.severity, rule: i.rule, title: i.title, detail: i.detail, part: i.part || (i.field ? (T().partOfField ? T().partOfField(cctx, i.field) : '') : ''), fixLabel: i.fixLabel, fix: fix && fix.length ? fix : undefined };
+      });
+    }
     function applyItems(items, outcome) {
       var list = items.filter(Boolean);
       if (!list.length) return;
@@ -329,25 +457,103 @@
       list.forEach(function (it) { var pd = pend.filter(function (q) { return q.item.field === it.field; })[0]; if (pd) T().resolve(pd.threadId, pd.turnId, pd.key, outcome); });
       if (outcome === 'kept' && o.announce) o.announce(list.length === 1 ? 'Kept the change. Undo brings your version back.' : 'Kept ' + list.length + ' changes. Undo brings your version back.');
     }
+    function roleOf() { return cfg && cfg.role || 'copy'; }
+    function scrollTo(part, field) {   // bring the part into view in the frame, once the shell has had a chance to draw it
+      if (!part && !field) return;
+      if (part === 'root') return;
+      window.setTimeout(function () { try { var el = (part && (document.querySelector('[data-bid="' + part + '"]') || document.querySelector('[data-node-id="' + part + '"]'))) || (field && document.querySelector('[data-pending="' + field + '"]')); if (el && el.scrollIntoView) el.scrollIntoView({ block: window.innerWidth < 600 ? 'start' : 'center', inline: 'nearest' }); } catch (e) { /* no layout */ } }, 30);
+    }
+    function threadOf(turn, thread) { return thread && thread.id ? thread : (turn && turn.threadId ? T().get(world(), turn.threadId) : T().byKey(world(), T().key(ctxRef.current))); }
     var host = {
-      send: function (t, extra) { CP.setOpen('builder', true); return T().send(assign({}, ctxRef.current, { fields: fieldsRef.current }), t, extra); },
+      send: function (t, extra) { CP.setOpen('builder', true); return T().send(assign({}, ctxRef.current, { fields: fieldsRef.current, issues: /\b(check|review|proofread|wrong|problems?)\b/i.test(t) ? issuesNow() : undefined }), t, extra); },
       keep: function (items) { applyItems(items, 'kept'); }, drop: function (items) { applyItems(items, 'dropped'); },
-      stale: function (it) { return !!it.field && current(it.field) !== it.before; },
-      select: o.select
+      stale: function (it) { return !!it.field && !sameBefore(current(it.field), it.before); },
+      select: function (part) { if (o.select) o.select(part); scrollTo(part); }, canAdapt: !!bcfg.source,
+      findingStale: function (x) { return !!(x.fix && x.fix.length && x.fix.every(function (it) { return !sameBefore(current(it.field), it.before); })); },
+      fixFinding: function (x, turn, thread) {
+        var th = threadOf(turn, thread), items = (x.fix || []).map(function (it) { return assign({}, it, { before: T().show(current(it.field) === undefined ? '' : current(it.field)) }); });
+        if (!items.length) return;
+        T().speak(ctxRef.current, 'reviewer', { text: x.fixLabel ? x.fixLabel + '. Keep it or drop it.' : 'The fix for “' + x.title + '”. Keep it or drop it.', steps: ['Took the fix from the check “' + x.title + '”', 'Wrote it as a change you can keep or drop'], parts: [{ type: 'diff', items: items }] });
+        if (th) T().resolve(th.id, turn.id, 'f:' + x.key, 'fixed');
+        CP.setOpen('builder', true);
+      },
+      dismissFinding: function (x, turn, thread) { var th = threadOf(turn, thread); if (th) T().resolve(th.id, turn.id, 'f:' + x.key, 'dismissed'); },
+      pickVariant: function (v, turn, thread) {
+        var th = threadOf(turn, thread), items = v.edits.map(function (e) { var cur = current(e.field); return { key: e.field, label: e.label, part: e.part, field: e.field, before: typeof cur === 'string' ? cur : T().show(cur), after: e.after, value: e.after }; });
+        T().speak(ctxRef.current, roleOf(), { text: v.label + '. Keep it or drop it.', steps: ['You picked “' + v.label + '”', 'Put it on the frame as a change you can keep or drop'], parts: [{ type: 'diff', items: items }] });
+        if (th) { T().resolve(th.id, turn.id, 'var:' + v.key, 'picked'); T().resolve(th.id, turn.id, 'vars', 'picked'); }
+      },
+      dismissVariants: function (turn, thread) { var th = threadOf(turn, thread); if (th) T().resolve(th.id, turn.id, 'vars', 'dismissed'); },
+      adapt: function (part, turn, thread) {
+        var S = MC.studio, th = threadOf(turn, thread), src = bcfg.source ? bcfg.source(fieldsRef.current) : part.source, made = 0, w2 = world();
+        if (!S || !S.draft || !th) return;
+        part.kinds.forEach(function (k) {
+          var r = null; try { r = S.draft(w2, k, src, {}); } catch (e) { report(e); }
+          if (!r || !r.design) return;
+          r.design.name = (oRef.current.doc.name || cfg && cfg.name || 'Design') + ' ' + String.fromCharCode(183) + ' ' + ({ sms: 'SMS', push: 'Push', social: 'Social' }[k] || k);
+          var res = MC.store.dispatch({ type: 'studio/save', payload: { design: r.design } });
+          if (res && res.ok && res.created && res.created[0]) { made++; T().resolve(th.id, turn.id, 'adapt:' + k + ':' + res.created[0], 'made'); }
+        });
+        T().resolve(th.id, turn.id, 'adapt', 'applied');
+        toast({ text: made ? 'Made ' + made + (made === 1 ? ' draft' : ' drafts') + ' in the Library. Nothing is sent.' : 'There was not enough to make a draft.', tone: made ? 'good' : 'warn', actions: [] });
+      },
+      openDraft: function (m) {
+        var S = MC.studio; if (!S || !S.open) return;
+        if (S.dirty) { toast({ text: 'Save this design first, then open the draft from the Library.', tone: 'warn', actions: [] }); return; }
+        try { S.close(); } catch (e) { report(e); }
+        S.open({ designId: m.id });
+      }
     };
     var pend = {}, pending = T().pending(w, objectKey);
-    pending.forEach(function (x) { var lv = T().live(x.threadId); if (lv && lv.turnId === x.turnId) return; if (x.item.field && current(x.item.field) === x.item.before) pend[x.item.field] = x; });
+    pending.forEach(function (x) { var lv = T().live(x.threadId); if (lv && lv.turnId === x.turnId) return; if (x.item.field && sameBefore(current(x.item.field), x.item.before)) pend[x.item.field] = x; });
+    var seenRef = useRef({}), fresh = Object.keys(pend).filter(function (f) { return !seenRef.current[f + '|' + pend[f].turnId]; });
+    useEffect(function () { if (fresh.length) { fresh.forEach(function (f) { seenRef.current[f + '|' + pend[f].turnId] = 1; }); scrollTo(pend[fresh[0]].item.part, fresh[0]); } });
     var working = T().workingOn(w, objectKey)[0] || null;
     var presence = working ? { field: working.field, part: working.part, roleId: working.roleId, label: T().shortRole(working.roleId) + ' is editing', color: agentColor(T().agentOf(working.roleId)) } : null;
-    var agent = { pending: pend, presence: presence, color: agentColor(T().agentOf(info.roleId)), keep: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'kept'); }, drop: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'dropped'); } };
+    // the newest review and the newest three versions on this object: the frame pins and the small multiples come from the log
+    var pins = [], variants = null, bestF = null, bestV = null;
+    function newer(x, y) { return !y || x.t.tick > y.t.tick || (x.t.tick === y.t.tick && (x.th.id.length > y.th.id.length || (x.th.id.length === y.th.id.length && x.th.id > y.th.id) || (x.th.id === y.th.id && x.i > y.i))); }
+    T().list(w).filter(function (t) { return t.objectKey === objectKey; }).forEach(function (th) {
+      th.turns.forEach(function (tn, i) {
+        if (tn.by !== 'agent' || !tn.result) return;
+        var c = { th: th, t: tn, i: i };
+        if (tn.result.parts.some(function (pt) { return pt.type === 'findings'; }) && newer(c, bestF)) bestF = c;
+        if (tn.result.parts.some(function (pt) { return pt.type === 'variants'; }) && newer(c, bestV)) bestV = c;
+      });
+    });
+    if (bestF && cleared[objectKey] !== bestF.t.id) bestF.t.result.parts.forEach(function (pt) { if (pt.type === 'findings') pt.items.forEach(function (x) { if (!(bestF.t.resolved || {})['f:' + x.key] && !host.findingStale(x)) pins.push(assign({ turnId: bestF.t.id, threadId: bestF.th.id }, x)); }); });
+    if (bestV && !(bestV.t.resolved || {}).vars) { var vp = bestV.t.result.parts.filter(function (pt) { return pt.type === 'variants'; })[0]; variants = { turnId: bestV.t.id, threadId: bestV.th.id, title: vp.title, field: vp.field, part: vp.part, items: vp.items, turn: bestV.t, thread: bestV.th }; }
+    var agent = { pending: pend, presence: presence, pins: pins, variants: variants, inline: !!bcfg.inline, color: agentColor(T().agentOf(info.roleId)), keep: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'kept'); }, drop: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'dropped'); },
+      fixPin: function (x) { host.fixFinding(x, { id: x.turnId }, { id: x.threadId }); }, dismissPin: function (x) { host.dismissFinding(x, { id: x.turnId }, { id: x.threadId }); }, pickVariant: function (v) { host.pickVariant(v, variants.turn, variants.thread); }, dismissVariants: function () { host.dismissVariants(variants.turn, variants.thread); } };
+    var ghost = {
+      on: T().claudeOn(),
+      pathOf: function (bid) { var es = T().entries({ builder: o.kind, fields: fieldsRef.current }); var e = es.filter(function (x) { return x.part === bid && /^(text|body|title|caption|headline|description|line|cta)$/.test(x.type || 'text'); })[0]; return e ? e.path : ''; },
+      suggest: function (path, value) { return T().ghost(assign({}, ctxRef.current, { fields: T().setPath(fieldsRef.current, path, value) }), path, value); },
+      accept: function (path, text) { T().ghostAccepted(assign({}, ctxRef.current, { fields: fieldsRef.current }), path, text); }
+    };
     useOpenOnMoment('builder', info);
     var open = CP.isOpen('builder');
     return {
-      info: info, host: host, agent: agent, open: open, objectKey: objectKey,
+      info: info, host: host, agent: agent, ghost: ghost, open: open, objectKey: objectKey,
       ask: function (text) { return host.send(text); },
-      onSave: function (res, doc, extra) { if (MC.moments) MC.moments.fire('save', ctxRef.current, assign({ doc: doc, res: res }, extra || {})); },
+      // Saving runs the review: free (you asked for it by saving). The most serious fixable finding is waiting on the frame; every finding is pinned.
+      onSave: function () {
+        var list = issuesNow().filter(function (i) { return i.severity !== 'info'; }), key = T().key(ctxRef.current);
+        if (!list.length) { var thc = T().byKey(world(), key); var last = thc ? T().latestAgentTurn(thc) : null; if (last) cleared[objectKey] = last.id; return { shown: false }; }
+        var rank = { error: 0, warn: 1 }, fixable = list.filter(function (i) { return i.fix; }).sort(function (a, b) { return (rank[a.severity] - rank[b.severity]) || (a.id < b.id ? -1 : 1); }), top = fixable[0] || null;
+        var sig = list.map(function (i) { return i.id; }).sort().join('+'), th = T().byKey(world(), key), seen = th && th.turns.some(function (t) { return t.by === 'agent' && t.moment && t.moment.id === 'save-review' && t.moment.sig === sig; });
+        if (seen) return { shown: false };
+        var fp = T().findingsPart(list.map(function (i) { return i === top ? assign({}, i, { fix: undefined, fixLabel: '' }) : i; }));
+        var serious = (top || list[0]).severity === 'error', head = top || list[0], more = list.length - 1;
+        var parts = []; if (top) parts.push({ type: 'diff', items: top.fix }); parts.push(fp);
+        var r = T().speak(ctxRef.current, 'reviewer', { text: cap1(head.title + '. ' + (head.detail || '')).slice(0, 200), steps: ['Ran the checks on what you saved', more > 0 ? 'Found ' + list.length + ' things; the most serious first' : 'Found one thing to fix', top ? 'Wrote the fix for it' : 'No automatic fix for it'], parts: parts },
+          { id: 'save-review', sig: sig, why: serious ? 'You just saved, and this check would stop it going out.' : 'You just saved, and this is worth fixing before it goes out.', uninvited: false });
+        CP.setOpen('builder', true);
+        return { shown: !!(r && r.ok) };
+      },
       pane: open ? html`<${Pane} surface="builder" info=${info} host=${host} />` : null,
       status: html`<${Status} surface="builder" info=${info} className="cp-strip--bar" />`
     };
   };
+  function cap1(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
 })();
