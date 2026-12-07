@@ -670,28 +670,32 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
 /* =========================== side rail =========================== */
 :root { --rail-w: 64px; --bbar-h: 60px; }
 .rail {
+  /* "The route": the rail is the one solid navy surface, so the page reads as a map beside it. */
+  --rail-bg: #102A3A; --rail-ink: #A9BFCB; --rail-on: #24485E; --rail-hi: #FFFFFF;
   position: fixed; left: 0; top: 0; bottom: 0; z-index: 30; width: var(--rail-w);
   display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 12px 0; background: var(--panel); border-right: 1px solid var(--line);
+  padding: 12px 0; background: var(--rail-bg); border-right: 0;
 }
+:root[data-theme="dark"] .rail { --rail-bg: #0A151E; --rail-on: #1F3A4C; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rail { --rail-bg: #0A151E; --rail-on: #1F3A4C; } }
 .rail-group { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rail-foot { margin-top: auto; }
-.rail-mark { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink); margin-bottom: 4px; border-radius: var(--radius-md); }
+.rail-mark { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--rail-hi); margin-bottom: 4px; border-radius: var(--radius-md); }
 .rail-mark .app-mark-node { fill: var(--signal); }
 .rail-item {
   position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-3); cursor: pointer; text-decoration: none;
+  border: 0; border-radius: 12px; background: transparent; color: var(--rail-ink); cursor: pointer; text-decoration: none;
 }
-.rail-item:hover { background: var(--surface-2); color: var(--ink); }
-.rail-item.is-on { background: var(--ink); color: var(--paper); }
-.rail-new { color: var(--ink); border: 1.5px solid var(--ink); margin-bottom: 8px; }
-.rail-new:hover { background: var(--ink); color: var(--paper); }
-.rail-item:focus-visible, .rail-mark:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rail-item:hover { background: var(--rail-on); color: var(--rail-hi); }
+.rail-item.is-on { background: var(--rail-on); color: var(--rail-hi); }
+.rail-new { color: #FFFFFF; background: #2D5BFF; margin-bottom: 8px; }
+.rail-new:hover, .rail-new[aria-expanded="true"] { background: #1F47E0; color: #FFFFFF; }
+.rail-item:focus-visible, .rail-mark:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
 .rail-badge {
   position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--signal); color: var(--on-signal); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  background: var(--signal); color: #102A3A; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
 }
-.rail-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--panel); }
+.rail-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--rail-bg); }
 .rail-dot.is-on { background: var(--good); }
 .rail-dot.is-wait { background: var(--warn); }
 .rail-pop { display: contents; }

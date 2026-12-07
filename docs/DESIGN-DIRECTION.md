@@ -1,51 +1,51 @@
-# Design direction: Mission control (binding for the agentic rebuild)
+# Design direction: The route (binding, Dec 7; replaces "Mission control")
 
-Source: `concepts/mission-control/` (index.html, mc.css, mc.js). Open it on Pages at `/concepts/mission-control/`.
-It is a reference for look and tone only; its scripted playback mechanics are explicitly rejected (see below).
+Chosen by the user on Dec 7 from three concepts ("The route", "The work wall", "The score"), after the direction
+"the whole UI is too text heavy and a bit boring". Reference mockup: the concept file `concepts/route/index.html`.
 
 ## Idea
-An operations room for a marketing team. The goal sentence is the headline; the board shows, live, what each agent
-is doing, what it handed to whom and what it produced; asks wait for you. It is live software reacting to real state,
-never a scripted sequence: no play/pause/replay, no playheads, no countdowns, no delays added to be watched.
+A goal is a journey. Every goal is drawn as a route from where it started to its target and deadline. The agents'
+work sits along the route as the real things they made: the audience as dots, the email as a thumbnail, the text as
+a bubble, the budget as a split bar. When the team needs you, the route forks, one branch per choice, each labelled
+with its expected outcome. You see where you are, how you got here and what each choice leads to, without reading.
 
-## Tokens (replace css/tokens.css palette)
+## Show, don't tell (the text diet)
+- One plain sentence under each page title, at most. Everything explanatory lives in `MC.ui.Details` or a "?" hint.
+- Replace a sentence with a picture wherever the picture is the real thing: a thumbnail of the message, a dot swarm
+  for an audience, a bar for a split, a line for progress, a phone frame for SMS and push.
+- Numbers are set large with a short label beside them, never inside a paragraph.
+- Lists of agent activity are one line each, agent mark first; no paragraphs in feeds.
+- Buttons say exactly what happens; options carry their impact on the button ("Extend to Dec 21 +19 to 35").
+
+## Tokens (css/tokens.css)
 | Token | Light | Use |
 |---|---|---|
-| `--paper` | #E7EBE3 | page ground |
-| `--panel` | #F4F6F0 | artifact panels, inputs |
-| `--ink` | #112019 | text, lines that matter |
-| `--muted` | #53645A | secondary text (≥4.5:1 on paper) |
-| `--line` | #B4C0B5 | hairlines, lane rules |
-| `--ghost` | #8A998F | queued/idle states (non-text or large text only) |
-| `--moss` | #1F5C46 | done work, positive, primary buttons |
-| `--signal` | #FF5A1F | hand-offs, the ask, "needs you" — used sparingly |
-| `--lake` / `--lake-pale` | #17667F / #CFE2E8 | in-progress work, selection |
-Dark theme: derive (ground #0F1612, panel #17211B, ink #E6ECE7, muted #9DB0A4, line #2C3A31, moss #4FA37F,
-signal #FF6A33, lake #4FA9C4) and re-check contrast. One typeface: Schibsted Grotesk (self-hosted), heavy weights
-for the goal sentence and big numbers, tabular figures only in columns.
+| `--paper` | #E6ECEE | page ground (cool fog, a map) |
+| `--panel` | #FBFCFC | things: artifacts, inputs, cards |
+| `--ink` | #102A3A | text, the rail |
+| `--ink-3` | #4C6573 | secondary text |
+| `--line` | #C3D0D6 | hairlines, contour lines |
+| `--moss` | #16805F | done: the travelled route, success |
+| `--lake` / `--accent` | #2D5BFF | in progress, primary action, New |
+| `--signal` | #F0562A | the fork, "needs you"; text on it is ink |
+Dark: navy ground #0E1C27, panel #152938 (see tokens.css). Typeface: Bricolage Grotesque (self-hosted, one family),
+800 for goal sentences and big numbers, 600 for labels, 400 for body. Radii 6/8/12; artifacts 10–12, buttons 8.
 
-## Rules
-- The goal sentence is set huge (clamp 32–56px, weight 700, tight leading). It is always the page headline.
-- Agents have a fixed mark (small glyph) and a lane; status dot: moss done, lake working, ghost queued, signal waiting on you.
-- Work is drawn, not listed: steps are blocks on each agent's lane, laid out by dependency (not by time); hand-offs are signal-orange wires with a "baton" chip that
-  carries the payload ("412 people", "$2.4k split").
-- Artifacts materialise in a row of panels (segment dot-grid, email render, journey, budget) with the author agent.
-- Narration is a quiet column of short beats in each agent's voice; the newest beat is larger.
-- The ask is the only dark surface on the page: a flight-strip card that interrupts with question, why, impact range,
-  two choices. It waits for you; there is no countdown. Nothing else uses a dark overlay; no glass, no blur.
-- Big live numbers (reached, sent, revenue) count up from engine values; never invented.
-- Motion: only to show that something just changed (≤300 ms highlight); respects reduced motion. No choreography.
-- Still banned: glassmorphism, curved left-edge stripes, gradients as decoration, sparkle/AI icons, emoji, KPI-tile
-  walls, labelled sidebar-of-objects navigation (the icon rail in docs/PRODUCT.md is the navigation).
+## The route component (`MC.ui.Route`)
+- Drawn from real state (mission plan, steps, artifacts, asks, progress), never scripted; no playback, no countdowns.
+- Travelled part: thick moss line. Ahead: dotted. Stations: one per completed or running step that produced
+  something, showing the artifact thumbnail and "<Agent> <did what>" in one line.
+- An open ask is a fork: an orange node and one dotted branch per option; the ask card sits at the fork with the
+  question, the options as buttons with their impact range, and nothing else (why and undo go in Details).
+- The end of the route is the target and deadline. Progress number is large at top right.
+- Phones: the route runs top to bottom.
+- Accessible: the route is decorative (`aria-hidden`); stations and the ask are a real ordered list and group.
 
-## Navigation
-Superseded by docs/PRODUCT.md §2 (Nov 28): a minimal left icon rail (mark, New goal, Home, Goals, Approvals,
-Campaigns, Audiences, Content, Results, Agents; Search, Help, Claude, Settings at the foot), names on hover and focus,
-and a bottom bar on phones. No top bar.
-
-## Taken from Concept B (concepts/studio/) — the Lead conversation and cursors were retired in the product round (docs/PRODUCT.md §1)
-- **Lead conversation for steering:** a collapsible column where you talk to the Lead. You give a goal, steer ("keep
-  it under 10%", "skip SMS") and answer asks in place. Lead replies in one or two sentences and the plan visibly
-  re-forms. This is the steering surface, not a chatbot: the work stays on the board.
-- **Agent cursors on artifacts:** while a step is producing an artifact, the agent's named cursor works inside that
-  panel (Scout lassoing dots, Copy Drafter's caret typing, Budget Pacer dragging the split) and leaves when done.
+## Rules kept
+- Live software: no play/pause/replay, playheads, countdowns or delays added to be watched.
+- Banned: glassmorphism/backdrop-filter, curved left-edge stripes, decorative gradients, sparkle/AI icons, emoji,
+  KPI-tile walls, labelled object sidebars. Navigation is the minimal icon rail (now solid navy, cobalt New) and the
+  bottom bar on phones. No top bar.
+- Avoid template chrome: no ALL-CAPS eyebrow labels, no "A · B · C" meta strings where a sentence or layout works.
+- Charts follow the dataviz skill (validated chart tokens unchanged).
+- Motion only to show that something just changed (≤300 ms); reduced motion respected.
