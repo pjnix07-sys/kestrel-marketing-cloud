@@ -24,7 +24,7 @@
 .v-campaigns .cm-gap-top { margin-top: var(--space-3); }
 
 /* links, messages, fallbacks */
-.v-campaigns .cm-link { font: inherit; font-size: 13px; font-weight: 500; color: var(--accent); background: none; border: 0; padding: 4px 0;
+.v-campaigns .cm-link { font: inherit; font-size: 13px; font-weight: 500; color: var(--accent-text); background: none; border: 0; padding: 4px 0;
   min-height: 32px; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; text-align: left; }
 .v-campaigns .cm-link:hover { text-decoration-color: currentColor; }
 .v-campaigns .cm-link:disabled { color: var(--ink-3); cursor: not-allowed; }
@@ -35,13 +35,13 @@
 .v-campaigns .cm-fbtn { font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 6px 14px; border-radius: var(--radius-md);
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; }
 .v-campaigns .cm-fbtn.is-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.v-campaigns .cm-fbtn.is-ghost { background: transparent; border-color: transparent; color: var(--accent); }
+.v-campaigns .cm-fbtn.is-ghost { background: transparent; border-color: transparent; color: var(--accent-text); }
 .v-campaigns .cm-fbtn:disabled { opacity: .5; cursor: not-allowed; }
 .v-campaigns .cm-fpill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink-2); }
 .v-campaigns .cm-fpill.is-good { background: var(--good-soft); color: var(--good); }
 .v-campaigns .cm-fpill.is-warn { background: var(--warn-soft); color: var(--warn); }
 .v-campaigns .cm-fpill.is-crit { background: var(--crit-soft); color: var(--crit); }
-.v-campaigns .cm-fpill.is-accent { background: var(--accent-soft); color: var(--accent); }
+.v-campaigns .cm-fpill.is-accent { background: var(--accent-soft); color: var(--accent-text); }
 .v-campaigns .cm-ftabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .v-campaigns .cm-ftab { font: inherit; font-weight: 600; min-height: 40px; padding: 8px 14px; border: 0; background: none; color: var(--ink-2);
   border-bottom: 2px solid transparent; cursor: pointer; }

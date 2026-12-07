@@ -29,7 +29,7 @@
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
 .v-audiences .aud-btn-sm { min-height: 36px; padding: 4px 10px; }
 .v-audiences .aud-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.v-audiences .aud-btn-ghost { background: transparent; border-color: transparent; color: var(--accent); }
+.v-audiences .aud-btn-ghost { background: transparent; border-color: transparent; color: var(--accent-text); }
 .v-audiences .aud-btn-danger { background: var(--surface); border-color: var(--crit); color: var(--crit); }
 .v-audiences .aud-btn:disabled { opacity: .5; cursor: not-allowed; }
 .v-audiences .aud-tablist { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -45,7 +45,7 @@
 .v-audiences .aud-pill-warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .v-audiences .aud-pill-crit { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
 .v-audiences .aud-pill-agent { background: var(--agent-soft); color: var(--agent); border-color: transparent; }
-.v-audiences .aud-pill-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.v-audiences .aud-pill-accent { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
 .v-audiences .aud-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: var(--crit-soft); }
 .v-audiences .aud-you { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .v-audiences .aud-agent-text { font-size: 12px; font-weight: 600; color: var(--agent); }
@@ -56,7 +56,7 @@
   background: var(--surface); color: var(--ink); max-width: 100%; min-width: 0; }
 .v-audiences .aud-num { width: 96px; }
 .v-audiences .aud-field { display: flex; flex-direction: column; min-width: 0; }
-.v-audiences .aud-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 4px 2px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-height: 32px; }
+.v-audiences .aud-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 4px 2px; color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-height: 32px; }
 .v-audiences .aud-row-btn { text-align: left; font-weight: 600; padding: 2px 0; min-height: 40px; }
 .v-audiences .aud-x { font: inherit; font-size: 18px; line-height: 1; width: 36px; height: 36px; border-radius: 6px; border: 1px solid transparent;
   background: none; color: var(--ink-3); cursor: pointer; flex: none; }
@@ -103,7 +103,7 @@
 .v-audiences .aud-unit { font-size: 12px; color: var(--ink-3); }
 .v-audiences .aud-hint { flex-basis: 100%; font-size: 12px; color: var(--warn); }
 .v-audiences .aud-pred-badge { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 1px 6px; border-radius: 2px;
-  background: var(--accent-soft); color: var(--accent); vertical-align: middle; }
+  background: var(--accent-soft); color: var(--accent-text); vertical-align: middle; }
 .v-audiences .aud-group-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
 .v-audiences .aud-empty-group { font-size: 13px; margin: 4px 0; }
 .v-audiences .aud-cat { position: relative; flex: 1 1 160px; min-width: 0; }
@@ -202,8 +202,8 @@
 .aud-preds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .aud-preds > li { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .aud-pred-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
-.aud-profile .aud-pred-badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 2px; background: var(--accent-soft); color: var(--accent); }
-.aud-profile .aud-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 4px 0; color: var(--accent); cursor: pointer; text-decoration: underline; min-height: 32px; }
+.aud-profile .aud-pred-badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 2px; background: var(--accent-soft); color: var(--accent-text); }
+.aud-profile .aud-link { font: inherit; font-size: 13px; background: none; border: 0; padding: 4px 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; min-height: 32px; }
 .aud-why-body { margin-top: 4px; }
 .aud-contrib { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .aud-contrib li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 48px; gap: 8px; align-items: center; font-size: 12px; }

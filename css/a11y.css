@@ -137,3 +137,7 @@ a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-ask
   .app-main .mc-details-sum { display: flex; align-items: center; }
 }
 @media (max-width: 759.98px) { .app-main .ch-toggle { min-height: 44px !important; height: auto !important; } }
+/* the decision card is dark in every theme: its links and quiet buttons read on it whatever view they sit in */
+.app-ask .mc-details-sum, .app-ask .k-btn--ghost, .app-ask .k-btn--secondary, .app-ask .k-btn--ghost .k-btn-label, .app-ask .k-btn--secondary .k-btn-label { color: #D5E0FF !important; }
+.app-ask .k-btn--secondary { background: #1F4257; border-color: #4A6678; }
+.app-ask .k-btn--ghost { background: transparent; }

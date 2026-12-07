@@ -282,7 +282,7 @@
     var realized = null;
     if (r && fin(r.delta)) {
       var good = r.delta >= 0;
-      realized = html`<span className="ag-realized" style=${{ display: 'inline-block', marginLeft: 6, padding: '0 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: good ? 'var(--good-soft)' : 'var(--crit-soft)', color: good ? 'var(--good)' : 'var(--crit)' }}>
+      realized = html`<span className="ag-realized" style=${{ display: 'inline-block', marginLeft: 6, padding: '0 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: good ? 'var(--good-soft)' : 'var(--crit-soft)', color: good ? 'color-mix(in srgb, var(--good) 62%, var(--ink))' : 'var(--crit)' }}>
         ${'Realized ' + fmtUnit(r.delta, unit, true) + (r.method && METHOD[r.method] ? ' ' + METHOD[r.method] : '')}
       </span>`;
     } else if (p.measuring) {

@@ -182,7 +182,7 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
 .app-devcheck code { font-size: 11px; overflow-wrap: anywhere; }
 
 /* =========================== asks drawer =========================== */
-.app-ask, .mr-ask { --ask-bg: #102A3A; --ask-fg: #FFFFFF; --ask-dim: #A9BFCB; --ask-alt: #1F4257; --ask-alt-hover: #2A5670; --ask-signal: #F0562A; --signal-hover: #FF7A52; }
+.app-ask, .mr-ask { --ask-bg: #102A3A; --ask-fg: #FFFFFF; --ask-dim: #A9BFCB; --ask-alt: #1F4257; --ask-alt-hover: #2A5670; --ask-signal: #FF6A3D; --signal-hover: #FF8460; }
 .app-asks { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
 .app-asks-sec { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .app-asks-sub { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
@@ -787,7 +787,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 @media (max-width: 520px) { .gi-line-head { grid-template-columns: 1fr auto; } .gi-label { grid-column: 1 / -1; } }
 /* dark ask cards (goal page, Approvals): the note inherits the card's light text */
 .mr-ask .ag-undo, .app-ask .ag-undo { color: var(--ask-dim) !important; margin-top: 6px; }
-.mr-ask .ag-undo strong, .app-ask .ag-undo strong { color: var(--paper) !important; }
+.mr-ask .ag-undo strong, .app-ask .ag-undo strong { color: var(--ask-fg) !important; }
 .mr-ask .ag-undo.is-final, .app-ask .ag-undo.is-final, .mr-ask .ag-undo.is-final strong, .app-ask .ag-undo.is-final strong { color: #F2B26B !important; }
 
 
@@ -847,7 +847,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-btn--ghost, .k-btn--ghost:hover { border-color: transparent; }
 .k-btn--ghost { background: transparent; text-decoration: none; color: var(--accent-text); }
 .k-btn--ghost:hover { background: var(--accent-soft); }
-.k-btn--danger, .k-btn--danger:hover { background: var(--crit); border-color: var(--crit); color: #fff; }
+.k-btn--danger, .k-btn--danger:hover { background: var(--crit); border-color: var(--crit); color: var(--paper); }
 .k-btn--danger:hover { filter: brightness(0.92); }
 .k-iconbtn--outline { border-color: var(--control-border); }
 /* inputs */
@@ -872,7 +872,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-pill, .k-badge { border-radius: var(--radius-pill); }
 .k-badge { min-width: 20px; }
 /* Details: a quiet cobalt link-row */
-.mc-details-sum { color: var(--accent); font-weight: 600; border-radius: var(--radius-sm); min-height: 28px; }
+.mc-details-sum { color: var(--accent-text); font-weight: 600; border-radius: var(--radius-sm); min-height: 28px; }
 .mc-details[open] > .mc-details-sum { color: var(--ink); }
 /* empty states: one picture-sized hint, not a paragraph */
 .k-empty { border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); background: var(--panel); }
@@ -926,3 +926,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-meter-goal { top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); }
 .rt-thumb--lg .rt-th-head { -webkit-line-clamp: 2; }
 @media (max-width: 759.98px) { .app-main .mc-details-sum { min-height: 44px; display: flex; align-items: center; } }
+/* text on soft good tint needs more weight than the moss fill */
+.k-pill.k-tone--good, .k-pill.k-status.k-tone--good { color: color-mix(in srgb, var(--good) 62%, var(--ink)); }
+.app-ask-impactb { color: inherit; }
+.app-main .ch-toggle, .app-main #cmp-changes-toggle { color: var(--accent-text); }

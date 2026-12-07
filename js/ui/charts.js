@@ -199,7 +199,7 @@
     grid: { stroke: 'var(--chart-grid)' },
     base: { stroke: 'var(--line-strong)' },
     head: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6, minWidth: 0 },
-    toggle: { font: 'inherit', fontSize: 12, color: 'var(--accent)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, padding: '4px 8px', minHeight: 28, cursor: 'pointer', marginLeft: 'auto' },
+    toggle: { font: 'inherit', fontSize: 12, color: 'var(--accent-text)', background: 'transparent', border: '1px solid var(--line)', borderRadius: 6, padding: '4px 8px', minHeight: 28, cursor: 'pointer', marginLeft: 'auto' },
     tip: { position: 'absolute', pointerEvents: 'none', zIndex: 5, background: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line-strong)', borderRadius: 6, boxShadow: 'var(--shadow-pop)', padding: '6px 10px', fontSize: 12, lineHeight: 1.45, whiteSpace: 'nowrap' },
     empty: { display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink-3)', fontSize: 13, border: '1px dashed var(--line)', borderRadius: 6, background: 'var(--surface-2)', textAlign: 'center', padding: 12 },
     svg: { display: 'block', width: '100%', height: 'auto', overflow: 'visible' }
