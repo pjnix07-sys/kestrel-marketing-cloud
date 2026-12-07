@@ -281,3 +281,8 @@
 .v-agents .cn-feed-type--asked { border-style: dashed; }
 .v-agents .k-btn--danger { background: var(--crit); border-color: var(--crit); color: #fff; }
 .tb-card .mc-details { margin: 0; }
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.v-agents :is(.tb-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.v-agents .mc-details[open] > .mc-details-sum { color: var(--ink); }
+.v-agents .k-btn--danger, .v-agents .k-btn--danger .k-btn-label { color: #fff; }

@@ -319,3 +319,8 @@
 .v-content .ch-group-h { border-top: 1px solid var(--line); }
 .v-content .ch-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 24px 20px; align-items: start; }
 .v-content .ch-groups .ch-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.v-content :is(.ct-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.v-content .mc-details[open] > .mc-details-sum { color: var(--ink); }

@@ -275,3 +275,7 @@
 .v-analytics .an-answer .mc-details { flex: 1 1 100%; min-width: 0; }
 .v-analytics .an-hero-num { font-weight: 800; }
 .v-analytics .an-answer-cap { font-size: 14px; }
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.v-analytics :is(.an-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.v-analytics .mc-details[open] > .mc-details-sum { color: var(--ink); }

@@ -65,7 +65,7 @@
 .st-ws:last-child, .st-person:last-child { border-bottom: 0; }
 .st-ws-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 14rem; min-width: 0; }
 .st-ws-name { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
-.st-ws-now { font-size: 13px; font-weight: 650; color: var(--good); }
+.st-ws-now { font-size: 13px; font-weight: 650; color: color-mix(in srgb, var(--good) 80%, var(--ink)); }
 .st-ws .k-confirm, .st-person .k-confirm { flex: 1 1 100%; }
 .st-fresh { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); }
 .st-token-row { display: flex; gap: var(--space-2); align-items: center; }
@@ -148,3 +148,7 @@
 .st-kid { margin-top: 16px; }
 .st-nav-out { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); list-style: none; }
 .st-nav-out .st-nav-link { font-size: 13px; color: var(--ink-2); }
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.st :is(.st-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.st .mc-details[open] > .mc-details-sum { color: var(--ink); }

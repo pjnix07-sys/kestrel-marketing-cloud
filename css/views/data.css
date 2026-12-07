@@ -148,3 +148,7 @@
   .v-data .dm-diagram .dm-obj { position: static; transform: none; width: auto; }
 }
 .v-data .dm-items { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; }
+
+/* Link-weight text on the fog ground: cobalt as drawn is 4.3:1 there, so links here use a slightly deeper cobalt (>= 4.5:1). Fills keep --accent. */
+.v-data :is(.dm-link, .mc-details-sum, .k-btn--ghost, .k-btn--secondary, .ch-toggle) { color: var(--accent-text); }
+.v-data .mc-details[open] > .mc-details-sum { color: var(--ink); }

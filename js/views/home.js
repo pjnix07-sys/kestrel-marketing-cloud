@@ -281,7 +281,7 @@
       <div className="hm-dig-line"><h2 id="hm-dig-h" className="hm-dig-h">Since you were last here</h2>
         <ul className="hm-dig" aria-label="Changes since your last visit">${d.lines.map(function (l, i) { return html`<li key=${i} title=${l.text}>${d.empty ? l.text : routeLink(l.route ? { route: typeof l.route === 'string' ? l.route : l.route.route, focus: l.focus || (l.route && l.route.focus) } : null, digestLabel(l.text))}</li>`; })}</ul>
         ${d.empty ? null : html`<button type="button" className="hm-link" id="home-digest-read" onClick=${function () { dispatch('home/visit', { markRead: true }); }}>Mark as read</button>`}</div>
-      ${d.empty || !D ? null : html`<${D} summary="What changed, in full"><ul className="act-list">${d.lines.map(function (l, i) { return html`<li key=${i}>${l.text}</li>`; })}</ul>${d.more ? html`<p className="hm-more">${plural(d.more, 'more change', 'more changes')}.</p>` : null}<//>`}
+      ${d.empty || !D ? null : html`<${D} summary="What changed, in full"><div className="act-list">${d.lines.map(function (l, i) { return html`<p key=${i} className="hm-dig-full">${l.text}</p>`; })}</div>${d.more ? html`<p className="hm-more">${plural(d.more, 'more change', 'more changes')}.</p>` : null}<//>`}
     </section>`;
   }
   function Pinned(p) {

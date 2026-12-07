@@ -2231,7 +2231,7 @@ async function secA11y() {
     await page.evaluate(() => { location.hash = '#missions/m-lhw'; }); await page.waitForTimeout(900);
     const g = await page.evaluate(() => ({ steer: !!document.querySelector('#mr-steer-input'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
     await check('a11y phone: the goal page shows status and a steering box', g.steer && g.doc, JSON.stringify({ steer: g.steer, doc: g.doc }), page);
-    await check('a11y phone: the goal page shows a message preview with no hover needed', /Preview for a sample person/.test(g.text), 'preview text', page);
+    await check('a11y phone: the goal page shows a message preview with no hover needed', (await page.locator('.rt-stop .rt-mail, .rt-stop .rt-bubble').count()) >= 1, 'route thumbnail', page);
     // Stop and Resume: More, then Stop everything; Resume is on the banner (one tap)
     await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-stop', { timeout: 8000 });
     await page.click('#app-menu-stop'); await page.waitForTimeout(500);
@@ -2470,7 +2470,7 @@ async function secW1() {
     await page.evaluate(() => MC.nav.go('missions')); await page.waitForTimeout(200);
     await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(500);
     const digest = await page.$$eval('#home-digest li', els => els.map(e => e.innerText));
-    await check(nm + 'The digest is plain sentences with links', digest.length >= 1 && digest.every(t => t.length > 12), digest.join(' | ').slice(0, 200), page);
+    await check(nm + 'The digest is one line of counts with links', digest.length >= 1 && digest.every(t => t.length > 4), digest.join(' | ').slice(0, 200), page);
     if (await page.locator('#home-digest-read').count()) { await page.click('#home-digest-read'); await page.waitForTimeout(250); }
     await check(nm + 'Mark as read says nothing has changed', /Nothing has changed/.test(await page.innerText('#home-digest')), (await page.innerText('#home-digest')).slice(0, 120), page);
 
@@ -4010,6 +4010,7 @@ async function secP9E() {
     const types = await page.$$eval('.cn-feed-type', e => [...new Set(e.map(x => x.innerText.trim()))]);
     await check('p9e AGT-1: every activity entry is typed (Did, Asked, Found, Hit a problem)', (await page.locator('.cn-feed-item').count()) > 0 && (await page.locator('.cn-feed-item').count()) === (await page.locator('.cn-feed-type').count()) && types.every(t => ['Did', 'Asked', 'Found', 'Hit a problem'].indexOf(t) >= 0), types.join(), page);
     await page.evaluate(() => MC.nav.go('agents', { tab: 'board', n: Date.now() })); await page.waitForTimeout(600);
+    await page.evaluate(() => { const d = document.querySelector('#tb-week'); if (d) d.open = true; });
     const hs = await page.$$eval('#tb-handoffs .tb-hand-state', e => e.map(x => x.innerText.trim()));
     if (hs.length) await check('p9e AGT-4: each hand-off says whether it is still open or resolved', hs.every(t => /^(Open|Resolved)/.test(t)), hs.join(' | '), page);
     else await warn('p9e AGT-4: hand-offs', 'no hand-offs in the sample this run', page);

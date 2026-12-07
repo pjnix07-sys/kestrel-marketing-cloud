@@ -17,7 +17,7 @@ body {
 html.k-lock, html.k-lock body { overflow: hidden; }
 h1, h2, h3, h4 { font-family: var(--font-display); color: var(--ink); line-height: var(--lh-tight); letter-spacing: var(--track-display); font-weight: var(--weight-display); }
 p { overflow-wrap: anywhere; }
-a { color: var(--accent); }
+a { color: var(--accent-text); }
 button, input, select, textarea { font: inherit; color: inherit; }
 code, pre, kbd { font-family: var(--font-mono); }
 img, svg { max-width: 100%; }
@@ -282,7 +282,7 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
   border: 1px solid transparent; background: transparent; color: var(--ink-2); cursor: pointer;
 }
 .k-iconbtn:hover { background: var(--surface-2); color: var(--ink); }
-.k-iconbtn.is-pressed { background: var(--accent-soft); color: var(--accent); }
+.k-iconbtn.is-pressed { background: var(--accent-soft); color: var(--accent-text); }
 .k-iconbtn--outline { border-color: var(--ink); background: transparent; }
 .k-iconbtn--sm { width: 32px; height: 32px; }
 .k-iconbtn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -291,7 +291,7 @@ svg g[tabindex]:focus-visible > :first-child { stroke: var(--focus); stroke-widt
   background: var(--signal); color: var(--on-signal); font-size: 10px; font-weight: 600; line-height: 18px; text-align: center;
 }
 .k-link {
-  border: 0; background: none; padding: 4px 2px; min-height: 32px; color: var(--accent); font-weight: 600; cursor: pointer;
+  border: 0; background: none; padding: 4px 2px; min-height: 32px; color: var(--accent-text); font-weight: 600; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px;
 }
 .k-link:hover { text-decoration-thickness: 2px; }
@@ -845,7 +845,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .k-btn--primary:hover { background: color-mix(in srgb, var(--accent) 82%, var(--ink)); border-color: color-mix(in srgb, var(--accent) 82%, var(--ink)); color: var(--on-accent); }
 .k-btn--ghost, .k-btn--ghost:hover { border-color: transparent; }
-.k-btn--ghost { background: transparent; text-decoration: none; color: var(--accent); }
+.k-btn--ghost { background: transparent; text-decoration: none; color: var(--accent-text); }
 .k-btn--ghost:hover { background: var(--accent-soft); }
 .k-btn--danger:hover { border-color: var(--crit); filter: brightness(0.92); }
 .k-iconbtn--outline { border-color: var(--control-border); }
@@ -881,7 +881,7 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-drawer--right, .k-drawer--left { border-radius: 0; }
 .k-toast { border: 1px solid var(--line-strong); border-radius: var(--radius-lg); }
 /* page header: bold title, one line under it */
-.app-main h1#page-title { font-size: 32px; font-weight: 800; letter-spacing: var(--track-display); }
+.app-main h1#page-title { font-size: 28px; font-weight: 800; letter-spacing: var(--track-display); }
 .app-page-lede { font-size: var(--text-md); color: var(--ink-3); max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-text { gap: 2px; }
 @media (max-width: 639.98px) { .app-main h1#page-title { font-size: 26px; } .app-page-lede { white-space: normal; } }
@@ -924,3 +924,4 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-meter-ghost { border: 0; background: var(--tone-soft, var(--accent-soft)); }
 .k-meter-goal { top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); }
 .rt-thumb--lg .rt-th-head { -webkit-line-clamp: 2; }
+@media (max-width: 759.98px) { .app-main .mc-details-sum { min-height: 44px; display: flex; align-items: center; } }

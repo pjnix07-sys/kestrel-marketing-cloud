@@ -390,3 +390,5 @@
 .mr-depth { gap: 0; margin-top: 8px; }
 .mr-depth .mc-details, .mr-bay-d { margin-top: 0; border-top: 1px solid var(--line); }
 .v-missions .mc-details-sum { min-height: 36px; display: flex; align-items: center; }
+.v-missions .mc-details-sum, .v-missions .pol-strip-edit { color: var(--ink-2); }
+.v-missions .mr-ask.rt-fork .mc-details-sum { color: color-mix(in srgb, var(--paper) 78%, var(--ink)); }

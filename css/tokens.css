@@ -31,6 +31,7 @@
   /* moss: done work, positive, primary buttons */
   --moss: #16805F;
   --accent: var(--lake);   /* primary action: route cobalt; moss stays "done" */
+  --accent-text: #2147D9;   /* cobalt for text and links: 5.9:1 on paper (fills keep --accent) */
   --accent-soft: #DCE4FF;
   --on-accent: #FFFFFF;
 
@@ -42,7 +43,7 @@
   --on-agent: #FFFFFF;
 
   /* signal: hand-offs, the ask, "needs you". Sparingly. Text on signal is ink; --signal-ink is the text-safe orange. */
-  --signal: #F0562A;
+  --signal: #FF6A3D;
   --signal-ink: #A8380F;
   --signal-soft: #FCE2D8;
   --on-signal: #102A3A;
@@ -161,6 +162,7 @@
     --accent-soft: #1B2C5C;
     --on-accent: #0E1C27;
     --accent: var(--lake);
+    --accent-text: #9DB4FF;
     --lake: #7C9BFF;
     --lake-pale: #1B2C5C;
     --on-agent: #0E1C27;
@@ -217,6 +219,7 @@
   --accent-soft: #1B2C5C;
   --on-accent: #0E1C27;
   --accent: var(--lake);
+  --accent-text: #9DB4FF;
   --lake: #7C9BFF;
   --lake-pale: #1B2C5C;
   --on-agent: #0E1C27;

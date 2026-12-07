@@ -70,7 +70,7 @@
 /* route look: approve carries its impact; the thing itself is the thumbnail */
 .ap-approve .k-btn-label { display: inline-flex; align-items: baseline; gap: 8px; }
 .ap-imp { font-weight: 700; font-variant-numeric: tabular-nums; opacity: .92; }
-.ap-aud { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; width: 84px; height: 64px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.ap-aud { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; width: 76px; height: 52px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
 .ap-aud b { font-size: 17px; font-weight: 800; line-height: 1; }
 .ap-aud .rt-swarm { max-width: 70px; gap: 2px; }
 .ap-aud .rt-swarm i { width: 5px; height: 5px; }
@@ -86,3 +86,6 @@
 
 /* content to review: a row too, with the message beside it */
 @media (max-width: 759.98px) { .ap-line .rt-thumb, .ap-aud { width: 56px; height: 44px; } .ap-aud b { font-size: 13px; } .ap-aud .rt-swarm { display: none; } }
+.ap-line .rt-thumb, .ap-aud { width: 76px; height: 52px; }
+.ap-row .ap-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-row .ap-meta { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
