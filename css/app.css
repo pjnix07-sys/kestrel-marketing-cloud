@@ -847,7 +847,8 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .k-btn--ghost, .k-btn--ghost:hover { border-color: transparent; }
 .k-btn--ghost { background: transparent; text-decoration: none; color: var(--accent-text); }
 .k-btn--ghost:hover { background: var(--accent-soft); }
-.k-btn--danger:hover { border-color: var(--crit); filter: brightness(0.92); }
+.k-btn--danger, .k-btn--danger:hover { background: var(--crit); border-color: var(--crit); color: #fff; }
+.k-btn--danger:hover { filter: brightness(0.92); }
 .k-iconbtn--outline { border-color: var(--control-border); }
 /* inputs */
 .k-input, .k-select { border-width: 1px; border-radius: var(--radius-md); }
