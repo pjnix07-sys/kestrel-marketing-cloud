@@ -445,7 +445,7 @@
         <${Field} id="st-b-colors" label="Colours" hint="Hex codes, separated by commas. Up to 6."><${TextInput} id="st-b-colors" value=${v.colors.join(', ')} onChange=${function (x) { setList('colors', x); }} /><//>
         <${Field} id="st-b-voice" label="Voice"><${U('TextArea')} id="st-b-voice" rows=${3} maxLength=${400} value=${v.voice} onChange=${function (x) { setV(Object.assign({}, v, { voice: x })); }} /><//>
         <${Field} id="st-b-cats" label="Catalogue categories" hint="Separated by commas."><${TextInput} id="st-b-cats" value=${v.categories.join(', ')} onChange=${function (x) { setList('categories', x); }} /><//>
-        ${badColors.length ? html`<p className="st-err" role="alert">${badColors.join(', ')} ${badColors.length === 1 ? 'isn’t' : 'aren’t'} a hex colour like #1F5C46.</p>` : null}
+        ${badColors.length ? html`<p className="st-err" role="alert">${badColors.join(', ')} ${badColors.length === 1 ? 'isn’t' : 'aren’t'} a hex colour like #2D5BFF.</p>` : null}
       </div>` : html`<dl className="st-facts">
         <${Row} label="Brand name">${v.brandName || html`<span className="st-quiet">Not found</span>`}<//>
         <${Row} label="Colours">${v.colors.length ? html`<span className="st-swatches">${v.colors.map(function (c) { return html`<${Swatch} key=${c} color=${c} />`; })}<span className="st-quiet">${v.colors.join(' ')}</span></span>` : html`<span className="st-quiet">Not found</span>`}<//>
@@ -638,7 +638,7 @@
       <//>`;
     }
     return html`<${Section} id="workspace" title="Workspace" sample=${ws.kind === 'sample'}
-        lede=${ws.kind === 'sample' ? 'You’re looking at the sample workspace, a made-up outdoor retailer. Create your own to work with real customers.' : 'Your workspace: its name, time zone and currency.'}>
+        lede=${ws.kind === 'sample' ? 'A made-up outdoor retailer.' : 'Your workspace: its name, time zone and currency.'}>
       <div className="st-block">
         <ul className="st-ws-list" aria-label="Workspaces">${list.map(function (w) { return html`<${WorkspaceRow} key=${w.id} w=${w} active=${w.id === ws.id} onOpen=${open} />`; })}</ul>
         <div className="st-actions"><${Btn} kind=${ws.kind === 'sample' ? 'primary' : 'secondary'} id="st-create-ws" onClick=${function () { setInterview(true); }}>Create your workspace<//></div>
@@ -651,7 +651,7 @@
           <${Row} label="Currency">US dollars<//>
           <${Row} label="Language and region">English (US)<//>
           <${Row} label="Fiscal year starts in">January<//>
-        </dl><p className="st-quiet">These are fixed in the sample so every number stays the same for everyone. Open or create your own workspace to change them.</p>`
+        </dl><p className="st-quiet">Fixed in the sample.</p>`
         : html`<${WorkspaceDetails} key=${ws.id} workspace=${ws} />`}
       </div>
     <//>`;
@@ -1174,7 +1174,7 @@
     return html`<section className="st" aria-labelledby="page-title">
       <header className="app-page-head">
         <h1 id="page-title" tabIndex="-1" className="app-page-title">Settings</h1>
-        <p className="app-page-lede">${ws.kind === 'sample' ? 'You’re in the sample workspace, Fernway Outfitters. Nothing here touches real customers.' : ws.name + '. Your workspace, your data.'}</p>
+        <p className="app-page-lede">${ws.kind === 'sample' ? 'Sample workspace: nothing here touches real customers.' : ws.name + '. Your workspace, your data.'}</p>
       </header>
       <${SetupBanner} workspace=${ws} />
       <div className="st-layout">

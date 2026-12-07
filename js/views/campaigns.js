@@ -388,29 +388,37 @@
     var agentTitle = aId && c ? 'Last changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick) : agentLine;
     var started = r.status === 'live' || r.status === 'paused' || r.status === 'completed';
     var max = Math.max(g.target || 0, g.value || 0) || 1;
-    return h`<li className="cm-card" id=${'cmp-card-' + r.id}>
-      <div className="cm-card-top">
-        <button type="button" className="cm-card-name" onClick=${function () { openDetail(r.id); }}>${r.name}</button>
-        ${c ? h`<${CardMenu} campaign=${c} />` : null}
+    var Thumb = ui('CampaignThumb'), CI = ui('ChannelIcons'), SD = ui('StatusDot');
+    var dot = r.status === 'completed' ? 'done' : r.status === 'paused' || (started && (out.tone === 'crit' || out.tone === 'warn') && r.status === 'live') ? 'ask' : r.status === 'draft' ? 'idle' : 'live';
+    var dotLabel = dot === 'done' ? 'Done' : dot === 'ask' ? (r.status === 'paused' ? 'Paused' : out.label) : dot === 'idle' ? 'Draft' : (r.status === 'scheduled' ? 'Scheduled' : 'Live');
+    var meterTone = r.status === 'completed' ? 'good' : out.tone === 'crit' ? 'crit' : out.tone === 'warn' ? 'warn' : 'agent';
+    return h`<li className="cm-card cm-card--route" id=${'cmp-card-' + r.id} title=${r.status === 'live' && c ? (nextSendText(c, tick) || '') : null}>
+      <div className="cm-card-row">
+        ${Thumb ? h`<${Thumb} id=${r.id} />` : null}
+        <div className="cm-card-body">
+          <div className="cm-card-top">
+            <${SD} tone=${dot} label=${dotLabel} />
+            <button type="button" className="cm-card-name" onClick=${function () { openDetail(r.id); }}>${r.name}</button>
+            ${c ? h`<${CardMenu} campaign=${c} />` : null}
+          </div>
+          <p className="cm-card-meta num">${dateRange(r.startTick, r.endTick, r.id)}</p>
+        </div>
       </div>
-      <p className="cm-card-meta num">${dateRange(r.startTick, r.endTick, r.id)}</p>
-      <p className="cm-card-ch">${chList(r.channels)}</p>
       ${started ? h`<div className="cm-card-goal">
           <div className="cm-card-goal-row">
-            <span className="num">${goalText(g)}</span>
+            <span className="num cm-card-big">${goalText(g)}</span>
             ${showPill ? h`<${Pill} tone=${pill.tone} size="sm">${pill.label}<//>` : null}
           </div>
-          <${Meter} value=${g.value} max=${max} goal=${g.target} tone=${pill.tone === 'crit' ? 'crit' : pill.tone === 'warn' ? 'warn' : 'accent'}
+          <${Meter} value=${g.value} max=${max} goal=${g.target} tone=${meterTone}
             label=${goalText(g) + ' goal progress'} />
         </div>`
-        : h`<p className="cm-card-goal-plan num">Goal ${goalFmt(g.type, g.target, true)}${g.type === 'revenue' ? ' revenue' : ' ' + (GOAL_NOUN[g.type] || '')}${MID}Budget ${money(r.budget, true)}</p>`}
+        : h`<p className="cm-card-goal-plan num">${goalFmt(g.type, g.target, true)}${g.type === 'revenue' ? ' goal' : ' ' + (GOAL_NOUN[g.type] || '')}${MID}${money(r.budget, true)} budget</p>`}
       ${!started && c && (r.status === 'draft' || r.status === 'scheduled') ? h`<${Forecast} campaign=${c} compact=${true} />` : null}
-      ${c && c.rollout && !started ? h`<p className="cm-muted cm-small">Starts with ${c.rollout.pct}%</p>` : null}
-      ${r.status === 'live' && c ? h`<p className="cm-card-next">${nextSendText(c, tick) || 'No more sends scheduled'}</p>` : null}
-      ${r.status === 'live' || r.status === 'paused' ? h`<div className="cm-card-foot">
-          <${Spark} values=${r.spark14} label=${r.name + ', last 14 days'} />
-          ${agentLine ? h`<${AgentNote} text=${agentLine} title=${agentTitle} />` : null}
-        </div>` : null}
+      <div className="cm-card-foot">
+        ${CI ? h`<${CI} channels=${r.channels} />` : h`<span className="cm-card-ch">${chList(r.channels)}</span>`}
+        ${r.status === 'live' || r.status === 'paused' ? h`<${Spark} values=${r.spark14} label=${r.name + ', last 14 days'} />` : null}
+        ${agentLine ? h`<${AgentNote} text=${agentLine} title=${agentTitle} />` : null}
+      </div>
     </li>`;
   }
 
@@ -831,7 +839,7 @@
     var early = pc.status === 'early';
     return h`<div className="cm-pacing" id="cmp-pacing">
       <p className="num">${early ? 'Too early to judge. ' : ''}Expected by now: <strong>${v(pc.expectedByNow)}</strong>${MID}you’re at <strong>${v(pc.actual)}</strong>${!early && fin(pc.delta) && pc.delta !== 0 ? MID + (pc.delta > 0 ? v(pc.delta) + ' ahead' : v(Math.abs(pc.delta)) + ' behind') : ''}</p>
-      ${pc.recoverNote ? h`<p className="cm-muted cm-small">${pc.recoverNote}</p>` : null}
+      ${pc.recoverNote ? h`<${MC.ui.Details} summary="What it would take"><p className="cm-muted cm-small">${pc.recoverNote}</p><//>` : null}
     </div>`;
   }
 
@@ -992,8 +1000,8 @@
   }
 
   function detailSentence(c) {
-    var st = { live: 'Running', paused: 'Paused', scheduled: 'Scheduled to start ' + dayLabel(dayOf(c.startTick)), draft: 'A draft, not sent to anyone yet', completed: 'Finished' }[c.status] || c.status;
-    return st + (c.status === 'live' || c.status === 'completed' || c.status === 'paused' ? ' toward ' : ' with ') + GOAL_LABEL[c.goal.type] + ' goal ' + goalFmt(c.goal.type, c.goal.target, true) + ' on ' + chList(c.channels) + '.';
+    var st = { live: 'Live', paused: 'Paused', scheduled: 'Starts ' + dayLabel(dayOf(c.startTick)), draft: 'Draft, not sent yet', completed: 'Finished' }[c.status] || c.status;
+    return st + ': ' + GOAL_LABEL[c.goal.type] + ' goal ' + goalFmt(c.goal.type, c.goal.target, true) + '.';
   }
   // The goal and its one canonical status (MC.metrics.mission band for a goal the campaign serves; the campaign's own goal otherwise).
   function GoalStatus(p) {
@@ -1020,6 +1028,26 @@
     if (info.id) return info.status ? h`<span className="cm-goalline" id="cmp-goal-status" data-tone=${info.tone || ''}>Goal status: ${info.status}</span>` : null;
     return h`<span className="cm-goalline" id="cmp-goal-status" data-tone=${info.tone || ''}>Goal: ${label}${info.status ? h`<span className="cm-goalline-st">${MID}${info.status}</span>` : null}</span>`;
   }
+  /* The journey drawn as a route: the main path of the steps (entry, sends by channel, waits, forks, exit). Decorative; the list underneath is the real one. */
+  function routePath(c) {
+    var st = (c.journey && c.journey.steps) || EMPTY, by = {}, out = [], seen = {}, cur = st[0];
+    st.forEach(function (x) { by[x.id] = x; });
+    while (cur && !seen[cur.id] && out.length < 14) {
+      seen[cur.id] = 1; out.push(cur);
+      cur = by[cur.type === 'decide' ? cur.yes : cur.next];
+    }
+    return out;
+  }
+  function JourneyStrip(p) {
+    var path = routePath(p.campaign), IconC = MC.ui && MC.ui.Icon;
+    if (path.length < 2) return null;
+    return h`<ol className="cm-route" aria-label="The journey, main path">${path.map(function (x) {
+      var kind = x.type === 'send' ? 'send' : x.type === 'decide' ? 'fork' : x.type === 'wait' ? 'wait' : x.type === 'exit' ? 'end' : 'start';
+      return h`<li key=${x.id} className=${'cm-rn is-' + kind}>
+        <span className="cm-rn-node" aria-hidden="true">${kind === 'send' && IconC ? h`<${IconC} name=${(MC.icons && MC.icons[x.channel]) ? x.channel : 'email'} size=${14} />` : null}</span>
+        <span className="cm-rn-t">${x.type === 'send' ? chLabel(x.channel) : x.type === 'wait' ? x.label.replace(/^Wait\s*/i, '') : x.type === 'decide' ? x.label : x.type === 'exit' ? 'End' : 'Start'}</span></li>`;
+    })}</ol>`;
+  }
   function DetailHeader(p) {
     var React = R();
     var c = p.campaign, tick = p.tick;
@@ -1045,22 +1073,27 @@
       actions.push(h`<${Btn} key="dup" kind="secondary" id="cmp-duplicate" onClick=${function () { duplicateBrief(c); }}>Duplicate brief<//>`);
     }
     if (MC.ui && MC.ui.AskButton) actions.push(h`<${MC.ui.AskButton} key="ask" object=${{ kind: 'campaign', id: c.id }} label="Ask" />`);   /* AV2-A4 */
+    var Thumb = ui('CampaignThumb'), CI = ui('ChannelIcons'), SD = ui('StatusDot'), Det = ui('Details');
+    var tone = c.status === 'completed' ? 'done' : c.status === 'draft' ? 'idle' : c.status === 'paused' ? 'ask' : 'live';
     return h`<header className="cm-detail-head">
       <${Link} className="cm-back" id="cmp-back" onClick=${function () { setFocus({ mode: p.backMode || 'board', id: null }); }}>${LARR} Campaigns<//>
       <div className="cm-detail-titlerow">
+        ${Thumb ? h`<${Thumb} id=${c.id} size="lg" className="cm-detail-thumb" />` : null}
         <div className="cm-detail-titles">
           <h1 id="page-title" tabIndex="-1" className="cm-h1">${c.name}</h1>
-          <p className="cm-sub" id="cmp-detail-sentence">${detailSentence(c)}</p>
-          <${MadeBy} kind="campaign" id=${c.id} />
           <p className="cm-detail-meta">
-            <${Status} status=${c.status} />
+            ${SD ? h`<${SD} tone=${tone} />` : null}<${Status} status=${c.status} />
             <span className="num">${dateRange(c.startTick, c.endTick, c.id)}</span>
-            <${GoalStatus} campaign=${c} />
-            ${aId ? h`<${AgentNote} text=${'Changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick)} />` : null}
+            ${CI ? h`<${CI} channels=${c.channels} />` : null}
           </p>
+          <p className="cm-sub" id="cmp-detail-sentence">${detailSentence(c)}</p>
         </div>
         <div className="cm-row cm-detail-actions">${actions}</div>
       </div>
+      <${JourneyStrip} campaign=${c} />
+      <${MadeBy} kind="campaign" id=${c.id} />
+      ${Det ? h`<${Det} summary="Goal status and recent changes" open=${false}><p className="cm-detail-meta"><${GoalStatus} campaign=${c} />
+          ${aId ? h`<${AgentNote} text=${'Changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick)} />` : null}</p><//>` : null}
       ${confirmEnd && IC ? h`<${IC} id="cmp-end-confirm" tone="crit" message=${'End “' + c.name + '” now? Sends and ad spend stop today. This can’t be reopened.'}
           confirmLabel="End campaign" cancelLabel="Keep running"
           onConfirm=${function () { setConfirmEnd(false); status('completed'); }} onCancel=${function () { setConfirmEnd(false); }} />` : null}
@@ -2096,7 +2129,7 @@
       p.set(r.brief);
       setSaid(r.said.length ? 'Changed ' + r.said.join('; ') + '.' : 'Nothing to change; the brief already matches.');
     }
-    return h`<${Field} id="brief-learn" label="Use what we learned" hint="Start from a finished campaign’s review.">
+    return h`<${Field} id="brief-learn" label="Use what we learned" hint="Start from a past review.">
       <${Sel} id="brief-learn" value=${cur ? cur.id : ''} options=${[{ value: '', label: 'Nothing' }].concat(list.map(function (x) { return { value: x.id, label: x.name }; }))} onChange=${pick} />
       ${cur ? h`<p className="cm-muted cm-small" id="brief-learn-said">${said ? said + ' ' : ''}${cur.review.worked[0] ? cur.review.worked[0].text : ''}</p>` : null}
     <//>`;
@@ -2153,18 +2186,18 @@
         <p className="cm-muted cm-small" id="brief-kind-says">${CB ? CB.kindsText(kind) : ''}</p>
       </div>
       ${(b.channels || EMPTY).some(function (c) { return c === 'social' || c === 'web'; }) && kind !== 'transactional' && MC.chx && MC.chx.OBJECTIVES ? h`<div className="cm-form-grid" id="cmp-paid">
-        <${Field} id="brief-objective" label="What the ads are for" hint=${'Ad platforms need about ' + ((MC.chx.LEARN && MC.chx.LEARN.needed) || 50) + ' results per ad set to learn, and a big edit while one is learning restarts it. The ad set is saved as a draft with your channel budget.'}>
+        <${Field} id="brief-objective" label="What the ads are for" hint=${'Ad sets need about ' + ((MC.chx.LEARN && MC.chx.LEARN.needed) || 50) + ' results to learn.'}>
           <${Sel} id="brief-objective" value=${b.objective || 'sales'} options=${Object.keys(MC.chx.OBJECTIVES).map(function (k) { return { value: k, label: MC.chx.OBJECTIVES[k] }; })} onChange=${function (v) { patch('objective', v); }} />
         <//>
       </div>` : null}
       ${shows.holdout ? h`<div className="cm-form-grid" id="cmp-measure">
-        <${Field} id="brief-hold" label="Held out, never messaged (%)" hint="Default 5 to 10. It is how we show what this send added." error=${p.showErrors ? errs.holdout : null}>
+        <${Field} id="brief-hold" label="Held out, never messaged (%)" hint="5 to 10 is usual." error=${p.showErrors ? errs.holdout : null}>
           <${NI} id="brief-hold" value=${fin(b.holdoutPct) ? b.holdoutPct : 5} min=${0} max=${30} step=${1} onChange=${function (v) { patch('holdoutPct', fin(v) ? v : 0); }} />
         <//>
         ${fin(b.holdoutPct) && Math.round(b.holdoutPct) === 0 ? h`<${Field} id="brief-hold-why" label="Why no holdout?" hint="It is recorded in Activity.">
           <${TI} id="brief-hold-why" value=${b.holdoutReason || ''} maxLength=${200} onChange=${function (v) { patch('holdoutReason', v); }} />
         <//>` : null}
-        ${hasOwned && kind !== 'event' ? h`<${Field} id="brief-rollout" label="Rollout" hint="A small first group, then the rest if it holds up. The team asks you before releasing.">
+        ${hasOwned && kind !== 'event' ? h`<${Field} id="brief-rollout" label="Rollout" hint="A small group first; you release the rest.">
           <${Sel} id="brief-rollout" value=${rollVal} options=${ROLL} onChange=${function (v) { patch('rollout', v ? { pct: +v.split(':')[0], hours: +v.split(':')[1] } : null); }} />
         <//>` : null}
       </div>` : null}
@@ -2220,7 +2253,7 @@
         <${Sel} id="brief-offer" value=${b.offer} options=${OFFERS.map(function (o) { return { value: o, label: offerLabel(o) }; })} onChange=${function (v) { patch('offer', v); }} />
       <//>`: null}
       <${LearnField} brief=${b} set=${set} />
-      <${Field} id="brief-notes" label="Notes for the planner" hint="Optional. Anything the plan should keep in mind.">
+      <${Field} id="brief-notes" label="Notes for the planner" hint="Optional.">
         <${TA} id="brief-notes" value=${b.notes || ''} rows=${2} maxLength=${400} onChange=${function (v) { patch('notes', v); }} />
       <//>
     </div>`;
@@ -2442,7 +2475,7 @@
       right = h`<div className="cm-plan-empty">
         <p className="cm-plan-empty-title">${available ? 'Your plan appears here' : 'Plan by hand'}</p>
         <p className="cm-muted">${available
-          ? 'Start with a name, a goal and a budget, then select Draft plan. The planner proposes an audience, channel mix, journey, content and a forecast, and you accept each part.'
+          ? 'Add a name, goal and budget, then Draft plan.'
           : 'The Campaign Manager isn’t available right now. Fill in the brief and save it as a draft campaign; you can finish the details by hand.'}</p>
         <p className="cm-label" id="plan-examples-label">Or start from an example</p>
         <div className="cm-examples" role="group" aria-labelledby="plan-examples-label">
@@ -2492,7 +2525,7 @@
         <div className="cm-detail-titlerow">
           <div className="cm-detail-titles">
             <h1 id="page-title" tabIndex="-1" className="cm-h1">${title}</h1>
-            <p className="cm-muted cm-small">Your brief is kept while you move around the app.</p>
+            
           </div>
           <div className="cm-row cm-detail-actions">
             ${!confirmDiscard ? h`<${Btn} kind="ghost" id="plan-discard" onClick=${function () { setConfirmDiscard(true); }}>Discard brief<//>` : null}
@@ -2576,10 +2609,10 @@
     var next = rows.filter(function (r) { return r.status === 'scheduled'; }).sort(function (a, b) { return a.startTick - b.startTick; })[0];
     var running = rows.filter(function (r) { return r.status === 'live'; });
     var best = running.filter(function (r) { return r.goal && r.goal.target > 0; }).sort(function (a, b) { return b.goal.value / b.goal.target - a.goal.value / a.goal.target; })[0];
-    var sub = !rows.length ? 'No campaigns yet. Plan one to get started.'
-      : (running.length ? plural(running.length, 'campaign', 'campaigns') + ' running' : 'Nothing is running right now')
-        + (best ? '; ' + best.name + ' is closest to its goal (' + goalText(best.goal) + ')' : '')
-        + (next ? (running.length ? '. ' : '; ') + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
+    var sub = !rows.length ? 'No campaigns yet. Plan one to start.'
+      : (running.length ? num(running.length) + ' running' : 'Nothing running')
+        + (best ? '; ' + best.name + ' is closest to goal' : '')
+        + (next ? '; ' + next.name + ' starts ' + rel(next.startTick, tick) : '') + '.';
     var body = mode === 'list' ? h`<${ListMode} />` : mode === 'calendar' ? h`<${CalendarMode} />` : mode === 'always' ? h`<${AlwaysOnTab} />` : mode === 'offers' ? h`<${OffersTab} />` : mode === 'experiments' && MC.views.experiments ? h`<${MC.views.experiments} author=${true} />` : mode === 'rules' && MC.views.CampaignRules ? h`<${MC.views.CampaignRules} />` : h`<${Board} />`;
     return h`<div className="cm-index">
       <header className="cm-head">

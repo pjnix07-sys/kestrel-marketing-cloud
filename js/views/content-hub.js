@@ -33,15 +33,15 @@
     var t = p.thumb || {}, it = p.item;
     if (t.kind === 'design') {
       var d = t.design, f = d.fields || {}, k = d.kind;
-      if (k === 'sms') return h`<span className="ch-th ch-th-sms"><span className="ch-th-bubble">${clip(f.text, 70) || 'Text'}</span></span>`;
-      if (k === 'push') return h`<span className="ch-th ch-th-push"><span className="ch-th-notif"><b>${clip(f.title, 30) || 'Title'}</b><span>${clip(f.body, 50)}</span></span></span>`;
-      if (k === 'social') return h`<span className="ch-th ch-th-social"><${Scene} imageId=${f.imageId} style=${{ width: '100%', height: 52, objectFit: 'cover', borderRadius: 0 }} /><span className="ch-th-line">${clip(f.text, 48)}</span></span>`;
+      if (k === 'sms') return h`<span className="ch-th ch-th-sms"><span className="ch-phone"><span className="ch-th-bubble">${clip(f.text, 90) || 'Text'}</span></span></span>`;
+      if (k === 'push') return h`<span className="ch-th ch-th-push"><span className="ch-phone"><span className="ch-th-notif"><b>${clip(f.title, 30) || 'Title'}</b><span>${clip(f.body, 60)}</span></span></span></span>`;
+      if (k === 'social') return h`<span className="ch-th ch-th-social"><${Scene} imageId=${f.imageId} style=${{ width: '100%', flex: '1 1 auto', minHeight: 0, height: 'auto', objectFit: 'cover', borderRadius: 0 }} /><span className="ch-th-line">${clip(f.text, 48)}</span></span>`;
       if (k === 'ad-search') { var hs = (f.headlines || []).filter(function (x) { return x.text; }).slice(0, 2).map(function (x) { return x.text; }).join(' | '); return h`<span className="ch-th ch-th-serp"><span className="ch-th-ad">Ad</span><b>${clip(hs, 60) || 'Headlines'}</b><span>${clip(((f.descriptions || [])[0] || {}).text, 60)}</span></span>`; }
-      if (k === 'ad-display') return h`<span className="ch-th ch-th-social"><${Scene} imageId=${f.imageId} style=${{ width: '100%', height: 52, objectFit: 'cover', borderRadius: 0 }} /><span className="ch-th-line"><b>${clip(f.headline, 30)}</b></span></span>`;
+      if (k === 'ad-display') return h`<span className="ch-th ch-th-social"><${Scene} imageId=${f.imageId} style=${{ width: '100%', flex: '1 1 auto', minHeight: 0, height: 'auto', objectFit: 'cover', borderRadius: 0 }} /><span className="ch-th-line"><b>${clip(f.headline, 30)}</b></span></span>`;
       var tk = (d.tokens && d.tokens.colors) || {}, head = nodeText(d, 'heading') || nodeText(d, 'text'), btn = nodeText(d, 'button');
-      return h`<span className="ch-th ch-th-doc" style=${{ background: tk.paper || '#fff' }}><span className="ch-th-band" style=${{ background: tk.brand || '#1F5C46' }}></span><span className="ch-th-head" style=${{ color: tk.ink || '#112019' }}>${clip(head, 44) || M(d.kind)}</span>${btn ? h`<span className="ch-th-btn" style=${{ background: tk.brand || '#1F5C46' }}>${clip(btn, 14)}</span>` : null}</span>`;
+      return h`<span className="ch-th ch-th-doc" style=${{ background: tk.paper || '#fff' }}><span className="ch-th-band" style=${{ background: tk.brand || 'var(--moss)' }}></span><span className="ch-th-head" style=${{ color: tk.ink || 'var(--ink)' }}>${clip(head, 44) || M(d.kind)}</span>${btn ? h`<span className="ch-th-btn" style=${{ background: tk.brand || 'var(--moss)' }}>${clip(btn, 14)}</span>` : null}</span>`;
     }
-    if (t.kind === 'message') return h`<span className="ch-th ch-th-msg">${t.imageId ? h`<${Scene} imageId=${t.imageId} style=${{ width: '100%', height: 44, objectFit: 'cover', borderRadius: 0 }} />` : null}<span className="ch-th-line"><b>${clip(t.title, 46)}</b></span></span>`;
+    if (t.kind === 'message') return h`<span className="ch-th ch-th-msg">${t.imageId ? h`<${Scene} imageId=${t.imageId} style=${{ width: '100%', flex: '1 1 auto', minHeight: 0, height: 'auto', objectFit: 'cover', borderRadius: 0 }} />` : null}<span className="ch-th-line"><b>${clip(t.title, 46)}</b></span></span>`;
     if (t.kind === 'image' || (t.kind === 'block' && t.imageId)) return h`<span className="ch-th"><${Scene} imageId=${t.imageId} title=${t.title} style=${{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 }} /></span>`;
     if (t.kind === 'block') return h`<span className="ch-th ch-th-block"><span className="ch-th-line">${clip(t.title, 78)}</span></span>`;
     return h`<span className="ch-th ch-th-doc"><span className="ch-th-band"></span><span className="ch-th-head"><b>${clip(t.title, 44)}</b></span>${(t.lines || EMPTY).filter(Boolean).slice(0, 1).map(function (l, i) { return h`<span key=${i} className="ch-th-line">${clip(l, 40)}</span>`; })}</span>`;
@@ -96,14 +96,13 @@
     var fs = React.useState(''), newFolder = fs[0], setNewFolder = fs[1], ms = React.useState(null), msg = ms[0], setMsg = ms[1];
     function addFolder() { var r = dispatch('p8b/folderAdd', { name: newFolder }); if (r.ok) { setNewFolder(''); setMsg(null); } else setMsg(r.error); }
     var nCamp = groups ? groups.filter(function (g) { return g.id !== 'none'; }).length : 0;
-    var sentence = !every.length ? 'Nothing here yet. Make a message, a design or a page with New.'
-      : view === 'parts' ? plural(rows.length, 'part') + (filtered ? ' shown of ' + pool.length : '') + '. Headlines, offers, buttons and pictures the messages are built from. Open one to see where it is used.'
-      : plural(rows.length, 'thing') + (filtered ? ' shown of ' + pool.length : '') + ' you ship' + (nCamp && !filtered ? ', in ' + plural(nCamp, 'campaign') : '') + (!filtered && tot ? ' (' + plural(tot.messages, 'message') + ', ' + plural(tot.channelVersions, 'channel version') + '; ' + plural(tot.blocks, 'block') + ' are under Parts)' : '') + '. Open one to change it, or press New to make something.';
+    var sentence = !every.length ? 'Nothing here yet. Press New to make something.'
+      : view === 'parts' ? plural(rows.length, 'part') + (filtered ? ' of ' + pool.length : '') + '. Open one to see where it is used.'
+      : plural(rows.length, 'thing') + (filtered ? ' of ' + pool.length : '') + ' you ship' + (nCamp && !filtered ? ', in ' + plural(nCamp, 'campaign') : '') + '.';
     var old = LBr.oldLandingPages ? LBr.oldLandingPages(w) : [];
     function migrate() { var r = LBr.migrateLandingPages(); setMsg(r.errors.length ? r.errors.join(' ') : (r.moved === 1 ? 'The landing page is now a one-page site.' : r.moved + ' landing pages are now one-page sites.')); bump(function (n) { return n + 1; }); }
     function cardOf(it) { return layout === 'list' && view === 'ship' ? h`<${Row} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} pick=${bsel} />` : h`<${Card} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} folders=${folders} pick=${bsel} />`; }
     return h`<div className="ct-lib ch-lib">
-      ${VS ? h`<${VS.Bar} list="content" spec=${vspec} rows=${vrows} shown=${vrows} state=${vstate} label="the library" noFilters=${true} fileName="content-library" onState=${applyView} />` : null}
       <div className="ch-views">
         <div className="ch-segs" role="radiogroup" aria-label="What to show">
           <${Seg} id="ch-view-ship" on=${view === 'ship'} onClick=${function () { set({ view: 'ship', type: 'all' }); }}>Things you ship <span className="ch-chip-n">${shipAll.length}</span><//>
@@ -126,16 +125,20 @@
       <p className="ct-count" id="ct-count" role="status" data-items=${rows.length}>${sentence}</p>
       ${old.length ? h`<p className="ct-meta ch-migrate" id="ch-migrate">${plural(old.length, 'older landing page')} ${old.length === 1 ? 'is' : 'are'} not a site yet. A landing page is a one-page site, so it opens in the same editor. <${Btn} size="sm" id="ch-migrate-go" disabled=${!rl.edit} onClick=${migrate}>Move to Sites<//></p>` : null}
       ${msg ? h`<p className="ct-warn" role="status" id="ch-lib-msg">${msg}</p>` : null}
-      ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="ct-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived</label><${MC.ui.BulkBar} kind="content" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
-      <${MC.ui.Details || 'details'} id="ch-folders" summary="Folders"><div className="ch-folder-row"><label className="ct-filter"><span>New folder</span><input id="ch-folder-name" className="ct-input" value=${newFolder} maxLength="40" onChange=${function (e) { setNewFolder(e.target.value); }} /></label><${Btn} size="sm" id="ch-folder-add" onClick=${addFolder} disabled=${!rl.edit || !newFolder.trim()}>Add folder<//></div>
-        ${folders.length ? h`<ul className="ch-folder-list">${folders.map(function (fd) { return h`<li key=${fd.id}><button type="button" className="ct-link" onClick=${function () { set({ show: fd.id }); }}>${fd.name}</button><button type="button" className="ct-link" aria-label=${'Remove folder ' + fd.name} onClick=${function () { dispatch('p8b/folderRemove', { id: fd.id }); if (memo.show === fd.id) set({ show: 'all' }); }}>Remove</button></li>`; })}</ul>` : h`<p className="ct-meta">Folders hold designs. Move a design into one from its card.</p>`}<//>
+      ${BK && MC.ui.BulkBar ? h`<${MC.ui.BulkBar} kind="content" ids=${bsel.ids} onClear=${bsel.clear} />` : null}
       ${!rows.length && typeInfo && memo.type !== 'all' && !memo.q && !memo.status && !memo.owner && memo.show === 'all' ? h`<div className="ct-empty" id="ch-type-unavailable"><p>No ${typeInfo.plural.toLowerCase()} yet. ${typeInfo.blurb}</p>${p.onNew ? h`<p className="ct-actions"><${Btn} size="sm" kind="primary" id="ch-type-new" disabled=${!rl.edit} onClick=${function () { p.onNew(typeInfo.id); }}>New ${typeInfo.label.toLowerCase()}<//></p>` : null}</div>` : null}
-      ${groups ? groups.map(function (g) {
+      ${groups ? h`<div className="ch-groups">${groups.map(function (g) {
         return h`<section key=${g.id} className="ch-group" aria-labelledby=${'ch-g-' + g.id}><h3 className="ch-group-h" id=${'ch-g-' + g.id}>${g.name} <span className="ch-group-n">${g.meta} ${DOT} ${plural(g.items.length, 'item')}</span></h3>
           <ul className="ch-grid" aria-label=${g.name + ' items'}>${g.items.map(cardOf)}</ul></section>`;
-      }) : (layout === 'list' && view === 'ship' && rows.length ? h`<div className="ch-table" role="table" aria-label="Library items"><div className="ch-trow ch-thead" role="row"><span role="columnheader">Name</span><span role="columnheader">Type</span><span role="columnheader">Status</span><span role="columnheader">Owner</span><span role="columnheader">Changed</span><span role="columnheader"><span className="ct-sr">Open</span></span></div>
+      })}</div>` : (layout === 'list' && view === 'ship' && rows.length ? h`<div className="ch-table" role="table" aria-label="Library items"><div className="ch-trow ch-thead" role="row"><span role="columnheader">Name</span><span role="columnheader">Type</span><span role="columnheader">Status</span><span role="columnheader">Owner</span><span role="columnheader">Changed</span><span role="columnheader"><span className="ct-sr">Open</span></span></div>
           <ul className="ch-grid is-list" aria-label="Library items">${rows.map(cardOf)}</ul></div>` : (rows.length ? h`<ul className="ch-grid" aria-label="Library items">${rows.map(cardOf)}</ul>` : null))}
       ${!rows.length && !(typeInfo && memo.type !== 'all' && !filtered) ? h`<p className="ct-empty">${filtered ? 'Nothing matches. Clear the search or a filter to see more.' : 'No content yet. Press New to make something.'}</p>` : null}
+      <div className="ch-foot">
+      ${BK && MC.ui.BulkBar ? h`<label className="bk-showarch"><input type="checkbox" id="ct-show-archived" checked=${bshow[0]} onChange=${function (e) { bshow[1](e.target.checked); }} /> Show archived</label>` : null}
+      <${MC.ui.Details || 'details'} id="ch-folders" summary="Folders"><div className="ch-folder-row"><label className="ct-filter"><span>New folder</span><input id="ch-folder-name" className="ct-input" value=${newFolder} maxLength="40" onChange=${function (e) { setNewFolder(e.target.value); }} /></label><${Btn} size="sm" id="ch-folder-add" onClick=${addFolder} disabled=${!rl.edit || !newFolder.trim()}>Add folder<//></div>
+        ${folders.length ? h`<ul className="ch-folder-list">${folders.map(function (fd) { return h`<li key=${fd.id}><button type="button" className="ct-link" onClick=${function () { set({ show: fd.id }); }}>${fd.name}</button><button type="button" className="ct-link" aria-label=${'Remove folder ' + fd.name} onClick=${function () { dispatch('p8b/folderRemove', { id: fd.id }); if (memo.show === fd.id) set({ show: 'all' }); }}>Remove</button></li>`; })}</ul>` : h`<p className="ct-meta">Folders hold designs. Move a design into one from its card.</p>`}<//>
+      ${VS ? h`<${VS.Bar} list="content" spec=${vspec} rows=${vrows} shown=${vrows} state=${vstate} label="the library" noFilters=${true} fileName="content-library" onState=${applyView} />` : null}
+      </div>
     </div>`;
   }
 
@@ -158,6 +161,10 @@
       <span className="ch-r-c" role="cell"><button type="button" className="ct-link" onClick=${function () { openItem(it, p.p); }}>${OPEN_LABEL[it.kind] || 'Open'}<span className="ct-sr"> ${it.name}</span></button></span></li>`;
   }
 
+  function agentMark(o, size) {   /* the agent's mark beside its name; a person gets a plain dot */
+    var id = o && /^agent:/.test(o.id) ? o.id.replace(/^agent:/, '') : null;
+    return id && MC.ui.AgentMark ? h`<${MC.ui.AgentMark} id=${id} size=${size || 14} />` : h`<span className="ch-you" aria-hidden="true"></span>`;
+  }
   function Card(p) {
     var it = p.it, w = p.w, rl = p.rl, isDesign = it.kind === 'design', pick = p.pick && (it.kind === 'message' || it.kind === 'block') && !it.versions ? p.pick : null;
     var openBlock = it.kind === 'block' && p.p.openBlock === it.id;
@@ -171,10 +178,9 @@
           ${pick ? h`<${MC.ui.BulkPick} checked=${pick.has(it.id)} label=${'Select ' + it.name} onChange=${function (on) { pick.toggle(it.id, on); }} />` : null}
           <button type="button" className="ch-card-title" onClick=${function () { openItem(it, p.p); }}>${clip(it.name, 70)}</button>
         </div>
-        <p className="ch-card-pills"><span className="ch-type">${it.kind === 'message' ? 'Message' : label}</span><${Pill} tone=${it.tone}>${it.status}<//>${it.template ? h`<${Pill} tone="agent">Template<//>` : null}</p>
-        <p className="ct-meta">${it.meta}</p>
+        <p className="ch-card-pills"><${Pill} tone=${it.tone}>${it.status}<//><span className="ch-type">${it.kind === 'message' ? 'Message' : label}</span>${it.template ? h`<${Pill} tone="agent">Template<//>` : null}</p>
+        <p className="ct-meta ch-owner">${agentMark(it.owner, 14)}<span>${it.owner.label}${it.updated !== null ? ' ' + DOT + ' ' + rel(w, it.updated) : ''}</span></p>
         <${Versions} it=${it} p=${p} />
-        <p className="ct-meta">${it.owner.label}${it.updated !== null ? ' ' + DOT + ' ' + rel(w, it.updated) : ''}${it.folder ? ' ' + DOT + ' in ' + ((p.folders.filter(function (f) { return f.id === it.folder; })[0] || {}).name || 'a folder') : ''}${it.url ? ' ' + DOT + ' ' + it.url : ''}</p>
         <p className="ct-actions ch-card-actions">
           <button type="button" className="ct-link" onClick=${function () { openItem(it, p.p); }}>${OPEN_LABEL[it.kind] || 'Open'}</button>
           ${isDesign ? [

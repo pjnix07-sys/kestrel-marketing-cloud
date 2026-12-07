@@ -549,7 +549,7 @@
     var PC = kit('ProposalCard');
     var splitOpts = [{ value: 'total', label: 'Total + forecast' }, { value: 'campaign', label: 'By campaign' }, { value: 'channel', label: 'By channel' }];
     return html`<${Card} id="analytics-performance" title=${metricLabel(metric) + ' over time'}
-        sub=${metricLabel(metric) + ' for ' + campaignNames(campaigns, f.campaignIds) + (f.channel && f.channel !== 'all' ? ' on ' + chLabel(f.channel) : '') + ', ' + rangeLabel(f.range) + '.'}
+        sub=${(f.campaignIds && f.campaignIds.length) || (f.channel && f.channel !== 'all') ? campaignNames(campaigns, f.campaignIds) + (f.channel && f.channel !== 'all' ? ' on ' + chLabel(f.channel) : '') : undefined}
         actions=${html`<span className="an-actions"><${Seg} id="analytics-split" label="Split by" value=${split} options=${splitOpts} onChange=${setSplit} /><${Btn} kind="secondary" size="sm" id="analytics-why" onClick=${function () { if (MC.uiStore && MC.uiStore.setFocus) MC.uiStore.setFocus('explore', { tab: 'why', wMetric: metric }); pickTab('why'); }}>Why did this move?<//></span>`}>
       <p className="an-headline an-read">
         ${isRatio(metric) ? 'Average on complete days' : 'Complete days in range'} <strong className="num">${last == null ? DASH : vf(last)}</strong>.
@@ -821,8 +821,8 @@
         // A range that reaches zero is not a result: lead with "Not proven yet" and the range, never a bare signed figure.
         var spans = incLo <= 0 && incHi >= 0;
         hero = spans ? 'Not proven yet' : moneyC(incMid);
-        cap = spans ? 'what your campaigns added, measured against held-out people: somewhere between ' + moneyC(incLo) + ' and ' + moneyC(incHi) + ' (best estimate ' + moneyC(incMid) + ')'
-          : (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ', measured against held-out people (range ' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
+        cap = spans ? 'added by campaigns: ' + moneyC(incLo) + ' to ' + moneyC(incHi)
+          : (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ' (' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
         proof = incLo <= 0 && incHi >= 0 ? 'The range includes zero, so what the campaigns added cannot be proven yet.' : 'The range stays above zero, so the campaigns provably added revenue.';
         creditedBeside = 'Credited to your goals: ' + moneyC(total) + ' (last-touch, which also counts orders that would have happened anyway).';
       } else creditedBeside = 'Not enough held-out people yet to say how much of this the campaigns added. Credited is last-touch and also counts orders that would have happened anyway.';
@@ -843,12 +843,12 @@
     return html`<section className="an-answer" aria-labelledby="analytics-answer">
       <p id="analytics-answer" className="an-answer-line">${sentence}</p>
       <p className="an-answer-hero"><strong className="num an-hero-num" id="analytics-hero">${hero}</strong><span className="an-answer-cap">${cap}</span> ${MC.views.MetricName ? html`<span className="an-defs"><${MC.views.MetricName} id=${hero === 'Not proven yet' || /^\$/.test(String(hero)) && /added by|change from/.test(cap) ? 'revenue_incremental' : 'revenue_credited'}>What this means<//></span>` : null}</p>
-      ${proof ? html`<p className="an-note an-proof" id="analytics-proof">${proof}</p>` : null}
-      ${creditedBeside ? html`<p className="an-note an-credited" id="analytics-credited">${creditedBeside}</p>` : null}
-      ${over ? html`<p className="an-note an-reconcile">${over.text}</p>` : null}
-      ${flat.length && Det ? html`<${Det} id="analytics-reconcile" summary="Credited revenue against the holdout, by campaign">
-        <p className="an-note">${(MC.metrics && MC.metrics.DEFINITIONS.reconcile) || ''}</p>
-        <ul className="an-reconcile-list">${flat.map(function (r, i) { return html`<li key=${i}>${r.text} <span className="an-muted">(${r.verdict})</span></li>`; })}</ul>
+      ${Det ? html`<${Det} id="analytics-method" summary="How this is measured">
+        ${proof ? html`<p className="an-note an-proof" id="analytics-proof">${proof}</p>` : null}
+        ${creditedBeside ? html`<p className="an-note an-credited" id="analytics-credited">${creditedBeside}</p>` : null}
+        ${over ? html`<p className="an-note an-reconcile">${over.text}</p>` : null}
+        ${flat.length ? html`<div id="analytics-reconcile"><p className="an-note">${(MC.metrics && MC.metrics.DEFINITIONS.reconcile) || ''}</p>
+          <ul className="an-reconcile-list">${flat.map(function (r, i) { return html`<li key=${i}>${r.text} <span className="an-muted">(${r.verdict})</span></li>`; })}</ul></div>` : null}
       <//>` : null}
     </section>`;
   }
@@ -1492,8 +1492,8 @@
       <${AnswerHead} f=${f} />
       <${FilterBar} focus=${focus} campaigns=${list} />
       <div className="an-grid">
-        <div className="an-cell an-span-12"><${GoalsSection} /></div>
         <div className="an-cell an-span-12"><${Performance} f=${f} showAgents=${focus.showAgents} /></div>
+        <div className="an-cell an-span-12"><${GoalsSection} /></div>
         <div className="an-cell an-span-6"><${ChannelsSummary} f=${f} /></div>
         <div className="an-cell an-span-6"><${AngleSummary} /></div>
         <div className="an-cell an-span-12"><${Narratives} f=${f} /></div>

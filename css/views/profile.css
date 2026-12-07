@@ -70,3 +70,9 @@
 .pf-table .r { text-align: right; }
 .pf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pf-item.is-quiet .pf-title { font-weight: 400; color: var(--ink-2); }
+
+/* route look: big numbers, short labels */
+.pf-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pf-facts > div { display: flex; flex-direction: column-reverse; gap: 2px; }
+.pf-facts dd { font-family: var(--font-display); font-size: 28px; font-weight: 800; line-height: 1.05; letter-spacing: var(--track-display); }
+.pf-facts dt { font-size: 13px; }

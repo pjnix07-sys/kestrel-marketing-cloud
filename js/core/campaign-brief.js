@@ -23,10 +23,10 @@
 
   var WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fourteen: 14 };
   var SEND_KINDS = {
-    oneoff: 'One send on the dates you choose, with a share of people held out so its effect can be measured.',
-    recurring: 'Goes out again on a schedule. Each send keeps the holdout.',
-    event: 'Sent to each person when they do something, such as abandon a cart. There is no send date; the journey holds the trigger.',
-    transactional: 'An order or shipping message the person expects. Caps do not hold it back and it never carries a promotion, so there is no offer, audience size or holdout.'
+    oneoff: 'One send, with a held-out group to measure it.',
+    recurring: 'Repeats on a schedule; each send keeps the holdout.',
+    event: 'Sent when someone does something, like leaving a cart.',
+    transactional: 'An order or shipping message: no caps, no offer, no holdout.'
   };
   B.kindsText = function (k) { return SEND_KINDS[k] || SEND_KINDS.oneoff; };
 

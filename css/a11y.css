@@ -105,16 +105,16 @@ html input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([t
 .v-content .ct-faint { opacity: 1; }
 .xlink:only-child { display: inline-block; padding-block: 4px; }
 /* views that redefine --on-accent for their own scope: keep dark text on the lighter dark-theme accent */
-:root[data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0F1612; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0F1612; } }
+:root[data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0E1C27; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #0E1C27; } }
 html[data-contrast="more"][data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #000000; }
 html[data-contrast="more"]:not([data-theme="dark"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --on-accent: #FFFFFF; }
 :root[data-theme="dark"] :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --good: #78C7A2; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.v-audiences, .v-analytics, .v-campaigns, .v-team) { --good: #78C7A2; } }
 
 /* dark cards inside the light theme (the decision card): text tokens flip with the card, so every child reads on it */
-.app-ask { --ink: #E6ECE7; --ink-2: #C3D0C7; --ink-3: #9DB0A4; --line: #2C3A31; --line-strong: #4A5C50; --paper: #0B120E; --surface: #0B120E; --surface-2: #17211B;
-  --focus: #E6ECE7; --control-border: #7C8F83; --accent: #4FA37F; --moss: #4FA37F; --on-accent: #0F1612; --crit: #F08A80; --good: #78C7A2; --warn: #E0A94A; color: var(--ink); }
+.app-ask { --ink: #E6EEF2; --ink-2: #C9D8E0; --ink-3: #A9BFCB; --line: #2A4557; --line-strong: #4A6678; --paper: #102A3A; --surface: #102A3A; --surface-2: #1B3A50;
+  --focus: #FFFFFF; --control-border: #8AA3B1; --accent: #8FA9FF; --lake: #8FA9FF; --moss: #4FC096; --on-accent: #102A3A; --crit: #F5968C; --good: #7FD6B0; --warn: #E8B659; color: var(--ink); }
 /* a glossary mark takes the colour of the text it sits in */
 .gl-mark { color: inherit; border-color: currentColor; }
 .bk-showarch { min-height: 24px; }
@@ -123,7 +123,7 @@ html[data-contrast="more"]:not([data-theme="dark"]) :is(.v-audiences, .v-analyti
 a.xlink, .app-asks-sub + * a[href^="#missions"], .app-ask a[href^="#"], .app-asks-sec li > a[href^="#"] { display: inline-block; padding-block: 4px; }
 .app-asks-msub a { display: inline-block; padding-block: 5px; }
 /* the goal page's SMS preview sits on a white card in every theme; its bubble stays light */
-.mr-ver-sms span { background: #CFE2E8; color: #112019; }
+.mr-ver-sms span { background: #DCE4FF; color: #102A3A; }
 .gl-title a { display: inline-block; padding-block: 4px; }
 .dec-from a, a.act-goal { padding-block: 4px; }
 .st-n--spacer:focus-within .st-spacer-tag, .st-n--spacer:focus .st-spacer-tag { opacity: 1; }

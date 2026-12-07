@@ -634,6 +634,7 @@ async function secTeam() {
     await check('team board: the weekly brief and hand-offs strip are on the board', (await page.locator('#team-board [data-brief]').count()) + (await page.locator('#team-board .tb-none').count()) >= 1 && (await page.locator('#tb-hand-h').count()) === 1, 'brief + hand-offs', page);
     await page.evaluate(() => { MC.engine.setSpeed('pause'); MC.engine.step(24 * 9); }); await page.waitForTimeout(400);
     await check('team board: the Planner has written a weekly brief (logged action, after a Monday)', (await page.locator('#team-board [data-brief] li').count()) >= 2, await page.locator('#team-board [data-brief]').first().innerText().catch(() => 'none'), page);
+    await page.evaluate(() => { const d = document.querySelector('#tb-lifecycle-duties'); if (d) d.open = true; });
     const duty = page.locator('#tb-lifecycle .tb-duty a').first(), href = await duty.getAttribute('href');
     await duty.click(); await page.waitForTimeout(500);
     const dest = await page.evaluate(() => MC.uiStore.getState().route);
@@ -3065,6 +3066,7 @@ async function secP8A() {
     await check('p8a experiments: Results shows a read-only summary and library (no test authoring)', (await has('#results-experiments.xp--read')) && !(await has('#xp-ask-input')) && !(await has('[id^=xp-ship-]')), '', page);
     /* --- Results: the honest figure first, promoted tabs --- */
     await go('analytics', { tab: 'overview' }); await page.waitForSelector('#analytics-hero', { timeout: 15000 });
+    await page.evaluate(() => { const d = document.querySelector('#analytics-method'); if (d) d.open = true; });
     const hero = await text('.an-answer');
     await check('p8a results: the hero leads with what the holdout can prove (with its range); credited sits beside it, labelled', /range/.test(hero) && /Credited|credited/.test(hero) && /holdout|held-out/.test(hero), hero.replace(/\s+/g, ' ').slice(0, 260), page);
     const rtabs = await page.$$eval('#analytics-tabs [role=tab]', els => els.map(e => e.innerText.trim()));

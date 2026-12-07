@@ -441,8 +441,8 @@
       ${p.icon ? html`<${IconOf} name=${p.icon} size=${12} />` : null}${p.children}</span>`;
   };
   var STATUS = {
-    draft: { label: 'Draft', tone: 'neutral' }, scheduled: { label: 'Scheduled', tone: 'accent' },
-    live: { label: 'Live', tone: 'good' }, paused: { label: 'Paused', tone: 'warn' }, completed: { label: 'Completed', tone: 'neutral' },
+    draft: { label: 'Draft', tone: 'neutral' }, scheduled: { label: 'Scheduled', tone: 'agent' },
+    live: { label: 'Live', tone: 'agent' }, paused: { label: 'Paused', tone: 'warn' }, completed: { label: 'Completed', tone: 'good' },
     retired: { label: 'Retired', tone: 'neutral' }, pending: { label: 'Needs you', tone: 'signal' }, applied: { label: 'Applied', tone: 'good' },
     auto: { label: 'Applied by agent', tone: 'agent' }, rejected: { label: 'Dismissed', tone: 'neutral' }, expired: { label: 'Expired', tone: 'neutral' },
     superseded: { label: 'Superseded', tone: 'neutral' }, undone: { label: 'Undone', tone: 'neutral' }, stale: { label: 'No longer applies', tone: 'warn' },
@@ -1263,5 +1263,76 @@
     }
     return html`<${U.Button} id=${p.id} kind=${resume ? 'primary' : 'danger'} size=${p.size || 'md'} className=${p.className}
       disabled=${!can} title=${can ? null : 'Your role can’t stop or resume everything.'} onClick=${go}>${resume ? 'Resume' : 'Stop everything'}<//>`;
+  };
+
+  /* ---------------- Route parts (Dec 7 revamp): the real thing instead of a sentence ----------------
+     MC.ui.ChannelIcons {channels}: one icon per channel, names in the accessible label.
+     MC.ui.MsgThumb {fields, channel}: a small picture of the message itself (email, text, push, social, web), decorative.
+     MC.ui.StatusDot {tone}: moss done, cobalt live, signal needs you (the label is always elsewhere or in title).
+     MC.ui.DotSwarm {total, reach, max}: one dot per slice of an audience, filled = reachable. */
+  var CH_NAME = { email: 'Email', sms: 'SMS', push: 'Push', social: 'Social ads', web: 'Web ads', ads: 'Ads', inapp: 'In-app', directmail: 'Direct mail', landing: 'Landing page' };
+  U.channelName = function (c) { return CH_NAME[c] || (MC.CH && MC.CH.LABEL && MC.CH.LABEL[c]) || String(c); };
+  U.ChannelIcons = function ChannelIcons(p) {
+    var html = H(), list = p.channels || [];
+    var label = list.map(U.channelName).join(', ');
+    return html`<span className=${cx('rt-chs', p.className)} role="img" aria-label=${label} title=${label}>${list.map(function (c) {
+      return html`<span key=${c} className="rt-ch"><${IconOf} name=${MC.icons && MC.icons[c] ? c : (c === 'web' ? 'web' : 'email')} size=${p.size || 16} /></span>`;
+    })}</span>`;
+  };
+  function tclip(t, n) { t = String(t == null ? '' : t).replace(/\{(\w+)\|([^}]*)\}/g, '$2').replace(/\{(\w+)\}/g, function (m, k) { return k === 'first_name' ? 'Sam' : k.replace(/_/g, ' '); }); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; }
+  U.MsgThumb = function MsgThumb(p) {
+    var html = H(), f = p.fields || {}, ch = p.channel || 'email', Sc = MC.ui && MC.ui.Scene;
+    var inner;
+    if (ch === 'sms') inner = html`<span className="rt-th-sms"><span className="rt-th-bub">${tclip(f.sms || f.body || f.headline, 80) || 'Text'}</span></span>`;
+    else if (ch === 'push') inner = html`<span className="rt-th-push"><span className="rt-th-note"><b>${tclip(f.pushTitle || f.headline, 34) || 'Title'}</b><span>${tclip(f.pushBody || f.body, 56)}</span></span></span>`;
+    else {
+      var head = f.headline || f.socialHeadline || f.subject || f.socialText || '', img = f.imageId;
+      inner = html`<span className="rt-th-doc">${Sc && img ? html`<span className="rt-th-img"><${Sc} imageId=${img} style=${{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 }} /></span>` : html`<span className="rt-th-img rt-th-img--none"></span>`}
+        <span className="rt-th-head">${tclip(head, 46) || 'Message'}</span>${f.cta ? html`<span className="rt-th-cta">${tclip(f.cta, 18)}</span>` : html`<span className="rt-th-line"></span>`}</span>`;
+    }
+    return html`<span className=${cx('rt-thumb', 'rt-thumb--' + (ch === 'sms' || ch === 'push' ? ch : 'doc'), p.size && 'rt-thumb--' + p.size, p.className)} aria-hidden="true">${inner}</span>`;
+  };
+  U.StatusDot = function StatusDot(p) {
+    var html = H();
+    return html`<span className=${cx('rt-dot', 'rt-dot--' + (p.tone || 'live'), p.className)} role=${p.label ? 'img' : null} aria-label=${p.label || null} title=${p.label || null} aria-hidden=${p.label ? null : 'true'}></span>`;
+  };
+  U.DotSwarm = function DotSwarm(p) {
+    var html = H(), total = Math.max(0, +p.total || 0), reach = p.reach == null ? total : Math.max(0, Math.min(total, +p.reach || 0));
+    if (!total) return null;
+    var n = Math.min(p.max || 30, total), on = Math.round(n * reach / total), dots = [];
+    for (var i = 0; i < n; i++) dots.push(html`<i key=${i} className=${i < on ? 'on' : ''}></i>`);
+    return html`<span className=${cx('rt-swarm', p.className)} aria-hidden="true">${dots}</span>`;
+  };
+
+  /* The lead message of a campaign: its live (else first) variant, email preferred. */
+  U.leadVariant = function (w, campaignId) {
+    if (!w || !w.variants || !w.variants.byId) return null;
+    var best = null, rank = { email: 0, social: 1, web: 2, push: 3, sms: 4 };
+    Object.keys(w.variants.byId).forEach(function (id) {
+      var v = w.variants.byId[id];
+      if (!v || v.campaignId !== campaignId || v.status === 'retired') return;
+      var sc = (v.status === 'live' || v.ctlStatus === 'live' ? 0 : 10) + (rank[v.channel] != null ? rank[v.channel] : 5) + (/^[aA]$/.test(v.name || '') ? 0 : 0.5);
+      if (!best || sc < best.sc) best = { sc: sc, v: v };
+    });
+    return best ? best.v : null;
+  };
+  U.CampaignThumb = function CampaignThumb(p) {
+    var html = H(), v = U.leadVariant(p.world || MC.store.getState(), p.id);
+    if (!v) return html`<span className=${cx('rt-thumb', 'rt-thumb--empty', p.size && 'rt-thumb--' + p.size, p.className)} aria-hidden="true"></span>`;
+    return html`<${U.MsgThumb} fields=${v.fields} channel=${v.channel} size=${p.size} className=${p.className} />`;
+  };
+  /* People in an audience who can be reached on email, text or push (consent given, not unsubscribed). Cached per audience version. */
+  var reachMemo = {};
+  U.audienceReach = function (w, segId) {
+    var S = MC.segments, B = MC.CH && MC.CH.BIT, P = w && w.profiles, seg = w && w.segments && w.segments.byId[segId];
+    if (!S || !S.members || !B || !P || !seg) return null;
+    var key = seg.ver + '|' + P.n + '|' + (w.meta ? w.meta.tick : 0) + '|' + (w.rev ? w.rev.segCounts : 0), e = reachMemo[segId];
+    if (e && e.key === key) return e.v;
+    var bits = S.members(w, segId); if (!bits) return null;
+    var mask = B.email | B.sms | B.push, n = 0, tot = 0;
+    for (var i = 0; i < P.n; i++) if (bits[i]) { tot++; if ((P.consent[i] & mask & ~P.unsub[i]) !== 0) n++; }
+    var v = { total: tot, reach: n };
+    reachMemo[segId] = { key: key, v: v };
+    return v;
   };
 })();

@@ -175,15 +175,15 @@
       setMsg(r && r.ok === false ? (r.error || 'That answer did not go through.') : null);
       if (r && r.ok !== false && undoInfo) confirmToast('Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail));
     }
+    var D = ui('Details'), imp = (im.lo || im.hi) ? '+' + num(im.lo) + ' to ' + num(im.hi) : '';
     return html`<li className="dec-row" data-ask=${a.id}>
-      <p className="dec-from"><${Mark} id=${a.agentId} size=${13} /> ${agentName(a.agentId)} ${DOT} <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${trunc(m.goalText, 64)}</a></p>
+      <p className="dec-from"><${Mark} id=${a.agentId} size=${14} /> <b>${agentName(a.agentId)}</b></p>
       <h3 className="dec-q">${a.question}</h3>
-      ${a.why ? html`<p className="dec-why">${a.why}</p>` : null}
-      ${(im.lo || im.hi) ? html`<p className="dec-imp">If approved: <b>${num(im.lo)} to ${num(im.hi)}</b>${im.metric ? ' ' + im.metric : ''}</p>` : null}
-      <${UndoLine} info=${undoInfo} />
       <div className="dec-act" role="group" aria-label="Your answer">${(a.options || EMPTY).map(function (o) {
-        return html`<button key=${o} type="button" className=${cx('dec-btn', o === a.default && 'is-default')} disabled=${!can} onClick=${function () { answer(o); }}>${o}</button>`;
+        var def = o === a.default;
+        return html`<button key=${o} type="button" className=${cx('dec-btn', def && 'is-default')} disabled=${!can} onClick=${function () { answer(o); }}>${o}${def && imp ? html` <span className="dec-imp">${imp}<span className="hm-sr"> ${im.metric || ''}</span></span>` : null}</button>`;
       })}</div>
+      ${D ? html`<div className="dec-more"><${D} summary="Why, and how to undo"><p className="dec-why">${a.why || ''}</p><p className="dec-why"><a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${trunc(m.goalText, 64)}</a></p><${UndoLine} info=${undoInfo} /><//></div>` : null}
       ${msg ? html`<p className="dec-err" role="alert">${msg}</p>` : null}
     </li>`;
   }
@@ -200,15 +200,15 @@
       if (r && r.ok !== false) confirmToast('Approved: ' + trunc(x.title, 80) + '. ' + (undoInfo ? undoInfo.after : ''), x.id);
     }
     var quick = can && x.risk === 'low';
+    var D = ui('Details');
     return html`<li className="dec-row dec-prop" data-proposal=${x.id}>
-      <p className="dec-from"><${Mark} id=${x.agentId} size=${13} /> ${agentName(x.agentId)}${x.risk ? ' ' + DOT + ' ' + x.risk + ' risk' : ''}</p>
+      <p className="dec-from"><${Mark} id=${x.agentId} size=${14} /> <b>${agentName(x.agentId)}</b></p>
       <h3 className="dec-q dec-q--sm">${x.title}</h3>
-      ${x.rationale ? html`<p className="dec-why">${trunc(x.rationale, 140)}</p>` : null}
-      <${UndoLine} info=${undoInfo} />
       <div className="dec-act">
         ${quick ? html`<button type="button" className="dec-btn is-default" onClick=${approve}>Approve</button>` : null}
         <button type="button" className="dec-btn" onClick=${function () { go('approvals'); }}>${quick ? 'Details' : 'Review'}</button>
       </div>
+      ${D && (x.rationale || undoInfo) ? html`<div className="dec-more"><${D} summary=${'Why' + (x.risk ? ', ' + x.risk + ' risk' : '')}>${x.rationale ? html`<p className="dec-why">${trunc(x.rationale, 200)}</p>` : null}<${UndoLine} info=${undoInfo} /><//></div>` : null}
       ${msg ? html`<p className="dec-err" role="alert">${msg}</p>` : null}
     </li>`;
   }
@@ -224,12 +224,12 @@
     var n = asks.length + props.length + reviews;   // the one count (MC.metrics.asks): decisions, suggestions and content reviews
     return html`<section className="hm-sec" aria-labelledby="hm-dec-h">
       <h2 id="hm-dec-h" className="hm-h">Waiting on you${asks.length + reviews ? html` <span className="hm-count">${asks.length + reviews}</span>` : null}</h2>
-      ${n ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}.</p>` : null}
+      ${n ? html`<p className="hm-quiet" id="home-queue-words">${queueWords(snap)}</p>` : null}
       ${n ? html`<ul className="dec-list">
         ${asks.map(function (x) { return html`<${AskRow} key=${x.m.id + ':' + x.ask.id} ask=${x.ask} m=${x.m} world=${w} />`; })}
         ${props.slice(0, 3).map(function (x) { return html`<${PropRow} key=${x.id} p=${x} world=${w} />`; })}
-        ${reviews ? html`<li key="reviews" className="dec-row dec-review" data-review="1"><p className="dec-from">Content review</p>
-          <h3 className="dec-q dec-q--sm">${plural(reviews, 'message is', 'messages are')} waiting for your review</h3>
+        ${reviews ? html`<li key="reviews" className="dec-row dec-review" data-review="1"><p className="dec-from"><b>Content review</b></p>
+          <h3 className="dec-q dec-q--sm">${plural(reviews, 'message needs', 'messages need')} your review</h3>
           <div className="dec-act"><button type="button" className="dec-btn is-default" onClick=${function () { go('approvals'); }}>Review</button></div></li>` : null}
       </ul>
       ${props.length > 3 ? html`<p className="hm-more"><a href="#approvals" onClick=${function (e) { e.preventDefault(); go('approvals'); }}>${plural(props.length - 3, 'more suggestion', 'more suggestions')} in Approvals</a></p>` : null}`
@@ -263,14 +263,25 @@
   }
   function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }); } catch (e) { return { ok: false, error: String(e.message || e) }; } }
   // The Lead's digest: what changed since you were last here, in plain sentences with links.
+  function digestLabel(t) {
+    var m;
+    if ((m = /^(\d+) new (decision|suggestion)s?/.exec(t))) return m[1] + ' new ' + m[2] + (+m[1] === 1 ? '' : 's');
+    if ((m = /^(\d+) (insight|campaign|milestone|goal)s?/.exec(t))) return m[1] + ' ' + m[2] + (+m[1] === 1 ? '' : 's') + (/went live/.test(t) ? ' live' : /finished/.test(t) ? ' finished' : /waiting/.test(t) ? ' waiting' : /passed/.test(t) ? ' late' : '');
+    if ((m = /^The team made (\d+) change/.exec(t))) return m[1] + ' team ' + (+m[1] === 1 ? 'change' : 'changes');
+    if (/^Goal ended/.test(t)) return 'a goal ended';
+    if (/^New goal/.test(t)) return 'a new goal';
+    if (/weekly brief/.test(t)) return 'a weekly brief';
+    return trunc(t, 36);
+  }
+  // The Lead's digest: what changed since you were last here, as one line of counts with links (full sentences on hover and in Details).
   function Digest(p) {
-    var HM = MC.home, d = HM && HM.digest ? HM.digest(p.world) : null;
+    var HM = MC.home, d = HM && HM.digest ? HM.digest(p.world) : null, D = ui('Details');
     if (!d) return null;
     return html`<section className="hm-sec hm-digest" aria-labelledby="hm-dig-h" id="home-digest" data-section="digest">
-      <h2 id="hm-dig-h" className="hm-h">Since you were last here <span className="hm-sub">${agentName('lead')}</span>
-        ${d.empty ? null : html`<button type="button" className="hm-link" id="home-digest-read" onClick=${function () { dispatch('home/visit', { markRead: true }); }}>Mark as read</button>`}</h2>
-      <ul className="act-list hm-dig" aria-label="Changes since your last visit">${d.lines.map(function (l, i) { return html`<li key=${i}>${routeLink(l.route ? { route: typeof l.route === 'string' ? l.route : l.route.route, focus: l.focus || (l.route && l.route.focus) } : null, l.text)}</li>`; })}</ul>
-      ${d.more ? html`<p className="hm-more">${plural(d.more, 'more change', 'more changes')}.</p>` : null}
+      <div className="hm-dig-line"><h2 id="hm-dig-h" className="hm-dig-h">Since you were last here</h2>
+        <ul className="hm-dig" aria-label="Changes since your last visit">${d.lines.map(function (l, i) { return html`<li key=${i} title=${l.text}>${d.empty ? l.text : routeLink(l.route ? { route: typeof l.route === 'string' ? l.route : l.route.route, focus: l.focus || (l.route && l.route.focus) } : null, digestLabel(l.text))}</li>`; })}</ul>
+        ${d.empty ? null : html`<button type="button" className="hm-link" id="home-digest-read" onClick=${function () { dispatch('home/visit', { markRead: true }); }}>Mark as read</button>`}</div>
+      ${d.empty || !D ? null : html`<${D} summary="What changed, in full"><ul className="act-list">${d.lines.map(function (l, i) { return html`<li key=${i}>${l.text}</li>`; })}</ul>${d.more ? html`<p className="hm-more">${plural(d.more, 'more change', 'more changes')}.</p>` : null}<//>`}
     </section>`;
   }
   function Pinned(p) {
@@ -356,6 +367,41 @@
     return money(total, true) + ' credited to your goals so far' + (k ? (lo > 0 ? '; about ' + money(inc, true) + ' of it was added by the campaigns (range ' + money(lo, true) + ' to ' + money(hi, true) + ')' : '; the holdout cannot yet prove how much of it the campaigns added (range ' + money(lo, true) + ' to ' + money(hi, true) + ')') : '') + '.';
   }
 
+  // The most urgent live goal: an open decision first, then behind pace, then the nearest deadline.
+  function urgency(w, m) {
+    var r = null, o = m.objective || {};
+    if (m.status === 'done') return 9;
+    try { r = MC.metrics.mission(w, m.id); } catch (e) { r = null; }
+    return openAsksOf(m).length ? 0 : (r && r.band === 'behind' ? 1 : (m.status === 'paused' ? 5 : 2)) + (fin(o.by) ? Math.min(0.9, o.by / 1000) : 0);
+  }
+  function sortedGoals(w, goals) { return goals.slice().sort(function (a, b) { return urgency(w, a) - urgency(w, b); }); }
+  function answerAsk(m, a, o) {
+    var r = null, info = reversal(function () { return MC.catalog.askReversibility(world(), m, a); });
+    try { r = MC.missions.answer(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    if (r && r.ok !== false && info) confirmToast('Answered: ' + o + '. ' + (info.level === 'final' ? info.after : info.detail));
+    return r;
+  }
+  // The lead goal: its route at compact height, the progress number top right. The decision is answered in "Waiting on you" just below.
+  function LeadGoal(p) {
+    var w = p.world, m = p.m, f = goalFacts(w, m), Route = ui('Route'), Pace = ui('RoutePace');
+    return html`<section className=${cx('gl-row hm-lead', 'is-' + f.status.tone)} data-goal=${m.id} aria-label="Your most urgent goal">
+      <div className="hm-lead-h">
+        <div className="hm-lead-t"><h2 className="gl-title"><a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${m.goalText}</a></h2>
+          <p className="hm-lead-s"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>${f.verdict ? html` <span className=${cx('gl-verdict', 'is-' + f.tone)}>${f.verdict}</span>` : null}</p></div>
+        ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}
+      </div>
+      ${Route ? html`<${Route} world=${w} m=${m} compact=${true} />` : null}
+    </section>`;
+  }
+  function MiniGoal(p) {
+    var w = p.world, m = p.m, f = goalFacts(w, m), Mini = ui('MiniRoute'), by = m.objective && fin(m.objective.by) ? (L().dayShort ? L().dayShort(m.objective.by) : '') : '';
+    return html`<li className=${cx('gl-row hm-mini', 'is-' + f.status.tone)} data-goal=${m.id}>
+      <h3 className="gl-title"><a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${m.goalText}</a></h3>
+      ${Mini ? html`<${Mini} world=${w} m=${m} />` : null}
+      <p className="hm-mini-n"><b>${f.progress.replace(/ (win-backs|orders|sign-ups|unsubscribes|revenue)$/, '')}</b>${by ? html`<span> by ${by}</span>` : null}${f.ask ? html`<span className="hm-mini-ask"> Needs you</span>` : (m.status === 'done' ? html`<span> ${f.status.text}</span>` : null)}</p>
+    </li>`;
+  }
+
   /* ======================= the page ======================= */
   function Home() {
     useStoreTick();
@@ -367,7 +413,7 @@
       if (w0 && MC.home && (!v || v.last !== w0.meta.tick)) dispatch('home/visit', {});
     }, []);
     if (!w) return html`<section className="v-home"><h1 id="page-title" tabIndex="-1">Home</h1></section>`;
-    var goals = liveGoals(w), now = w.meta.tick, snap = null, total = 0;
+    var goals = sortedGoals(w, liveGoals(w)), now = w.meta.tick, snap = null, total = 0;
     try { snap = MC.metrics.asks(w); } catch (e) { snap = null; }
     var waiting = snap ? snap.count : 0;
     goals.forEach(function (m) { try { var r = MC.metrics.mission(w, m.id); if (r) total += r.revenue || 0; } catch (e) { /* skip */ } });
@@ -380,9 +426,11 @@
       digest: function () { return html`<${Digest} key="digest" world=${w} />`; },
       pinned: function () { return !arranging && MC.home.pins(w).length === 0 ? null : html`<${Pinned} key="pinned" world=${w} />`; },   /* P9-A: no empty block */
       goals: function () {
+        var rest = goals.slice(1);
+        if (goals.length && !rest.length) return null;
         return html`<section key="goals" className="hm-sec" aria-labelledby="hm-goals-h" data-section="goals">
           <h2 id="hm-goals-h" className="hm-h">Goals <a className="hm-all" href="#missions" onClick=${function (e) { e.preventDefault(); go('missions'); }}>All goals</a></h2>
-          ${goals.length ? html`<${GoalRows} world=${w} goals=${goals} />` : (function () {
+          ${goals.length ? html`<ul className="hm-minis" aria-label="Other goals">${rest.map(function (m) { return html`<${MiniGoal} key=${m.id} world=${w} m=${m} />`; })}</ul>` : (function () {
             var E = ui('EmptyState');
             return E ? html`<${E} title="Give the agents a goal" body="Say the outcome, the deadline and any limits. Agents plan it, do the work and ask you only for decisions." action=${newBtn} />` : null;
           })()}
@@ -392,7 +440,8 @@
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
-          ${goals.length ? html`<p className="hm-rev-line" id="home-credited">${creditedLine(w, total)} <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
+          ${goals.length ? html`<p className="hm-rev-big"><strong className="num">${money(total, true)}</strong> <span>credited to your goals</span> <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
+          ${goals.length && ui('Details') ? html`<${ui('Details')} summary="How this is counted"><p className="hm-rev-line" id="home-credited">${creditedLine(w, total)}</p><//>` : null}
           <${RevenueChart} world=${w} />
         </section>`;
       },
@@ -411,14 +460,15 @@
       </header>
       ${/* P8-A (HOME-5): the one-line getting-started note sits below the title, and goes once three steps are done (Help keeps the list) */ MC.help && MC.help.HomeChecklist ? html`<${MC.help.HomeChecklist} />` : null}
       ${arranging ? html`<${Arrange} world=${w} onClose=${function () { setArranging(false); }} />` : null}
+      ${goals.length && vis.indexOf('goals') >= 0 ? html`<${LeadGoal} world=${w} m=${goals[0]} />` : null}
+      ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}
       <div className="hm-grid">
       <div className="hm-main">${main.map(function (id) { return sections[id](); })}</div>
-      ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}
       </div>
       ${/* P9-A (N-14): the one global sample-workspace affordance; pages no longer each explain it */ (MC.uiStore.getState().workspace || 'sample') === 'sample' ? html`<p className="hm-quiet hm-sample" id="home-sample">You are looking at the sample workspace, a made-up outdoor retailer. <a href="#settings/workspace" onClick=${function (e) { e.preventDefault(); go('settings', 'workspace'); }}>Try it with your data</a></p>` : null}
     </section>`;
   }
 
-  MC.goalUi = { GoalRow: GoalRow, GoalRows: GoalRows, Progress: Progress, goalFacts: goalFacts, factsOf: factsOf, FactRow: FactRow, statusOf: statusOf, queueWords: queueWords, liveGoals: liveGoals, AskRow: AskRow, lcFirst: lcFirst };
+  MC.goalUi = { urgency: urgency, GoalRow: GoalRow, GoalRows: GoalRows, Progress: Progress, goalFacts: goalFacts, factsOf: factsOf, FactRow: FactRow, statusOf: statusOf, queueWords: queueWords, liveGoals: liveGoals, AskRow: AskRow, lcFirst: lcFirst };
   MC.views.home = Home;
 })();

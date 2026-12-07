@@ -29,9 +29,9 @@
 /* review queue and comment threads */
 .rv { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .rv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.rv-card { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.rv-card { border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius-lg); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .rv-from { margin: 0; color: var(--ink-3); font-size: var(--text-sm); }
-.rv-title { margin: 0; font-family: var(--font-display); font-size: 16px; color: var(--ink); overflow-wrap: anywhere; }
+.rv-title { margin: 0; font-family: var(--font-ui); font-weight: 700; font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
 .rv-legal { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--warn, var(--line-strong)); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--ink); }
 .rv-last { margin: 0; color: var(--ink-2); font-size: var(--text-sm); }
 .rv-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -59,3 +59,12 @@
 .rv-since-l { margin: 0; padding-left: 18px; font-size: var(--text-sm); display: flex; flex-direction: column; gap: 4px; }
 .rv-sd { display: grid; grid-template-columns: 1fr auto 1fr; }
 .ct-changes { margin-top: var(--space-4); }
+
+.rv-row { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.rv-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rv-sub { margin: 0; font-size: 13px; color: var(--ink-3); }
+.rv-row > .rv-actions { flex: none; }
+.rv-card .mc-details { margin: 0; }
+.rv-det { display: flex; flex-direction: column; gap: var(--space-2); }
+.rv-legal { border-radius: var(--radius-md); background: var(--warn-soft); border-color: transparent; }
+@media (max-width: 759.98px) { .rv-row > .rv-actions { width: 100%; } }

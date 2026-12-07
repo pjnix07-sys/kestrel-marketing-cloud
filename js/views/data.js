@@ -209,13 +209,21 @@
     return rows.slice(1, 201).map(function (r) { var o = {}; head.forEach(function (k, j) { o[k] = r[j] === undefined ? '' : r[j]; }); return o; });
   }
 
+  /* The data model drawn as a diagram: objects as nodes, the real relationships as lines (many-to-one ends on the "one" side). */
+  var NODE_POS = { people: [50, 50], orders: [14, 22], events: [86, 22], products: [14, 80], loyalty: [86, 80] };
+  var EXTRA_POS = [[50, 14], [50, 88], [30, 50], [70, 50]];
+  function posOf(objs, key) { var i = objs.findIndex(function (o) { return o.key === key; }); return i < 0 ? null : (NODE_POS[key] || EXTRA_POS[i % EXTRA_POS.length]); }
+  function ModelLinks(p) {
+    var lines = (p.rels || EMPTY).map(function (r) { var a = posOf(p.objs, r.from), b = posOf(p.objs, r.to); return a && b ? { id: r.id, a: a, b: b, many: r.cardinality === 'many-to-one' } : null; }).filter(Boolean);
+    return h`<svg className="dm-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">${lines.map(function (l) { return h`<line key=${l.id} x1=${l.a[0]} y1=${l.a[1]} x2=${l.b[0]} y2=${l.b[1]} vectorEffect="non-scaling-stroke" />`; })}</svg>`;
+  }
   function ObjectCard(p) {
     var o = p.o, P = ui('Pill');
-    return h`<li className=${cx('dm-obj', p.on && 'is-on')} data-object=${o.key}>
+    var pos = NODE_POS[o.key] || EXTRA_POS[(p.i || 0) % EXTRA_POS.length];
+    return h`<li className=${cx('dm-obj', p.on && 'is-on')} data-object=${o.key} style=${{ '--x': pos[0] + '%', '--y': pos[1] + '%' }}>
       <button type="button" className="dm-obj-btn" aria-pressed=${p.on ? 'true' : 'false'} onClick=${p.onPick}>
         <span className="dm-obj-name">${o.name}</span>
         <span className="dm-obj-rows num">${o.rows ? fmtNum(o.rows) + (o.rows === 1 ? ' row' : ' rows') : 'No rows yet'}</span>
-        <span className="dm-obj-meta">${o.description}</span>
         <span className="dm-obj-tags">${plural(o.fieldCount, 'field')}${o.kind === 'custom' ? ' · yours' : ''}${o.status === 'draft' ? ' · draft' : ''}${o.sample && o.kind === 'custom' ? ' · sample' : ''}</span>
       </button>
     </li>`;
@@ -239,7 +247,8 @@
       <${Msg} text=${msg.text} tone=${msg.tone} />
       ${adding ? h`<${AddObject} world=${w} onDone=${function (k) { setAdding(false); if (k) setObj(k); setMsg({ text: 'Added as a draft. Publish it when you are ready.', tone: '' }); }} />` : null}
       ${s.draft ? h`<${DraftPanel} world=${w} diff=${df} dry=${dry} onMsg=${setMsg} />` : null}
-      <ul className="dm-objs" aria-label="Objects">${objs.map(function (o) { return h`<${ObjectCard} key=${o.key} o=${o} on=${o.key === (cur && cur.key)} onPick=${function () { setObj(o.key); }} />`; })}</ul>
+      <div className="dm-diagram"><${ModelLinks} objs=${objs} rels=${rels} cur=${cur && cur.key} />
+        <ul className="dm-objs" aria-label="Objects">${objs.map(function (o, i) { return h`<${ObjectCard} key=${o.key} o=${o} i=${i} on=${o.key === (cur && cur.key)} onPick=${function () { setObj(o.key); }} />`; })}</ul></div>
       ${cur ? h`<${ObjectDetail} key=${cur.key} world=${w} o=${cur} onMsg=${setMsg} onGone=${function () { setObj('people'); }} focusField=${p.focus.field} />` : null}
       <${Details} summary=${'Relationships (' + rels.length + ')'}>
         <${Relationships} world=${w} rels=${rels} dry=${dry} objs=${objs} onMsg=${setMsg} />
@@ -463,21 +472,22 @@
   function SourceRow(p) {
     var s = p.s, d = DM(), spark = ui('Sparkline') || (MC.charts && MC.charts.Sparkline);
     var runs = s.sample ? d.runs(p.world, s.id).slice(0, 8).reverse() : [];
+    var tone = { Connected: 'ok', Delayed: 'warn', Broken: 'bad', Paused: 'off' }[s.status] || 'off';
+    var ago = typeof s.lastSyncHoursAgo === 'number' ? s.lastSyncHoursAgo : null, every = s.everyHours || 0;
+    var fresh = ago === null || !every ? null : Math.max(0.04, 1 - Math.min(1, ago / (every * 3)));
+    var freshWord = ago === null ? '' : (ago <= 1 ? 'synced within the hour' : 'synced ' + ago + ' hours ago');
     return h`<li className=${cx('dm-src', p.open && 'is-open')} data-source=${s.id}>
-      <div className="dm-src-top">
-        <div><p className="dm-src-name">${s.name}</p><p className="dm-note">${s.kind}</p></div>
-        <${Tone} word=${s.status} />
-      </div>
-      <p className="dm-src-reason">${s.reason}</p>
-      ${runs.length ? h`<ul className="dm-runs-mini" aria-label=${'Latest runs of ' + s.name}>${runs.slice(-3).reverse().map(function (r) { return h`<li key=${r.id}>${stamp(r.tick)} · ${r.status}${r.error ? ': ' + r.error : ', ' + fmtNum(r.read) + ' read, ' + fmtNum(r.created) + ' new, ' + fmtNum(r.rejected) + ' rejected'}</li>`; })}</ul>` : null}
-      <div className="dm-src-line">
-        ${runs.length && MC.charts && MC.charts.Sparkline ? h`<${MC.charts.Sparkline} values=${runs.map(function (r) { return r.read; })} width=${96} height=${22} ariaLabel=${'Rows read in the last ' + runs.length + ' runs'} />` : null}
-        <span className="dm-note">${s.rows ? fmtNum(s.rows) + ' rows' : ''}${s.everyHours ? ' · every ' + s.everyHours + (s.everyHours === 1 ? ' hour' : ' hours') : ''}</span>
-        <span className="dm-src-btns">
+      <div className="dm-src-row">
+        <div className="dm-src-id"><span className=${'dm-dot is-' + tone} aria-hidden="true"></span><div><p className="dm-src-name">${s.name}</p><p className="dm-note">${s.kind}</p></div></div>
+        <p className="dm-src-count num" aria-label=${(s.rows ? fmtNum(s.rows) : 'No') + ' rows'}><strong>${s.rows ? fmtNum(s.rows) : '0'}</strong><span>rows</span></p>
+        <div className="dm-fresh">${fresh !== null ? h`<span className=${'dm-fresh-bar is-' + tone} role="img" aria-label=${'Freshness: ' + freshWord}><span style=${{ width: Math.round(fresh * 100) + '%' }}></span></span><span className="dm-note">${freshWord}${every ? ', every ' + every + (every === 1 ? ' hour' : ' hours') : ''}</span>` : null}</div>
+        <span className="dm-src-btns"><${Tone} word=${s.status} />
           ${s.next ? h`<${Btn} size="sm" kind="primary" onClick=${p.onFix}>${s.next}<//>` : null}
-          <${Btn} size="sm" kind=${s.next ? 'ghost' : 'secondary'} onClick=${p.onOpen} aria-expanded=${p.open ? 'true' : 'false'}>${p.open ? 'Close' : 'Mapping, runs and schedule'}<//>
+          <${Btn} size="sm" kind="ghost" onClick=${p.onOpen} aria-expanded=${p.open ? 'true' : 'false'}>${p.open ? 'Close' : 'Details'}<//>
         </span>
       </div>
+      ${s.status !== 'Connected' ? h`<p className="dm-src-reason">${s.reason}</p>` : null}
+      ${runs.length ? h`<${Details} summary="Latest runs"><ul className="dm-runs-mini" aria-label=${'Latest runs of ' + s.name}>${runs.slice(-3).reverse().map(function (r) { return h`<li key=${r.id}>${stamp(r.tick)} · ${r.status}${r.error ? ': ' + r.error : ', ' + fmtNum(r.read) + ' read, ' + fmtNum(r.created) + ' new, ' + fmtNum(r.rejected) + ' rejected'}</li>`; })}</ul>${spark ? h`<${MC.charts.Sparkline} values=${runs.map(function (r) { return r.read; })} width=${96} height=${22} ariaLabel=${'Rows read in the last ' + runs.length + ' runs'} />` : null}<//>` : null}
       ${p.open ? h`<${SourceDetail} world=${p.world} s=${s} onMsg=${p.onMsg} />` : null}
     </li>`;
   }
@@ -496,7 +506,7 @@
       sync(s);
     }
     return h`<div className="dm-sources">
-      <p className="dm-lead" id="dm-sources-sentence">${list.length ? plural(live, 'source') + ' connected and healthy out of ' + list.length + '. Each shows its status in plain words and the next step.' : 'No source is connected yet. Connect your store and the team starts from there.'}</p>
+      <p className="dm-lead" id="dm-sources-sentence">${list.length ? plural(live, 'source') + ' healthy of ' + list.length + '.' : 'No source is connected yet. Connect your store and the team starts from there.'}</p>
       <${Msg} text=${msg.text} tone=${msg.tone} />
       ${p.server && p.server.error ? h`<${Msg} text=${p.server.error} tone="bad" />` : null}
       ${!list.length && !real ? h`<p className="dm-note">Nothing connected.</p>` : null}

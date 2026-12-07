@@ -45,26 +45,26 @@
 .lp-item-name { font-size: 13.5px; font-weight: 600; }
 .lp-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-3); min-width: 0; }
 .lp-f-inline { flex-direction: column; }
-.lp-in { font: inherit; font-size: 13.5px; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); border-radius: 2px; min-height: 38px; padding: 4px 8px; width: 100%; max-width: 100%; }
+.lp-in { font: inherit; font-size: 13.5px; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius-md); min-height: 38px; padding: 4px 8px; width: 100%; max-width: 100%; }
 textarea.lp-in { resize: vertical; line-height: 1.4; padding: 8px; }
 
 /* the page as a visitor sees it (kept on its own light surface, like the public page) */
-.lp-page { background: #f4f6f0; color: #112019; padding: 16px 18px; font-size: 14px; }
+.lp-page { background: #FBFCFC; color: #102A3A; padding: 16px 18px; font-size: 14px; }
 .lp-page h2, .lp-page h3 { margin: 0 0 8px; font-family: var(--font-display); }
 .lp-page h2 { font-size: 24px; line-height: 1.15; }
 .lp-page h3 { font-size: 16px; }
 .lp-page p { margin: 0 0 8px; }
-.lp-p-hero, .lp-p-sec { padding: 14px 0; border-top: 1px solid #b4c0b5; }
+.lp-p-hero, .lp-p-sec { padding: 14px 0; border-top: 1px solid #C3D0D6; }
 .lp-p-hero { border-top: 0; }
-.lp-p-btn { display: inline-block; background: #1f5c46; color: #fff; font-weight: 600; padding: 8px 14px; border-radius: 2px; }
+.lp-p-btn { display: inline-block; background: #2D5BFF; color: #fff; font-weight: 600; padding: 8px 14px; border-radius: var(--radius-md); }
 .lp-p-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-.lp-p-grid li { border: 1px solid #b4c0b5; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 2px; font-weight: 600; font-size: 13px; }
-.lp-p-price { font-weight: 400; color: #53645a; }
-.lp-p-offer { background: #d5e4da; padding: 10px 12px; }
+.lp-p-grid li { border: 1px solid #C3D0D6; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 2px; font-weight: 600; font-size: 13px; }
+.lp-p-price { font-weight: 400; color: #4C6573; }
+.lp-p-offer { background: #D3EDE3; padding: 10px 12px; }
 .lp-p-code { font-family: ui-monospace, monospace; font-weight: 700; }
 .lp-page dt { font-weight: 600; margin-top: 8px; }
 .lp-page dd { margin: 2px 0 0; }
-.lp-p-sign { color: #2f4137; }
+.lp-p-sign { color: #2A4557; }
 
 /* links and tracking */
 .lp-links { display: flex; flex-direction: column; gap: 12px; }
@@ -87,6 +87,6 @@ textarea.lp-in { resize: vertical; line-height: 1.4; padding: 8px; }
 
 .lp-table { min-width: 620px; }
 .lp-utm { white-space: normal; }
-.lp-page h2, .lp-page h3, .lp-page dt, .lp-page dd, .lp-page strong, .lp-page p, .lp-page li { color: #112019; }
-.lp-page .lp-p-price { color: #53645a; }
+.lp-page h2, .lp-page h3, .lp-page dt, .lp-page dd, .lp-page strong, .lp-page p, .lp-page li { color: #102A3A; }
+.lp-page .lp-p-price { color: #4C6573; }
 .lp-page .lp-p-btn { color: #fff; }

@@ -1,0 +1,131 @@
+/* Marketing Cloud - MC.ui.Route (js/ui/route.js): the goal drawn as a route. Tokens only.
+   Moss = travelled and done, lake = running, signal = the fork (needs you), ink = the end and the ask card. */
+
+.rt, .rt *, .rt *::before, .rt *::after, .rt-pace, .rt-pace *, .rt-mini, .rt-mini * { box-sizing: border-box; }
+.rt { position: relative; width: 100%; min-width: 0; color: var(--ink); font-family: var(--font-ui); }
+.rt :where(p, ol, ul, h2) { margin: 0; padding: 0; }
+.rt :where(ol, ul) { list-style: none; }
+.rt .rt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rt :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* the drawing */
+.rt-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.rt-contours path { fill: none; stroke: var(--line); stroke-width: 1.2; opacity: .75; }
+.rt-done { fill: none; stroke: var(--moss); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.rt-ahead { fill: none; stroke: var(--ghost); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 11; }
+.rt-branch { fill: none; stroke: var(--ghost); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 11; }
+.rt-branch.is-main { stroke: var(--signal); }
+.rt-leader { stroke: var(--line-strong); stroke-width: 1.5; }
+.rt-start { fill: var(--moss); }
+.rt-node { fill: var(--moss); stroke: var(--paper); stroke-width: 3; }
+.rt-node.is-work { fill: var(--lake); }
+.rt-fork-node { fill: var(--signal); stroke: var(--paper); stroke-width: 3; }
+.rt-fork-core { fill: var(--panel); }
+.rt-pin circle:first-child { fill: var(--panel); stroke: var(--ink); stroke-width: 3; }
+.rt-pin-core { fill: var(--ink); }
+.rt-pin.is-over circle:first-child { stroke: var(--moss); }
+.rt-pin.is-over .rt-pin-core { fill: var(--moss); }
+
+/* stations: the real thing and one line */
+.rt-stop { position: absolute; display: grid; gap: 7px; align-content: start; min-width: 0; }
+.rt-who { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; line-height: 1.25; color: var(--ink); }
+.rt-who b { font-weight: 700; }
+.rt-who svg { flex: none; margin-top: 1px; }
+.rt-dot { display: none; }
+.rt-stop.side-above { align-content: end; }
+.rt-thing { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
+.rt-cap { margin-top: 8px; font-size: 13px; line-height: 1.3; color: var(--ink-3); }
+.rt-cap b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.rt-swarm { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; }
+.rt-swarm i { aspect-ratio: 1; border-radius: 50%; background: var(--lake); }
+.rt-swarm i.no { background: var(--line-strong); opacity: .55; }
+.rt-mail { color: var(--ink); }
+.rt-subj { font-weight: 700; font-size: 13.5px; line-height: 1.25; }
+.rt-hero { height: 52px; border-radius: 6px; margin: 8px 0; background: var(--lake-pale); overflow: hidden; }
+.rt-hero .k-scene { height: 100% !important; }
+.rt-ln { height: 6px; border-radius: 3px; background: var(--line); margin: 5px 0; }
+.rt-ln.s { width: 68%; }
+.rt-bubble { background: var(--lake-pale); color: var(--ink); border-radius: 14px 14px 14px 4px; padding: 9px 11px; font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.rt-split { display: flex; height: 16px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.rt-split i { display: block; min-width: 3px; }
+.rt-wait { border-style: dashed; background: transparent; }
+
+/* the fork: ask card (ink, signal buttons) and branch labels */
+.rt-fork-slot { position: absolute; right: 0; top: 4px; z-index: 3; }
+.rt-fork-flow { margin-top: 14px; max-width: 520px; }
+.mr-ask.rt-fork { background: var(--ink); color: var(--paper); border-radius: 12px; padding: 16px 16px 12px; display: grid; gap: 12px; margin: 0; border: 0; }
+.mr-ask.rt-fork h2 { margin: 0; font-size: clamp(17px, 1.5vw, 20px); line-height: 1.22; font-weight: 700; letter-spacing: -.01em; color: inherit; text-wrap: pretty; }
+.mr-ask.rt-fork .mr-ask-act { display: grid; gap: 8px; }
+.mr-ask-btn { font: inherit; display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 42px; padding: 8px 14px; border-radius: 8px; border: 1.5px solid color-mix(in srgb, var(--paper) 55%, var(--ink)); background: transparent; color: var(--paper); font-size: 15.5px; font-weight: 700; text-align: left; cursor: pointer; }
+.mr-ask-btn.go { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+.mr-ask-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.mr-ask-btn:disabled { opacity: .55; cursor: not-allowed; }
+.mr-ask-imp { font-weight: 700; font-size: 14.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mr-ask.rt-fork .mr-ask-who { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 600; color: color-mix(in srgb, var(--paper) 78%, var(--ink)); }
+.mr-ask.rt-fork .mr-ask-who svg { stroke: currentColor !important; }
+.mr-ask.rt-fork .mc-details { border-color: color-mix(in srgb, var(--paper) 25%, var(--ink)); color: var(--paper); }
+.mr-ask.rt-fork .mc-details-sum { color: color-mix(in srgb, var(--paper) 78%, var(--ink)); min-height: 24px; font-size: 13.5px; }
+.mr-ask.rt-fork .rt-why { font-size: 14px; line-height: 1.4; margin: 6px 0; color: var(--paper); }
+.mr-ask.rt-fork .ag-undo { color: color-mix(in srgb, var(--paper) 82%, var(--ink)) !important; }
+.mr-ask.rt-fork .ag-undo strong { color: var(--paper) !important; }
+.mr-ask.rt-fork :focus-visible { outline-color: var(--paper); box-shadow: none; }
+.mr-ask-err { color: var(--signal); font-weight: 600; font-size: 14px; }
+.rt-chip { position: absolute; z-index: 2; transform: translate(-50%, -50%); padding: 3px 9px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.rt-chip.is-main { border-color: var(--signal); color: var(--ink); }
+.rt-fork-tag { position: absolute; z-index: 2; margin: 0; font-size: 13px; font-weight: 700; color: var(--signal-ink); white-space: nowrap; }
+
+/* the end */
+.rt-end { text-align: right; font-weight: 800; font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
+.rt-end span { display: block; font-weight: 400; font-size: 13.5px; color: var(--ink-3); margin-top: 2px; letter-spacing: 0; }
+.rt-end.is-abs { position: absolute; max-width: 168px; z-index: 1; }
+
+/* the big progress number */
+.rt-pace { text-align: right; flex: none; }
+.rt-pace-n { display: block; font-size: clamp(48px, 5.6vw, 76px); font-weight: 800; line-height: .95; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rt-pace-l { display: block; margin-top: 6px; font-size: 15.5px; color: var(--ink-3); max-width: 24ch; margin-left: auto; line-height: 1.25; }
+
+/* compact (Home): smaller things */
+.rt.is-compact .rt-thing { padding: 8px; border-radius: 8px; }
+.rt.is-compact .rt-who { font-size: 13px; }
+.rt.is-compact .rt-cap { margin-top: 6px; font-size: 12.5px; }
+.rt.is-compact .rt-swarm { gap: 2px; }
+.rt.is-compact .rt-hero { height: 30px; margin: 6px 0; }
+.rt.is-compact .rt-ln { margin: 4px 0; }
+.rt.is-compact .rt-bubble { font-size: 12.5px; padding: 7px 9px; }
+.rt.is-compact .rt-end { font-size: 16px; }
+
+/* phones and narrow panels: the route runs top to bottom */
+.rt-v { padding: 4px 0 8px 30px; display: grid; gap: 18px; }
+.rt-v::before { content: ""; position: absolute; left: 7px; top: 8px; bottom: 28px; border-left: 7px solid var(--moss); border-radius: 4px; }
+.rt-v .rt-stops { display: grid; gap: 18px; }
+.rt-v .rt-stop { position: relative; }
+.rt-v .rt-dot { display: block; position: absolute; left: -30px; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: var(--moss); border: 4px solid var(--paper); }
+.rt-v .rt-stop.is-work .rt-dot { background: var(--lake); }
+.rt-v .rt-who { padding-left: 0; }
+.rt-v .rt-thing { max-width: 360px; }
+.rt-v-fork { position: relative; display: grid; gap: 10px; }
+.rt-v-fork .rt-fnode { position: absolute; left: -33px; top: 6px; width: 26px; height: 26px; border-radius: 50%; background: var(--signal); border: 4px solid var(--paper); box-shadow: inset 0 0 0 5px var(--panel); }
+.rt-v-fork .rt-fnode { box-shadow: inset 0 0 0 4px var(--signal), inset 0 0 0 9px var(--panel); }
+.rt-v-q { font-weight: 700; font-size: 15px; }
+.rt-v-branches { display: grid; gap: 6px; padding-left: 6px; }
+.rt-v-branches li { position: relative; padding-left: 22px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.rt-v-branches li::before { content: ""; position: absolute; left: 0; top: 50%; width: 16px; border-top: 4px dotted var(--ghost); }
+.rt-v-branches li.is-main::before { border-top-color: var(--signal); }
+.rt-v .rt-end { text-align: left; position: relative; }
+.rt-v .rt-end::before { content: ""; position: absolute; left: -32px; top: 2px; width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--ink); background: var(--panel); box-shadow: inset 0 0 0 4px var(--panel), inset 0 0 0 9px var(--ink); }
+.rt-v .rt-end.is-over::before { border-color: var(--moss); box-shadow: inset 0 0 0 4px var(--panel), inset 0 0 0 9px var(--moss); }
+.rt-v:not(.is-compact) .mr-ask-btn { min-height: 44px; }
+.rt-v .rt-v-fork .rt-fork { max-width: 520px; }
+
+/* thin goal lines (Home) */
+.rt-mini { position: relative; height: 22px; display: block; min-width: 120px; }
+.rt-mini::before { content: ""; position: absolute; left: 0; right: 12px; top: 9px; border-top: 4px dotted var(--ghost); }
+.rt-mini-done { position: absolute; left: 0; top: 9px; height: 4px; border-radius: 2px; background: var(--moss); max-width: calc(100% - 12px); }
+.rt-mini-head { position: absolute; top: 3px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--lake); border: 3px solid var(--paper); max-width: none; }
+.rt-mini.is-over .rt-mini-head { background: var(--moss); }
+.rt-mini.has-ask .rt-mini-head { background: var(--signal); }
+.rt-mini-end { position: absolute; right: 0; top: 4px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--ink); background: var(--panel); }
+.rt-mini.is-over .rt-mini-end { border-color: var(--moss); }
+
+@media (prefers-reduced-motion: reduce) { .rt *, .rt-mini * { transition: none !important; animation: none !important; } }
+@media (max-width: 639px) { .rt-pace-n { font-size: 52px; } .mr-ask-btn { min-height: 48px; } }

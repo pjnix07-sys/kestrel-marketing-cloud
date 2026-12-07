@@ -11,7 +11,7 @@
 
   var DASH = '–', DOT = '·';
   var EMPTY = [];
-  var ROW_H = 78, BLOCK_H = 54, CAP_H = 20, MIN_COL = 156;
+  var ROW_H = 64, BLOCK_H = 40, CAP_H = 20, MIN_COL = 150;
 
   function html() { return MC.html.apply(null, arguments); }
   function R() { return window.React; }
@@ -365,31 +365,6 @@
   function askUndoInfo(m, ask) {
     try { return MC.catalog.askReversibility(MC.store.getState(), m, ask); } catch (e) { return null; }
   }
-  function AskCard(p) {
-    var ask = p.ask, m = p.m, im = ask.impact || {}, metric = im.metric || '';
-    var hasImpact = fin(im.lo) && fin(im.hi) && (im.lo || im.hi);
-    var held = (m.plan || EMPTY).filter(function (s) { return s.status === 'blocked'; }).length;
-    var more = p.count > 1 ? ' (' + (p.count - 1) + ' more after this)' : '';
-    var undoInfo = askUndoInfo(m, ask), UndoNote = MC.ui && MC.ui.UndoNote;
-    return html`<section className="mr-ask" data-tour="ask" aria-labelledby="mr-ask-q">
-      <div className="mr-ask-main">
-        <p className="mr-ask-who"><${Mark} id=${ask.agentId} size=${13} /> ${agentName(ask.agentId)} asks for a decision${more}${ask.blocking !== false && held ? ' · ' + held + (held === 1 ? ' step is' : ' steps are') + ' on hold' : ''}</p>
-        <h2 id="mr-ask-q">${ask.question}</h2>
-        <details className="mr-ask-why"><summary>Why this is asked</summary><p>${ask.why}</p></details>
-        ${UndoNote && undoInfo ? html`<${UndoNote} info=${undoInfo} />` : null}
-      </div>
-      <div className="mr-ask-side">
-        ${hasImpact ? html`<p className="mr-ask-imp"><span className="k">If approved</span><b>${num(im.lo)} to ${num(im.hi)}</b> <small>${metric || 'expected change'}</small></p>` : null}
-        <div className="mr-ask-act">
-          ${ask.options.map(function (o) {
-            return html`<button key=${o} type="button" className=${cx('mr-ask-btn', o === ask.default && 'go')} disabled=${p.busy} onClick=${function () { p.onAnswer(ask, o); }}>${o}</button>`;
-          })}
-        </div>
-      </div>
-      ${p.error ? html`<p className="mr-ask-err" role="alert">${p.error}</p>` : null}
-    </section>`;
-  }
-
   /* ---- artifact panels ---- */
   function Panel(p) {
         return html`<article className=${cx('mr-art', !p.ready && 'is-wait')} aria-label=${p.title}>
@@ -824,23 +799,26 @@
     var primary = ask
       ? { label: 'Review decision', run: function () { var el = document.getElementById('mr-ask-q'); if (el) { el.scrollIntoView({ block: 'center' }); } } }
       : (m.status === 'done' || m.status === 'stopped' ? null : { label: 'Steer this goal', run: function () { var el = document.getElementById('mr-steer-input'); if (el) el.focus(); } });
+    var Route = MC.ui && MC.ui.Route, Pace = MC.ui && MC.ui.RoutePace;
     return html`<section className="v-missions" aria-label="Goal">
       <p className="mr-crumb"><a href="#missions" onClick=${function (e) { e.preventDefault(); MC.nav.go('missions'); }}>Goals</a><${PinButton} world=${w} m=${m} /></p>
+      <header className="mr-goal">
+        <div className="mr-goal-t">
+          <h1 className="mr-goal-h" id="page-title" tabIndex="-1" data-tour="goal">${m.goalText}</h1>
+          <${Verdict} world=${w} m=${m} progress=${pr} />
+          <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : html`<${Live} key=${i} text=${x.b} />`; })}</p>
+          ${primary ? (Btn ? html`<${Btn} kind=${ask ? 'secondary' : 'primary'} onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
+          <${HeldLine} world=${w} m=${m} />
+        </div>
+        ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}
+      </header>
+      ${Route ? html`<${Route} world=${w} m=${m} busy=${busy} error=${error} onAnswer=${answer} qid="mr-ask-q" />` : null}
       <div className="mr-main">
         <div className="mr-center">
-          <header className="mr-goal">
-            <h1 className="mr-goal-h" id="page-title" tabIndex="-1" data-tour="goal">${m.goalText}</h1>
-            <${Verdict} world=${w} m=${m} progress=${pr} />
-            <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : html`<${Live} key=${i} text=${x.b} />`; })}</p>
-            ${primary ? (Btn ? html`<${Btn} kind="primary" onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
-            <${HeldLine} world=${w} m=${m} />
-            <${Meta} world=${w} m=${m} progress=${pr} />
-            <${MissionLinks} world=${w} m=${m} />
-          </header>
+          <div className="mr-facts"><${Meta} world=${w} m=${m} progress=${pr} /><${MissionLinks} world=${w} m=${m} /></div>
           ${MC.ui && MC.ui.PolicyStrip ? html`<${MC.ui.PolicyStrip} goalId=${m.id} />` : null}
           ${/* Phase 7 N2 (D15): comments and "why" questions on this goal */ ''}
           ${MC.views && MC.views.Comments ? html`<${MC.views.Comments} kind="mission" id=${m.id} />` : null}
-          ${ask ? html`<${AskCard} ask=${ask} m=${m} count=${asks.length} busy=${busy} error=${error} onAnswer=${answer} />` : null}
           <section className="mr-board" aria-labelledby="mr-plan-h">
             <h2 id="mr-plan-h" className="mr-h">Plan</h2>
             <div className="mr-board-lanes">
@@ -849,12 +827,12 @@
             <p className="mr-board-foot">${m.status === 'paused' ? 'Paused. Steer to resume.' : m.status === 'done' ? 'This goal is finished.' : m.status === 'stopped' ? 'This goal was stopped.' : ask ? 'Waiting on your decision. Steps that do not depend on it continue.' : anyWork ? 'Work in progress. Status updates as steps finish.' : m.phase === 'monitoring' ? 'The plan is in place. Insight Analyst checks results every morning.' : 'Next steps start as soon as their inputs are ready.'}</p>
           </section>
           <${GoalDepth} world=${w} m=${m} />
-          <${StepWhy} step=${whyStep} world=${w} m=${m} />
-          ${MC.views.AgentSession && MC.sessions && (function () { var sid = selStep || (whyStep && whyStep.id); return sid && (m.plan || EMPTY).some(function (x) { return x.id === sid; }) ? html`<div className="mr-sess" id="mr-session"><h2 className="mr-h">Evidence for this step</h2><${MC.views.AgentSession} id=${MC.sessions.idOf.step(m.id, sid)} world=${w} /></div>` : null; })()}
-          <div className="mr-bay">
+          ${selStep ? html`<${StepWhy} step=${whyStep} world=${w} m=${m} />` : null}
+          ${MC.views.AgentSession && MC.sessions && (function () { var sid = selStep; return sid && (m.plan || EMPTY).some(function (x) { return x.id === sid; }) ? html`<div className="mr-sess" id="mr-session"><h2 className="mr-h">Evidence for this step</h2><${MC.views.AgentSession} id=${MC.sessions.idOf.step(m.id, sid)} world=${w} /></div>` : null; })()}
+          ${MC.ui && MC.ui.Details ? html`<${MC.ui.Details} summary="Everything this goal made, in full" className="mr-bay-d"><div className="mr-bay">
             <${Artifacts} world=${w} m=${m} camp=${camp} seg=${seg} flash=${flash} />
             <${Counters} tot=${tot} camp=${camp} />
-          </div>
+          </div><//>` : null}
         </div>
         <aside className="mr-side" aria-label="Steer and activity">
           <${Steer} onSend=${steer} error=${ask ? null : error} focusTick=${focusTick} />

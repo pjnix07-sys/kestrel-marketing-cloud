@@ -265,23 +265,13 @@
 
 .v-audiences .aud-seg-detail { padding-top: 16px; border-top: 1px solid var(--line); }
 
-/* ===== Artifact restyle: mission-control language (hairlines, no tiles, moss/signal discipline) =====
-   Legacy token names are remapped onto the new palette for this view; new tokens win when defined. */
-.v-audiences {
-  --surface: var(--panel, #F4F6F0); --surface-2: var(--paper, #E7EBE3); --ground: var(--paper, #E7EBE3);
-  --ink-2: var(--muted, #53645A); --ink-3: var(--muted, #53645A); --line-strong: var(--line, #B4C0B5);
-  --accent: var(--moss, #1F5C46); --accent-soft: var(--lake-pale, #CFE2E8); --on-accent: #fff; --agent: var(--lake, #17667F);
-  --good: var(--moss, #1F5C46); --focus: var(--ink, #112019);
-  --radius-sm: 2px; --radius-md: 2px; --radius-lg: 2px; --shadow-pop: none;
-}
-.v-audiences .mc-madeby { margin: 6px 0 0; font-size: 13px; color: var(--muted, #53645A); overflow-wrap: anywhere; }
+/* route look: tokens come from css/tokens.css; no per-view remap */
+.v-audiences .mc-madeby { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
 .v-audiences .mc-madeby a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .v-audiences .mc-madeby a:hover { text-decoration-color: var(--ink); }
-.v-audiences .mc-art-tag { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--muted, #53645A); }
-.v-audiences .aud-header { border-bottom: 1.5px solid var(--ink); padding-bottom: 14px; }
-.v-audiences .aud-title { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.05; font-weight: 700; letter-spacing: -0.025em; }
-.v-audiences ..aud-describe, .v-audiences .aud-group { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
-.v-audiences .k-btn-primary { background: var(--moss, #1F5C46); border-color: var(--moss, #1F5C46); color: #fff; }
+.v-audiences .mc-art-tag { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
+.v-audiences .aud-header { border-bottom: 0; padding-bottom: 4px; }
+.v-audiences .aud-title { font-size: 32px; line-height: 1.1; font-weight: 800; letter-spacing: var(--track-display); }
 
 /* what this audience responds to (MC.affinity) */
 .v-audiences .aud-h4 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; color: var(--ink-2); }
@@ -317,3 +307,21 @@
 /* P8-A: Consent and subscriptions fills the panel (its own sentence above, the Settings body below) */
 .v-audiences .aud-consent { grid-column: 1 / -1; display: block; width: 100%; }
 .v-audiences .aud-consent > .aud-lede { margin: 8px 0 12px; color: var(--ink-2); }
+
+/* ===== route look: a big count and a swarm of dots lead each audience ===== */
+.v-audiences .aud-sub { color: var(--ink-3); }
+.v-audiences .aud-col-count { width: 190px; }
+.v-audiences .aud-bigcount { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; text-align: left; }
+.v-audiences .aud-bigcount b { font-family: var(--font-display); font-size: 26px; font-weight: 800; line-height: 1; letter-spacing: var(--track-display); }
+.v-audiences .aud-reach { display: inline-flex; line-height: 0; }
+.v-audiences .aud-segments .k-table td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.v-audiences .aud-segments .k-table td:nth-child(3) { font-weight: 600; font-size: 15px; }
+.v-audiences .aud-tab-count { border-radius: var(--radius-pill); }
+.v-audiences .aud-scout-flag::before { background: var(--signal); }
+@media (max-width: 639px) { .v-audiences .aud-title { font-size: 26px; } .v-audiences .aud-col-count { width: 110px; } .v-audiences .aud-bigcount b { font-size: 20px; } .v-audiences .aud-reach { display: none; } }
+.v-audiences .aud-scout-big { flex-direction: row; align-items: baseline; gap: 8px; margin: 0; display: flex; }
+.v-audiences .aud-scout-big b { font-size: 30px; }
+.v-audiences .aud-scout-detail { display: flex; flex-direction: column; gap: 8px; }
+.v-audiences .aud-scout-grid { display: grid; max-width: none; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.v-audiences .aud-scout-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: flex; flex-direction: column; gap: 8px; }
+.v-audiences .aud-live-swarm { max-width: none; margin: 6px 0; } .v-audiences .aud-live-swarm i { width: 8px; height: 8px; }

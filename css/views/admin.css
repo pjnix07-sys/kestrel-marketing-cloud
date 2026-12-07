@@ -28,7 +28,7 @@
 .ad-ret-row:first-of-type { border-top: 0; }
 .ad-meters { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; max-width: 40rem; }
 .ad-meter-top { display: flex; justify-content: space-between; font-size: var(--text-sm); margin-bottom: 4px; }
-.ad-bar { height: 10px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 2px; overflow: hidden; }
+.ad-bar { height: 10px; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius-md); overflow: hidden; }
 .ad-bar > span { display: block; height: 100%; background: var(--accent); }
 .ad-bar.is-hot > span { background: var(--crit); }
 
