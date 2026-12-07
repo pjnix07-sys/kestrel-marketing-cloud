@@ -129,3 +129,5 @@
 
 @media (prefers-reduced-motion: reduce) { .rt *, .rt-mini * { transition: none !important; animation: none !important; } }
 @media (max-width: 639px) { .rt-pace-n { font-size: 52px; } .mr-ask-btn { min-height: 48px; } }
+/* Lead pass: the branch labels repeat the buttons. On Home (compact) the decision row holds them; on the goal page the fork card does. Keep the branches, drop the duplicate chips. */
+.rt.is-compact .rt-chip, .rt.has-card .rt-chip { display: none; }

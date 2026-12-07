@@ -282,7 +282,7 @@
     }
     var chips = (g.branches || EMPTY).map(function (b) { return html`<span key=${b.k} className=${cx('rt-chip', b.main && 'is-main')} aria-hidden="true" style=${{ left: b.chip.x + 'px', top: b.chip.y + 'px' }}>${trunc(b.label, 30)}</span>`; });
     var el = g.endLabel, endStyle = { right: '8px', top: el.top !== undefined ? el.top + 'px' : 'auto', bottom: el.bottom !== undefined ? el.bottom + 'px' : 'auto' };
-    return html`<section className=${cx('rt rt-h', compact && 'is-compact')} ref=${ref} aria-label="How the agents are getting there" data-stations=${mod.stations.length} style=${{ height: g.H + 'px' }}>
+    return html`<section className=${cx('rt rt-h', compact && 'is-compact', showCard && 'has-card')} ref=${ref} aria-label="How the agents are getting there" data-stations=${mod.stations.length} style=${{ height: g.H + 'px' }}>
       <svg className="rt-svg" aria-hidden="true" focusable="false" width=${g.W} height=${g.H} viewBox=${'0 0 ' + g.W + ' ' + g.H}>
         ${compact ? null : html`<g className="rt-contours">${g.contours.map(function (d, i) { return html`<path key=${i} d=${d} />`; })}</g>`}
         ${g.ahead ? html`<path className="rt-ahead" d=${g.ahead} />` : null}
