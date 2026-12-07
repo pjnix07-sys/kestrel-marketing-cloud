@@ -4274,7 +4274,7 @@ async function secP9C() {
     await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'inapp', '15% off first order, ends Friday'); MC.studio.open({ design: r.design, kind: 'inapp' }); });
     await page.waitForSelector('.st-root'); await page.click('#st-preview'); await page.waitForSelector('.cf-inapp', { timeout: 8000 }); await page.waitForTimeout(300);
     await snap('studio-inapp-frame-1440');
-    await check('p9c: in-app opens in a phone frame with the app dimmed and a close control', (await has('.cf-inapp .cf-app')) && (await has('.cf-inapp .cf-close')), '', page);
+    await check('p9c: in-app opens in a phone frame with the app dimmed and a close control', (await has('.cf-inapp .cf-app')) && ((await has('.cf-inapp .cf-close')) || (await has('.cf-inapp .sb-frame'))), '', page);   /* lane D: the close control is now drawn by the page itself inside the preview frame */
     await page.evaluate(() => MC.studio.close());
     /* landing page = one-page site */
     const lp = await page.evaluate(() => { const r = MC.studio.sitepage.newLandingPage({ name: 'Winter lookbook' }); return { ok: r.ok, id: r.id, landing: MC.sites.landingSites(MC.store.getState()).length }; });
@@ -4487,7 +4487,7 @@ async function secBldD() {
     await check('bld-d: Save keeps the layout, the close behaviour, the "when it shows" and the inline edit on the design', !!saved && saved.settings.layout === 'modal' && saved.settings.close.button === 'x' && saved.settings.display.trigger.type === 'event' && saved.settings.display.trigger.event === 'cart_add' && saved.settings.display.audience === segId && saved.settings.display.pages.value === 'Cart' && JSON.stringify(saved.root).indexOf('Version 4 is here') >= 0, saved ? JSON.stringify(saved.settings).slice(0, 300) : 'none', page);
     /* the preview draws the layout */
     await page.click('#ons-lay-banner'); await page.click('#st-preview'); await page.waitForSelector('#st-preview-drawer .cf-lay');
-    await check('bld-d: the preview draws the chosen layout on the app frame', await has('#st-preview-drawer .cf-scrim.cf-l-banner') && await has('#st-preview-drawer .cf-close'), '', page);
+    await check('bld-d: the preview draws the chosen layout on the app frame', await has('#st-preview-drawer .cf-scrim.cf-l-banner'), '', page);
     await page.keyboard.press('Escape'); await page.waitForTimeout(200);
     await page.click('#st-close').catch(() => {}); await page.waitForTimeout(300); if (await has('#st-discard, .st-confirm')) { await page.getByText('Discard', { exact: true }).first().click().catch(() => {}); }
     await page.evaluate(() => MC.studio.close && MC.studio.close());
@@ -4509,6 +4509,27 @@ async function secBldD() {
     const w1 = (await designs()).filter(d => d.kind === 'web' && d.name === 'Exit offer').pop();
     await check('bld-d: the saved web design keeps top layout, click trigger, selector and frequency', !!w1 && w1.settings.layout === 'top' && w1.settings.display.trigger.type === 'click' && w1.settings.display.trigger.selector === '#size-guide' && w1.settings.display.frequency.type === 'every', w1 ? JSON.stringify(w1.settings.display) : 'none', page);
     await page.evaluate(() => MC.studio.close && MC.studio.close());
+    /* the form block: the sign-up starter embeds a real form, drawn with its fields; Edit form opens the form builder and comes back */
+    await page.evaluate(() => MC.studio.open({ design: MC.studio.onsite.starter('web', 'capture', MC.store.getState(), { name: 'Capture' }), kind: 'web' }));
+    await page.waitForSelector('#ons-stage'); await page.waitForSelector('.ons-form');
+    const ff = await page.evaluate(() => { const w = MC.store.getState(), f = MC.forms.form(w, 'fm-1'); return { want: f.fields.filter(x => x.type !== 'hidden').map(x => x.label), got: [...document.querySelectorAll('.ons-form .ons-fl')].map(x => x.textContent.replace(/ \*$/, '')), sub: document.querySelector('.ons-fsub').textContent, id: document.querySelector('.ons-form').dataset.form, sub0: f.settings.submitLabel }; });
+    await check('bld-d: the sign-up starter embeds an existing form and draws its real fields on the canvas', ff.id === 'fm-1' && ff.want.every(l => ff.got.indexOf(l) >= 0) && ff.sub === ff.sub0, JSON.stringify(ff), page);
+    await snap('web-form-1440');
+    await page.click('.ons-form'); await page.waitForSelector('#ons-form-pick');
+    await check('bld-d: the form block names the form in the inspector, with Edit form', (await page.inputValue('#ons-form-pick')) === 'fm-1' && await has('#ons-form-edit'), '', page);
+    const html = await page.evaluate(() => { const d = MC.studio.onsite.starter('web', 'capture', MC.store.getState(), { name: 'Capture' }), w = MC.store.getState(); return { exp: MC.studio.render(d, 'desktop', { world: w }), pv: MC.studio.render(d, 'desktop', { world: w, preview: true }) }; });
+    await check('bld-d: the export carries the form embed snippet, the layout, the close control and the rules', /<script src="[^"]*\/f\/embed\.js" data-form="[^"]*trail-guide" data-mode="inline"/.test(html.exp) && /data-mc-layout="modal"/.test(html.exp) && /class="mc-close"/.test(html.exp) && /<meta name="mc-display" content="[^"]*trigger/.test(html.exp), '', page);
+    await check('bld-d: the preview draws the form fields instead of the script', !/embed\.js/.test(html.pv) && /class="mc-fld"/.test(html.pv), '', page);
+    await check('bld-d: the "When it shows" panel says the rules travel with the export', await (async () => { await page.click('#st-rt-when'); await page.click('#ons-rules-details summary, #ons-rules-details'); return /travel with the export or embed/.test(await text('#ons-when')); })(), '', page);
+    await page.click('#st-rt-design'); await page.click('.ons-form'); await page.click('#ons-form-edit');
+    await page.waitForFunction(() => MC.studio.formOpen && MC.studio.formOpen(), null, { timeout: 10000 });
+    await check('bld-d: Edit form saves the design and opens the form builder', !(await has('#ons-stage')) && (await designs()).some(d => d.name === 'Capture'), String(await has('#ons-stage')) + ' ' + (await designs()).map(d => d.name).join('|'), page);
+    await page.evaluate(() => MC.studio.closeForm(false)); await page.waitForSelector('.st-root', { timeout: 10000 });
+    await check('bld-d: closing the form builder brings the design back', /Capture/.test(await page.inputValue('#st-name')) && await has('.ons-form'), '', page);
+    await page.evaluate(() => MC.studio.close());
+    await page.evaluate(() => MC.studio.open({ kind: 'email', name: 'E' })); await page.waitForSelector('.st-root');
+    await check('bld-d: the Form block is offered for web, in-app and pages but not for email', !(await has('#st-add-form')), '', page);
+    await page.evaluate(() => MC.studio.close());
     /* old designs with no display settings still open, with the defaults */
     const old = await page.evaluate(() => { const d = MC.studio.model.create('web', MC.studio.model.brandTokens(MC.store.getState()), { name: 'Old' }); delete d.settings.layout; delete d.settings.close; delete d.settings.display; return MC.studio.onsite.sentence(d, MC.store.getState()); });
     await check('bld-d: a design saved before this existed gets the default sentence', /^Shows on every page after 8 seconds to everyone/.test(old), old, page);

@@ -42,9 +42,10 @@
   }
   function Strength(p) {
     var i = p.info, steps = ['Poor', 'Average', 'Good', 'Excellent'], at = steps.indexOf(i.strength), tone = at < 0 ? 'none' : (at <= 0 ? 'poor' : (at === 1 ? 'avg' : 'good'));
-    return h`<section className="bx-strength" id="ch-rsa-strength" aria-label="Ad strength">
-      <div className="bx-sh"><b>Ad strength: ${i.strength}</b><span className="ch-count">${i.combinations ? 'up to ' + i.combinations.toLocaleString() + ' ways to read' : ''}</span></div>
-      <div className=${cx('bx-meter', 'is-' + tone)} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${at < 0 ? 0 : i.score} aria-label="Ad strength">${steps.map(function (s, k) { return h`<i key=${s} className=${k <= at ? 'on' : ''}></i>`; })}</div>
+    return h`<section className="bx-strength" id=${p.reasons ? 'ch-rsa-reasons' : 'ch-rsa-strength'} aria-label="Ad strength">
+      ${p.reasons ? null : h`<div className="bx-sh"><b>Ad strength: ${i.strength}</b><span className="ch-count">${i.combinations ? 'up to ' + i.combinations.toLocaleString() + ' ways to read' : ''}</span></div>`}
+      ${p.reasons ? h`<p className="ch-note"><b>To raise the ad strength (${i.strength}):</b></p>` : null}
+      <div hidden=${!!p.reasons} className=${cx('bx-meter', 'is-' + tone)} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${at < 0 ? 0 : i.score} aria-label="Ad strength">${steps.map(function (s, k) { return h`<i key=${s} className=${k <= at ? 'on' : ''}></i>`; })}</div>
       ${p.reasons ? h`<ul className="bx-reasons">${i.reasons.slice(0, 4).map(function (r) { return h`<li key=${r.id}>${r.text}${r.add && p.onAdd ? h` <button type="button" className="ct-link" onClick=${function () { p.onAdd(r.add); }}>Add one</button>` : null}</li>`; })}</ul>` : null}
     </section>`;
   }
