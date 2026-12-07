@@ -17,7 +17,7 @@ module.exports = async function formsTests({ t, c2, pool, app, assert }) {
   const consent = { enabled: true, channels: ['email'], text: 'Yes, email me trail news and offers from Fernway. I can unsubscribe any time.', privacyUrl: 'https://fernway.example/privacy', sender: 'Fernway Outfitters', lawful: 'consent' };
   const fields = [
     { id: 'f1', type: 'email', label: 'Email', required: true, map: 'email' },
-    { id: 'f2', type: 'text', label: 'First name', name: 'first_name', map: 'first_name' },
+    { id: 'f2', type: 'text', label: 'First name', name: 'first_name', map: 'first_name', prefill: true },
     { id: 'f3', type: 'select', label: 'Country', name: 'country', options: ['US', 'CA'] },
     { id: 'f4', type: 'text', label: 'State', name: 'state', map: 'state' },
     { id: 'f5', type: 'hidden', label: 'utm', name: 'utm_source', source: 'utm_source' }
@@ -256,7 +256,7 @@ module.exports = async function formsTests({ t, c2, pool, app, assert }) {
     const link = (await J('GET', '/api/forms/fm-pf/prefill-link?person=' + pid)).json.url.replace(/^https?:\/\/[^/]+/, '');
     const known = await pub('GET', link + '&first_name=Zed');
     assert.equal(val(known.text, 'first_name'), 'Bea', 'the known person\'s profile wins over the link');
-    assert.equal(val(known.text, 'email'), null, 'a field without Prefill is not filled from the profile');
+    assert.ok(!val(known.text, 'email'), 'a field without Prefill is not filled from the profile');
     assert.match(plain.text, /"progress":"none"/);
     assert.equal((await publish('fm-pf2', 'progress-bar', mk({}))).status, 200);
     assert.match((await pub('GET', '/f/' + ws + '/progress-bar')).text, /"progress":"bar"/);

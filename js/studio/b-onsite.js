@@ -104,10 +104,17 @@
   function head(M, t, html, lvl, extra) { return M.make('heading', { props: { html: html, level: 1 }, style: Object.assign({ align: 'center', fontSize: 26 }, extra || {}) }, t); }   /* the one main heading of a pop-up is level 1, which the checks expect */
   function text(M, t, html, extra) { return M.make('text', { props: { html: html }, style: Object.assign({ align: 'center' }, extra || {}) }, t); }
   function btn(M, t, label, extra) { return M.make('button', { props: { label: label, href: '{link}' }, style: Object.assign({ align: 'center' }, extra || {}) }, t); }
+  // An existing sign-up form (one that asks for an email), live ones first. '' when there is none: the form block then offers to make one.
+  function signupFormId(world) {
+    var FM = MC.forms, list = FM && world ? FM.forms(world) : [], mail = list.filter(function (f) { return f.fields.some(function (x) { return x.type === 'email'; }); });
+    var live = mail.filter(function (f) { return f.status === 'live'; })[0] || mail[0];
+    return live ? live.id : '';
+  }
+  O.signupFormId = signupFormId;
   var T = {
     web: [
-      { id: 'capture', label: 'Email sign-up', note: 'A pop-up that offers 10% off for joining the list.', build: function (M, t) {
-        return { kids: [sec(M, t, 'Sign-up', '36px 40px', [head(M, t, 'Get 10% off your first order', 2), text(M, t, 'Join the list for trail tips and first access to every sale.'), btn(M, t, 'Send me the code'), text(M, t, 'No spam. Leave whenever you like.', { fontSize: 12, color: t.colors.muted })])],
+      { id: 'capture', label: 'Email sign-up', note: 'A pop-up with your sign-up form inside it.', build: function (M, t, world) {
+        return { kids: [sec(M, t, 'Sign-up', '36px 40px', [head(M, t, 'Get 10% off your first order', 2), text(M, t, 'Join the list for trail tips and first access to every sale.'), M.make('form', { props: { formId: signupFormId(world) } }, t), text(M, t, 'No spam. Leave whenever you like.', { fontSize: 12, color: t.colors.muted })])],
           settings: { layout: 'modal', width: 560, display: { trigger: { type: 'load', seconds: 8 }, frequency: { type: 'once' }, stopOnConversion: true } } }; } },
       { id: 'exit', label: 'Exit-intent offer', note: 'Catches people on the cart page as they go to leave.', build: function (M, t) {
         return { kids: [sec(M, t, 'Offer', '36px 40px', [head(M, t, 'Before you go', 2), text(M, t, 'Your pack is still in the cart. Finish today and shipping is on us.'), M.make('offer', { props: { text: 'Free shipping on this order', code: 'TRAILFREE', ends: '' } }, t), btn(M, t, 'Finish my order')])],
@@ -140,7 +147,7 @@
   // starter(kind, templateId, world, opts) -> a design. Unknown template: the kind's first one.
   O.starter = function (kind, tpl, world, opts) {
     var M = Mo(), list = T[kind]; if (!list) return null;
-    var t = M.brandTokens(world), it = list.filter(function (x) { return x.id === tpl; })[0] || list[0], b = it.build(M, t), d = M.create(kind, t, opts || {}), def = M.onsiteDefaults(kind), s = b.settings;
+    var t = M.brandTokens(world), it = list.filter(function (x) { return x.id === tpl; })[0] || list[0], b = it.build(M, t, world), d = M.create(kind, t, opts || {}), def = M.onsiteDefaults(kind), s = b.settings;
     d = M.update(d, null, { settings: { layout: s.layout, width: s.width, close: Object.assign({}, def.close, s.close || {}), display: mergeDisplay(def.display, s.display || {}) } });
     b.kids.forEach(function (n) { d = M.insert(d, 'root', (d.root.children || []).length, n); });
     return d;
@@ -240,6 +247,10 @@
         ${d.frequency.type === 'days' ? h`<${Fld} id="ons-fq-days" label="Days between"><input id="ons-fq-days" type="number" className="st-in st-in--num" min="1" max="365" disabled=${ro} value=${d.frequency.days} onChange=${function (e) { setD({ frequency: Object.assign({}, d.frequency, { days: clampN(e.target.value, 1, 365, 7) }) }, 'days'); }} /><//>` : null}
         <label className="st-check"><input type="checkbox" id="ons-conv" disabled=${ro} checked=${!!d.stopOnConversion} onChange=${function (e) { setD({ stopOnConversion: e.target.checked }); }} /><span>Stop showing it after they convert</span></label>
       <//>
+      <${Sec} title="Where the rules go">
+        ${MC.ui && MC.ui.Details ? h`<${MC.ui.Details} id="ons-rules-details" summary="How these rules are used">
+          <p className="st-f-note">The layout, the close control and these rules travel with the export or embed, written into the HTML as data. This studio does not run the trigger itself: the page or app that shows the ${web ? 'pop-up' : 'message'} reads the rules and decides when.</p><//>` : h`<p className="st-f-note">The layout, close control and these rules travel with the export or embed. This studio does not run the trigger itself.</p>`}
+      <//>
       <${Sec} title="Close and dismiss">
         <${Fld} id="ons-close" label="Close control" wide=${true}><select id="ons-close" className="st-in" disabled=${ro} value=${C.button} onChange=${function (e) { setC({ button: e.target.value }); }}><option value="x">An x in the corner</option><option value="text">A text link below</option><option value="none">None</option></select><//>
         ${C.button === 'text' ? h`<${Fld} id="ons-close-label" label="Link words" wide=${true}><input id="ons-close-label" className="st-in" disabled=${ro} value=${C.label || ''} placeholder="No thanks" maxLength="30" onChange=${function (e) { setC({ label: e.target.value }, 'closel'); }} /><//>` : null}
@@ -261,5 +272,41 @@
     </div>`;
   }
 
+  /* ---------------- the form block: a form from Forms, drawn with its real fields ---------------- */
+  function Fld2(f, i, brand) {
+    var t = f.type, req = f.required ? ' *' : '', lab = f.label || '', ph = f.placeholder || '';
+    if (t === 'hidden' || t === 'pagebreak') return null;
+    if (t === 'heading') return h`<h4 key=${i} className="ons-fh">${lab}</h4>`;
+    if (t === 'paragraph') return h`<p key=${i} className="ons-fp">${lab}</p>`;
+    var opts = Array.isArray(f.options) ? f.options.map(function (o) { return typeof o === 'string' ? o : (o && (o.label || o.value)) || ''; }) : [], ctl;
+    if (t === 'textarea') ctl = h`<span className="ons-fi ons-fi--tall">${ph}</span>`;
+    else if (t === 'select') ctl = h`<span className="ons-fi">${ph || 'Choose'}<b aria-hidden="true">${'\u25BE'}</b></span>`;
+    else if (t === 'radio' || t === 'checkboxes') ctl = h`<span className="ons-fopts">${(opts.length ? opts : ['Option']).slice(0, 4).map(function (o, k) { return h`<span key=${k}><i className=${t === 'radio' ? 'is-round' : ''}></i>${o}</span>`; })}</span>`;
+    else if (t === 'checkbox') return h`<p key=${i} className="ons-fchk"><i></i>${lab}${req}</p>`;
+    else if (t === 'rating' || t === 'scale' || t === 'slider') ctl = h`<span className="ons-frate">${[1, 2, 3, 4, 5].map(function (n) { return h`<i key=${n}>${n}</i>`; })}</span>`;
+    else ctl = h`<span className="ons-fi">${ph}</span>`;
+    return h`<div key=${i} className="ons-fld"><span className="ons-fl">${lab}${req}</span>${ctl}</div>`;
+  }
+  function FormBlock(p) {
+    var FM = MC.forms, f = p.formId && FM && p.world ? FM.form(p.world, p.formId) : null, c = p.doc && p.doc.tokens && p.doc.tokens.colors || {};
+    if (!p.formId) return h`<div className="ons-fempty" id="ons-form-empty"><strong>Form</strong><span>Pick a form in the panel on the right.</span></div>`;
+    if (!f) return h`<div className="ons-fempty"><strong>Form</strong><span>This form no longer exists. Pick another.</span></div>`;
+    return h`<div className="ons-form" data-form=${f.id} style=${{ '--ons-brand': c.brand || '#1F5C46', '--ons-ink': c.ink || '#112019' }}>${f.fields.map(function (x, i) { return Fld2(x, i); })}
+      <span className="ons-fsub">${(f.settings && f.settings.submitLabel) || 'Submit'}</span></div>`;
+  }
+  function FormInspector(p) {
+    var FM = MC.forms, list = FM && p.world ? FM.forms(p.world) : [], cur = p.formId && FM && p.world ? FM.form(p.world, p.formId) : null, Btn = MC.ui && MC.ui.Button;
+    function makeOne() {
+      var r = MC.store.dispatch({ type: 'form/create', payload: { form: FM.fromTemplate(p.world, 'signup', 'Newsletter sign-up') } });
+      if (r && r.ok && r.created && r.created[0]) p.onPick(r.created[0]);
+    }
+    return h`<div className="ons-finsp">
+      <div className="st-f st-f--wide"><label className="st-f-l" htmlFor="ons-form-pick">Form</label><select id="ons-form-pick" className="st-in" disabled=${p.ro} value=${p.formId} onChange=${function (e) { p.onPick(e.target.value); }}><option value="">Choose a form</option>${list.map(function (f) { return h`<option key=${f.id} value=${f.id}>${f.name}${f.status === 'live' ? '' : ' (draft)'}</option>`; })}</select>
+        <p className="st-f-note">${cur && cur.status !== 'live' ? 'This form is not live yet, so it will not work on a real page until you publish it.' : 'The fields come from the form. Change them in the form, not here.'}</p></div>
+      <div className="ons-frow">${Btn ? h`<${Btn} size="sm" id="ons-form-edit" disabled=${!cur} onClick=${function () { if (S._editForm) S._editForm(p.formId); }}>Edit form<//>` : null}
+        ${Btn && !p.ro ? h`<${Btn} size="sm" id="ons-form-new" onClick=${makeOne}>New sign-up form<//>` : null}</div>
+    </div>`;
+  }
+  O.FormBlock = FormBlock; O.FormInspector = FormInspector;
   O.Stage = Stage; O.LayoutBar = LayoutBar; O.Side = Side; O.WhenPanel = WhenPanel;
 })();

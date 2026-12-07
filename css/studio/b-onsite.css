@@ -69,6 +69,9 @@
 .cf-scrim.cf-l-top .cf-card, .cf-scrim.cf-l-bottom .cf-card, .cf-scrim.cf-l-banner .cf-card, .cf-scrim.cf-l-slideup .cf-card { width: 100%; border-radius: 0; box-shadow: 0 2px 12px rgba(17, 32, 25, .35); }
 .cf-scrim.cf-l-slideup .cf-card { border-radius: 16px 16px 0 0; }
 .cf-lay .cf-browser { min-height: 520px; }
+.cf-lay.cf-web:has(.cf-l-corner) .cf-browser { min-height: 700px; }
+.cf-scrim.cf-l-corner { align-items: flex-end; justify-content: flex-end; }
+.cf-scrim.cf-l-corner .cf-card { align-self: flex-end; max-height: 100%; }
 .cf-lay .cf-phone { min-height: 640px; }
 .cf-nothanks { margin: 0; padding: 4px 0 12px; text-align: center; font-size: 13px; text-decoration: underline; color: #4C6573; background: #fff; }
 .cf.is-dark .cf-nothanks { background: #152938; color: #9FB4C0; }
@@ -82,3 +85,20 @@
   .ons-sentence { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .ons * { transition: none !important; animation: none !important; } }
+
+/* the form block on the canvas: the form's real fields, in the brand */
+.ons-form { display: grid; gap: 10px; text-align: left; color: var(--ons-ink, #112019); font-family: inherit; }
+.ons-fld { display: grid; gap: 4px; }
+.ons-fl { font-size: 13px; font-weight: 600; }
+.ons-fi { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 8px 10px; border: 1px solid #8FA3AD; border-radius: 6px; background: #fff; color: #53645A; font-size: 14px; box-sizing: border-box; }
+.ons-fi--tall { min-height: 76px; align-items: flex-start; }
+.ons-fopts { display: grid; gap: 4px; font-size: 14px; }
+.ons-fopts i, .ons-fchk i { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #53645A; border-radius: 3px; margin-right: 8px; vertical-align: -2px; }
+.ons-fopts i.is-round { border-radius: 50%; }
+.ons-fchk { margin: 0; font-size: 14px; }
+.ons-frate { display: flex; gap: 6px; } .ons-frate i { font-style: normal; width: 30px; height: 30px; border: 1px solid #8FA3AD; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; background: #fff; }
+.ons-fh { margin: 6px 0 0; font-size: 16px; } .ons-fp { margin: 0; font-size: 14px; }
+.ons-fsub { display: block; text-align: center; padding: 12px 20px; border-radius: 6px; background: var(--ons-brand, #1F5C46); color: #fff; font-weight: 700; font-size: 16px; }
+.ons-fempty { display: grid; gap: 2px; padding: 16px; border: 1px dashed #8FA3AD; border-radius: 6px; text-align: center; font-size: 14px; color: #53645A; }
+.ons-frow { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ons-finsp { display: block; }

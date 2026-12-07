@@ -224,8 +224,8 @@
         <${Sel} label="Saved to (profile field)" value=${f.map} options=${[{ value: '', label: 'Not saved to the person' }].concat(attrs.map(function (a) { return { value: a.key, label: a.label + (a.usable ? '' : ' (not reviewed yet)') }; }))} onChange=${function (v) { set(v ? { map: v } : { map: '', prefill: false }); }} />
         ${map ? h`<p className="fm-err" role="alert">${map} <button type="button" className="fm-link" onClick=${function () { MC.nav.go('data', {}); p.onLeave(); }}>Open the data model</button></p>` : null}
         ${t !== 'hidden' && t !== 'checkbox' ? h`<${Chk} label="Prefill from their profile when we know them" value=${!!f.prefill} onChange=${function (v) { set({ prefill: v && !!f.map }); }} />
-          ${f.prefill ? null : h`<p className="st-f-note">${f.map ? 'Known people see their own answer already filled in.' : 'Pick a profile field to prefill from.'}</p>`}` : null}
-        ${t !== 'hidden' && !L.CHOICE[t] && t !== 'checkbox' ? h`<${Inp} label="Starting value (optional)" value=${f.default === undefined ? '' : f.default} max=${200} onChange=${function (v) { set({ default: v }, key + 'def'); }} />` : null}
+          <p className="st-f-note">${!f.map ? 'Pick a profile field to prefill from.' : (f.prefill ? 'Filled in from the link (?' + f.map + '=…) or the person\'s profile when we know them. The starting value is used when neither has an answer.' : 'Off: this question is never filled in from a link or a profile.')}</p>` : null}
+        ${t !== 'hidden' && !L.CHOICE[t] && t !== 'checkbox' ? h`<${Inp} label="Starting value (used when nothing is prefilled)" value=${f.default === undefined ? '' : f.default} max=${200} onChange=${function (v) { set({ default: v }, key + 'def'); }} />` : null}
         ${t !== 'hidden' && t !== 'email' ? h`<${Chk} label="Ask only until we know the answer (progressive)" value=${f.progressive} onChange=${function (v) { set({ progressive: v }); }} />` : null}
       <//>` : null}
       ${t !== 'pagebreak' ? h`<${Sec} title="Show if">
@@ -274,7 +274,7 @@
       <h3 className="st-insp-h">Form</h3><p className="st-insp-sub">${plural(d.fields.filter(function (x) { return x.type !== 'pagebreak'; }).length, 'question')} on ${plural(pages.length, 'page')}. Select a question to change it.</p>
       <${Sec} title="Pages and progress">
         <${Sel} label="Layout" value=${d.settings.presentation} options=${[{ value: 'auto', label: 'Automatic (one at a time on phones)' }, { value: 'steps', label: 'One question at a time' }, { value: 'page', label: 'Pages as you set them' }]} onChange=${function (v) { st({ presentation: v }); }} />
-        <${Chk} label="Show a progress bar when there is more than one page" value=${d.settings.progress !== 'none'} onChange=${function (v) { st({ progress: v ? 'bar' : 'none' }); }} />
+        <${Chk} label="Show a step bar on forms with more than one page" value=${d.settings.progress !== 'none'} onChange=${function (v) { st({ progress: v ? 'bar' : 'none' }); }} />
         <${Btn} size="sm" id="bf-add-page" onClick=${p.onAddPage}>Add a page<//><//>
       <${Sec} title="Thank-you">
         <${Sel} label="After someone sends it" value=${cf.kind} options=${[{ value: 'message', label: 'Show a thank-you screen' }, { value: 'redirect', label: 'Go to another page' }]} onChange=${function (v) { cfm({ kind: v }); }} />

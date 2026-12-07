@@ -592,6 +592,24 @@
 
   /* ======================= pages, web banners, in-app ======================= */
   var BP = { tablet: 820, phone: 480 };
+  function onsiteBits(doc) {
+    var set = doc.settings || {}, M = MC.studio && MC.studio.model, web = doc.kind === 'web';
+    if (!set.layout && !set.close && !set.display) return null;
+    var def = M && M.onsiteDefaults ? M.onsiteDefaults(doc.kind) : { layout: 'modal', close: { button: 'x' }, display: {} };
+    var lay = set.layout || def.layout, cl = assign({}, def.close, isObj(set.close) ? set.close : {}), disp = assign({}, def.display, isObj(set.display) ? set.display : {});
+    var dis = [cl.outside && 'outside', web && cl.esc && 'esc', !web && cl.swipe && 'swipe'].filter(Boolean).join(' ');
+    var css = '.mc-close{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;border:1px solid color-mix(in srgb,var(--ink) 40%,transparent);background:var(--paper);color:var(--ink);font:20px/1 system-ui,sans-serif;cursor:pointer}'
+      + 'main{position:relative}.mc-nothanks{text-align:center;margin:0;padding:0 0 16px;font-size:14px}.mc-nothanks a{color:inherit}'
+      + '.mc-form{display:grid;gap:10px}.mc-form label{display:block;font-weight:600;font-size:14px;margin:0 0 4px}.mc-form input:not([type=checkbox]):not([type=radio]),.mc-form select,.mc-form textarea{width:100%;padding:9px 10px;border:1px solid color-mix(in srgb,var(--ink) 35%,transparent);border-radius:var(--radius);font:inherit;background:var(--paper);color:var(--ink)}.mc-form .btn{text-align:center}'
+      + (lay === 'modal' ? 'main{margin:6vh auto;border-radius:12px;box-shadow:0 8px 28px rgba(17,32,25,.3)}' : lay === 'corner' ? 'main{margin:0 0 0 auto;max-width:360px;border-radius:12px 12px 0 0;box-shadow:0 8px 28px rgba(17,32,25,.3)}'
+        : lay === 'top' || lay === 'banner' ? 'main{max-width:none;margin:0 0 auto;box-shadow:0 4px 14px rgba(17,32,25,.3)}' : lay === 'bottom' || lay === 'slideup' ? 'main{max-width:none;margin:auto 0 0;box-shadow:0 -4px 14px rgba(17,32,25,.3)}' + (lay === 'slideup' ? 'main{border-radius:16px 16px 0 0}' : '')
+        : lay === 'full' ? 'main{max-width:none;min-height:100vh}' : '');
+    var rules = JSON.stringify({ layout: lay, close: cl, display: disp });
+    return { css: css, meta: '<meta name="mc-display" content="' + esc(rules) + '">',
+      attrs: ' data-mc-layout="' + esc(lay) + '" data-mc-close="' + esc(cl.button) + '"' + (dis ? ' data-mc-dismiss="' + esc(dis) + '"' : ''),
+      close: cl.button === 'x' ? '<button type="button" class="mc-close" aria-label="Close" data-mc-close>' + '\u00d7' + '</button>' : '',
+      after: cl.button === 'text' ? '<p class="mc-nothanks"><a href="#" data-mc-close>' + esc(cl.label || 'No thanks') + '</a></p>' : '' };
+  }
   function webRender(doc, device, opts) {
     var kind = doc.kind, t = tok(doc), c = t.colors || {}, set = doc.settings || {};
     var media = { tablet: [], phone: [] }, base = [], inapp = kind === 'inapp', web = kind === 'web';
@@ -634,8 +652,30 @@
       }
       if (tag === 'offer') return '<aside class="offer ' + klass + '"><p><strong>' + esc(p.text) + '</strong></p>' + (p.code ? '<p>Use code <span class="code">' + esc(p.code) + '</span></p>' : '') + (p.ends ? '<p class="ends">' + esc(p.ends) + '</p>' : '') + '</aside>';
       if (tag === 'html') return '<div class="' + klass + '">' + str(p.html) + '</div>';
+      if (tag === 'form') return formEl(p.formId, klass);
       if (tag === 'block') { var bt = blockText(doc, p.blockId, opts); return '<div class="block ' + klass + '" data-block="' + esc(p.blockId) + '">' + (bt ? '<p>' + esc(bt) + '</p>' : '') + '</div>'; }
       return '';
+    }
+    /* lane D: a form block is the form's embed snippet in an export. In a preview, or when the form cannot be found here, it draws the form's real fields instead. */
+    function formEl(id, klass) {
+      var FM = MC.forms, w = (opts && opts.world) || (MC.store && MC.store.getState && MC.store.getState()), f = id && FM && w && FM.form ? FM.form(w, id) : null;
+      if (!f) return '<div class="mc-form ' + klass + '" data-form-id="' + esc(id) + '"><p>' + (id ? 'This form is not available.' : 'Pick a form.') + '</p></div>';
+      var live = !(opts && (opts.preview || opts.noScript)) && FM.snippets;
+      var inner = live ? FM.snippets(w, f).inline : (f.fields || []).map(formField).join('') + '<span class="btn">' + esc((f.settings && f.settings.submitLabel) || 'Submit') + '</span>';
+      return '<div class="mc-form ' + klass + '" data-form-id="' + esc(f.id) + '" data-form-slug="' + esc(f.slug) + '">' + inner + '</div>';
+    }
+    function formField(f) {
+      var t = f.type, lab = esc(f.label) + (f.required ? ' *' : ''), ph = esc(f.placeholder), o = (Array.isArray(f.options) ? f.options : []).map(function (x) { return esc(typeof x === 'string' ? x : (x && (x.label || x.value)) || ''); });
+      if (t === 'hidden' || t === 'pagebreak') return '';
+      if (t === 'heading') return '<h4>' + esc(f.label) + '</h4>';
+      if (t === 'paragraph') return '<p>' + esc(f.label) + '</p>';
+      if (t === 'checkbox') return '<p class="mc-fld"><label><input type="checkbox" disabled> ' + lab + '</label></p>';
+      var c;
+      if (t === 'textarea') c = '<textarea disabled placeholder="' + ph + '" rows="3"></textarea>';
+      else if (t === 'select') c = '<select disabled><option>' + (ph || 'Choose') + '</option></select>';
+      else if (t === 'radio' || t === 'checkboxes') c = o.slice(0, 6).map(function (x) { return '<label><input type="' + (t === 'radio' ? 'radio' : 'checkbox') + '" disabled> ' + x + '</label>'; }).join('');
+      else c = '<input type="' + (t === 'email' ? 'email' : t === 'number' ? 'number' : t === 'date' ? 'date' : 'text') + '" disabled placeholder="' + ph + '">';
+      return '<div class="mc-fld"><label>' + lab + '</label>' + c + '</div>';
     }
     function wnode(node) {
       var d = eff(node, 'desktop'), tb = eff(node, 'tablet'), ph = eff(node, 'phone'), cls = cid(node);
@@ -648,6 +688,8 @@
       });
       return out;
     }
+    /* lane D: web pop-ups and in-app messages carry their layout, close control and "when it shows" rules in the export (data attributes and a meta tag). No trigger runtime here. */
+    var onsite = (web || inapp) ? onsiteBits(doc) : null;
     var rootNode = doc.root || { type: 'section', children: [] };
     var body = (rootNode.id === 'root' || rootNode.type === 'root' || !rootNode.type) ? kids(rootNode).map(wnode).join('') : wnode(rootNode);
     var bg = colorOf(doc, set.background) || c.paper || '#ffffff', ink = c.ink || '#111111', brand = c.brand || '#1f5c46', accent = c.accent || brand;
@@ -665,8 +707,8 @@
       + '@media (max-width:' + BP.phone + 'px){.mc-v-tablet{display:none}.mc-v-phone{display:revert}h1{font-size:28px}.cols:not(.nostack){flex-direction:column}section{padding:24px 16px}' + media.phone.join('') + '}';
     var userCss = doc.code && typeof doc.code.css === 'string' ? doc.code.css : '', userJs = doc.code && typeof doc.code.js === 'string' ? doc.code.js : '';
     var title = esc(str(set.title || doc.name || 'Page'));
-    return '<!doctype html><html lang="' + esc(set.lang || 'en') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>' + title + '</title>'
-      + '<style>' + css + base.join('') + '</style>' + (userCss ? '<style data-custom>' + userCss.replace(/<\/style/gi, '<\\/style') + '</style>' : '') + '</head><body><main>' + body + '</main>'
+    return '<!doctype html><html lang="' + esc(set.lang || 'en') + '"><head><meta charset="utf-8">' + (onsite ? onsite.meta : '') + '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>' + title + '</title>'
+      + '<style>' + css + base.join('') + (onsite ? onsite.css : '') + '</style>' + (userCss ? '<style data-custom>' + userCss.replace(/<\/style/gi, '<\\/style') + '</style>' : '') + '</head><body><main' + (onsite ? onsite.attrs : '') + '>' + (onsite ? onsite.close : '') + body + (onsite ? onsite.after : '') + '</main>'
       + (userJs && !(opts && opts.noScript) ? '<script>' + userJs.replace(/<\/script/gi, '<\\/script') + '</script>' : '') + '</body></html>';
   }
 

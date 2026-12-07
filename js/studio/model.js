@@ -45,7 +45,7 @@
   M.DEVICES = ['desktop', 'tablet', 'phone'];
   M.DEVICE_LABEL = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' };
   M.LIMITS = { nodes: 400, depth: 8, html: 200000, text: 20000 };
-  M.TYPE_IDS = ['section', 'columns', 'column', 'text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block'];
+  M.TYPE_IDS = ['section', 'columns', 'column', 'text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block', 'form'];
 
   /* ---------------- brand tokens ---------------- */
   M.FONTS = [
@@ -89,14 +89,14 @@
   };
 
   /* ---------------- node types ---------------- */
-  var LEAFS = ['text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block'];
+  var LEAFS = ['text', 'heading', 'image', 'button', 'spacer', 'divider', 'product', 'offer', 'html', 'block', 'form'];
   M.TYPES = {
     section: { label: 'Section', container: true },
     columns: { label: 'Columns', container: true },
     column: { label: 'Column', container: true },
     text: { label: 'Text' }, heading: { label: 'Heading' }, image: { label: 'Image' }, button: { label: 'Button' },
     spacer: { label: 'Spacer' }, divider: { label: 'Divider' }, product: { label: 'Product' }, offer: { label: 'Offer' },
-    html: { label: 'Custom HTML' }, block: { label: 'Library block' }
+    html: { label: 'Custom HTML' }, block: { label: 'Library block' }, form: { label: 'Form' }
   };
   M.canContain = function (parentType, childType) {
     if (!M.TYPES[parentType] || !M.TYPES[childType] || !M.TYPES[parentType].container) return false;
@@ -125,6 +125,7 @@
     else if (type === 'offer') { n.props = { text: 'Write the offer in one sentence.', code: '', ends: '' }; sty({ background: c.brand, color: '#FFFFFF', align: 'center', fontSize: 20, fontWeight: 700, padding: '16px 24px', borderRadius: T.radius, fontFamily: f.heading }, { background: 'colors.brand', borderRadius: 'radius', fontFamily: 'fonts.heading' }); }
     else if (type === 'html') n.props = { html: '<p>Custom HTML</p>' };
     else if (type === 'block') n.props = { blockId: '' };
+    else if (type === 'form') { n.props = { formId: '' }; sty({ padding: '8px 0' }); }   /* lane D: a form from Forms, drawn with its real fields */
     if (M.isContainer(type)) n.children = [];
     if (type === 'columns' && !over.children) n.children = [M.make('column', { style: { width: '50%' } }, T), M.make('column', { style: { width: '50%' } }, T)];
     if (Object.keys(bind).length) n.bind = bind;
@@ -512,6 +513,8 @@
       if ((n.type === 'text' || n.type === 'heading') && str(p.html).length > M.LIMITS.text) add('error', 'long', n.id, label + ' is too long.');
       if (n.type === 'html' && str(p.html).length > M.LIMITS.html) add('error', 'long', n.id, 'The custom HTML is too long.');
       if (n.type === 'block' && !str(p.blockId)) add('warn', 'block', n.id, 'Pick a block from the library.');
+      if (n.type === 'form' && !str(p.formId)) add('warn', 'form', n.id, 'Pick a form.');
+      if (n.type === 'form' && doc.kind === 'email') add('warn', 'form', n.id, 'A form cannot be filled in inside an email. Link to it instead.');
       if (n.type === 'spacer' && !(typeof p.height === 'number' && p.height >= 0 && p.height <= 400)) add('error', 'height', n.id, 'A spacer is between 0 and 400 pixels tall.');
       ['color', 'background'].forEach(function (k) { if (n.style && n.style[k] && !HEX.test(str(n.style[k]))) add('error', 'colour', n.id, label + ' has a colour that is not a hex value (' + str(n.style[k]) + ').'); });
       (n.children || []).forEach(function (c) { go(c, n, depth + 1); });
