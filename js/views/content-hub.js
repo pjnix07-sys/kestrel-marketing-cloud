@@ -208,6 +208,7 @@
     var CHs = MC.channels, M0 = MC.studio.model;
     if (CHs.isChannelKind(kind)) return tpl === 'blank' ? CHs.create(kind, w, {}, '') : CHs.fromTemplate(kind, tpl, w);
     if (tpl === 'blank') return M0.create(kind, M0.brandTokens(w), { name: '' });
+    if (MC.studio.onsite && MC.studio.onsite.has(kind)) return MC.studio.onsite.starter(kind, tpl, w, { name: '' });   /* builders lane D: web and in-app starters */
     return MC.studio.starter(kind, M0.brandTokens(w), w, { name: '' });
   }
   /* G-1: the drafts come from the brief. Lane C may provide MC.studio.draftFromBrief(world, kind, brief) (brand voice, a picture from Assets, a link from the campaign);
@@ -269,7 +270,7 @@
     }
     var kind = entry && entry.kind, tpls = [], saved = [];
     if (entry && kind) {
-      tpls = MC.channels.isChannelKind(kind) ? MC.channels.templatesFor(kind) : [{ id: 'starter', label: 'Starter', note: 'A layout to change, not a blank page.' }];
+      tpls = MC.channels.isChannelKind(kind) ? MC.channels.templatesFor(kind) : (MC.studio.onsite && MC.studio.onsite.has(kind) ? MC.studio.onsite.templatesFor(kind) : [{ id: 'starter', label: 'Starter', note: 'A layout to change, not a blank page.' }]);
       saved = MC.library.items(w).filter(function (it) { return it.template && it.designKind === kind; });
     }
     var adKinds = entry && entry.alt ? [entry.kind, entry.alt] : (kind ? [kind] : []);

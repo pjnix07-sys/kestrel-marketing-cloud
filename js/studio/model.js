@@ -154,6 +154,21 @@
     return w;
   };
 
+  /* Web pop-ups and in-app messages (lane D): settings.layout, settings.close and settings.display. All pure data, saved with the design.
+       layout: web 'modal'|'corner'|'top'|'bottom'|'full'; inapp 'modal'|'full'|'slideup'|'banner'
+       close:   { button: 'x'|'text'|'none', outside: bool, esc: bool (web), swipe: bool (in-app) }
+       display: { pages: { mode: 'contains'|'equals', value }, trigger: { type, seconds, percent, selector, event }, audience: segment id | '',
+                  frequency: { type: 'once'|'days'|'every', days }, stopOnConversion: bool }
+       trigger.type: web 'load'|'scroll'|'exit'|'click'; in-app 'load' (app open)|'event'. */
+  M.ONSITE_LAYOUTS = { web: ['modal', 'corner', 'top', 'bottom', 'full'], inapp: ['modal', 'full', 'slideup', 'banner'] };
+  M.onsiteDefaults = function (kind, layout) {
+    var web = kind === 'web';
+    return {
+      layout: layout || 'modal',
+      close: { button: 'x', outside: true, esc: web, swipe: !web },
+      display: { pages: { mode: 'contains', value: '' }, trigger: { type: 'load', seconds: web ? 8 : 3, percent: 50, selector: '', event: web ? '' : 'session_start' }, audience: '', frequency: { type: 'days', days: 7 }, stopOnConversion: true }
+    };
+  };
   // create(kind, tokens) -> an empty design (one empty root section). M.starter builds one with content.
   M.create = function (kind, tokens, opts) {
     opts = opts || {};
@@ -164,6 +179,7 @@
     if (t.spacing === undefined) t.spacing = M.DEFAULT_TOKENS.spacing;
     var settings = { width: M.defaultWidth(k), background: '#EEF1EA' };
     if (k === 'email') settings.preheader = '';
+    if (k === 'web' || k === 'inapp') settings = assign(settings, M.onsiteDefaults(k));   /* lane D: layout, close and "when it shows" live on the design */
     var root = { id: 'root', type: 'section', name: 'Page', props: {}, style: { padding: '0', background: t.colors.paper }, bind: { background: 'colors.paper' }, overrides: {}, children: [] };
     return { id: opts.id || '', kind: k, name: opts.name || '', version: 0, seq: 0, tokens: t, settings: settings, root: root };
   };
@@ -514,6 +530,7 @@
     if (v === undefined || v === null || v === '') return 'none';
     if (k === 'html') { var s = M.plain(v); return '“' + (s.length > 60 ? s.slice(0, 59) + '…' : s) + '”'; }
     if (typeof v === 'string') return v.length > 60 ? '“' + v.slice(0, 59) + '…”' : (HEX.test(v) || /^[\d.%\s]*(px|%)?$/.test(v) ? v : '“' + v + '”');
+    if (v && typeof v === 'object') { var j = JSON.stringify(v); return j.length > 80 ? j.slice(0, 79) + '…' : j; }
     if (typeof v === 'number' && (k === 'fontSize' || k === 'borderRadius' || k === 'height' || k === 'width' || k === 'gap')) return v + ' px';
     return String(v);
   }

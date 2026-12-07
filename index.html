@@ -42,7 +42,8 @@
 <link rel="stylesheet" href="css/views/content-depth.css?v=2026.12.07-2"><!-- P7B-W4 -->
 <!-- Phase 5b lane S1: content studio -->
 <link rel="stylesheet" href="css/studio/studio.css?v=2026.12.07-2">
-<link rel="stylesheet" href="css/studio/channels.css?v=2026.12.07-2"><!-- P8-B: the Design studio for SMS, push, social and ads -->
+<link rel="stylesheet" href="css/studio/channels.css?v=2026.12.07-2">
+<link rel="stylesheet" href="css/studio/builder.css?v=2026.12.07-2"><!-- builders: the shell and the frames --><!-- P8-B: the Design studio for SMS, push, social and ads -->
 <!-- Phase 7 lane N5: query editor, lifecycle depth, consent and deliverability -->
 <link rel="stylesheet" href="css/views/query.css?v=2026.12.07-2">
 <link rel="stylesheet" href="css/views/lifecycle.css?v=2026.12.07-2">
@@ -52,8 +53,11 @@
 <link rel="stylesheet" href="css/views/chx.css?v=2026.12.07-2"><!-- P8-F -->
 <!-- Phase 7 lane N4: accessibility layer (focus, targets, high contrast, larger text, bulk bar); keep last so it can raise what views set -->
 <link rel="stylesheet" href="css/views/forms.css?v=2026.12.07-2"><!-- P8-C -->
+<link rel="stylesheet" href="css/studio/b-social.css?v=2026.12.07-2"><link rel="stylesheet" href="css/studio/b-ads.css?v=2026.12.07-2"><!-- builders lane B: social, search ad, display ad -->
+<link rel="stylesheet" href="css/studio/b-form.css?v=2026.12.07-2"><!-- builders: the form builder -->
 <link rel="stylesheet" href="css/views/sites.css?v=2026.12.07-2">
-<link rel="stylesheet" href="css/studio/p9c.css?v=2026.12.07-2"><!-- P9-C --><!-- P8-E -->
+<link rel="stylesheet" href="css/studio/p9c.css?v=2026.12.07-2">
+<link rel="stylesheet" href="css/studio/b-onsite.css?v=2026.12.07-2"><!-- builders lane D --><!-- P9-C --><!-- P8-E -->
 <link rel="stylesheet" href="css/a11y.css?v=2026.12.07-2">
 </head>
 <body>
@@ -223,9 +227,14 @@
 <script src="js/studio/canvas.js?v=2026.12.07-2"></script>
 <script src="js/studio/layers.js?v=2026.12.07-2"></script>
 <script src="js/studio/inspector.js?v=2026.12.07-2"></script>
+<script src="js/studio/builder.js?v=2026.12.07-2"></script><!-- builders: the shell and the registry (MC.studio.builders) -->
 <script src="js/studio/channels.js?v=2026.12.07-2"></script><!-- P8-B: channel studio (SMS, push, social, ads) -->
+<script src="js/studio/b-sms.js?v=2026.12.07-2"></script><script src="js/studio/b-push.js?v=2026.12.07-2"></script><!-- builders lane A: SMS and push -->
+<script src="js/studio/b-social.js?v=2026.12.07-2"></script><script src="js/studio/b-ads.js?v=2026.12.07-2"></script><!-- builders lane B: social post, search ad, display ad -->
 <script src="js/studio/draft.js?v=2026.12.07-2"></script><script src="js/studio/frame.js?v=2026.12.07-2"></script><script src="js/studio/sitepage.js?v=2026.12.07-2"></script><!-- P9-C: drafts and proposals, one channel frame, site pages in the studio -->
+<script src="js/studio/b-onsite.js?v=2026.12.07-2"></script><!-- builders lane D: web and in-app builder parts -->
 <script src="js/studio/editor.js?v=2026.12.07-2"></script>
+<script src="js/studio/b-form.js?v=2026.12.07-2"></script><!-- builders: the form builder (opens from js/views/forms.js) -->
 <!-- Phase 7 N1: command palette (replaces the search dialog) and Help -->
 <script src="js/ui/palette.js?v=2026.12.07-2"></script>
 <script src="js/ui/create.js?v=2026.12.07-2"></script><!-- P9-A: MC.create, the one create picker -->

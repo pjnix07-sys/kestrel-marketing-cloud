@@ -6,9 +6,9 @@
    object; its root stays an empty section so every existing studio action (save, attach, remove, undo) works on it unchanged.
      sms        { text, optOut, sender, link, mms, mediaId }              text may hold {link}; the short link is counted, not the long one
      push       { title, body, image, deepLink, actions: [{ label, link }] }
-     social     { network, text, imageId, ratio }
-     ad-search  { headlines: [{ text, pin }], descriptions: [{ text, pin }], path1, path2, finalUrl }       pin: 0 none, else position 1-3 (descriptions 1-2)
-     ad-display { placement: 'feed' | 'story', primaryText, headline, description, cta, imageId, ratio, overlay: { text, y0, y1 } }  (y as % of height)
+     social     { network, text, imageId, ratio, alt, cards: [{ imageId, alt }], tags: [word], firstComment }   cards (2 or more) make a carousel and cards[0] mirrors imageId
+     ad-search  { headlines: [{ text, pin }], descriptions: [{ text, pin }], path1, path2, finalUrl, sitelinks: [{ text, d1, d2, url }], callouts: [{ text }] }   pin: 0 none, else position 1-3 (descriptions 1-2)
+     ad-display { placement: 'feed' | 'story' | 'reels', primaryText, headline, description, cta, url, imageId, ratio, overlay: { text, y0, y1 }, cards: [{ imageId, headline, description, url }] }  (y as % of height)
    Honest limits: GSM-7 / UCS-2 segment maths, the 4 KB push payload and the Google RSA asset limits are stated by the platforms. Push display
    truncation, Meta primary-text and safe-zone numbers are third-party and disagree, so they are warnings, never errors (`confirmed: false`).
    Pure, deterministic, loads in Node. Agent text is a function of the world passed in (never MC.store.getState()). */
@@ -31,17 +31,18 @@
 
   /* ======================= constraints as data ======================= */
   CH.LIMITS = {
-    sms: { gsmSingle: 160, gsmPart: 153, ucsSingle: 70, ucsPart: 67, mmsBilledSegments: 3, ext: '^{}\\[~]|€', shortLinkLength: 21, shortLinkBase: 'https://kst.re/', maxSegmentsWarn: 3, confirmed: true },
-    push: { payloadMax: 4096, payloadWarn: 3500, titleLine: 40, bodyLine: 120, actions: 3, confirmed: true, displayConfirmed: false },
-    rsa: { headlines: 15, headlineMin: 3, headlineLen: 30, descriptions: 4, descriptionMin: 2, descriptionLen: 90, pathLen: 15, confirmed: true },
-    meta: { primaryShown: 125, headline: 40, description: 30, safe: { story: { top: 14, bottom: 20, side: 6 }, feed: { top: 0, bottom: 0, side: 0 } }, confirmed: false },
+    sms: { gsmSingle: 160, gsmPart: 153, ucsSingle: 70, ucsPart: 67, mmsBilledSegments: 3, ext: '^{}\\[~]|€', shortLinkLength: 21, shortLinkBase: 'https://kst.re/', maxSegmentsWarn: 3, followUps: 2, confirmed: true },
+    push: { payloadMax: 4096, payloadWarn: 3500, titleLine: 40, subtitleLine: 40, bodyLine: 120, bodyExpanded: 240, actions: 3, assetBase: 'https://kst.re/i/', confirmed: true, displayConfirmed: false },
+    rsa: { headlines: 15, headlineMin: 3, headlineLen: 30, descriptions: 4, descriptionMin: 2, descriptionLen: 90, pathLen: 15, sitelinks: 6, sitelinkText: 25, sitelinkDesc: 35, callouts: 10, calloutLen: 25, confirmed: true },
+    meta: { primaryShown: 125, headline: 40, description: 30, cards: 10, cardMin: 2, cardHeadline: 32, cardDescription: 18, safe: { story: { top: 14, bottom: 20, side: 6 }, reels: { top: 14, bottom: 35, side: 6 }, feed: { top: 0, bottom: 0, side: 0 } }, confirmed: false },
     social: {
-      instagram: { label: 'Instagram', text: 2200, hashtags: 30, seeMore: 125, ratios: ['4:5', '1:1', '9:16'], confirmed: true },
-      linkedin: { label: 'LinkedIn', text: 3000, hashtags: 0, seeMore: 210, ratios: ['1.91:1', '1:1', '4:5'], confirmed: true },
-      x: { label: 'X', text: 280, hashtags: 0, seeMore: 0, ratios: ['16:9', '1:1'], confirmed: true },
-      facebook: { label: 'Facebook', text: 63206, hashtags: 0, seeMore: 125, ratios: ['1.91:1', '1:1', '4:5'], confirmed: false }
+      instagram: { label: 'Instagram', text: 2200, hashtags: 30, seeMore: 125, ratios: ['4:5', '1:1', '9:16'], cards: 20, alt: 100, comment: 2200, confirmed: true },
+      linkedin: { label: 'LinkedIn', text: 3000, hashtags: 0, seeMore: 210, ratios: ['1.91:1', '1:1', '4:5'], cards: 20, alt: 120, comment: 1250, confirmed: true },
+      x: { label: 'X', text: 280, hashtags: 0, seeMore: 0, ratios: ['16:9', '1:1'], cards: 4, alt: 1000, comment: 0, confirmed: true },
+      facebook: { label: 'Facebook', text: 63206, hashtags: 0, seeMore: 125, ratios: ['1.91:1', '1:1', '4:5'], cards: 10, alt: 1000, comment: 8000, confirmed: false }
     }
   };
+  CH.CTAS = ['Shop now', 'Learn more', 'Sign up', 'Book now', 'Download', 'Get offer', 'Order now', 'Contact us', 'Subscribe', 'Apply now'];
   CH.RATIO = { '1:1': 1, '4:5': 0.8, '9:16': 0.5625, '1.91:1': 1.91, '16:9': 1.7778 };
 
   /* ======================= SMS ======================= */
@@ -61,8 +62,24 @@
     else if (link) t = (t + ' ' + CH.shortLink(link)).trim();
     t = t.replace(/https?:\/\/[^\s]+/g, function (u) { return u.indexOf(CH.LIMITS.sms.shortLinkBase) === 0 ? u : CH.shortLink(u); });
     t = tokens(t);
+    var kw = f.keyword && str(f.keyword.line).trim(); if (kw) t = (t + ' ' + kw).trim();   /* builder: the "Reply YES for..." line sits before the opt-out */
     var o = str(f.optOut).trim();
     return o ? (t + ' ' + o).trim() : t;
+  };
+  // smsFollowInfo(item) -> the same counts for one follow-up message (it is billed on its own; its link is the same short link)
+  CH.smsFollowInfo = function (it, f) { return CH.smsInfo({ text: str(it && it.text), link: f && f.link, optOut: '' }); };
+  // The pieces of the text the builder draws as chips: [{ t: 'text'|'link'|'name', v }]  (pure; used by the SMS builder frame)
+  CH.smsChips = function (text, f) {
+    var out = [], re = /\{(\w+)(?:\|([^}]*))?\}/g, last = 0, m, s0 = str(text);
+    while ((m = re.exec(s0))) {
+      if (m.index > last) out.push({ t: 'text', v: s0.slice(last, m.index) });
+      if (m[1] === 'link') out.push({ t: 'link', v: CH.shortLink(f && f.link) });
+      else if (m[1] === 'first_name') out.push({ t: 'name', v: m[2] != null && m[2] !== '' ? m[2] : 'Sam', fallback: m[2] || '' });
+      else out.push({ t: 'text', v: tokens(m[0]) });
+      last = m.index + m[0].length;
+    }
+    if (last < s0.length) out.push({ t: 'text', v: s0.slice(last) });
+    return out;
   };
   function tokens(s) { return str(s).replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (m, n, fb) { return fb != null && fb !== '' ? fb : (n === 'first_name' ? 'Sam' : n.replace(/_/g, ' ')); }); }
   // smsInfo(fields) -> { encoding: 'GSM-7'|'UCS-2', units, segments, perSegment, single, nonGsm: [chars], billed, mms, left }
@@ -85,7 +102,11 @@
   CH.pushPayload = function (f) {
     f = f || {};
     var p = { aps: { alert: { title: tokens(f.title), body: tokens(f.body) }, 'mutable-content': 1, sound: 'default' } };
+    if (str(f.subtitle)) p.aps.alert.subtitle = tokens(f.subtitle);
+    if (f.sound === 'none') delete p.aps.sound;
+    if (f.badge !== undefined && f.badge !== null && str(f.badge) !== '' && isFinite(+f.badge)) p.aps.badge = Math.max(0, Math.round(+f.badge));
     if (str(f.image)) p.image = str(f.image);
+    else if (str(f.imageId)) p.image = CH.LIMITS.push.assetBase + str(f.imageId);   /* a library picture is hosted by the workspace */
     if (str(f.deepLink)) p.deep_link = str(f.deepLink);
     if (arr(f.actions).length) p.actions = arr(f.actions).map(function (a) { return { label: str(a.label), link: str(a.link) }; });
     return p;
@@ -97,12 +118,22 @@
   };
 
   /* ======================= social ======================= */
+  // The pictures of a post: cards (a carousel when there are two or more) or the single picture. Always an array of { imageId, alt }.
+  CH.socialCards = function (f) {
+    f = f || {};
+    var c = arr(f.cards).filter(isObj);
+    if (c.length >= 2) return c.map(function (x) { return { imageId: str(x.imageId), alt: str(x.alt) }; });
+    return str(f.imageId) ? [{ imageId: str(f.imageId), alt: str(f.alt) }] : [];
+  };
+  CH.socialTags = function (f) { return arr(f && f.tags).map(function (t) { return str(t).replace(/^#+/, '').replace(/\s+/g, ''); }).filter(Boolean); };
+  // the caption as it is posted: the words, then the hashtags chosen below it
+  CH.socialCaption = function (f) { var t = str(f && f.text), g = CH.socialTags(f).filter(function (x) { return (t.match(/#\w+/g) || []).indexOf('#' + x) < 0; }); return g.length ? (t.trim() ? t.replace(/\s+$/, '') + '\n\n' : '') + g.map(function (x) { return '#' + x; }).join(' ') : t; };
   CH.socialInfo = function (f) {
     f = f || {};
-    var net = CH.LIMITS.social[f.network] || CH.LIMITS.social.instagram, t = tokens(f.text), tags = (t.match(/#\w+/g) || []).length;
-    var chars = Array.from(t).length;
+    var net = CH.LIMITS.social[f.network] || CH.LIMITS.social.instagram, t = tokens(CH.socialCaption(f)), tags = (t.match(/#\w+/g) || []).length;
+    var chars = Array.from(t).length, cards = CH.socialCards(f), cm = str(f.firstComment);
     if (f.network === 'x') chars = Array.from(t.replace(/https?:\/\/[^\s]+/g, '').trim()).length + (t.match(/https?:\/\/[^\s]+/g) || []).length * 23;
-    return { net: net, chars: chars, max: net.text, tags: tags, maxTags: net.hashtags, seeMore: net.seeMore, over: chars > net.text, ratios: net.ratios };
+    return { net: net, chars: chars, max: net.text, tags: tags, maxTags: net.hashtags, seeMore: net.seeMore, over: chars > net.text, ratios: net.ratios, cards: cards.length, maxCards: net.cards, carousel: cards.length > 1, altMax: net.alt, noAlt: cards.filter(function (c) { return !c.alt.trim(); }).length, longAlt: cards.filter(function (c) { return Array.from(c.alt).length > net.alt; }).length, comment: Array.from(cm).length, maxComment: net.comment, caption: t };
   };
 
   /* ======================= search ads (RSA) ======================= */
@@ -117,34 +148,52 @@
     score = Math.max(0, Math.min(100, Math.round(score + 20)));
     var strength = hs.length < L.headlineMin || ds.length < L.descriptionMin ? 'Not enough assets' : (score >= 80 ? 'Excellent' : (score >= 60 ? 'Good' : (score >= 40 ? 'Average' : 'Poor')));
     var seen = {}, dup = 0; hs.concat(ds).forEach(function (a) { var k = str(a.text).trim().toLowerCase(); if (seen[k]) dup++; seen[k] = 1; });
-    return { headlines: hs.length, descriptions: ds.length, pinnedH: pinnedH, pinnedD: pinnedD, strength: strength, score: score, duplicates: dup };
+    var sl = arr(f && f.sitelinks).filter(function (x) { return str(x.text).trim(); }), co = arr(f && f.callouts).filter(function (x) { return str(x.text).trim(); });
+    // the reasons are plain: what holds the strength back, most useful first, each with the thing to do
+    var reasons = [];
+    if (hs.length < L.headlines) reasons.push({ id: 'more-h', text: 'Add ' + (hs.length < 8 ? 'more headlines' : 'a few more headlines') + ': ' + hs.length + ' of ' + L.headlines + '. More headlines give Google more to try.', add: 'headline' });
+    if (ds.length < L.descriptions) reasons.push({ id: 'more-d', text: 'Add ' + plural(L.descriptions - ds.length, 'more description') + ': ' + ds.length + ' of ' + L.descriptions + '.', add: 'description' });
+    if (pinnedH + pinnedD) reasons.push({ id: 'pins', text: plural(pinnedH + pinnedD, 'pinned line') + ' limits the combinations. Pin only what must always show.' });
+    if (dup) reasons.push({ id: 'dup', text: plural(dup, 'repeated line') + ' adds no new combinations.' });
+    if (sl.length < 2) reasons.push({ id: 'sitelinks', text: 'Sitelinks add room and clicks. Add at least 2.', add: 'sitelink' });
+    if (co.length < 2) reasons.push({ id: 'callouts', text: 'Callouts such as free returns add reach. Add at least 2.', add: 'callout' });
+    // how many different ads Google can build: ordered headline picks for the three slots, times description pairs, pins respected
+    var slots = 1, used = 0;
+    for (var pos = 1; pos <= 3 && hs.length; pos++) { var pn = hs.filter(function (h) { return h.pin === pos; }).length; if (pn) slots *= pn; else { var free = hs.filter(function (h) { return !h.pin; }).length - used; slots *= Math.max(free, 1); used++; } }
+    var dpin = ds.filter(function (d) { return d.pin; }).length, dpairs = ds.length >= 2 ? (dpin ? Math.max(ds.length - 1, 1) : ds.length * (ds.length - 1)) : Math.max(ds.length, 0);
+    return { headlines: hs.length, descriptions: ds.length, pinnedH: pinnedH, pinnedD: pinnedD, strength: strength, score: score, duplicates: dup, sitelinks: sl.length, callouts: co.length, reasons: reasons, combinations: hs.length >= L.headlineMin && ds.length >= L.descriptionMin ? slots * dpairs : 0 };
   };
-  // A readable set of example combinations for the preview: headline 1 (or pinned), 2, 3 and description 1; deterministic.
-  CH.rsaCombos = function (f, n) {
-    var hs = arr(f && f.headlines).filter(function (h) { return str(h.text).trim(); }), ds = arr(f && f.descriptions).filter(function (d) { return str(d.text).trim(); }), out = [];
-    if (!hs.length || !ds.length) return out;
-    for (var k = 0; k < (n || 3); k++) {
-      var pick = [], used = {};
-      for (var pos = 1; pos <= 3; pos++) {
-        var pinned = hs.filter(function (h, i) { return h.pin === pos && !used[i]; })[0], idx = pinned ? hs.indexOf(pinned) : -1;
-        if (idx < 0) for (var j = 0; j < hs.length; j++) { var c = (k + j + pos - 1) % hs.length; if (!used[c] && !hs[c].pin) { idx = c; break; } }
-        if (idx >= 0) { used[idx] = 1; pick.push(hs[idx].text); }
-      }
-      var dpin = ds.filter(function (d) { return d.pin === 1; })[0];
-      out.push({ headlines: pick, description: (dpin || ds[k % ds.length]).text });
+  // Combination number k of the ad, deterministic: headlines for positions 1-3 (pinned ones stay put) and up to two descriptions.
+  CH.rsaCombo = function (f, k) {
+    var hs = arr(f && f.headlines).filter(function (h) { return str(h.text).trim(); }), ds = arr(f && f.descriptions).filter(function (d) { return str(d.text).trim(); });
+    if (!hs.length || !ds.length) return null;
+    k = Math.max(0, k | 0);
+    var pick = [], used = {};
+    for (var pos = 1; pos <= 3; pos++) {
+      var pinned = hs.filter(function (h, i) { return h.pin === pos && !used[i]; }), idx = -1;
+      if (pinned.length) idx = hs.indexOf(pinned[k % pinned.length]);
+      if (idx < 0) for (var j = 0; j < hs.length; j++) { var c = (k + j + pos - 1) % hs.length; if (!used[c] && !hs[c].pin) { idx = c; break; } }
+      if (idx >= 0) { used[idx] = 1; pick.push({ text: hs[idx].text, pin: hs[idx].pin || 0, index: arr(f.headlines).indexOf(hs[idx]) }); }
     }
-    return out;
+    var d1 = ds.filter(function (d) { return d.pin === 1; })[0] || ds[k % ds.length], rest = ds.filter(function (d) { return d !== d1 && d.pin !== 1; }), d2 = ds.filter(function (d) { return d.pin === 2 && d !== d1; })[0] || rest[(k + 1) % Math.max(rest.length, 1)];
+    var dl = [d1].concat(d2 ? [d2] : []).map(function (d) { return { text: d.text, pin: d.pin || 0, index: arr(f.descriptions).indexOf(d) }; });
+    return { headlines: pick.map(function (x) { return x.text; }), description: d1.text, picks: pick, descs: dl, n: k };
   };
+  // A readable set of example combinations for the preview; deterministic.
+  CH.rsaCombos = function (f, n) { var out = []; for (var k = 0; k < (n || 3); k++) { var c = CH.rsaCombo(f, k); if (!c) return []; out.push(c); } return out; };
 
   /* ======================= Meta display ads ======================= */
+  CH.metaTall = function (f) { return f && (f.placement === 'story' || f.placement === 'reels'); };
   CH.metaInfo = function (f) {
     f = f || {};
-    var L = CH.LIMITS.meta, safe = L.safe[f.placement === 'story' ? 'story' : 'feed'], o = f.overlay || null, bad = null;
-    if (o && str(o.text).trim() && f.placement === 'story') {
+    var L = CH.LIMITS.meta, tall = CH.metaTall(f), safe = L.safe[f.placement === 'reels' ? 'reels' : (f.placement === 'story' ? 'story' : 'feed')], o = f.overlay || null, bad = null;
+    if (o && str(o.text).trim() && tall) {
       var y0 = +o.y0 || 0, y1 = +o.y1 || 0;
       if (y0 < safe.top) bad = 'top'; else if (y1 > 100 - safe.bottom) bad = 'bottom';
     }
-    return { primary: Array.from(str(f.primaryText)).length, primaryShown: L.primaryShown, headline: Array.from(str(f.headline)).length, headlineMax: L.headline, description: Array.from(str(f.description)).length, descriptionMax: L.description, safe: safe, unsafe: bad };
+    var cards = arr(f.cards).filter(isObj);
+    return { primary: Array.from(str(f.primaryText)).length, primaryShown: L.primaryShown, headline: Array.from(str(f.headline)).length, headlineMax: L.headline, description: Array.from(str(f.description)).length, descriptionMax: L.description, safe: safe, unsafe: bad, tall: tall,
+      cards: cards.length, maxCards: L.cards, carousel: cards.length > 1, cardsBadHeadline: cards.filter(function (c) { return Array.from(str(c.headline)).length > L.cardHeadline; }).length, cardsNoImage: cards.filter(function (c) { return !str(c.imageId); }).length };
   };
 
   /* ======================= brand kit v2 (locks agents respect) ======================= */
@@ -185,13 +234,21 @@
       arr(f.headlines).forEach(function (h, i) { if (CH.adWidth(h.text) > L.rsa.headlineLen) err('headline-' + i, 'Headline ' + (i + 1) + ' is ' + CH.adWidth(h.text) + ' characters; the limit is ' + L.rsa.headlineLen + '.'); if (h.pin && [1, 2, 3].indexOf(h.pin) < 0) err('pin', 'A headline can be pinned to position 1, 2 or 3.'); });
       arr(f.descriptions).forEach(function (d, i) { if (CH.adWidth(d.text) > L.rsa.descriptionLen) err('description-' + i, 'Description ' + (i + 1) + ' is ' + CH.adWidth(d.text) + ' characters; the limit is ' + L.rsa.descriptionLen + '.'); });
       ['path1', 'path2'].forEach(function (k) { if (CH.adWidth(f[k]) > L.rsa.pathLen) err(k, 'A display path is at most ' + L.rsa.pathLen + ' characters.'); });
+      if (arr(f.sitelinks).length > L.rsa.sitelinks) err('sitelinks', 'A search ad holds at most ' + L.rsa.sitelinks + ' sitelinks.');
+      arr(f.sitelinks).forEach(function (x, i) { if (CH.adWidth(x.text) > L.rsa.sitelinkText) err('sitelink-' + i, 'Sitelink ' + (i + 1) + ' is ' + CH.adWidth(x.text) + ' characters; the limit is ' + L.rsa.sitelinkText + '.'); ['d1', 'd2'].forEach(function (k) { if (CH.adWidth(x[k]) > L.rsa.sitelinkDesc) err('sitelink-' + i + k, 'A sitelink description is at most ' + L.rsa.sitelinkDesc + ' characters.'); }); });
+      arr(f.callouts).forEach(function (x, i) { if (CH.adWidth(x.text) > L.rsa.calloutLen) err('callout-' + i, 'Callout ' + (i + 1) + ' is ' + CH.adWidth(x.text) + ' characters; the limit is ' + L.rsa.calloutLen + '.'); });
     } else if (doc.kind === 'push') {
       var pi = CH.pushInfo(f); if (pi.bytes > L.push.payloadMax) err('payload', 'The notification is ' + pi.bytes + ' bytes; phones accept at most ' + L.push.payloadMax + '.');
       if (arr(f.actions).length > L.push.actions) err('actions', 'A notification holds at most ' + L.push.actions + ' action buttons.');
     } else if (doc.kind === 'social') {
       var si = CH.socialInfo(f); if (si.over && si.net.confirmed) err('social-length', si.net.label + ' posts are limited to ' + si.max + ' characters; this one is ' + si.chars + '.');
+      if (si.cards > si.maxCards) err('social-cards', si.net.label + ' holds at most ' + si.maxCards + ' pictures in a post.');
+    } else if (doc.kind === 'ad-display') {
+      if (arr(f.cards).length > L.meta.cards) err('meta-cards', 'A carousel ad holds at most ' + L.meta.cards + ' cards.');
     } else if (doc.kind === 'sms') {
       if (str(f.text).length > 1600) err('sms-long', 'A text message over 1,600 characters cannot be sent.');
+      if (arr(f.follow).length > L.sms.followUps) err('sms-follow', 'A text holds at most ' + L.sms.followUps + ' follow-up messages.');
+      arr(f.follow).forEach(function (x, i) { if (str(x && x.text).length > 1600) err('sms-follow-' + i, 'Follow-up ' + (i + 1) + ' is over 1,600 characters and cannot be sent.'); });
     }
     return out;
   };
@@ -216,6 +273,13 @@
       if (/https?:\/\/(bit\.ly|tinyurl\.com|t\.co)\b/i.test(str(f.text))) out.push(issue('sms-shortener', 'sms-link', 'warn', 'A public link shortener', 'Carriers often block public shorteners. Use {link} and the workspace short link.', null, 'text'));
       if (f.mms && !str(f.mediaId)) out.push(issue('sms-mms', 'sms-media', 'warn', 'Picture message with no picture', 'Pick a picture, or turn off the picture so this stays a plain text.', null, 'mediaId'));
       if (!str(f.text).trim()) out.push(issue('sms-empty', 'sms-empty', 'error', 'The text is empty', 'Write the message.', null, 'text'));
+      if (/\{first_name\}/.test(str(f.text))) out.push(issue('sms-name-fallback', 'sms-token', 'warn', 'No fallback for the first name', 'People with no name on file would read “Hi ,”. Add a word to use instead, such as “there”.', null, 'text'));
+      if (f.keyword && (!str(f.keyword.word).trim() || !str(f.keyword.line).trim())) out.push(issue('sms-keyword', 'sms-keyword', 'warn', 'The keyword reply is not finished', 'Give the word people text back and the line that tells them about it.', null, 'keyword'));
+      if (f.keyword && str(f.keyword.word).trim() && !str(f.keyword.answer).trim()) out.push(issue('sms-keyword-answer', 'sms-keyword', 'warn', 'Nothing is sent when someone replies ' + str(f.keyword.word).trim().toUpperCase(), 'Write the answer they get back, so the reply does not go unanswered.', null, 'keyword'));
+      arr(f.follow).forEach(function (x, k) {
+        if (!str(x && x.text).trim()) out.push(issue('sms-follow-empty-' + k, 'sms-follow', 'warn', 'Follow-up ' + (k + 1) + ' is empty', 'Write it, or remove it.', null, 'follow-' + k));
+        else if (CH.smsFollowInfo(x, f).segments > L.sms.maxSegmentsWarn) out.push(issue('sms-follow-long-' + k, 'sms-follow', 'warn', 'Follow-up ' + (k + 1) + ' is ' + plural(CH.smsFollowInfo(x, f).segments, 'segment'), 'Each segment is billed. Shorter is easier on people.', null, 'follow-' + k));
+      });
     } else if (kind === 'push') {
       var pi = CH.pushInfo(f);
       if (pi.level === 'error') out.push(issue('push-payload', 'push-bytes', 'error', 'Too big to deliver: ' + pi.bytes + ' bytes', 'Phones accept ' + pi.max + ' bytes in total. Emoji take 4 bytes each; shorten the title, body or actions.', null, 'body'));
@@ -226,13 +290,20 @@
       if (str(f.image) && !/^https:\/\//i.test(str(f.image))) out.push(issue('push-image', 'push-image', 'error', 'The picture link has to start with https://', 'Notification pictures are fetched by the phone from a web address.', null, 'image'));
       if (!str(f.deepLink).trim()) out.push(issue('push-link', 'push-link', 'warn', 'Where does a tap go?', 'Add a link into the app or a page, or people land on the home screen.', null, 'deepLink'));
       else if (!/^(https:\/\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(str(f.deepLink)) && !/^\{/.test(str(f.deepLink))) out.push(issue('push-link-bad', 'push-link', 'error', 'The link does not look right', 'Use https://, an app link such as fernway://cart, or a merge token such as {link}.', null, 'deepLink'));
+      if (Array.from(str(f.subtitle)).length > L.push.subtitleLine) out.push(issue('push-subtitle-long', 'push-trunc', 'warn', 'The subtitle may be cut off', 'About ' + L.push.subtitleLine + ' characters fit on one line. Phones differ and this limit is a guide, not a platform rule.', null, 'subtitle'));
+      arr(f.actions).forEach(function (x, k) { if (!str(x && x.label).trim()) out.push(issue('push-action-' + k, 'push-action', 'warn', 'Button ' + (k + 1) + ' has no label', 'A button with no words cannot be tapped with confidence. Write it, or remove it.', null, 'action-' + k)); });
     } else if (kind === 'social') {
       var so = CH.socialInfo(f);
       if (so.over) out.push(issue('social-over', 'social-length', so.net.confirmed ? 'error' : 'warn', so.net.label + ' limit passed', 'This post is ' + so.chars + ' characters; ' + so.net.label + ' allows ' + so.max + '.', null, 'text'));
       if (so.maxTags && so.tags > so.maxTags) out.push(issue('social-tags', 'social-tags', 'warn', 'Too many hashtags', so.net.label + ' accepts ' + so.maxTags + ' hashtags.', null, 'text'));
       if (so.seeMore && so.chars > so.seeMore) out.push(issue('social-seemore', 'social-seemore', 'info', 'Cut off after “See more”', 'Readers see about the first ' + so.seeMore + ' characters before “See more”. Put the point there. (Third-party figure; it varies by device.)', null, 'text'));
       if (so.ratios.indexOf(str(f.ratio)) < 0) out.push(issue('social-ratio', 'social-ratio', 'warn', 'This picture shape is not used on ' + so.net.label, 'Use ' + so.ratios.join(', ') + '.', { label: 'Use ' + so.ratios[0], op: 'social-ratio' }, 'ratio'));
-      if (!str(f.imageId)) out.push(issue('social-image', 'social-image', 'warn', 'No picture', 'Posts with a picture get seen more. Pick one from the library.', null, 'imageId'));
+      if (!so.cards) out.push(issue('social-image', 'social-image', 'warn', 'No picture', 'Posts with a picture get seen more. Pick one from the library.', null, 'imageId'));
+      if (so.cards > so.maxCards) out.push(issue('social-cards', 'social-cards', 'error', 'Too many pictures', so.net.label + ' holds at most ' + so.maxCards + '.', null, 'cards'));
+      if (so.noAlt) out.push(issue('social-alt', 'social-alt', 'warn', so.noAlt === 1 ? 'A picture has no alt text' : plural(so.noAlt, 'picture') + ' have no alt text', 'People who use screen readers hear the alt text instead of the picture. Describe what it shows.', null, 'alt'));
+      if (so.longAlt) out.push(issue('social-alt-long', 'social-alt', 'warn', 'Alt text is long for ' + so.net.label, 'Keep it under ' + so.altMax + ' characters.', null, 'alt'));
+      if (so.comment && !so.maxComment) out.push(issue('social-comment-x', 'social-comment', 'warn', 'X has no first comment', 'The line would not post. Use a reply in the thread instead.', null, 'firstComment'));
+      else if (so.comment > so.maxComment) out.push(issue('social-comment', 'social-comment', 'warn', 'The first comment is too long', so.net.label + ' allows about ' + so.maxComment + ' characters in a comment.', null, 'firstComment'));
     } else if (kind === 'ad-search') {
       var ri = CH.rsaInfo(f);
       if (ri.headlines < L.rsa.headlineMin) out.push(issue('rsa-min-h', 'rsa-min', 'error', 'Add at least ' + L.rsa.headlineMin + ' headlines', 'Google needs ' + L.rsa.headlineMin + ' to ' + L.rsa.headlines + ' headlines to build combinations. You have ' + ri.headlines + '.', null, 'headlines'));
@@ -241,6 +312,7 @@
       if (ri.duplicates) out.push(issue('rsa-dup', 'rsa-dup', 'warn', plural(ri.duplicates, 'asset') + ' repeated', 'Repeated headlines or descriptions do not add combinations.', null, 'headlines'));
       var pos = {}; arr(f.headlines).forEach(function (h) { if (h.pin) pos[h.pin] = (pos[h.pin] || 0) + 1; });
       Object.keys(pos).forEach(function (k) { if (pos[k] === 1 && ri.headlines > 3) return; });
+      arr(f.sitelinks).forEach(function (x, i) { if (str(x.text).trim() && !/^https:\/\//i.test(str(x.url))) out.push(issue('rsa-sl-url-' + i, 'rsa-sitelink', 'warn', 'Sitelink “' + str(x.text).trim() + '” needs an https:// link', 'Each sitelink goes to its own page.', null, 'sitelinks')); });
       if (!/^https:\/\//i.test(str(f.finalUrl))) out.push(issue('rsa-url', 'rsa-url', 'warn', 'The final URL should start with https://', 'Send people to a page on your own site.', null, 'finalUrl'));
     } else if (kind === 'ad-display') {
       var mi = CH.metaInfo(f), ML = L.meta;
@@ -248,8 +320,13 @@
       if (mi.headline > ML.headline) out.push(issue('meta-headline', 'meta-headline', 'warn', 'The headline may be cut off', 'About ' + ML.headline + ' characters show. (Third-party figure.)', null, 'headline'));
       if (mi.unsafe) out.push(issue('meta-safe', 'meta-safe', 'warn', 'Text sits where Stories and Reels cover it', 'Keep text out of the top ' + mi.safe.top + '% and the bottom ' + mi.safe.bottom + '% of a 9:16 ad. (Third-party figures; check Meta’s own guide.)',
         { label: 'Move the text into the safe area', op: 'meta-safe' }, 'overlay'));
-      if (!str(f.imageId)) out.push(issue('meta-image', 'meta-image', 'warn', 'No picture', 'Display ads need a picture or a video.', null, 'imageId'));
-      if (f.placement === 'story' && f.ratio && f.ratio !== '9:16') out.push(issue('meta-ratio', 'meta-ratio', 'warn', 'Stories and Reels use 9:16', 'This picture is ' + f.ratio + '.', { label: 'Use 9:16', op: 'meta-ratio' }, 'ratio'));
+      if (!str(f.imageId) && !mi.cards) out.push(issue('meta-image', 'meta-image', 'warn', 'No picture', 'Display ads need a picture or a video.', null, 'imageId'));
+      if (mi.cards === 1) out.push(issue('meta-cards-min', 'meta-cards', 'warn', 'A carousel needs at least ' + ML.cardMin + ' cards', 'Add a second card, or remove the card to make a single-picture ad.', null, 'cards'));
+      if (mi.cardsNoImage) out.push(issue('meta-card-image', 'meta-cards', 'warn', plural(mi.cardsNoImage, 'card') + ' without a picture', 'Every card needs its own picture.', null, 'cards'));
+      if (mi.cardsBadHeadline) out.push(issue('meta-card-headline', 'meta-cards', 'warn', 'A card headline may be cut off', 'About ' + ML.cardHeadline + ' characters show under a card. (Third-party figure.)', null, 'cards'));
+      if (str(f.cta) && CH.CTAS.indexOf(str(f.cta)) < 0) out.push(issue('meta-cta', 'meta-cta', 'warn', 'Pick a button Meta offers', '“' + str(f.cta) + '” is not one of the buttons an ad can use.', { label: 'Use “Shop now”', op: 'meta-cta' }, 'cta'));
+      if (!/^https:\/\//i.test(str(f.url)) && str(f.url).trim()) out.push(issue('meta-url', 'meta-url', 'warn', 'The link should start with https://', 'Send people to a page on your own site.', null, 'url'));
+      if (CH.metaTall(f) && f.ratio && f.ratio !== '9:16') out.push(issue('meta-ratio', 'meta-ratio', 'warn', 'Stories and Reels use 9:16', 'This picture is ' + f.ratio + '.', { label: 'Use 9:16', op: 'meta-ratio' }, 'ratio'));
     }
     // words the brand kit bans for this channel (agents and people see the same list)
     if (w) {
@@ -262,8 +339,14 @@
   };
   CH.textsOf = function (doc) {
     var f = (doc && doc.fields) || {}, out = [];
-    ['text', 'title', 'body', 'primaryText', 'headline', 'description', 'optOut'].forEach(function (k) { if (str(f[k])) out.push(str(f[k])); });
-    arr(f.headlines).concat(arr(f.descriptions)).forEach(function (x) { if (str(x.text)) out.push(str(x.text)); });
+    ['text', 'title', 'subtitle', 'body', 'primaryText', 'headline', 'description', 'optOut'].forEach(function (k) { if (str(f[k])) out.push(str(f[k])); });
+    if (f.keyword) ['line', 'answer'].forEach(function (k) { if (str(f.keyword[k])) out.push(str(f.keyword[k])); });
+    arr(f.follow).forEach(function (x) { if (x && str(x.text)) out.push(str(x.text)); });
+    arr(f.actions).forEach(function (x) { if (x && str(x.label)) out.push(str(x.label)); });
+    arr(f.headlines).concat(arr(f.descriptions), arr(f.callouts)).forEach(function (x) { if (str(x.text)) out.push(str(x.text)); });
+    arr(f.sitelinks).forEach(function (x) { ['text', 'd1', 'd2'].forEach(function (k) { if (str(x[k])) out.push(str(x[k])); }); });
+    arr(f.cards).forEach(function (x) { ['headline', 'description', 'alt'].forEach(function (k) { if (x && str(x[k])) out.push(str(x[k])); }); });
+    if (str(f.firstComment)) out.push(str(f.firstComment));
     return out;
   };
   CH.applyFix = function (doc, issueOrOp) {
@@ -272,7 +355,8 @@
     else if (op === 'sms-optout') f.optOut = 'Reply STOP to opt out.';
     else if (op === 'social-ratio') f.ratio = (CH.socialInfo(f).ratios || ['1:1'])[0];
     else if (op === 'meta-ratio') f.ratio = '9:16';
-    else if (op === 'meta-safe') { var s = CH.LIMITS.meta.safe.story, o = f.overlay || { text: '', y0: s.top, y1: 100 - s.bottom }, h = Math.max(8, (+o.y1 || 0) - (+o.y0 || 0)); var y0 = Math.max(s.top, Math.min(+o.y0 || s.top, 100 - s.bottom - h)); f.overlay = assign({}, o, { y0: y0, y1: Math.min(100 - s.bottom, y0 + h) }); }
+    else if (op === 'meta-cta') f.cta = 'Shop now';
+    else if (op === 'meta-safe') { var s = CH.metaInfo(f).safe, o = f.overlay || { text: '', y0: s.top, y1: 100 - s.bottom }, h = Math.max(8, (+o.y1 || 0) - (+o.y0 || 0)); var y0 = Math.max(s.top, Math.min(+o.y0 || s.top, 100 - s.bottom - h)); f.overlay = assign({}, o, { y0: y0, y1: Math.min(100 - s.bottom, y0 + h) }); }
     return d;
   };
   CH.fixAll = function (doc, opts) {
@@ -290,9 +374,9 @@
     var b = brandName(w);
     if (kind === 'sms') return { text: '', optOut: 'Reply STOP to opt out.', sender: b, link: '', mms: false, mediaId: '' };
     if (kind === 'push') return { title: '', body: '', image: '', deepLink: '', actions: [] };
-    if (kind === 'social') return { network: 'instagram', text: '', imageId: '', ratio: '4:5' };
-    if (kind === 'ad-search') return { headlines: [], descriptions: [], path1: '', path2: '', finalUrl: '' };
-    if (kind === 'ad-display') return { placement: 'feed', primaryText: '', headline: '', description: '', cta: 'Shop now', imageId: '', ratio: '4:5', overlay: { text: '', y0: 14, y1: 40 } };
+    if (kind === 'social') return { network: 'instagram', text: '', imageId: '', ratio: '4:5', alt: '', cards: [], tags: [], firstComment: '' };
+    if (kind === 'ad-search') return { headlines: [], descriptions: [], path1: '', path2: '', finalUrl: '', sitelinks: [], callouts: [] };
+    if (kind === 'ad-display') return { placement: 'feed', primaryText: '', headline: '', description: '', cta: 'Shop now', url: '', imageId: '', ratio: '4:5', overlay: { text: '', y0: 14, y1: 40 }, cards: [] };
     return {};
   };
   function bare(kind, w, fields, name) {
@@ -307,24 +391,32 @@
     sms: [
       { id: 'offer', label: 'Offer', note: 'One offer, one link, one segment.', fields: function (w) { return { text: CH.brandName(w) + ': 20% off this weekend. Shop now {link}', link: CH.linkFor(w) }; } },
       { id: 'back-in-stock', label: 'Back in stock', note: 'Tell people what they asked about is back.', fields: function (w) { return { text: CH.brandName(w) + ': the jacket you looked at is back in stock. {link}', link: CH.linkFor(w) }; } },
-      { id: 'cart', label: 'Left in the basket', note: 'A gentle nudge for a basket left behind.', fields: function (w) { return { text: CH.brandName(w) + ': you left something in your basket. It is saved for you: {link}', link: CH.linkFor(w) }; } }
+      { id: 'cart', label: 'Left in the basket', note: 'A gentle nudge for a basket left behind.', fields: function (w) { return { text: CH.brandName(w) + ': you left something in your basket. It is saved for you: {link}', link: CH.linkFor(w) }; } },
+      { id: 'welcome', label: 'Welcome with a code', note: 'Greets by first name, with a fallback, and gives a first-order code.', fields: function (w) { return { text: 'Hi {first_name|there}, welcome to ' + CH.brandName(w) + '. 10% off your first order with code WELCOME10: {link}', link: CH.linkFor(w) }; } }
     ],
     push: [
       { id: 'offer', label: 'Offer', note: 'A short title, the offer in the body.', fields: function (w) { return { title: 'Winter sale: 20% off', body: 'Ends Sunday. Tap to see what is in.', deepLink: CH.linkFor(w) }; } },
       { id: 'arrival', label: 'New arrival', note: 'Add a picture, then send.', fields: function (w) { return { title: 'New for trail season', body: 'The lighter pack is here.', image: '', deepLink: CH.linkFor(w) }; } },
-      { id: 'reminder', label: 'Reminder', note: 'Two buttons.', fields: function (w) { return { title: 'Your cart is waiting', body: 'Pick up where you left off.', deepLink: CH.linkFor(w), actions: [{ label: 'Open cart', link: CH.linkFor(w) }, { label: 'Later', link: '' }] }; } }
+      { id: 'reminder', label: 'Reminder', note: 'Two buttons.', fields: function (w) { return { title: 'Your cart is waiting', body: 'Pick up where you left off.', deepLink: CH.linkFor(w), actions: [{ label: 'Open cart', link: CH.linkFor(w) }, { label: 'Later', link: '' }] }; } },
+      { id: 'restock', label: 'Back in stock', note: 'What they looked at is back, with one button.', fields: function (w) { return { title: 'Back in stock', body: 'The jacket you looked at is back. Sizes go fast.', deepLink: CH.linkFor(w), actions: [{ label: 'See it', link: CH.linkFor(w) }] }; } }
     ],
     social: [
-      { id: 'launch', label: 'Product launch', note: 'Square picture, a clear line.', fields: function () { return { network: 'instagram', text: 'The new insulated jacket is here. Light, warm, ready for the first cold morning. #trailseason', ratio: '4:5', imageId: 'scene-snow' }; } },
-      { id: 'story', label: 'Story', note: 'Tall picture for Stories.', fields: function () { return { network: 'instagram', text: 'New season, new layers.', ratio: '9:16', imageId: 'scene-snow' }; } },
-      { id: 'professional', label: 'LinkedIn update', note: 'A longer note for professionals.', fields: function () { return { network: 'linkedin', text: 'We rebuilt our packing list around what customers carry on long trips. Here is what changed and why.', ratio: '1.91:1', imageId: 'scene-snow' }; } }
+      { id: 'launch', label: 'Product launch', note: 'One picture, a clear line.', fields: function () { return { network: 'instagram', text: 'The new insulated jacket is here. Light, warm, ready for the first cold morning. #trailseason', ratio: '4:5', imageId: 'scene-snow', alt: 'A hiker in an insulated jacket on a snowy ridge.', firstComment: 'Sizes XS to XXL, in three colours. Link in bio.' }; } },
+      { id: 'carousel', label: 'Carousel', note: 'Swipe through three pictures, one idea each.', fields: function () { return { network: 'instagram', text: 'Three layers that keep up with a late trail season. Swipe for the one you need first.', tags: ['trailseason', 'layers'], ratio: '1:1', imageId: 'scene-snow', cards: [{ imageId: 'scene-snow', alt: 'A light insulated jacket on a snowy ridge.' }, { imageId: 'scene-trail', alt: 'A hiker on a ridge trail wearing a fleece.' }, { imageId: 'scene-forest', alt: 'A trail runner in a wind shell between trees.' }] }; } },
+      { id: 'story', label: 'Story', note: 'Tall picture for Stories.', fields: function () { return { network: 'instagram', text: 'New season, new layers.', ratio: '9:16', imageId: 'scene-snow', alt: 'Fresh snow on a trail, with a hiker in a bright jacket.' }; } },
+      { id: 'professional', label: 'LinkedIn update', note: 'A longer note for professionals.', fields: function () { return { network: 'linkedin', text: 'We rebuilt our packing list around what customers carry on long trips. Here is what changed and why.', ratio: '1.91:1', imageId: 'scene-snow', alt: 'A packed daypack beside trail gear on a table.' }; } },
+      { id: 'short', label: 'Short post for X', note: 'One line and a picture, under 280 characters.', fields: function () { return { network: 'x', text: 'First cold morning of the season. The lighter jacket is back in stock.', ratio: '16:9', imageId: 'scene-lake', alt: 'A calm lake at dawn with a canoe on the shore.' }; } }
     ],
     'ad-search': [
-      { id: 'brand', label: 'Brand and offer', note: 'Fifteen headlines under 30 characters, four descriptions.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'Winter layers', '20% off this weekend', CH.linkFor(w)); } }
+      { id: 'brand', label: 'Brand and offer', note: 'Fifteen headlines under 30 characters, four descriptions.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'Winter layers', '20% off this weekend', CH.linkFor(w)); } },
+      { id: 'sale', label: 'Seasonal sale', note: 'A sale with sitelinks and callouts.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'Winter sale', 'Up to 30% off', CH.linkFor(w), { path1: 'sale', path2: 'winter' }); } },
+      { id: 'new', label: 'New arrivals', note: 'Lead with what is new this season.', fields: function (w) { var b = CH.brandName(w); return CH.rsaDraft(b, 'New trail gear', 'New season arrivals', CH.linkFor(w), { path1: 'new', path2: 'arrivals' }); } }
     ],
     'ad-display': [
-      { id: 'feed', label: 'Feed', note: '4:5 picture, text kept short.', fields: function () { return { placement: 'feed', primaryText: 'Trail season runs late. Layers that keep up.', headline: 'Gear up for the cold', description: 'Free returns', cta: 'Shop now', ratio: '4:5', imageId: 'scene-snow', overlay: { text: '', y0: 14, y1: 40 } }; } },
-      { id: 'story', label: 'Story or Reel', note: '9:16 with text inside the safe area.', fields: function () { return { placement: 'story', primaryText: 'Trail season runs late.', headline: 'Gear up for the cold', description: 'Free returns', cta: 'Shop now', ratio: '9:16', imageId: 'scene-snow', overlay: { text: 'Gear up for the cold', y0: 30, y1: 55 } }; } }
+      { id: 'feed', label: 'Feed', note: '4:5 picture, text kept short.', fields: function (w) { return { placement: 'feed', primaryText: 'Trail season runs late. Layers that keep up.', headline: 'Gear up for the cold', description: 'Free returns', cta: 'Shop now', url: CH.linkFor(w), ratio: '4:5', imageId: 'scene-snow', overlay: { text: '', y0: 14, y1: 40 } }; } },
+      { id: 'carousel', label: 'Carousel', note: 'Three cards, each with its own headline and link.', fields: function (w) { var u = CH.linkFor(w); return { placement: 'feed', primaryText: 'Three layers for a late trail season.', headline: 'Gear up for the cold', description: '', cta: 'Shop now', url: u, ratio: '1:1', imageId: 'scene-snow', overlay: { text: '', y0: 14, y1: 40 }, cards: [{ imageId: 'scene-snow', headline: 'Insulated jacket', description: '$149', url: u }, { imageId: 'scene-trail', headline: 'Trail fleece', description: '$89', url: u }, { imageId: 'scene-forest', headline: 'Wind shell', description: '$119', url: u }] }; } },
+      { id: 'story', label: 'Story', note: '9:16 with text inside the safe area.', fields: function (w) { return { placement: 'story', primaryText: 'Trail season runs late.', headline: 'Gear up for the cold', description: 'Free returns', cta: 'Shop now', url: CH.linkFor(w), ratio: '9:16', imageId: 'scene-snow', overlay: { text: 'Gear up for the cold', y0: 30, y1: 55 } }; } },
+      { id: 'reels', label: 'Reel', note: '9:16 with the bottom third left clear.', fields: function (w) { return { placement: 'reels', primaryText: 'First cold morning? Covered.', headline: 'Layers that keep up', description: '', cta: 'Learn more', url: CH.linkFor(w), ratio: '9:16', imageId: 'scene-trail', overlay: { text: 'Layers that keep up', y0: 24, y1: 46 } }; } }
     ]
   };
   CH.templatesFor = function (kind) { return (CH.TEMPLATES[kind] || []).map(function (t) { return { id: t.id, label: t.label, note: t.note }; }); };
@@ -334,11 +426,15 @@
   };
   function fit(s, n) { s = str(s).replace(/\s+/g, ' ').trim(); if (CH.adWidth(s) <= n) return s; var a = Array.from(s); while (a.length && CH.adWidth(a.join('')) > n) a.pop(); return a.join('').replace(/\s+\S*$/, '').replace(/[,;:\-]+$/, '').trim() || a.join(''); }
   CH.fit = fit;
-  CH.rsaDraft = function (brand, topic, offer, url) {
+  CH.rsaDraft = function (brand, topic, offer, url, o) {
+    o = o || {};
     var hs = [brand, brand + ' official site', topic, 'Shop ' + topic, offer, 'Free returns', 'Free shipping over $75', 'New season arrivals', 'Built for the trail', 'Tested outdoors', 'Order online today', 'See the range', 'Gear up for the cold', 'Easy 60-day returns', 'Find your fit']
       .map(function (t) { return fit(t, 30); }).filter(function (t, i, a) { return t && a.indexOf(t) === i; }).slice(0, 15);
     var ds = [fit(topic + ': ' + offer + '. Free returns on every order.', 90), fit('Lightweight, warm and ready for the first cold morning. Shop the new season.', 90), fit('Tested on real trails by people who carry what they sell.', 90), fit('Order online or find a store near you. Easy returns.', 90)];
-    return { headlines: hs.map(function (t, i) { return { text: t, pin: i === 0 ? 1 : 0 }; }), descriptions: ds.map(function (t) { return { text: t, pin: 0 }; }), path1: 'winter', path2: 'layers', finalUrl: url || '' };
+    var base = str(url).replace(/\/+$/, ''), sl = [['Shop jackets', 'Warm layers for the trail', 'Insulated and shell'], ['New arrivals', 'This season, just in', 'Lighter packs and layers'], ['Sale', 'Up to 30% off', 'While sizes last'], ['Free returns', 'Easy 60-day returns', 'No questions asked']];
+    return { headlines: hs.map(function (t, i) { return { text: t, pin: i === 0 ? 1 : 0 }; }), descriptions: ds.map(function (t) { return { text: t, pin: 0 }; }), path1: o.path1 || 'winter', path2: o.path2 || 'layers', finalUrl: url || '',
+      sitelinks: sl.map(function (x, i) { return { text: fit(x[0], 25), d1: fit(x[1], 35), d2: fit(x[2], 35), url: base ? base + '/' + x[0].toLowerCase().replace(/[^a-z]+/g, '-') : '' }; }),
+      callouts: ['Free returns', 'Free shipping over $75', '60-day returns', 'Tested outdoors'].map(function (t) { return { text: fit(t, 25) }; }) };
   };
 
   // draftFromBrief(world, kind, brief) -> a design whose words come from the brief by rules (a model can improve them when connected).

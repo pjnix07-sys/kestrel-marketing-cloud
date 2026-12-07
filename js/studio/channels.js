@@ -1,4 +1,5 @@
-/* Marketing Cloud - the Design studio for word-first channels (Phase 8, lane P8B): SMS and MMS, push, social posts, Google search ads and
+/* Marketing Cloud - the field editors and previews for word-first channels (Phase 8, lane P8B). Since the builders work, this file is the FALLBACK for a kind with
+   no registered builder (MC.studio.builders, js/studio/builder.js); S.ChannelStudio is an alias of the builder shell. Original header: the Design studio for word-first channels: SMS and MMS, push, social posts, Google search ads and
    Meta display ads. MC.studio.ChannelStudio is mounted by MC.studio.open() when the design's kind is one of MC.channels.KINDS.
    Left: the words, with the limit shown while you type. Right, always on: the preview where the thing will be seen (phone thread, lock screen,
    feed card, search results, Stories frame with safe areas), then the checks with one-click fixes. Save is the same logged action as the canvas
@@ -192,85 +193,17 @@
     </div>`;
   }
 
-  /* ---------- the checks ---------- */
-  function Checks(p) {
-    var res = p.res, fixable = res.issues.filter(function (i) { return i.fix; }).length;
-    return h`<section className="ch-checks" id="ch-checks" aria-label="Checks">
-      <p className="ch-checks-h"><b>${res.issues.length ? plural(res.counts.error, 'problem') + ', ' + plural(res.counts.warn, 'warning') + (res.counts.info ? ', ' + plural(res.counts.info, 'note') : '') : 'No problems found.'}</b>
-        ${fixable ? h`<${Btn} size="sm" kind="secondary" id="ch-fix-all" onClick=${p.onFixAll}>Fix all (${fixable})<//>` : null}</p>
-      <ul className="ch-issues">${res.issues.map(function (i) {
-        return h`<li key=${i.id} className=${'ch-issue is-' + i.severity} data-rule=${i.rule}><span className="ch-issue-t"><b>${i.title}</b> <span>${i.detail}</span></span>
-          ${i.fix ? h`<${Btn} size="sm" kind="secondary" className="ch-fix" id=${'ch-fix-' + i.id} onClick=${function () { p.onFix(i); }}>${i.fix.label}<//>` : null}</li>`;
-      })}</ul>
-      <p className="ch-sim" id="ch-sim">${res.note}</p></section>`;
+  /* ---------- the fallback: the old field editor and preview, for a kind whose builder is not registered yet ---------- */
+  function LegacyFrame(p) {
+    var os = React.useState('ios'), f = p.fields, kind = p.doc.kind, world = p.world;
+    var pv = kind === 'sms' ? h`<${SmsPreview} f=${f} />` : kind === 'push' ? h`<${PushPreview} f=${f} os=${os[0]} onOs=${os[1]} world=${world} />` : kind === 'social' ? h`<${SocialPreview} f=${f} world=${world} />` : kind === 'ad-search' ? h`<${SearchPreview} f=${f} />` : h`<${DisplayPreview} f=${f} />`;
+    return h`<div className="ch-legacy-pv">${pv}</div>`;
   }
-
-  /* ---------- the studio ---------- */
-  function ChannelStudio(p) {
-    var world = MC.hooks.useSelect(function (x) { return x; }), role = useRole(), M = S.model, C = CH();
-    var init = React.useMemo(function () {
-      var d = null;
-      if (p.designId) { var rec = world.content && world.content.designs && world.content.designs.byId[p.designId]; if (rec) d = M.fromJSON(clone(rec)); }
-      if (!d && p.design) d = M.fromJSON(clone(p.design));
-      if (!d) d = (p.blank ? null : C.fromTemplate(p.kind, p.template || null, world)) || C.create(p.kind, world, {}, p.name || '');
-      if (p.name && !d.name) d.name = p.name;
-      return d;
-    }, []);
-    var st = React.useState(init), doc = st[0], setDoc = st[1];
-    var sv = React.useState(init.id ? M.toJSON(init) : ''), savedJson = sv[0], setSaved = sv[1];
-    var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
-    var cl = React.useState(false), confirmClose = cl[0], setConfirmClose = cl[1];
-    var os = React.useState('ios'), osv = os[0], setOs = os[1];
-    var root = React.useRef(null);
-    var dirty = M.toJSON(doc) !== savedJson, f = doc.fields || {}, kind = doc.kind;
-    var res = React.useMemo(function () { return C.lint(doc, { world: world }); }, [doc, world]);
-    var images = React.useMemo(function () { return imageOptions(world); }, [world.assets]);
-    React.useEffect(function () { if (root.current) root.current.focus(); }, []);
-
-    function set(patch) { if (!role.edit) return; setDoc(function (d) { return Object.assign({}, d, { fields: Object.assign({}, d.fields, patch) }); }); }
-    function lock(field) { return C.lockOf(world, kind, field); }
-    function save() {
-      if (!role.edit) { setMsg({ text: 'Your role can’t edit designs.', tone: 'warn' }); return null; }
-      var r = dispatch('studio/save', { design: doc });
-      if (!r.ok) { setMsg({ text: r.error, tone: 'crit' }); return null; }
-      var id = doc.id || r.created[0], rec = MC.store.getState().content.designs.byId[id];
-      if (!doc.id && p.messageId) dispatch('studio/attach', { id: id, to: { kind: 'message', id: p.messageId, channel: kind } });
-      var saved = Object.assign({}, doc, { id: id, version: rec.version });
-      setDoc(saved); setSaved(M.toJSON(saved)); setMsg({ text: 'Saved.', tone: 'good' });
-      return saved;
-    }
-    function close(force) { if (!force && dirty) { setConfirmClose(true); return; } S.close(); if (p.onClose) p.onClose(); }
-    function onKeyDown(e) { var mod = e.ctrlKey || e.metaKey; if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } }
-    function applyFix(i) { setDoc(function (d) { return C.applyFix(d, i); }); setMsg({ text: i.fix.label + ': done. Save to keep it.', tone: 'info' }); }
-    function fixAll() { var r = C.fixAll(doc, { world: world }); setDoc(r.doc); setMsg({ text: 'Fixed ' + plural(r.applied.length, 'problem') + '. Save to keep it.', tone: 'info' }); }
-
-    var props = { f: f, set: set, lock: lock, role: role, images: images, world: world };
-    var editor = kind === 'sms' ? h`<${SmsEditor} ...${props} />` : kind === 'push' ? h`<${PushEditor} ...${props} />` : kind === 'social' ? h`<${SocialEditor} ...${props} />` : kind === 'ad-search' ? h`<${SearchEditor} ...${props} />` : h`<${DisplayEditor} ...${props} />`;
-    var preview = kind === 'sms' ? h`<${SmsPreview} f=${f} />` : kind === 'push' ? h`<${PushPreview} f=${f} os=${osv} onOs=${setOs} world=${world} />` : kind === 'social' ? h`<${SocialPreview} f=${f} world=${world} />` : kind === 'ad-search' ? h`<${SearchPreview} f=${f} />` : h`<${DisplayPreview} f=${f} />`;
-    var sendInfo = kind === 'sms' ? CH().smsInfo(f).body : (kind === 'push' ? JSON.stringify(CH().pushPayload(f), null, 2) : null);
-    var attached = doc.id && world.content.designs.byId[doc.id] && world.content.designs.byId[doc.id].attached, att = attached && attached.kind === 'message' ? MC.content.message(world, attached.id) : null;
-    var blocked = res.counts.error;
-    return h`<div className="st-root ch-root" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" onKeyDown=${onKeyDown}>
-      <header className="st-top">
-        <button type="button" className="st-close" id="st-close" aria-label="Close the studio" onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
-        <input className="st-name" id="st-name" aria-label="Design name" value=${doc.name} placeholder=${'Untitled ' + M.KIND_LABEL[kind].toLowerCase()} maxLength="80" onChange=${function (e) { var v = e.target.value; setDoc(function (d) { return Object.assign({}, d, { name: v }); }); }} />
-        <span className="st-kind">${M.KIND_LABEL[kind]}${att ? ' ' + DOT + ' from ' + att.name : ''}</span>
-        <div className="st-actions">
-          <button type="button" className=${cx('st-chip', blocked && 'is-bad', !res.issues.length && 'is-ok')} id="st-issues" onClick=${function () { var el = document.getElementById('ch-checks'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }}>${res.issues.length ? plural(res.issues.length, 'check') : 'No problems'}</button>
-          <${Btn} size="sm" kind="primary" id="st-save" disabled=${!role.edit} onClick=${save}>${dirty ? 'Save' : 'Saved'}<//>
-        </div>
-      </header>
-      ${confirmClose ? h`<div className="st-bar st-bar--warn" role="alertdialog" aria-label="Unsaved changes"><span>You have changes that are not saved.</span>
-        <${Btn} size="sm" kind="primary" onClick=${function () { if (save()) close(true); }}>Save and close<//><${Btn} size="sm" onClick=${function () { close(true); }}>Discard<//><${Btn} size="sm" kind="ghost" onClick=${function () { setConfirmClose(false); }}>Keep editing<//></div>` : null}
-      ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-msg"><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
-      ${!role.edit ? h`<div className="st-bar st-bar--warn" role="status"><span>Your role can look at designs but not change them.</span></div>` : null}
-      <div className="ch-work">
-        <main className="ch-left" aria-label="Words">${editor}</main>
-        <aside className="ch-right" aria-label="Preview and checks">${preview}
-          <${Checks} res=${res} onFix=${applyFix} onFixAll=${fixAll} />
-          ${sendInfo !== null && MC.ui.Details ? h`<${MC.ui.Details} id="ch-send" summary="What a test would send"><pre className="ch-json" tabIndex="0">${sendInfo}</pre><p className="ch-note">Nothing is sent from here yet. This is exactly what would go to your own phone.</p><//>` : null}
-        </aside>
-      </div></div>`;
+  function LegacyInspector(p) {
+    var kind = p.doc.kind, props = { f: p.fields, set: p.set, lock: p.lock, role: p.role, images: p.images, world: p.world };
+    return kind === 'sms' ? h`<${SmsEditor} ...${props} />` : kind === 'push' ? h`<${PushEditor} ...${props} />` : kind === 'social' ? h`<${SocialEditor} ...${props} />` : kind === 'ad-search' ? h`<${SearchEditor} ...${props} />` : h`<${DisplayEditor} ...${props} />`;
   }
-  S.ChannelStudio = ChannelStudio;
+  S.legacy = { Frame: LegacyFrame, Inspector: LegacyInspector };
+  /* The studio for word-first channels is the builder shell (js/studio/builder.js); the old name stays as an alias so S.open and any old caller keep working. */
+  S.ChannelStudio = S.ChannelBuilder;
 })();

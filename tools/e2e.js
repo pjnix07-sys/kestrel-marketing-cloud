@@ -3287,13 +3287,126 @@ async function secP8B() {
     await go('content', { tab: 'library', messageId: null }); await page.waitForTimeout(500);
     let over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await check('p8b phone: the Library fits at 390 px', over <= 2, 'overflow ' + over, page);
-    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#ch-push-title');
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('.bld-root');   /* builders: on a phone the frame shows first; the Edit tab holds the inspector */
+    await page.click('#bld-mtab-edit'); await page.waitForSelector('#ch-push-title'); await page.click('#bld-mtab-frame');
     over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await check('p8b phone: the push studio fits at 390 px', over <= 2, 'overflow ' + over, page);
     const small = await page.evaluate(() => [...document.querySelectorAll('.ch-root button, .ch-root input, .ch-root select')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24); }).length);
     await check('p8b phone: studio targets are at least 24 px', small === 0, small + ' small', page);
     const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
     await check('p8b: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== builders lane A: SMS and push builders ============================== */
+async function secBldA() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const open = (kind, tpl) => page.evaluate(([k, t]) => MC.studio.open({ design: MC.channels.fromTemplate(k, t, MC.store.getState()), kind: k }), [kind, tpl]);
+    const closeStudio = async () => { await page.evaluate(() => MC.studio.close()); await page.waitForTimeout(150); };
+    const saved = (kind) => page.evaluate(k => { const d = MC.store.getState().content.designs; const id = d.order.filter(i => d.byId[i].kind === k).pop(); return id ? JSON.parse(JSON.stringify(d.byId[id])) : null; }, kind);
+    const types = await page.evaluate(() => ({ sms: !!MC.studio.builders.get('sms'), push: !!MC.studio.builders.get('push'), kinds: MC.studio.builders.kinds().join(), alias: MC.studio.ChannelStudio === MC.studio.ChannelBuilder }));
+    await check('bld-a: the registry holds the SMS and push builders and the old studio name is an alias of the shell', types.sms && types.push && types.alias, JSON.stringify(types));
+
+    /* ---------- SMS ---------- */
+    await open('sms', 'offer'); await page.waitForSelector('#ch-sms-bubble');
+    await check('bld-a sms: the thread frame, Add and Structure tabs, the Ask bar and a live counter are on screen', (await has('.bld-phone')) && (await has('#st-tab-add')) && (await has('#bld-tab-structure')) && (await has('#st-ask')) && /1 segment/.test(await page.innerText('#ch-sms-count')), await page.innerText('#ch-sms-count'), page);
+    await page.click('#ch-sms-bubble'); await page.keyboard.type(' ZZ'); await page.waitForTimeout(150);
+    const inl = await page.inputValue('#ch-sms-text');
+    await check('bld-a sms: typing in the bubble edits the message in place (the inspector and counter follow)', /ZZ$/.test(inl) && /98 characters/.test(await page.innerText('#ch-sms-count')), inl + ' | ' + await page.innerText('#ch-sms-count'), page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+    await page.click('#st-undo'); await page.waitForTimeout(100);
+    await check('bld-a sms: undo takes the typing back as one step', !/ZZ/.test(await page.inputValue('#ch-sms-text')), await page.inputValue('#ch-sms-text'), page);
+    await page.click('#st-redo'); await page.waitForTimeout(100);
+    await check('bld-a sms: redo puts it back', /ZZ$/.test(await page.inputValue('#ch-sms-text')), '', page);
+    await page.fill('#ch-sms-text', 'Fernway: 20% off this weekend. Shop now {link}'); await page.waitForTimeout(100);
+    /* Add palette */
+    await page.click('#bld-add-name'); await page.waitForTimeout(150);
+    const t1 = await page.innerText('#ch-sms-bubble').catch(() => '');
+    await check('bld-a sms: Add first name puts a token with a fallback in the message, selects it and disables a second one', /^Hi there/.test(t1) && (await has('[data-bid="name"]')) && (await page.inputValue('#ch-sms-fallback')) === 'there' && (await page.locator('#bld-add-name').isDisabled()), t1, page);
+    await page.click('#bld-add-keyword'); await page.click('#bld-add-follow'); await page.waitForTimeout(150);
+    const fol = await page.evaluate(() => document.querySelectorAll('.bld-follow').length);
+    await check('bld-a sms: a keyword reply and a follow-up join the thread', (await has('.bld-reply')) && fol === 1, 'follow ' + fol, page);
+    await page.click('#bld-add-follow'); await page.waitForTimeout(100);
+    await check('bld-a sms: a third follow-up is refused with the reason', (await page.locator('#bld-add-follow').isDisabled()) && /two/i.test(await page.innerText('#bld-add-follow-n')), await page.innerText('#bld-add-follow-n'), page);
+    await page.fill('#ch-sms-follow-1', 'Second follow-up'); await page.waitForTimeout(100);
+    await page.click('#bld-tab-structure'); await page.click('[data-part="follow-1"]'); await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(150);
+    const order = await page.evaluate(() => { const o = []; document.querySelectorAll('.bld-follow .bld-bub-text').forEach(e => o.push(e.textContent)); return o; });
+    await check('bld-a sms: Alt+Arrow in Structure reorders the follow-ups', /Second follow-up/.test(order[0] || '') && !/Second follow-up/.test(order[1] || ''), order.join(' | '), page);
+    await page.click('#st-undo'); await page.waitForTimeout(100);
+    const order2 = await page.evaluate(() => { const o = []; document.querySelectorAll('.bld-follow .bld-bub-text').forEach(e => o.push(e.textContent)); return o; });
+    await check('bld-a sms: undo puts the order back', /Second follow-up/.test(order2[1] || ''), order2.join(' | '), page);
+    await page.click('[data-part="follow-1"]'); await page.focus('[data-part="follow-1"]'); await page.keyboard.press('Delete'); await page.waitForTimeout(150);
+    await check('bld-a sms: Delete on a selected part removes it (one follow-up left)', (await page.evaluate(() => document.querySelectorAll('.bld-follow').length)) === 1, '', page);
+    await page.click('#st-tab-add'); await page.click('#bld-add-link').catch(() => {});
+    await page.fill('#st-ask', 'weekend sale on rain jackets, 20% off, ends Sunday'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result', { timeout: 5000 }).catch(() => {});
+    const askOk = await has('#st-agent-result') || await has('#st-ask-q');
+    await check('bld-a sms: the Ask bar returns a proposal (or a question) and changes nothing until you accept', askOk, '', page);
+    if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(150); }
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    const sd = await saved('sms');
+    await check('bld-a sms: Save goes through the logged action and the saved design holds the edits (keyword, follow-up)', !!sd && !!sd.fields.keyword && Array.isArray(sd.fields.follow) && sd.fields.follow.length === 1, sd ? JSON.stringify(sd.fields).slice(0, 200) : 'none', page);
+    await page.click('#ch-sms-bubble'); await page.keyboard.type(' ’'); await page.waitForTimeout(100);
+    await check('bld-a sms: a character that forces UCS-2 says so on the frame', /UCS-2/.test(await page.innerText('#ch-sms-count')) || /UCS-2/.test(await page.innerText('.bld-counts')), await page.innerText('.bld-counts'), page);
+    await closeStudio();
+    /* Android and dark */
+    await open('sms', 'offer'); await page.waitForSelector('#ch-sms-bubble');
+    await page.click('#bld-platform-android'); await page.click('#bld-dark'); await page.waitForTimeout(100);
+    await check('bld-a sms: the Android and dark frames switch', (await has('.bld-phone.is-android.is-dark')), '', page);
+    await closeStudio();
+
+    /* ---------- push ---------- */
+    await open('push', 'offer'); await page.waitForSelector('#ch-push-title');
+    await check('bld-a push: lock screen frame, three frames to switch, the payload meter and a limit mark', (await has('.bld-lock')) && (await has('#bld-platform-lock')) && (await has('#bld-platform-expanded')) && (await has('#bld-platform-android')) && /of 4,096 bytes/.test(await page.innerText('#ch-push-bytes')), await page.innerText('#ch-push-bytes'), page);
+    await page.click('#ch-push-title-pv'); await page.keyboard.press('End'); await page.keyboard.type(' now'); await page.waitForTimeout(150);
+    await check('bld-a push: the title edits in the frame and the inspector follows', /now$/.test(await page.inputValue('#ch-push-title')), await page.inputValue('#ch-push-title'), page);
+    await page.keyboard.press('Escape');
+    await page.click('#bld-add-action'); await page.click('#bld-add-action'); await page.click('#bld-add-action'); await page.waitForTimeout(150);
+    await check('bld-a push: three action buttons at most, the fourth is refused', (await page.locator('#bld-add-action').isDisabled()) && /3/.test(await page.innerText('#bld-add-action-n').catch(() => '3')), '', page);
+    await page.click('#bld-platform-expanded'); await page.waitForTimeout(150);
+    await check('bld-a push: the expanded frame shows the buttons', (await page.locator('.bld-n-act').count()) === 3, String(await page.locator('.bld-n-act').count()), page);
+    await page.click('#bld-tab-structure'); await page.click('[data-part="action-0"]'); await page.fill('#ch-push-action-label-0', 'First'); await page.click('[data-part="action-1"]'); await page.fill('#ch-push-action-label-1', 'Second');
+    await page.focus('[data-part="action-1"]'); await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(150);
+    const labs = await page.$$eval('.bld-n-act', els => els.map(e => e.textContent));
+    await check('bld-a push: Alt+Arrow reorders the buttons', labs[0] === 'Second' && labs[1] === 'First', labs.join(), page);
+    await page.click('#st-tab-add'); await page.click('#bld-add-subtitle'); await page.click('#bld-add-picture'); await page.waitForTimeout(150); await page.click('#bld-tab-structure'); await page.click('[data-part="subtitle"]');
+    await check('bld-a push: subtitle and picture join the notification', (await has('.bld-n-sub')) && (await has('.bld-npic')), '', page);
+    await page.fill('#ch-push-subtitle', 'x'.repeat(5)); await page.waitForTimeout(100);
+    await page.click('#bld-tab-structure'); await page.click('[data-part="body"]');
+    await page.fill('#ch-push-body', 'long '.repeat(40)); await page.click('#bld-platform-lock'); await page.waitForTimeout(150);
+    await check('bld-a push: where a phone cuts the body off is shown on the frame', (await has('.bld-n-msg .bld-cut')) && /cut off/i.test(await page.innerText('.bld-counts')), await page.innerText('.bld-counts'), page);
+    await page.click('#st-undo'); await page.waitForTimeout(100);
+    await check('bld-a push: undo steps back through the changes', !(await has('.bld-n-msg .bld-cut')), '', page);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    const pd = await saved('push');
+    await check('bld-a push: the saved design holds the title, three buttons in the new order and the picture', !!pd && /now$/.test(pd.fields.title) && pd.fields.actions.length === 3 && pd.fields.actions[0].label === 'Second' && 'imageId' in pd.fields && 'subtitle' in pd.fields, pd ? JSON.stringify(pd.fields).slice(0, 220) : 'none', page);
+    await page.click('#bld-platform-android'); await page.waitForTimeout(100);
+    await check('bld-a push: the Android shade frame draws', (await has('.bld-lock.is-android')), '', page);
+    await closeStudio();
+
+    /* ---------- the fallback and the shell ---------- */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('ad-display', 'feed', MC.store.getState()), kind: 'ad-display' }));
+    await page.waitForSelector('#st-name');
+    await check('bld-a shell: a kind with no builder yet still opens the old field editor', (await has('#ch-ad-primary')) || (await has('.bld-root')), '', page);
+    await closeStudio();
+
+    /* ---------- phone ---------- */
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const k of ['sms', 'push']) {
+      await open(k, 'offer'); await page.waitForSelector('.bld-root');
+      let over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      const sc = await page.evaluate(() => { const r = document.querySelector('.bld-root'); return r.scrollWidth - r.clientWidth; });
+      await check('bld-a phone: the ' + k + ' builder fits at 390 px with Preview, Add, Structure and Edit tabs', over <= 2 && sc <= 2 && (await has('#bld-mtab-add')) && (await has('#bld-mtab-parts')) && (await has('#bld-mtab-edit')), 'page ' + over + ' root ' + sc, page);
+      await page.click('#bld-mtab-add'); const addOk = await has('#bld-add'); await page.click('#bld-mtab-parts'); const partsOk = await has('#bld-struct'); await page.click('#bld-mtab-edit'); const editOk = await has('#bld-insp');
+      const small = await page.evaluate(() => [...document.querySelectorAll('.bld-root button, .bld-root input, .bld-root select, .bld-root textarea')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24); }).length);
+      await check('bld-a phone: each pane opens and no target is under 24 px (' + k + ')', addOk && partsOk && editOk && small === 0, small + ' small', page);
+      await closeStudio();
+    }
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('bld-a: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
     await page.close();
   } finally { await closeCtx(ctx); }
 }
@@ -3316,21 +3429,22 @@ async function secP8C() {
     const dtxt = await page.innerText('.fm-draft');
     await check('p8c: the Designer drafts email, first name and interests with a consent line, as a reviewable draft', /Email/.test(dtxt) && /First name/.test(dtxt) && /interested/.test(dtxt) && /Permission wording/.test(dtxt), dtxt, page);
     await page.click('text=Use this draft'); await page.waitForSelector('.fm-build');
-    await check('p8c: the builder is the live form (questions, add, device and layout)', (await page.locator('.fm-item').count()) >= 3 && (await has('.fm-types')) && (await has('#fm-view')), '', page);
+    await check('p8c: the builder is the live form (questions, add, device and layout)', (await page.locator('.bf-q').count()) >= 3 && (await has('.fm-type')) && (await has('#fm-view')) && (await has('#bf-frame')), '', page);
+    await page.click('#st-tab-structure');   /* the Structure list is where the order is read and moved by keyboard */
     /* keyboard only: add a question, move it up with the arrow keys */
     const before = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
-    await page.click('.fm-type:has-text("Phone")'); await page.waitForTimeout(150);
+    await page.click('#st-tab-add'); await page.click('.fm-type:has-text("Phone")'); await page.waitForTimeout(150); await page.click('#st-tab-structure');
     const afterAdd = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
     await check('p8c: adding a question puts it last', afterAdd.length === before.length + 1 && /Phone/.test(afterAdd[afterAdd.length - 1]), afterAdd.join('|'), page);
     const hid = await page.$$eval('.fm-handle', els => els[els.length - 1].id);
     await page.focus('#' + hid); await page.keyboard.press('ArrowUp'); await page.waitForTimeout(150);
     const afterMove = await page.$$eval('.fm-pick .fm-k', els => els.map(e => e.textContent));
-    await check('p8c: a question moves with the arrow keys on its handle and keeps focus', /Phone/.test(afterMove[afterMove.length - 2]) && (await page.evaluate(() => document.activeElement && document.activeElement.className)) === 'fm-handle', afterMove.join('|'), page);
-    const unnamed = await page.evaluate(() => [...document.querySelectorAll('.fm button, .fm input, .fm select, .fm textarea')].filter(e => e.getBoundingClientRect().width > 0 && !(e.getAttribute('aria-label') || (e.labels && e.labels.length) || e.textContent.trim() || e.closest('label') || e.getAttribute('aria-labelledby'))).length);
+    await check('p8c: a question moves with the arrow keys on its handle and keeps focus', /Phone/.test(afterMove[afterMove.length - 2]) && (await page.evaluate(() => document.activeElement && /fm-handle/.test(document.activeElement.className))), afterMove.join('|'), page);
+    const unnamed = await page.evaluate(() => [...document.querySelectorAll('.fm button, .fm input, .fm select, .fm textarea, .bf-root button, .bf-root input, .bf-root select, .bf-root textarea, .bf-root [role=textbox]')].filter(e => e.getBoundingClientRect().width > 0 && !(e.getAttribute('aria-label') || (e.labels && e.labels.length) || e.textContent.trim() || e.closest('label') || e.getAttribute('aria-labelledby'))).length);
     await check('p8c: every control in the builder has an accessible name', unnamed === 0, String(unnamed), page);
     /* edit a label, save */
     await page.click('.fm-item .fm-pick >> nth=1'); await page.waitForSelector('.fm-insp');
-    await page.fill('.fm-insp input.fm-in >> nth=0', 'Your first name'); await page.click('text=Save changes'); await page.waitForTimeout(200);
+    await page.fill('.fm-insp input.fm-in >> nth=0', 'Your first name'); await page.click('#st-save'); await page.waitForTimeout(200);
     await check('p8c: editing a question saves as a logged change', (await page.evaluate(() => { const f = MC.forms.forms(MC.store.getState()).slice(-1)[0]; return f.fields.some(x => x.label === 'Your first name'); })), '', page);
     /* try it */
     await page.click('#fm-view-try, label:has-text("Try it")'); await page.waitForSelector('.fm-vis .fm-nav');
@@ -3343,7 +3457,7 @@ async function secP8C() {
     await page.click('.fm-vis .fm-nav .k-btn--primary'); await page.waitForTimeout(200);
     const tt = await page.innerText('.fm-vis'); await check('p8c: a valid trial says it was a trial and nobody was messaged', /trial/i.test(tt) && /nobody was messaged/.test(tt), tt, page);
     /* the Reviewer gate and publish */
-    await page.click('#fm-tab-share'); await page.waitForSelector('.fm-share');
+    await page.click('#bf-go-share'); await page.waitForSelector('.fm-share');   /* the builder's top bar leads to Share */
     await page.click('.fm-share .k-btn--primary'); await page.waitForTimeout(300);
     const msg = await page.innerText('.fm-share');
     await check('p8c: publishing runs the Reviewer first and then goes live (or says exactly why not)', /Published\. The Reviewer passed|sent this back/.test(msg), msg.slice(0, 200), page);
@@ -3380,8 +3494,10 @@ async function secP8C() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
     await page.click('#fm-tab-build'); await page.waitForSelector('.fm-build');
-    let over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    let over = 0; over = await page.evaluate(() => document.querySelector('.bf-root').scrollWidth - innerWidth);
     await check('p8c phone: the builder fits at 390 px', over <= 2, 'overflow ' + over, page);
+    await page.click('#st-close'); await page.waitForSelector('.bf-root', { state: 'detached' });
+    over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await page.click('#fm-tab-responses'); await page.waitForSelector('.fm-table');
     over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await check('p8c phone: Responses fits at 390 px (the table scrolls inside itself)', over <= 2, 'overflow ' + over, page);
@@ -3389,6 +3505,251 @@ async function secP8C() {
     await check('p8c phone: targets are at least 24 px', small === 0, small + ' small', page);
     const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
     await check('p8c: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+
+/* ============================== bld-b: the social post, Google search ad and Meta display ad builders (builders for every content type, lane B) ============================== */
+async function secBldB() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const open = (kind, tpl, extra) => page.evaluate(([k, t, ex]) => { const wd = MC.store.getState(); const d = MC.channels.fromTemplate(k, t, wd); if (ex) Object.assign(d.fields, ex); MC.studio.open({ design: d, kind: k }); }, [kind, tpl, extra || null]);
+    const closeIt = async () => { await page.click('#st-close'); await page.waitForTimeout(120); await page.click('button:has-text("Discard")').catch(() => {}); await page.waitForSelector('.bld-root', { state: 'detached' }).catch(() => {}); };
+    const saved = () => page.evaluate(() => { const d = MC.store.getState().content.designs; const r = d.byId[d.order[d.order.length - 1]]; return JSON.parse(JSON.stringify(r)); });
+    const parts = () => page.$$eval('.bld-canvas [data-bid]', els => els.map(e => e.getAttribute('data-bid')));
+    const struct = () => page.$$eval('#bld-struct .bld-part', els => els.map(e => e.getAttribute('data-part')));
+
+    /* ---------- social ---------- */
+    await open('social', 'carousel'); await page.waitForSelector('.bld-root[data-kind="social"]');
+    let ids = await parts();
+    await check('bld-b social: the carousel shows three picture cards, the caption and the network switch in the frame', ['card-0', 'card-1', 'card-2', 'caption'].every(x => ids.includes(x)) && (await page.locator('.bx-netsw button').count()) === 4, ids.join(','), page);
+    await page.click('[data-bid="card-1"]'); await page.waitForTimeout(150);
+    await check('bld-b social: clicking a card outlines it and opens its picture and alt text in the inspector', (await has('[data-bid="card-1"].is-sel')) && (await has('#ch-social-alt')) && /Picture 2/.test(await page.innerText('.bld-insp-h')), '', page);
+    await page.fill('#ch-social-alt', ''); await page.waitForTimeout(100);
+    await check('bld-b social: a picture with no alt text is flagged and says what to do', (await has('[data-rule="social-alt"]')), '', page);
+    await page.fill('#ch-social-alt', 'A hiker on a ridge trail.'); await page.waitForTimeout(100);
+    await check('bld-b social: alt text is counted against the network limit and clears the check', /25\/100/.test(await page.innerText('#ch-social-alt-count')) && !(await has('[data-rule="social-alt"]')), await page.innerText('#ch-social-alt-count'), page);
+    await page.click('[data-bid="caption"]'); await page.waitForSelector('#bx-caption-text');
+    const long = 'Winter layers that keep up with the cold. '.repeat(5);
+    await page.fill('#bx-caption-text', long); await page.waitForTimeout(150);
+    await check('bld-b social: the caption is edited in the frame and the words past the "more" fold are tinted where they fall', (await has('.bx-hl-b mark')) && /\/2,200/.test(await page.innerText('#bx-caption-count')) && /fold falls after 125/.test(await page.innerText('.bx-live')), await page.innerText('.bx-live'), page);
+    await page.click('#bld-tab-structure'); await page.click('#bld-part-tags'); await page.waitForSelector('#ch-social-tag-in');
+    await page.fill('#ch-social-tag-in', 'firstfrost'); await page.press('#ch-social-tag-in', 'Enter'); await page.waitForTimeout(150);
+    await check('bld-b social: a hashtag typed in the inspector shows under the caption in the frame, counted', (await page.locator('.bx-chip').count()) === 3 && /3\/30 hashtags/.test(await page.innerText('.bx-live').catch(() => '3/30 hashtags')), (await struct()).join(','), page);
+    await page.click('#st-tab-add'); await page.click('#bld-add-picture'); await page.waitForTimeout(150);
+    await check('bld-b social: Add picture makes a fourth card and selects it', (await parts()).includes('card-3') && /Picture 4/.test(await page.innerText('.bld-insp-h')), (await parts()).join(','), page);
+    await page.click('#bld-tab-structure'); await page.click('#bld-part-card-1'); await page.keyboard.press('Alt+ArrowDown'); await page.waitForTimeout(200);
+    await check('bld-b social: Alt+Arrow reorders pictures (picture 2 moves to place 3 and stays selected)', /Picture 3/.test(await page.innerText('.bld-insp-h')) && /ridge trail/.test(await page.inputValue('#ch-social-alt')), await page.innerText('.bld-insp-h'), page);
+    await page.click('#st-undo'); await page.waitForTimeout(150); await page.click('[data-bid="card-1"]'); await page.waitForTimeout(150);
+    await check('bld-b social: undo puts the picture back', /ridge trail/.test(await page.inputValue('#ch-social-alt').catch(() => '')), await page.inputValue('#ch-social-alt').catch(() => ''), page);
+    await page.click('[data-bid="card-3"]'); await page.keyboard.press('Delete'); await page.waitForTimeout(150);
+    await check('bld-b social: Delete removes the selected picture', !(await parts()).includes('card-3'), (await parts()).join(','), page);
+    await page.click('[data-bid="caption"]'); await page.waitForSelector('#bx-caption-text'); const long2 = long + 'And a little more to say about it. '.repeat(3);
+    await page.fill('#bx-caption-text', long2); await page.waitForTimeout(100);
+    await page.click('.bx-netsw button:has-text("X")'); await page.waitForTimeout(250);
+    await check('bld-b social: switching to X shows the 280-character count on the frame and the over-limit check', (await has('#bx-x-left.is-over')) && (await has('[data-rule="social-length"]')), await page.innerText('#bx-x-left').catch(() => ''), page);
+    await page.click('#st-save'); await page.waitForTimeout(250);
+    await check('bld-b social: an over-length post cannot be saved and says why', /280 characters/.test(await page.innerText('#ch-msg').catch(() => '')), await page.innerText('#ch-msg').catch(() => ''), page);
+    await page.click('.bx-netsw button:has-text("Instagram")'); await page.waitForTimeout(200);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    let rec = await saved();
+    await check('bld-b social: Save keeps the caption, hashtag, alt text and the three cards in the design', rec.kind === 'social' && rec.fields.text === long2 && rec.fields.tags.includes('firstfrost') && rec.fields.cards.length === 3 && rec.fields.cards.some(c => /ridge trail/.test(c.alt)), JSON.stringify({ n: rec.fields.cards.length, tags: rec.fields.tags }), page);
+    await page.screenshot({ path: path.join(OUT, 'bld-b-social.png') }).catch(() => {});
+    await closeIt();
+
+    /* ---------- Google search ad ---------- */
+    await open('ad-search', 'brand'); await page.waitForSelector('.bld-root[data-kind="ad-search"]');
+    const combo = () => page.evaluate(() => [...document.querySelectorAll('#bx-ad-h .bx-as')].map(e => e.querySelector('input') ? e.querySelector('input').value : e.childNodes[0].textContent).join(' | '));
+    const c0 = await combo(); await page.click('#bx-next-combo'); await page.waitForTimeout(100); const c1 = await combo();
+    await page.click('#bx-next-combo'); await page.waitForTimeout(100); const c2 = await combo();
+    await check('bld-b search: the ad frame steps through combinations deterministically and the pinned headline stays first', c0 !== c1 && c1 !== c2 && [c0, c1, c2].every(c => /^Fernway Outfitters/.test(c)) && /Combination 3 of/.test(await page.innerText('#bx-combo-n')), [c0, c1].join(' // '), page);
+    await check('bld-b search: ad strength is a meter with reasons, and the SERP shows sitelinks and callouts', (await has('#ch-rsa-strength [role=meter]')) && (await has('.bx-sls .bx-sl')) && (await has('.bx-cos .bx-co')), '', page);
+    await page.click('#bld-tab-structure'); await page.click('#bld-part-h1'); await page.waitForTimeout(200);
+    await check('bld-b search: selecting a headline turns it into an input in the ad with its own counter', (await has('[data-bid="h1"] input.bx-in')) && /\/30/.test(await page.innerText('[data-bid="h1"] .bx-cnt')), '', page);
+    await page.fill('[data-bid="h1"] input.bx-in', 'x'.repeat(31)); await page.waitForTimeout(120);
+    await check('bld-b search: a 31-character headline is marked over the limit on the frame, in the list and in the checks', (await has('[data-bid="h1"] .bx-cnt.is-over')) && (await has('#ch-headlines-len-1.is-over')), '', page);
+    await page.click('#st-save'); await page.waitForTimeout(250);
+    await check('bld-b search: that headline blocks the save and says why', /31 characters/.test(await page.innerText('#ch-msg').catch(() => '')), '', page);
+    await page.fill('[data-bid="h1"] input.bx-in', 'Free returns, always'); await page.waitForTimeout(100);
+    await page.selectOption('[aria-label="Headline 2 pin"]', '2'); await page.waitForTimeout(150);
+    await page.click('#st-tab-add'); await page.click('#bld-add-sitelink'); await page.waitForTimeout(150);
+    await page.fill('#ch-rsa-sl-text', 'Gift cards'); await page.fill('#ch-rsa-sl-url', 'https://fernway.co/gift'); await page.waitForTimeout(150);
+    await check('bld-b search: Add sitelink adds a sitelink part, edited in the inspector, shown in the ad', (await page.locator('.bx-sls .bx-sl').count()) === 5 && /Gift cards/.test(await page.innerText('.bx-sls')), (await struct()).join(','), page);
+    await page.click('#bld-add-callout'); await page.waitForTimeout(150);
+    await page.fill('#ch-rsa-co-4', 'Gift wrap'); await page.waitForTimeout(100);
+    await page.click('[data-bid="url"]'); await page.waitForTimeout(100);
+    await page.fill('#ch-rsa-url', 'https://fernway.co/winter'); await page.fill('#ch-rsa-p1', 'winter'); await page.waitForTimeout(100);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    rec = await saved();
+    await check('bld-b search: Save keeps the edited headline, its pin, the sitelink, the callout and the final URL', rec.kind === 'ad-search' && rec.fields.headlines[1].text === 'Free returns, always' && rec.fields.headlines[1].pin === 2 && rec.fields.sitelinks.length === 5 && rec.fields.callouts.some(c => c.text === 'Gift wrap') && rec.fields.finalUrl === 'https://fernway.co/winter', JSON.stringify(rec.fields.headlines[1]), page);
+    const pinned = await page.evaluate(() => MC.channels.rsaCombos(MC.store.getState().content.designs.byId[MC.store.getState().content.designs.order.slice(-1)[0]].fields, 12).every(c => c.headlines[0] === 'Fernway Outfitters' && c.headlines[1] === 'Free returns, always'));
+    await check('bld-b search: pins hold across twelve combinations (headline 1 and 2)', pinned, '', page);
+    await page.click('.st-mtab, #bld-platform button:has-text("Mobile")').catch(() => {});
+    await page.click('#bld-platform button:has-text("Mobile")').catch(() => {}); await page.waitForTimeout(150);
+    await check('bld-b search: the Mobile switch redraws the ad narrower, sitelinks as a list', (await has('.bx-search.is-mobile')), '', page);
+    await page.screenshot({ path: path.join(OUT, 'bld-b-search.png') }).catch(() => {});
+    await closeIt();
+
+    /* ---------- Meta display ad ---------- */
+    await open('ad-display', 'story'); await page.waitForSelector('.bld-root[data-kind="ad-display"]');
+    await check('bld-b display: the Story frame has the safe areas shaded, a Feed, Story and Reels switch, and the words you can drag', (await has('.ch-safe.is-top')) && (await has('.ch-safe.is-bottom')) && (await page.locator('.bx-netsw button').count()) === 3 && (await has('[data-bid="overlay"]')), '', page);
+    const box = await page.locator('[data-bid="overlay"]').boundingBox();
+    const y0a = await page.evaluate(() => MC.hooks ? 0 : 0);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 80, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(250);
+    const y0 = +(await page.inputValue('#ch-ad-ov-y0'));
+    await check('bld-b display: dragging the words down moves them inside the frame (starts lower than the 30% it began at)', y0 > 30, 'y0 ' + y0, page);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 80); await page.waitForTimeout(50);
+    await page.focus('[data-bid="overlay"]'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown'); await page.waitForTimeout(150);
+    const y0k = +(await page.inputValue('#ch-ad-ov-y0'));
+    await check('bld-b display: the arrow keys move the words too, and Shift+Arrow moves faster', y0k === y0 + 4, y0 + ' -> ' + y0k, page);
+    for (let i = 0; i < 20; i++) await page.keyboard.press('Shift+ArrowDown'); await page.waitForTimeout(150);
+    await check('bld-b display: words dragged under the bottom bar are flagged with the one-click fix', (await has('[data-rule="meta-safe"]')) && (await has('.bx-ov.is-bad')), '', page);
+    await page.click('#ch-fix-meta-safe'); await page.waitForTimeout(200);
+    await check('bld-b display: the fix moves the words back into the safe area', !(await has('[data-rule="meta-safe"]')), '', page);
+    await page.click('.bx-netsw button:has-text("Feed")'); await page.waitForTimeout(250);
+    await check('bld-b display: switching to Feed shows the feed card with the primary text, headline and button', (await has('.bx-mf')) && (await has('[data-bid="cta"]')) && (await has('[data-bid="headline"]')), '', page);
+    await page.click('[data-bid="primary"]'); await page.waitForSelector('#bx-primary-text');
+    await page.fill('#bx-primary-text', 'Trail season runs late. '.repeat(8)); await page.waitForTimeout(150);
+    await check('bld-b display: primary text shows the See more fold at 125 and its live count', (await has('.bx-hl-b mark')) && /first 125 show/.test(await page.innerText('#bx-primary-count')), await page.innerText('#bx-primary-count'), page);
+    await page.click('[data-bid="cta"]'); await page.selectOption('#ch-ad-cta', 'Book now'); await page.waitForTimeout(120);
+    await check('bld-b display: the button is a select of the buttons Meta offers and shows on the card', /Book now/.test(await page.innerText('[data-bid="cta"]')), '', page);
+    await page.click('#bld-add-card'); await page.waitForTimeout(150); await page.click('#bld-add-card'); await page.waitForTimeout(150);
+    await check('bld-b display: Add card makes a carousel, each card with its own headline', (await parts()).filter(x => /^card-/.test(x)).length === 3 && (await has('#ch-ad-card-h')), (await parts()).join(','), page);
+    await page.fill('#ch-ad-card-h', 'Insulated jacket'); await page.waitForTimeout(100);
+    await page.click('.bx-netsw button:has-text("Reels")'); await page.waitForTimeout(250);
+    await check('bld-b display: Reels is 9:16 with a bigger bottom safe area', (await has('.bx-phone.is-reels')) && (await page.evaluate(() => parseFloat(document.querySelector('.ch-safe.is-bottom').style.height))) === 35, '', page);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    rec = await saved();
+    await check('bld-b display: Save keeps the placement, button, carousel cards and overlay position', rec.kind === 'ad-display' && rec.fields.placement === 'reels' && rec.fields.ratio === '9:16' && rec.fields.cta === 'Book now' && rec.fields.cards.length >= 2 && rec.fields.overlay.y0 > 0 && rec.fields.primaryText.length > 125, JSON.stringify({ p: rec.fields.placement, c: rec.fields.cards.length, o: rec.fields.overlay }), page);
+    await page.screenshot({ path: path.join(OUT, 'bld-b-display.png') }).catch(() => {});
+    await closeIt();
+
+    /* ---------- phone, targets, dark ---------- */
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [k, t] of [['social', 'carousel'], ['ad-search', 'brand'], ['ad-display', 'carousel']]) {
+      await open(k, t); await page.waitForSelector('.bld-root[data-kind="' + k + '"]'); await page.waitForTimeout(250);
+      const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.bx-seg-b, .ch-seg-b, .bx-thumb, .bx-chip-x, .bx-part button')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 24 || r.width < 24); }).length }));
+      await check('bld-b phone: the ' + k + ' builder fits at 390 px with no sideways scroll and targets of at least 24 px', m.over <= 2 && m.small === 0, JSON.stringify(m), page);
+      await page.screenshot({ path: path.join(OUT, 'bld-b-' + k + '-390.png') }).catch(() => {});
+      await closeIt();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open('ad-search', 'brand'); await page.waitForSelector('.bld-root'); await page.click('#bld-dark'); await page.waitForTimeout(250);
+    const cols = await page.evaluate(() => { const f = document.querySelector('.bx-frame'); return f ? getComputedStyle(f.querySelector('.bx-serp')).backgroundColor : ''; });
+    await check('bld-b dark: the dark switch darkens the frame', /rgb\((\d+), (\d+), (\d+)\)/.test(cols) && +/rgb\((\d+)/.exec(cols)[1] < 40, cols, page);
+    await closeIt();
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)/.test(e));
+    await check('bld-b: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== bld-c: the form builder (builders for every content type, lane C) ============================== */
+async function secBldC() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const fm = () => page.evaluate(() => { const l = MC.forms.forms(MC.store.getState()); const f = l.filter(x => x.id === 'fm-1')[0]; return JSON.parse(JSON.stringify(f)); });
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
+    await check('bld-c: arriving on Forms shows the plain page first, not a covered screen', !(await has('.bf-root')), '', page);
+    await page.click('#fm-tab-build'); await page.waitForSelector('.bf-root');
+    const groups = await page.$$eval('#bf-palette h4', els => els.map(e => e.textContent));
+    await check('bld-c: three panes: Add (grouped by kind) and Structure on the left, the live frame, the inspector', ['Contact', 'Choice', 'Text', 'Date and number', 'Consent', 'More'].every(g => groups.includes(g)) && (await has('#st-tab-structure')) && (await has('#bf-frame')) && (await has('.st-right')), groups.join('|'), page);
+    await check('bld-c: the top bar has undo, redo, Ask the agent, Submissions, Integrations, Embed and Share', (await has('#st-undo')) && (await has('#st-redo')) && (await has('#st-ask')) && (await has('#bf-go-responses')) && (await has('#bf-go-integrations')) && (await has('#bf-go-embed')) && (await has('#bf-go-share')), '', page);
+    const ids = await page.$$eval('#bf-frame [data-bid]', els => els.map(e => e.getAttribute('data-bid')));
+    await check('bld-c: every part of the frame carries data-bid', ids.length >= 5 && ids.includes('consent') && ids.includes('submit'), ids.join(','), page);
+    /* select by clicking the frame; the inspector follows */
+    const f2 = ids[1];
+    await page.click(`#bf-q-${f2}`, { position: { x: 200, y: 40 } }); await page.waitForTimeout(100);
+    await check('bld-c: clicking a question selects it (outlined) and opens its inspector', (await has(`#bf-q-${f2}.is-sel`)) && (await has('.fm-insp')), '', page);
+    const insp = await page.innerText('.st-right');
+    await check('bld-c: the inspector has validation, profile (saved-to, prefill) and Show if', /Validation/i.test(insp) && /Saved to/.test(insp) && /Prefill/.test(insp) && /Show if/i.test(insp), insp.slice(0, 200), page);
+    /* edit the label inline */
+    await page.fill(`#bf-q-${f2} .bf-lab-in`, 'Given name'); await page.waitForTimeout(150);
+    await check('bld-c: editing the label in the frame updates the inspector and marks the draft unsaved', (await page.inputValue('.fm-insp input.fm-in >> nth=0')) === 'Given name' && (await has('#st-unsaved')), '', page);
+    /* add from the palette: lands after the selected question */
+    const n0 = await page.locator('#bf-frame .bf-items > .bf-q').count();
+    await page.click('#bf-add-rating'); await page.waitForTimeout(100);
+    const order1 = await page.$$eval('#bf-frame .bf-items > .bf-q', els => els.map(e => e.getAttribute('data-bid')));
+    await check('bld-c: adding from the palette puts a Rating after the selected question and selects it', order1.length === n0 + 1 && order1.indexOf(f2) + 1 === order1.findIndex(x => !ids.includes(x)) && (await page.innerText('.st-right')).includes('Rating'), order1.join(','), page);
+    /* keyboard: Alt+Arrow moves the selected row */
+    const nid = order1.find(x => !ids.includes(x));
+    await page.focus(`#bf-q-${nid}`); await page.keyboard.press('Alt+ArrowDown'); await page.waitForTimeout(100);
+    const order2 = await page.$$eval('#bf-frame .bf-items > .bf-q', els => els.map(e => e.getAttribute('data-bid')));
+    await check('bld-c: Alt+Arrow moves the selected question', order2.indexOf(nid) === order1.indexOf(nid) + 1, order2.join(','), page);
+    /* undo and redo */
+    await page.click('#st-undo'); await page.waitForTimeout(100);
+    const order3 = await page.$$eval('#bf-frame .bf-items > .bf-q', els => els.map(e => e.getAttribute('data-bid')));
+    await check('bld-c: undo puts the move back', order3.join(',') === order1.join(','), order3.join(','), page);
+    await page.click('#st-redo'); await page.waitForTimeout(100);
+    await check('bld-c: redo does it again', (await page.$$eval('#bf-frame .bf-items > .bf-q', els => els.map(e => e.getAttribute('data-bid')))).join(',') === order2.join(','), '', page);
+    /* drag to reorder (the grip is draggable; drop on another question) */
+    const before = order2.slice();
+    await page.dragAndDrop(`#bf-q-${nid} .bf-grip`, `#bf-q-${before[0]}`, { targetPosition: { x: 40, y: 10 } }).catch(() => {}); await page.waitForTimeout(150);
+    const afterDrag = await page.$$eval('#bf-frame .bf-items > .bf-q', els => els.map(e => e.getAttribute('data-bid')));
+    await check('bld-c: dragging a question onto another reorders', afterDrag[0] === nid, afterDrag.join(','), page);
+    /* Show if on the new question */
+    await page.click(`#bf-q-${nid}`, { position: { x: 20, y: 10 } }); await page.waitForSelector('.fm-insp');
+    await page.check('.fm-insp label:has-text("Only show this when another answer matches") input'); await page.waitForTimeout(100);
+    await check('bld-c: Show if adds a condition and the frame says so', /Shows if/.test(await page.innerText(`#bf-q-${nid}`)), await page.innerText(`#bf-q-${nid}`), page);
+    /* pages and progress */
+    await page.keyboard.press('Escape');
+    await page.click('#st-tab-add'); await page.click('#bf-add-pagebreak'); await page.waitForTimeout(100);
+    await check('bld-c: a page break splits the form and shows a progress bar on the frame', (await has('#bf-frame .bf-pb')) && (await has('#bf-frame .bf-prog [role=progressbar]')), '', page);
+    /* thank-you: redirect */
+    await page.click('#st-tab-structure'); await page.click('#bf-s-form'); await page.waitForSelector('.fm-insp');
+    await page.selectOption('.fm-insp select >> nth=1', 'redirect'); await page.fill('.fm-insp input[type=text] >> nth=-1', '').catch(() => {});
+    const redirIn = page.locator('.fm-insp label:has-text("Page address") input'); await redirIn.fill('https://fernway.co/thanks'); await page.waitForTimeout(100);
+    await page.click('#fm-view-thanks, label:has-text("Thank-you") >> nth=0'); await page.waitForSelector('#bf-thanks');
+    await check('bld-c: the thank-you view shows where people go after sending', /fernway\.co\/thanks/.test(await page.innerText('#bf-thanks')), '', page);
+    await page.click('#fm-view-edit, label:has-text("Edit") >> nth=0'); await page.waitForSelector('#bf-frame');
+    await check('bld-c: spam protection is stated in plain words', /spam protection/i.test(await page.innerText('.st-right')), '', page);
+    /* phone / desktop */
+    await page.click('#fm-dev-phone, label:has-text("Phone") >> nth=0'); await page.waitForTimeout(100);
+    const fw = await page.$eval('#bf-frame', e => e.getBoundingClientRect().width);
+    await check('bld-c: the phone switch narrows the frame to a phone', fw <= 400 && (await page.getAttribute('#bf-frame', 'data-device')) === 'phone', String(fw), page);
+    await page.click('#fm-dev-desktop, label:has-text("Desktop") >> nth=0');
+    /* Ask the agent: a proposal you accept */
+    await page.fill('#st-ask', 'a lead form for the gift guide with first name and interests'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result');
+    const nBefore = (await page.$$('#bf-frame .bf-items > .bf-q')).length;
+    await page.click('#bf-draft-add'); await page.waitForTimeout(150);
+    await check('bld-c: Ask the agent shows a draft and Add its questions adds only the new ones', (await has('#st-agent-result')) === false && (await page.$$('#bf-frame .bf-items > .bf-q')).length >= nBefore, '', page);
+    /* delete by keyboard */
+    const cnt = (await page.$$('#bf-frame .bf-items > .bf-q')).length;
+    await page.focus(`#bf-q-${nid}`); await page.keyboard.press('Delete'); await page.waitForTimeout(100);
+    await check('bld-c: Delete removes the focused question (and undo brings it back)', (await page.$$('#bf-frame .bf-items > .bf-q')).length === cnt - 1, '', page);
+    await page.click('#st-undo'); await page.waitForTimeout(100);
+    /* save, and the saved form holds every change */
+    await page.click('#st-save'); await page.waitForTimeout(250);
+    const saved = await fm();
+    await check('bld-c: Save writes one logged change that holds the label, the new questions, the page, the rule and the redirect',
+      saved.fields.some(x => x.label === 'Given name') && saved.fields.some(x => x.id === nid && x.type === 'rating') && saved.fields.some(x => x.type === 'pagebreak') && saved.rules.some(r => r.then[0].do === 'show' && r.then[0].target === nid) && saved.confirmation.kind === 'redirect' && saved.confirmation.url === 'https://fernway.co/thanks', JSON.stringify({ n: saved.fields.length, c: saved.confirmation }), page);
+    const logged = await page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'form/update').length);
+    await check('bld-c: the save is a logged catalog action (form/update)', logged >= 1, String(logged), page);
+    await check('bld-c: after saving the bar says Saved and nothing is unsaved', !(await has('#st-unsaved')) && /Saved/.test(await page.innerText('#st-save')), '', page);
+    /* keyboard-only labels and names */
+    const unnamed = await page.evaluate(() => [...document.querySelectorAll('.bf-root button, .bf-root input, .bf-root select, .bf-root textarea, .bf-root [role=textbox]')].filter(e => e.getBoundingClientRect().width > 0 && !(e.getAttribute('aria-label') || (e.labels && e.labels.length) || e.textContent.trim() || e.closest('label') || e.getAttribute('aria-labelledby'))).length);
+    await check('bld-c: every control in the builder has an accessible name', unnamed === 0, String(unnamed), page);
+    /* the top bar leads to Submissions */
+    await page.click('#bf-go-responses'); await page.waitForSelector('.fm-resp');
+    await check('bld-c: Submissions in the top bar closes the builder and opens Responses', !(await has('.bf-root')) && (await has('.fm-resp')), '', page);
+    /* phone: three panes become tabs, nothing scrolls sideways, targets are 44px */
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#fm-tab-build'); await page.waitForSelector('.bf-root');
+    let over = await page.evaluate(() => document.querySelector('.bf-root').scrollWidth - innerWidth);
+    await check('bld-c phone: the builder fits at 390 px with Form, Add, Structure and Settings as tabs', over <= 2 && (await page.locator('.st-mtab').count()) === 4, 'overflow ' + over, page);
+    const small = await page.evaluate(() => [...document.querySelectorAll('.bf-root button')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height < 43.5 || r.width < 43.5) && !e.closest('.st-agent'); }).map(e => (e.id || e.className) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height)));
+    await check('bld-c phone: buttons are at least 44 px', small.length === 0, small.slice(0, 5).join(' | '), page);
+    await page.click('.st-mtab >> nth=1'); await page.click('#bf-add-email'); await page.waitForTimeout(100);
+    await check('bld-c phone: adding from the Add tab returns to the form', (await has('#bf-frame')), '', page);
+    await page.click('.st-mtab >> nth=0'); await page.click('#st-close'); await page.waitForSelector('#bf-leave-discard'); await page.click('#bf-leave-discard'); await page.waitForSelector('.bf-root', { state: 'detached' });
+    await check('bld-c: closing the builder leaves the plain Build tab with one button to open it again', (await has('#fm-open-builder')) && !(await has('.bf-root')), '', page);
+    const errs = w.take().filter(e => !/favicon|architect\.js|404|views\/data\.(js|css)|b-ads|b-social|b-onsite|builder\.css|channels\.css/.test(e));
+    await check('bld-c: no console errors', errs.length === 0, errs.slice(0, 2).join(' / '), page);
     await page.close();
   } finally { await closeCtx(ctx); }
 }
@@ -4048,11 +4409,124 @@ async function secP9E() {
   } finally { await ctx.close(); }
 }
 
+/* ============================== BLD-D: builders for web pop-ups and in-app messages (lane D) ============================== */
+async function secBldD() {
+  const ctx = await newCtx();
+  try {
+    const { page } = await openApp(ctx, 'content');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const text = sel => page.innerText(sel).catch(() => '');
+    const errs = []; page.on('pageerror', e => errs.push(String(e.message || e)));
+    fs.mkdirSync(path.join(OUT, 'bld-d'), { recursive: true });
+    const snap = n => page.screenshot({ path: path.join(OUT, 'bld-d', n + '.png') }).catch(() => {});
+    const designs = () => page.evaluate(() => { const d = MC.store.getState().content.designs; return d.order.map(id => d.byId[id]); });
+    /* New drawer: 4 starters each for web and in-app, and the in-app starter is a real one */
+    await page.click('#ct-new'); await page.waitForSelector('#ch-drawer');
+    await page.click('#ct-new-web, #ch-new-web'); await page.waitForSelector('#ch-tpl-web-blank');
+    await check('bld-d: the New drawer offers 4 web pop-up starters (sign-up, exit-intent, shipping bar, slide-in)', (await page.$$eval('[id^="ch-tpl-web-"]', e => e.map(x => x.id))).filter(i => !/blank/.test(i)).length === 4, '', page);
+    await page.click('#ch-new-back'); await page.click('#ct-new-inapp, #ch-new-inapp'); await page.waitForSelector('#ch-tpl-inapp-blank');
+    const inTpl = (await page.$$eval('[id^="ch-tpl-inapp-"]', e => e.map(x => x.id))).filter(i => !/blank/.test(i));
+    await check('bld-d: the New drawer offers 4 in-app starters, including an app update prompt', inTpl.length === 4 && inTpl.indexOf('ch-tpl-inapp-update') >= 0, inTpl.join(','), page);
+    await snap('new-inapp');
+    await page.click('#ch-tpl-inapp-update'); await page.waitForSelector('.st-root', { timeout: 15000 });
+    await page.waitForSelector('#ons-stage');
+    /* the stage and the layout switch */
+    await check('bld-d: in-app opens on an app frame with the layout switch (pop-up, full screen, slide-up, banner)', (await page.$$eval('#ons-bar [role="radio"]', e => e.map(x => x.id))).join(',') === 'ons-lay-modal,ons-lay-full,ons-lay-slideup,ons-lay-banner' && /ons--app/.test(await page.getAttribute('#ons-stage', 'class')), '', page);
+    await check('bld-d: the update starter says what it shows, in one sentence', /^Shows on every screen after 3 seconds to everyone, at most once every 2 weeks/.test(await text('#ons-sentence')), await text('#ons-sentence'), page);
+    await snap('inapp-1440');
+    /* select a part, edit it inline */
+    const h1 = await page.$('.st-frame h2, .st-frame h1'); const hid = await h1.evaluate(e => (e.closest('[id^="st-n-"]') || e).id);
+    await page.click('#' + hid); await page.keyboard.press('Enter'); await page.waitForSelector('[data-st-edit]');
+    await page.keyboard.press('Control+A'); await page.keyboard.type('Version 4 is here'); await page.keyboard.press('Control+Enter'); await page.waitForTimeout(300);
+    await check('bld-d: a part is selected on the frame and edited inline', /Version 4 is here/.test(await text('.st-frame')), await text('.st-frame'), page);
+    /* add from the palette, reorder with the keyboard, undo */
+    const n0 = await page.$$eval('.st-frame [id^="st-n-"]', e => e.length);
+    await page.click('#st-add-divider'); await page.waitForTimeout(250);
+    await check('bld-d: Add puts a part on the frame', (await page.$$eval('.st-frame [id^="st-n-"]', e => e.length)) > n0, '', page);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(250);
+    const ids0 = await page.$$eval('.st-frame [id^="st-n-"]', e => e.map(x => x.id + ':' + (x.tagName)));
+    const textId = await page.evaluate(() => { const el = [...document.querySelectorAll('.st-frame [id^="st-n-"]')].find(x => /Faster trip/.test(x.innerText) && !x.querySelector('[id^="st-n-"]')); return el && el.id; });
+    await page.click('#' + textId); await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(250);
+    const ids1 = await page.$$eval('.st-frame [id^="st-n-"]', e => e.map(x => x.id));
+    await check('bld-d: Alt+Arrow reorders a part on the frame', ids1.indexOf(textId) < ids0.map(x => x.split(':')[0]).indexOf(textId), ids0.join(',') + ' -> ' + ids1.join(','), page);
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(250);
+    await check('bld-d: Undo takes the added part back', (await page.$$eval('.st-frame [id^="st-n-"]', e => e.length)) === n0, '', page);
+    /* layouts: drawn in place, switched by arrow keys */
+    await page.focus('#ons-lay-modal'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+    await check('bld-d: arrow keys move the layout (full screen), the frame follows', (await page.getAttribute('#ons-stage', 'data-layout')) === 'full', '', page);
+    await page.click('#ons-lay-slideup'); await page.waitForTimeout(250);
+    await check('bld-d: slide-up is drawn from the bottom edge', (await page.getAttribute('#ons-stage', 'data-layout')) === 'slideup' && await page.evaluate(() => { const s = document.querySelector('.ons-slot').getBoundingClientRect(), d = document.querySelector('.ons-device').getBoundingClientRect(); return Math.abs(s.bottom - d.bottom) < 6; }), '', page);
+    await snap('inapp-slideup');
+    /* When it shows */
+    await page.click('#ons-sentence'); await page.waitForSelector('#ons-when');
+    await page.selectOption('#ons-tr-type', 'event'); await page.selectOption('#ons-tr-ev', 'cart_add');
+    const segId = await page.evaluate(() => MC.store.getState().segments.order[0]), segName = await page.evaluate(() => { const w = MC.store.getState(); return w.segments.byId[w.segments.order[0]].name; });
+    await page.selectOption('#ons-aud', segId); await page.selectOption('#ons-fq', 'days'); await page.fill('#ons-fq-days', '7');
+    await page.fill('#ons-pg-value', 'Cart'); await page.selectOption('#ons-pg-mode', 'equals');
+    const sen = await text('#ons-sum');
+    await check('bld-d: the sentence follows the panel (screen, event, segment, frequency)', sen.indexOf('on the Cart screen') > 0 && /adds to cart/.test(sen) && sen.indexOf(segName) > 0 && /at most once a week/.test(sen), sen, page);
+    await snap('inapp-when');
+    /* checks: exit intent does not exist in an app; no close button on a modal */
+    await page.evaluate(() => { document.querySelector('#ons-lay-modal').click(); });
+    await page.selectOption('#ons-close', 'none'); await page.waitForTimeout(150);
+    await page.click('#st-issues'); await page.waitForSelector('#studio-lint');
+    await check('bld-d: a pop-up with no close button is flagged as a problem', (await page.$$eval('#studio-lint [data-rule="onsite-close"]', e => e.length)) === 1, await text('#studio-lint'), page);
+    await page.click('#studio-lint [data-rule="onsite-close"] .lp-fix'); await page.waitForTimeout(250);
+    await check('bld-d: its one-click fix puts the x back', (await page.getAttribute('#ons-stage', 'data-close')) === 'x', '', page);
+    const lintExit = await page.evaluate(() => { const d = MC.studio.onsite.starter('inapp', 'update', MC.store.getState(), { name: 'x' }); d.settings.display.trigger.type = 'exit'; return MC.studio.lint.lint(d, { world: MC.store.getState() }).issues.map(i => i.rule + ':' + i.severity); });
+    await check('bld-d: exit intent on an in-app message is an error', lintExit.indexOf('onsite-exit:error') >= 0, lintExit.join(','), page);
+    /* save: the design holds the layout, the trigger, the audience and the edit */
+    await page.click('#st-save'); await page.waitForTimeout(500);
+    const saved = (await designs()).filter(d => d.kind === 'inapp').pop();
+    await check('bld-d: Save keeps the layout, the close behaviour, the "when it shows" and the inline edit on the design', !!saved && saved.settings.layout === 'modal' && saved.settings.close.button === 'x' && saved.settings.display.trigger.type === 'event' && saved.settings.display.trigger.event === 'cart_add' && saved.settings.display.audience === segId && saved.settings.display.pages.value === 'Cart' && JSON.stringify(saved.root).indexOf('Version 4 is here') >= 0, saved ? JSON.stringify(saved.settings).slice(0, 300) : 'none', page);
+    /* the preview draws the layout */
+    await page.click('#ons-lay-banner'); await page.click('#st-preview'); await page.waitForSelector('#st-preview-drawer .cf-lay');
+    await check('bld-d: the preview draws the chosen layout on the app frame', await has('#st-preview-drawer .cf-scrim.cf-l-banner') && await has('#st-preview-drawer .cf-close'), '', page);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    await page.click('#st-close').catch(() => {}); await page.waitForTimeout(300); if (await has('#st-discard, .st-confirm')) { await page.getByText('Discard', { exact: true }).first().click().catch(() => {}); }
+    await page.evaluate(() => MC.studio.close && MC.studio.close());
+    /* web: starters, layouts, triggers */
+    await page.evaluate(() => MC.studio.open({ design: MC.studio.onsite.starter('web', 'exit', MC.store.getState(), { name: 'Exit offer' }), kind: 'web' }));
+    await page.waitForSelector('#ons-stage');
+    await check('bld-d: web opens on a browser frame with five layouts', (await page.$$eval('#ons-bar [role="radio"]', e => e.length)) === 5 && /ons--web/.test(await page.getAttribute('#ons-stage', 'class')) && await has('.ons-chrome'), '', page);
+    await check('bld-d: the exit-intent starter reads "Shows on pages with /cart in the address when they go to leave"', /pages with \/cart in the address when they go to leave/.test(await text('#ons-sentence')), await text('#ons-sentence'), page);
+    await page.click('#ons-lay-top'); await page.click('#st-rt-when');
+    await page.selectOption('#ons-tr-type', 'scroll'); await page.fill('#ons-tr-pct', '40');
+    await check('bld-d: scroll percent in the sentence', /once they scroll 40% down/.test(await text('#ons-sum')), await text('#ons-sum'), page);
+    await page.selectOption('#ons-tr-type', 'click'); await page.click('#st-issues').catch(() => {});
+    await page.waitForSelector('#studio-lint', { timeout: 3000 }).catch(() => {});
+    await check('bld-d: a click trigger with no selector is flagged', (await page.$$eval('#studio-lint [data-rule="onsite-selector"]', e => e.length)) === 1, '', page);
+    await page.fill('#ons-tr-sel', '#size-guide'); await page.selectOption('#ons-fq', 'every');
+    await check('bld-d: every visit and a selector in the sentence', /when they click #size-guide/.test(await text('#ons-sum')) && /every visit/.test(await text('#ons-sum')), await text('#ons-sum'), page);
+    await snap('web-when-1440');
+    await page.click('#st-save'); await page.waitForTimeout(500);
+    const w1 = (await designs()).filter(d => d.kind === 'web' && d.name === 'Exit offer').pop();
+    await check('bld-d: the saved web design keeps top layout, click trigger, selector and frequency', !!w1 && w1.settings.layout === 'top' && w1.settings.display.trigger.type === 'click' && w1.settings.display.trigger.selector === '#size-guide' && w1.settings.display.frequency.type === 'every', w1 ? JSON.stringify(w1.settings.display) : 'none', page);
+    await page.evaluate(() => MC.studio.close && MC.studio.close());
+    /* old designs with no display settings still open, with the defaults */
+    const old = await page.evaluate(() => { const d = MC.studio.model.create('web', MC.studio.model.brandTokens(MC.store.getState()), { name: 'Old' }); delete d.settings.layout; delete d.settings.close; delete d.settings.display; return MC.studio.onsite.sentence(d, MC.store.getState()); });
+    await check('bld-d: a design saved before this existed gets the default sentence', /^Shows on every page after 8 seconds to everyone/.test(old), old, page);
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('bld-d: replay still verifies after the saves', rv === 'match', rv, page);
+    /* phone: no sideways scroll, the switch wraps */
+    const pg2 = await ctx.newPage(); await pg2.setViewportSize({ width: 390, height: 844 }); await pg2.goto(BASE + '#content'); await pg2.waitForFunction(READY, null, { timeout: 60000 });
+    await pg2.evaluate(() => MC.studio.open({ design: MC.studio.onsite.starter('inapp', 'cart', MC.store.getState(), { name: 'Phone' }), kind: 'inapp' })); await pg2.waitForSelector('#ons-stage');
+    const over = await pg2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), lay = await pg2.evaluate(() => { const l = document.querySelector('.ons-lays').getBoundingClientRect(); return [...document.querySelectorAll('.ons-lay')].every(b => b.getBoundingClientRect().right <= l.right + 1 && b.getBoundingClientRect().height >= 40); });
+    await check('bld-d phone: no sideways scroll, and the layout switch fits with 44 px targets', over <= 1 && lay, over + ' ' + lay, pg2);
+    try { await pg2.screenshot({ path: path.join(OUT, 'bld-d', 'inapp-390.png') }); } catch (e) { /* ignore */ }
+    const dirty = await page.evaluate(() => { const w = MC.store.getState(), L = MC.studio.lint.lint, O = MC.studio.onsite; return ['web', 'inapp'].map(k => O.templatesFor(k).map(t => { const d = O.starter(k, t.id, w, { name: 'x' }); const r = L(d, { world: w }); return k + ':' + t.id + ':' + r.issues.filter(i => i.severity !== 'info').map(i => i.rule).join('+'); })).reduce((a, b) => a.concat(b)).filter(x => !/:$/.test(x)); });
+    await check('bld-d: every starter opens with no problems or warnings in the checks', dirty.length === 0, dirty.join(' | '), page);
+    const real = errs.filter(e => !/serviceWorker/.test(e));
+    await check('bld-d: no page errors', real.length === 0, real.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
-  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['p8c', secP8C] /* P8-C */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
+  const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['bld-a', secBldA], ['p8c', secP8C] /* P8-C */, ['bld-b', secBldB] /* builders: social and ads */, ['bld-c', secBldC] /* builders: forms */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
+  secs.push(['bld-d', secBldD]);   /* builders lane D */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

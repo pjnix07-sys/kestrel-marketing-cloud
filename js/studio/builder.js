@@ -1,0 +1,368 @@
+/* Marketing Cloud - the builder shell for every word-first content type (SMS, push, social, search ads, display ads, and the types that come next).
+   One look, the same three panes as the email studio: Add and Structure on the left, the real frame on the canvas in the middle, the Inspector on the right,
+   with the Ask-the-agent bar under the top bar. A content type plugs in with MC.studio.builders.register(kind, spec); the shell owns everything shared:
+   undo and redo over `fields`, selection, Structure drag and Alt+Arrow reorder, Delete, the checks from MC.channels lint, the Save path (the same logged
+   studio/save action as the canvas studio) and the phone layout. A kind with no registered builder falls back to the old field editor (S.legacy, js/studio/channels.js).
+
+   spec = { label, platforms: [{ id, label }], defaultPlatform,
+            structure(fields, ctx) -> [{ id, label, icon?, removable?, movable? (both default true), depth? }],
+            palette(fields, ctx)   -> [{ id, label, icon?, note?, disabled?: 'why', add(fields, ctx) -> fields }],
+            move(fields, id, dir, ctx) -> fields,  remove(fields, id, ctx) -> fields,
+            Frame:     component { doc, fields, platform, selectedId, onSelect(id), onEditText(id, text), dark, set, setPlatform(id), ctx, readOnly, lock, role, images, world }
+                       (mark every clickable part with data-bid="<id>")
+            Inspector: component { doc, fields, selectedId, set(patchOrFn), world, platform, lock, role, images, ctx }
+            // optional
+            setText(fields, id, text) -> fields      what onEditText does (default: fields[id] = text)
+            fieldPart(field) -> part id              which part a lint issue's `field` belongs to (so a check can select its part)
+            defaultSelected, askHint, fieldLabels: { key: 'Plain name' }, testPayload(fields) -> string, frameNote }
+   ctx = { world, platform, lock(field) -> 'editable'|'position'|'locked', role: { edit, brand }, images: [{ id, name }] }.
+   Shared pieces for builders: MC.studio.builders.ui = { Field, Counter, Meter, Editable, Icon, Btn, Seg, cx, plural, str, clone }. */
+(function () {
+  'use strict';
+  var MC = window.MC = window.MC || {};
+  var S = MC.studio = MC.studio || {};
+  var React = window.React;
+  if (!React || !MC.html) return;
+  var h = MC.html, DOT = String.fromCharCode(183), ELL = String.fromCharCode(8230);
+  function CH() { return MC.channels; }
+  function str(x) { return typeof x === 'string' ? x : (x === undefined || x === null ? '' : String(x)); }
+  function cx() { var o = []; for (var i = 0; i < arguments.length; i++) if (arguments[i]) o.push(arguments[i]); return o.join(' '); }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
+  function Icon(p) { var I = MC.ui && MC.ui.Icon; return I ? h`<${I} name=${p.name || 'plus'} size=${p.size || 16} />` : null; }
+  function Btn(p) { var B = MC.ui && MC.ui.Button; return B ? h`<${B} ...${p}>${p.children}<//>` : h`<button type="button" onClick=${p.onClick} disabled=${p.disabled}>${p.children}</button>`; }
+  function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } }
+  function useRole() {
+    var by = MC.hooks.useUi ? MC.hooks.useUi(function (s) { return s.persona; }) : null, C = MC.catalog;
+    return { edit: !C || !C.can || C.can(by, 'copy'), brand: !C || !C.can || C.can(by, 'legal') };
+  }
+  function imageOptions(world) {
+    var A = MC.assets, list = []; try { list = A && A.list ? A.list(world) : []; } catch (e) { list = []; }
+    return list.map(function (r) { return { id: r.id, name: r.name || r.alt || r.id }; });
+  }
+
+  /* ======================= the registry ======================= */
+  var reg = {};
+  var B = S.builders = S.builders || {};
+  B.register = function (kind, spec) { reg[kind] = spec; return spec; };
+  B.get = function (kind) { return reg[kind] || null; };
+  B.kinds = function () { return Object.keys(reg); };
+
+  /* ======================= shared pieces ======================= */
+  function Counter(p) { return h`<span id=${p.id} className=${cx('ch-count', p.over && 'is-over', p.warn && 'is-warn')} role="status">${p.children}</span>`; }
+  // Field: a label, an optional counter, the control, an optional one-line note.
+  function Field(p) {
+    return h`<div className=${cx('ch-field', p.wide && 'is-wide')}><div className="ch-field-h"><label htmlFor=${p.id}>${p.label}</label>${p.count || null}</div>${p.children}
+      ${p.note ? h`<p className=${cx('ch-note', p.tone && 'is-' + p.tone)} id=${p.id + '-note'}>${p.note}</p>` : null}</div>`;
+  }
+  function Meter(p) { return h`<div className=${cx('chn-meter', p.level && 'is-' + p.level)} role="img" aria-label=${p.label || ''}><span style=${{ width: Math.max(0, Math.min(100, p.pct || 0)) + '%' }}></span></div>`; }
+  function Seg(p) { var Sg = MC.ui && MC.ui.Segmented; return Sg ? h`<${Sg} size="sm" ...${p} />` : null; }
+  function readText(el) { return str(el.innerText !== undefined ? el.innerText : el.textContent).replace(/ /g, ' ').replace(/\n$/, ''); }
+  function caretEnd(el) { try { var r = document.createRange(); r.selectNodeContents(el); r.collapse(false); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) { /* no selection API */ } }
+
+  // Editable: text you edit where it sits in the frame. At rest it draws `view` (the way it will look, with chips and cut marks); a click selects the part
+  // and swaps in the raw text to type into. Plain text only. Enter ends a one-line edit; Escape leaves. props: value, onChange(text), onSelect(), selected,
+  // view(value) -> nodes, multiline, tag, className, label, id, bid, placeholder, readOnly, onEnd
+  function Editable(p) {
+    var es = React.useState(false), editing = es[0], setEditing = es[1], ref = React.useRef(null), value = str(p.value);
+    React.useLayoutEffect(function () {
+      if (!editing || !ref.current) return;
+      var el = ref.current; if (el.textContent !== value) el.textContent = value; el.focus(); caretEnd(el);
+    }, [editing]);
+    React.useLayoutEffect(function () { if (editing && ref.current && readText(ref.current) !== value) { ref.current.textContent = value; caretEnd(ref.current); } }, [value]);
+    var Tag = p.tag || 'div', ro = !!p.readOnly, cls = cx('bld-ed', p.className, p.selected && 'is-sel', editing && 'is-editing', !value && 'is-empty');
+    function start() { if (p.onSelect) p.onSelect(); if (!ro) setEditing(true); }
+    if (editing && !ro) {
+      return h`<${Tag} key="edit" ref=${ref} id=${p.id} className=${cls} data-bid=${p.bid} contentEditable="plaintext-only" suppressContentEditableWarning=${true} role="textbox" aria-multiline=${p.multiline ? 'true' : 'false'}
+        aria-label=${p.label} spellCheck="true"
+        onInput=${function (e) { var t = readText(e.currentTarget); if (!p.multiline) t = t.replace(/\n/g, ' '); if (t !== value && p.onChange) p.onChange(t); }}
+        onBlur=${function () { setEditing(false); if (p.onEnd) p.onEnd(); }}
+        onKeyDown=${function (e) {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur(); return; }
+          if (e.key === 'Enter' && !p.multiline) { e.preventDefault(); e.currentTarget.blur(); }
+        }}
+        onPaste=${function (e) { e.preventDefault(); var t = (e.clipboardData || window.clipboardData).getData('text'); if (!p.multiline) t = t.replace(/\s*\n\s*/g, ' '); document.execCommand('insertText', false, t); }}></${Tag}>`;
+    }
+    return h`<${Tag} key="view" id=${p.id} className=${cls} data-bid=${p.bid} role="button" tabIndex="0" aria-label=${'Edit ' + (p.label || 'text') + (value ? ': ' + value : ', empty')}
+      onClick=${function (e) { e.stopPropagation(); start(); }}
+      onKeyDown=${function (e) { if ((e.key === 'Enter' || e.key === 'F2') && !e.altKey) { e.preventDefault(); start(); } }}>${value ? (p.view ? p.view(value) : value) : h`<span className="bld-ph">${p.placeholder || 'Write here'}</span>`}</${Tag}>`;
+  }
+  B.ui = { Field: Field, Counter: Counter, Meter: Meter, Editable: Editable, Icon: Icon, Btn: Btn, Seg: Seg, cx: cx, plural: plural, str: str, clone: clone, imageOptions: imageOptions, DOT: DOT, ELL: ELL };
+
+  /* ======================= the checks (from MC.channels lint) ======================= */
+  function Checks(p) {
+    var res = p.res, fixable = res.issues.filter(function (i) { return i.fix; }).length;
+    return h`<section className="ch-checks" id="ch-checks" aria-label="Checks">
+      <p className="ch-checks-h"><b>${res.issues.length ? plural(res.counts.error, 'problem') + ', ' + plural(res.counts.warn, 'warning') + (res.counts.info ? ', ' + plural(res.counts.info, 'note') : '') : 'No problems found.'}</b>
+        ${fixable ? h`<${Btn} size="sm" kind="secondary" id="ch-fix-all" onClick=${p.onFixAll}>Fix all (${fixable})<//>` : null}</p>
+      <ul className="ch-issues">${res.issues.map(function (i) {
+        var part = p.partOf ? p.partOf(i) : null;
+        return h`<li key=${i.id} className=${'ch-issue is-' + i.severity} data-rule=${i.rule}><span className="ch-issue-t"><b>${i.title}</b> <span>${i.detail}</span></span>
+          <span className="ch-issue-a">${part ? h`<${Btn} size="sm" kind="ghost" className="bld-show" onClick=${function () { p.onShow(part); }}>Show<//>` : null}
+          ${i.fix ? h`<${Btn} size="sm" kind="secondary" className="ch-fix" id=${'ch-fix-' + i.id} onClick=${function () { p.onFix(i); }}>${i.fix.label}<//>` : null}</span></li>`;
+      })}</ul>
+      <p className="ch-sim" id="ch-sim">${res.note}</p></section>`;
+  }
+
+  /* ======================= the shell ======================= */
+  function useNarrow() {
+    var q = '(max-width: 899px)', s = React.useState(function () { return !!(window.matchMedia && window.matchMedia(q).matches); }), v = s[0], set = s[1];
+    React.useEffect(function () {
+      if (!window.matchMedia) return undefined;
+      var m = window.matchMedia(q), on = function () { set(m.matches); };
+      if (m.addEventListener) m.addEventListener('change', on); else m.addListener(on);
+      return function () { if (m.removeEventListener) m.removeEventListener('change', on); else m.removeListener(on); };
+    }, []);
+    return v;
+  }
+  function isEditing(t) { return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); }
+  function ids(list) { return list.map(function (x) { return x.id; }); }
+
+  // The old field editor, for a kind with no builder yet (S.legacy is defined in js/studio/channels.js).
+  var fallbackSpec = {
+    legacy: true, label: '', platforms: [], structure: function () { return []; }, palette: function () { return []; },
+    move: function (f) { return f; }, remove: function (f) { return f; },
+    Frame: function (p) { var L = S.legacy; return L && L.Frame ? h`<${L.Frame} ...${p} />` : null; },
+    Inspector: function (p) { var L = S.legacy; return L && L.Inspector ? h`<${L.Inspector} ...${p} />` : null; }
+  };
+
+  function ChannelBuilder(p) {
+    var world = MC.hooks.useSelect(function (x) { return x; }), role = useRole(), M = S.model, C = CH(), narrow = useNarrow();
+    var init = React.useMemo(function () {
+      var d = null;
+      if (p.designId) { var rec = world.content && world.content.designs && world.content.designs.byId[p.designId]; if (rec) d = M.fromJSON(clone(rec)); }
+      if (!d && p.design) d = M.fromJSON(clone(p.design));
+      if (!d) d = (p.blank ? null : C.fromTemplate(p.kind, p.template || null, world)) || C.create(p.kind, world, {}, p.name || '');
+      if (p.name && !d.name) d.name = p.name;
+      return d;
+    }, []);
+    var hs = React.useState({ doc: init, past: [], future: [], key: null }), hist = hs[0], setHist = hs[1], doc = hist.doc;
+    var sv = React.useState(init.id ? M.toJSON(init) : ''), savedJson = sv[0], setSaved = sv[1];
+    var ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    var cl = React.useState(false), confirmClose = cl[0], setConfirmClose = cl[1];
+    var kind = doc.kind, spec = B.get(kind) || fallbackSpec, flat = !!spec.legacy;
+    var ps = React.useState(spec.defaultPlatform || (spec.platforms && spec.platforms[0] && spec.platforms[0].id) || ''), platform = ps[0], setPlatform = ps[1];
+    var ds = React.useState(false), dark = ds[0], setDark = ds[1];
+    var ss = React.useState(null), sel0 = ss[0], setSel = ss[1];
+    var ls = React.useState('add'), left = ls[0], setLeft = ls[1];
+    var mt = React.useState('frame'), mtab = mt[0], setMtab = mt[1];
+    var pv = React.useState(false), previewing = pv[0], setPreviewing = pv[1];
+    var as = React.useState({ prompt: '', proposal: null, question: '' }), ask = as[0], setAsk = as[1];
+    var ann = React.useState(''), announce = ann[0], setAnnounce = ann[1];
+    var dr = React.useState(null), drag = dr[0], setDrag = dr[1];
+    var root = React.useRef(null), focusSel = React.useRef(false);
+    var f = doc.fields || {};
+    var dirty = M.toJSON(doc) !== savedJson;
+    React.useEffect(function () { S.dirty = dirty; return function () { S.dirty = false; }; }, [dirty]);
+    var res = React.useMemo(function () { return C.lint(doc, { world: world }); }, [doc, world]);
+    var images = React.useMemo(function () { return imageOptions(world); }, [world.assets]);
+    var ctx = { world: world, platform: platform, role: role, images: images, lock: function (field) { return C.lockOf(world, kind, field); } };
+    var items = React.useMemo(function () { return spec.structure(f, ctx) || []; }, [doc, platform, world]);
+    var selId = ids(items).indexOf(sel0) >= 0 ? sel0 : (spec.defaultSelected && ids(items).indexOf(spec.defaultSelected) >= 0 ? spec.defaultSelected : (items[0] ? items[0].id : null));
+    var selItem = items.filter(function (x) { return x.id === selId; })[0] || null;
+    React.useEffect(function () { if (root.current) root.current.focus(); }, []);
+    React.useEffect(function () { if (focusSel.current) { focusSel.current = false; var el = root.current && root.current.querySelector('.bld-part.is-sel .bld-part-b'); if (el) el.focus(); } });
+
+    /* ---- history: every change to `fields` is one step; typing in one field coalesces ---- */
+    function commit(fn, key) {
+      if (!role.edit) return;
+      setHist(function (s) {
+        var cur = s.doc.fields, nf = fn(cur);
+        if (!nf || JSON.stringify(nf) === JSON.stringify(cur)) return s;
+        var co = !!key && s.key === key;
+        return { doc: Object.assign({}, s.doc, { fields: nf }), past: co ? s.past : s.past.concat([cur]).slice(-100), future: [], key: key || null };
+      });
+    }
+    function set(patchOrFn) {
+      var key = null;
+      if (typeof patchOrFn === 'function') commit(patchOrFn);
+      else { var ks = Object.keys(patchOrFn); if (ks.length === 1 && typeof patchOrFn[ks[0]] === 'string') key = 'f:' + ks[0]; commit(function (cur) { return Object.assign({}, cur, patchOrFn); }, key); }
+    }
+    function undo() { setHist(function (s) { if (!s.past.length) return s; var prev = s.past[s.past.length - 1]; return { doc: Object.assign({}, s.doc, { fields: prev }), past: s.past.slice(0, -1), future: s.future.concat([s.doc.fields]), key: null }; }); }
+    function redo() { setHist(function (s) { if (!s.future.length) return s; var nx = s.future[s.future.length - 1]; return { doc: Object.assign({}, s.doc, { fields: nx }), past: s.past.concat([s.doc.fields]), future: s.future.slice(0, -1), key: null }; }); }
+    function setName(v) { setHist(function (s) { return Object.assign({}, s, { doc: Object.assign({}, s.doc, { name: v }) }); }); }
+    function select(id) { setSel(id); setHist(function (s) { return s.key ? Object.assign({}, s, { key: null }) : s; }); }
+
+    /* ---- structure: select, move, remove ---- */
+    function stepMove(fields, id, dir) {
+      var before = spec.structure(fields, ctx) || [], i = ids(before).indexOf(id), nf = spec.move(fields, id, dir, ctx);
+      if (!nf || JSON.stringify(nf) === JSON.stringify(fields)) return null;
+      var after = spec.structure(nf, ctx) || [], at = after[i + dir];
+      return { fields: nf, id: at && at.movable !== false ? at.id : id };
+    }
+    function moveBy(id, dir) {
+      var r = stepMove(f, id, dir);
+      if (!r) { setAnnounce('That part cannot move ' + (dir < 0 ? 'up' : 'down') + ' any further.'); return; }
+      commit(function () { return r.fields; }); setSel(r.id); focusSel.current = true;
+      var n = (spec.structure(r.fields, ctx) || []); setAnnounce('Moved to place ' + (ids(n).indexOf(r.id) + 1) + ' of ' + n.length + '.');
+    }
+    function moveTo(id, to) {
+      var fields = f, cur = id, i = ids(items).indexOf(id), guard = 0;
+      while (i !== to && guard++ < 20) {
+        var r = stepMove(fields, cur, to > i ? 1 : -1); if (!r) break;
+        fields = r.fields; cur = r.id; i = ids(spec.structure(fields, ctx)).indexOf(cur);
+      }
+      if (fields !== f) { commit(function () { return fields; }); setSel(cur); }
+    }
+    function removeId(id) {
+      var it = items.filter(function (x) { return x.id === id; })[0], nf = spec.remove(f, id, ctx);
+      if (!it || it.removable === false || !nf || JSON.stringify(nf) === JSON.stringify(f)) { setAnnounce('That part cannot be removed.'); return; }
+      var at = ids(items).indexOf(id), after = spec.structure(nf, ctx) || [];
+      commit(function () { return nf; }); setSel(after[Math.min(at, after.length - 1)] ? after[Math.min(at, after.length - 1)].id : null); focusSel.current = true;
+      setAnnounce((it.label || 'The part') + ' removed. Undo brings it back.');
+    }
+    function addItem(it) {
+      if (it.disabled) return;
+      var nf = it.add(f, ctx), before = ids(items);
+      commit(function () { return nf; });
+      var after = spec.structure(nf, ctx) || [], fresh = after.filter(function (x) { return before.indexOf(x.id) < 0; })[0];
+      if (fresh) { setSel(fresh.id); if (narrow) setMtab('edit'); }
+      setAnnounce((it.label || 'Item') + ' added.');
+    }
+    function editText(id, text) {
+      var key = 'e:' + id;
+      commit(function (cur) { return spec.setText ? spec.setText(cur, id, text, ctx) : Object.assign({}, cur, (function () { var o = {}; o[id] = text; return o; })()); }, key);
+    }
+
+    /* ---- save, close, fixes ---- */
+    function save() {
+      if (!role.edit) { setMsg({ text: 'Your role can’t edit designs.', tone: 'warn' }); return null; }
+      var r = dispatch('studio/save', { design: doc });
+      if (!r.ok) { setMsg({ text: r.error, tone: 'crit' }); return null; }
+      var id = doc.id || r.created[0], rec = MC.store.getState().content.designs.byId[id];
+      if (!doc.id && p.messageId) dispatch('studio/attach', { id: id, to: { kind: 'message', id: p.messageId, channel: kind } });
+      var saved = Object.assign({}, doc, { id: id, version: rec.version });
+      setHist(function (s) { return Object.assign({}, s, { doc: saved }); }); setSaved(M.toJSON(saved)); setMsg({ text: 'Saved.', tone: 'good' });
+      return saved;
+    }
+    function close(force) { if (!force && dirty) { setConfirmClose(true); return; } S.close(); if (p.onClose) p.onClose(); }
+    function applyFix(i) { commit(function (cur) { return C.applyFix(Object.assign({}, doc, { fields: cur }), i).fields; }); setMsg({ text: i.fix.label + ': done. Undo brings it back; Save to keep it.', tone: 'info' }); }
+    function fixAll() { var r = C.fixAll(doc, { world: world }); commit(function () { return r.doc.fields; }); setMsg({ text: 'Fixed ' + plural(r.applied.length, 'problem') + '. Save to keep it.', tone: 'info' }); }
+    function partOf(i) { var id = spec.fieldPart && i.field ? spec.fieldPart(i.field) : null; return id && ids(items).indexOf(id) >= 0 ? id : null; }
+    function showPart(id) { select(id); if (narrow) setMtab('edit'); }
+
+    /* ---- the Ask-the-agent bar: the sentence goes to the drafter and comes back as a proposal you accept ---- */
+    function askAgent() {
+      var brief = ask.prompt.trim(); if (!brief) return;
+      var d = null, q = '';
+      try { d = C.draftFromBrief(world, kind, brief); q = (C.lastQuestion && (C.lastQuestion.text || C.lastQuestion)) || ''; } catch (e) { d = null; }
+      if (!d) { setAsk(Object.assign({}, ask, { proposal: null, question: typeof q === 'string' && q ? q : 'The agent needs a little more: say what the message is about and the offer, if there is one.' })); return; }
+      var labels = spec.fieldLabels || {}, changes = [];
+      Object.keys(d.fields || {}).forEach(function (k) {
+        if (JSON.stringify(d.fields[k]) === JSON.stringify(f[k])) return;
+        var show = function (v) { var t = typeof v === 'string' ? v : (v === undefined || v === null || v === '' ? 'empty' : (Array.isArray(v) ? plural(v.length, 'item') : JSON.stringify(v))); return t.length > 90 ? t.slice(0, 89) + ELL : t; };
+        changes.push({ key: k, label: labels[k] || k.replace(/([A-Z])/g, ' $1').toLowerCase(), before: show(f[k]), after: show(d.fields[k]) });
+      });
+      setAsk(Object.assign({}, ask, { proposal: { fields: d.fields, name: d.name, changes: changes }, question: '' }));
+    }
+    function applyProposal() {
+      var pr = ask.proposal; if (!pr) return;
+      commit(function (cur) { return Object.assign({}, cur, pr.fields); });
+      if (pr.name && !doc.name) setName(pr.name);
+      setAsk({ prompt: '', proposal: null, question: '' }); setMsg({ text: 'The agent’s draft is in. Undo brings your version back; Save to keep it.', tone: 'info' });
+    }
+
+    function onKeyDown(e) {
+      var mod = e.ctrlKey || e.metaKey, k = e.key, edit = isEditing(e.target);
+      if (mod && k.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+      if (mod && !edit && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y')) { e.preventDefault(); if (k.toLowerCase() === 'y' || e.shiftKey) redo(); else undo(); return; }
+      if (e.altKey && !edit && (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') && selId) { e.preventDefault(); moveBy(selId, k === 'ArrowUp' || k === 'ArrowLeft' ? -1 : 1); return; }
+      if ((k === 'Delete' || k === 'Backspace') && !edit && selId && !mod && !e.altKey && e.target.closest && e.target.closest('.bld-part, .bld-canvas, .bld-stage')) { e.preventDefault(); removeId(selId); }
+    }
+
+    var blocked = res.counts.error, att = null;
+    var attached = doc.id && world.content.designs.byId[doc.id] && world.content.designs.byId[doc.id].attached; att = attached && attached.kind === 'message' ? MC.content.message(world, attached.id) : null;
+    var fprops = { doc: doc, fields: f, platform: platform, selectedId: selId, onSelect: select, onEditText: editText, dark: dark, set: set, setPlatform: setPlatform, ctx: ctx, readOnly: !role.edit, lock: ctx.lock, role: role, images: images, world: world, f: f };
+    var Frame = spec.Frame, Insp = spec.Inspector;
+    var sendInfo = spec.testPayload ? spec.testPayload(f) : null;
+
+    /* ---- panes ---- */
+    var palette = (spec.palette(f, ctx) || []);
+    var addPane = h`<div className="bld-add" id="bld-add"><p className="bld-help">Click to add it to the ${spec.noun || 'message'}.</p>
+      <ul className="bld-add-list">${palette.map(function (it) {
+        return h`<li key=${it.id}><button type="button" className="bld-add-b" id=${'bld-add-' + it.id} disabled=${!!it.disabled || !role.edit} aria-describedby=${'bld-add-' + it.id + '-n'} onClick=${function () { addItem(it); }}>
+          <span className="bld-add-i" aria-hidden="true"><${Icon} name=${it.icon || 'plus'} /></span><span className="bld-add-t"><b>${it.label}</b><small id=${'bld-add-' + it.id + '-n'}>${it.disabled || it.note || ''}</small></span></button></li>`;
+      })}</ul></div>`;
+    var structPane = h`<div className="bld-struct" id="bld-struct"><p className="bld-help">Drag to reorder, or select and press Alt with an arrow key. Delete removes.</p>
+      <ul className="bld-parts" aria-label="Parts">${items.map(function (it, i) {
+        var on = it.id === selId, mv = it.movable !== false;
+        return h`<li key=${it.id} className=${cx('bld-part', on && 'is-sel', drag && drag.over === it.id && 'is-over', it.depth && 'is-sub')} style=${it.depth ? { marginLeft: it.depth * 14 + 'px' } : null}
+          draggable=${mv && role.edit ? 'true' : 'false'}
+          onDragStart=${function (e) { if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', it.id); } catch (x) { /* ok */ } } setDrag({ id: it.id, over: null }); }}
+          onDragOver=${function (e) { if (drag && items[i].movable !== false && drag.id !== it.id) { e.preventDefault(); if (drag.over !== it.id) setDrag({ id: drag.id, over: it.id }); } }}
+          onDrop=${function (e) { e.preventDefault(); if (drag) moveTo(drag.id, i); setDrag(null); }}
+          onDragEnd=${function () { setDrag(null); }}>
+          <button type="button" className="bld-part-b" id=${'bld-part-' + it.id} data-part=${it.id} aria-pressed=${on ? 'true' : 'false'} tabIndex=${on ? 0 : -1}
+            onClick=${function () { select(it.id); }}
+            onKeyDown=${function (e) {
+              if (e.altKey) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); var n = items[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) { select(n.id); focusSel.current = true; } }
+              else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); var t = items[e.key === 'Home' ? 0 : items.length - 1]; if (t) { select(t.id); focusSel.current = true; } }
+            }}>
+            ${mv ? h`<span className="bld-grip" aria-hidden="true">${String.fromCharCode(8942)}</span>` : h`<span className="bld-grip is-off" aria-hidden="true"></span>`}
+            <span className="bld-part-i" aria-hidden="true"><${Icon} name=${it.icon || 'edit'} size=${14} /></span><span className="bld-part-l">${it.label}</span></button>
+          ${on && role.edit ? h`<span className="bld-part-acts">
+            ${mv ? h`<button type="button" className="bld-mini" aria-label=${'Move ' + it.label + ' up'} disabled=${i === 0 || items[i - 1].movable === false} onClick=${function () { moveBy(it.id, -1); }}><${Icon} name="arrow-up" size=${14} /></button>
+              <button type="button" className="bld-mini" aria-label=${'Move ' + it.label + ' down'} disabled=${i === items.length - 1 || items[i + 1].movable === false} onClick=${function () { moveBy(it.id, 1); }}><${Icon} name="arrow-down" size=${14} /></button>` : null}
+            ${it.removable !== false ? h`<button type="button" className="bld-mini" aria-label=${'Remove ' + it.label} onClick=${function () { removeId(it.id); }}><${Icon} name="trash" size=${14} /></button>` : null}</span>` : null}
+        </li>`;
+      })}</ul></div>`;
+    var inspector = h`<div className="bld-insp" id="bld-insp">
+      ${flat ? null : h`<h2 className="bld-insp-h">${selItem ? selItem.label : 'Nothing selected'}</h2>`}
+      ${Insp ? h`<${Insp} ...${fprops} />` : null}
+      <${Checks} res=${res} onFix=${applyFix} onFixAll=${fixAll} partOf=${partOf} onShow=${showPart} />
+      ${sendInfo !== null && MC.ui.Details ? h`<${MC.ui.Details} id="ch-send" summary="What a test would send"><pre className="ch-json" tabIndex="0">${sendInfo}</pre><p className="ch-note">Nothing is sent from here yet. This is exactly what would go to your own phone.</p><//>` : null}</div>`;
+    var canvas = h`<div className="bld-stage" id="bld-stage" onClick=${function () { /* a click on empty canvas keeps the selection */ }}><${Frame} ...${fprops} /></div>`;
+
+    var platOpts = (spec.platforms || []).map(function (x) { return { value: x.id, label: x.label }; });
+    var phoneTabs = [['frame', 'Preview'], ['add', 'Add'], ['parts', 'Structure'], ['edit', selItem ? selItem.label : 'Edit']];
+    return h`<div className=${cx('st-root', 'ch-root', 'bld-root', narrow && 'is-narrow')} ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" data-kind=${kind} onKeyDown=${onKeyDown}>
+      <header className="st-top">
+        <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the studio. You have unsaved changes' : 'Close the studio'} onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
+        <input className="st-name" id="st-name" aria-label="Design name" value=${doc.name} placeholder=${'Untitled ' + M.KIND_LABEL[kind].toLowerCase()} maxLength="80" onChange=${function (e) { setName(e.target.value); }} />
+        <span className="st-kind">${M.KIND_LABEL[kind]}${att ? ' ' + DOT + ' from ' + att.name : ''}</span>${dirty ? h`<span className="st-unsaved" id="st-unsaved" role="status">Unsaved changes</span>` : null}
+        ${platOpts.length > 1 ? h`<div className="bld-plat"><${Seg} id="bld-platform" label=${spec.platformLabel || 'Device'} options=${platOpts} value=${platform} onChange=${setPlatform} /></div>` : null}
+        <div className="st-tools">
+          <button type="button" className="st-tool" id="st-undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled=${!hist.past.length} onClick=${undo}><${Icon} name="undo" /></button>
+          <button type="button" className="st-tool" id="st-redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled=${!hist.future.length} onClick=${redo}><${Icon} name="redo" /></button>
+          ${flat ? null : h`<button type="button" className=${cx('st-tool', dark && 'is-on')} id="bld-dark" aria-pressed=${dark ? 'true' : 'false'} aria-label="Dark mode on the phone" title="Show the frame in dark mode" onClick=${function () { setDark(!dark); }}><${Icon} name=${dark ? 'sun' : 'moon'} /></button>`}
+        </div>
+        <div className="st-actions">
+          <button type="button" className=${cx('st-chip', blocked && 'is-bad', !res.issues.length && 'is-ok')} id="st-issues" onClick=${function () { if (narrow) setMtab('edit'); var el = document.getElementById('ch-checks'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }}>${res.issues.length ? plural(res.issues.length, 'check') : 'No problems'}</button>
+          ${flat ? null : h`<${Btn} size="sm" id="st-preview" onClick=${function () { setPreviewing(true); }}>Preview<//>`}
+          <${Btn} size="sm" kind="primary" id="st-save" disabled=${!role.edit} onClick=${save}>${dirty ? 'Save' : 'Saved'}<//>
+        </div>
+      </header>
+      ${confirmClose ? h`<div className="st-bar st-bar--warn" role="alertdialog" aria-label="Unsaved changes"><span>You have changes that are not saved.</span>
+        <${Btn} size="sm" kind="primary" onClick=${function () { if (save()) close(true); }}>Save and close<//><${Btn} size="sm" onClick=${function () { close(true); }}>Discard<//><${Btn} size="sm" kind="ghost" onClick=${function () { setConfirmClose(false); }}>Keep editing<//></div>` : null}
+      ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-msg"><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
+      ${!role.edit ? h`<div className="st-bar st-bar--warn" role="status"><span>Your role can look at designs but not change them.</span></div>` : null}
+      ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askAgent(); }}>
+        <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
+        <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder=${spec.askHint || 'Describe it and the agent drafts it: “a weekend sale on jackets”…'} onChange=${function (e) { setAsk(Object.assign({}, ask, { prompt: e.target.value })); }} />
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${!ask.prompt.trim()}>Ask<//></form>` : null}
+      ${ask.question ? h`<div className="st-bar st-bar--warn" id="st-ask-q" role="status"><span>${ask.question}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setAsk(Object.assign({}, ask, { question: '' })); }}>×</button></div>` : null}
+      ${ask.proposal ? h`<section className="st-agent bld-prop" id="st-agent-result" aria-label="The agent’s draft">
+        <header><h3>${ask.proposal.changes.length ? 'The agent suggests ' + plural(ask.proposal.changes.length, 'change') : 'No changes'}</h3><span className="st-f-note">Nothing changes until you apply it.</span></header>
+        ${ask.proposal.changes.length ? h`<ul className="st-step-d bld-prop-l">${ask.proposal.changes.map(function (c) { return h`<li key=${c.key}><b>${c.label}</b>: <span className="bld-was">${c.before}</span> ${String.fromCharCode(8594)} ${c.after}</li>`; })}</ul>` : null}
+        <footer>${ask.proposal.changes.length ? h`<${Btn} size="sm" kind="primary" id="st-agent-apply" onClick=${applyProposal}>Apply<//>` : null}
+          <${Btn} size="sm" id="st-agent-discard" onClick=${function () { setAsk(Object.assign({}, ask, { proposal: null })); }}>${ask.proposal.changes.length ? 'Discard' : 'Close'}<//></footer></section>` : null}
+      <p className="bld-live" role="status" aria-live="polite">${announce}</p>
+      ${narrow && !flat ? h`<div className="st-mtabs" role="tablist" aria-label="Builder panes">${phoneTabs.map(function (t) { return h`<button key=${t[0]} role="tab" type="button" id=${'bld-mtab-' + t[0]} aria-selected=${mtab === t[0] ? 'true' : 'false'} className=${cx('st-mtab', mtab === t[0] && 'is-on')} onClick=${function () { setMtab(t[0]); }}>${t[1]}</button>`; })}</div>` : null}
+      <div className=${cx('st-work', 'bld-work', flat && 'is-flat', narrow && 'is-narrow')}>
+        ${flat || narrow ? null : h`<aside className="st-left" aria-label="Add and structure"><div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
+          <button role="tab" type="button" id="bld-tab-structure" aria-selected=${left === 'structure' ? 'true' : 'false'} className=${cx('st-tab', left === 'structure' && 'is-on')} onClick=${function () { setLeft('structure'); }}>Structure</button></div>
+          <div className="st-left-body">${left === 'add' ? addPane : structPane}</div></aside>`}
+        ${narrow && !flat && mtab !== 'frame' ? null : h`<main className=${cx('st-center', 'bld-canvas')} aria-label="Frame">${canvas}</main>`}
+        ${narrow && !flat && mtab === 'add' ? h`<main className="bld-sheet" aria-label="Add">${addPane}</main>` : null}
+        ${narrow && !flat && mtab === 'parts' ? h`<main className="bld-sheet" aria-label="Structure">${structPane}</main>` : null}
+        ${(narrow && !flat && mtab !== 'edit') ? null : h`<aside className=${cx('st-right', 'bld-right')} aria-label="Inspector and checks">${inspector}</aside>`}
+      </div>
+      ${previewing && MC.ui.Drawer ? h`<${MC.ui.Drawer} open=${true} id="bld-preview" title=${'Preview: ' + M.KIND_LABEL[kind]} width=${520} onClose=${function () { setPreviewing(false); }}>
+        <div className="bld-pv"><div className="bld-pv-b">${platOpts.length > 1 ? h`<${Seg} id="bld-pv-platform" label="Device" options=${platOpts} value=${platform} onChange=${setPlatform} />` : null}
+        <button type="button" className="k-btn k-btn--secondary k-btn--sm" aria-pressed=${dark ? 'true' : 'false'} onClick=${function () { setDark(!dark); }}>${dark ? 'Light' : 'Dark'}</button></div>
+        <div className="bld-stage"><${Frame} ...${Object.assign({}, fprops, { selectedId: null, readOnly: true, onSelect: function () {}, onEditText: function () {} })} /></div></div><//>` : null}
+    </div>`;
+  }
+  S.ChannelBuilder = ChannelBuilder;
+})();

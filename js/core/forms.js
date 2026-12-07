@@ -94,6 +94,7 @@ var FL = {};
     if (type === 'table') { o.columns = (Array.isArray(f.columns) ? f.columns : ['Item', 'Quantity']).slice(0, 6).map(function (c) { return FL.txt(c, 40); }).filter(Boolean); if (!o.columns.length) o.columns = ['Item']; o.rows = typeof f.rows === 'number' && f.rows >= 1 && f.rows <= 10 ? Math.floor(f.rows) : 3; }
     if (f.progressive === true && type !== 'email') o.progressive = true;       // asked only until we know the answer (never the email)
     if (f.default !== undefined && !FL.CHOICE[type] && type !== 'hidden') o.default = FL.txt(f.default, 200);
+    if (f.prefill === true && !FL.DISPLAY[type] && type !== 'hidden' && o.map) o.prefill = true;     // filled from the person's profile when we know them (needs a saved-to attribute)
     return o;
   };
   // The built-in consent block. Never ticked for the person (checked is always false when saved; the Reviewer fails a form that says otherwise).
@@ -293,7 +294,7 @@ var FL = {};
       followUp: { welcome: fu.welcome === true, journeyId: FL.txt(fu.journeyId, 60), notifyEmail: FL.EMAIL_RE.test(str(fu.notifyEmail)) ? FL.normEmail(fu.notifyEmail) : '', autoreplySubject: FL.txt(fu.autoreplySubject, 120), autoreplyBody: FL.txt(fu.autoreplyBody, 1000, true) },
       settings: { presentation: ['auto', 'steps', 'page'].indexOf(st.presentation) >= 0 ? st.presentation : 'auto', submitLabel: FL.txt(st.submitLabel, 30) || 'Sign me up', limit: typeof st.limit === 'number' && st.limit >= 1 && st.limit <= 1000000 ? Math.floor(st.limit) : null,
         closeAt: /^\d{4}-\d{2}-\d{2}$/.test(str(st.closeAt)) ? st.closeAt : '', closedMessage: FL.txt(st.closedMessage, 200) || 'This form is closed.', retentionDays: typeof st.retentionDays === 'number' && st.retentionDays >= 1 && st.retentionDays <= 3650 ? Math.floor(st.retentionDays) : 365,
-        writeRule: st.writeRule === 'overwrite' ? 'overwrite' : 'blanks', language: /^[a-z]{2}(-[A-Z]{2})?$/.test(str(st.language)) ? st.language : 'en', goalTarget: typeof st.goalTarget === 'number' && st.goalTarget >= 1 && st.goalTarget <= 1000000 ? Math.floor(st.goalTarget) : null },
+        writeRule: st.writeRule === 'overwrite' ? 'overwrite' : 'blanks', progress: st.progress === 'none' ? 'none' : 'bar', language: /^[a-z]{2}(-[A-Z]{2})?$/.test(str(st.language)) ? st.language : 'en', goalTarget: typeof st.goalTarget === 'number' && st.goalTarget >= 1 && st.goalTarget <= 1000000 ? Math.floor(st.goalTarget) : null },
       theme: { accent: /^#[0-9a-fA-F]{6}$/.test(str(th.accent)) ? th.accent.toLowerCase() : '#1f5c46', radius: typeof th.radius === 'number' && th.radius >= 0 && th.radius <= 16 ? Math.round(th.radius) : 2, font: th.font === 'serif' ? 'serif' : 'sans', dark: th.dark === false ? false : true },
       progressive: { enabled: pr.enabled === true, perVisit: typeof pr.perVisit === 'number' && pr.perVisit >= 1 && pr.perVisit <= 10 ? Math.floor(pr.perVisit) : 2 },
       embed: { origins: (Array.isArray(emb.origins) ? emb.origins : []).map(function (o) { return str(o).trim().toLowerCase(); }).filter(function (o) { return /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(o); }).slice(0, 10) },
@@ -450,6 +451,7 @@ var FL = {};
     var b = (w && w.brandBook) || {}, name = (w && w.meta && (w.meta.tenant || (w.meta.real && w.meta.real.name))) || 'us';
     return { name: b.name || name, privacy: 'https://fernway.co/privacy', accent: (b.colors && b.colors[0] && /^#[0-9a-f]{6}$/i.test(b.colors[0].hex || b.colors[0]) ? (b.colors[0].hex || b.colors[0]) : '#1f5c46') };
   }
+  FM.brand = brandOf;   // the brand kit's name, privacy link and first colour (the builder styles the form frame from it)
   function consentFor(w, extra) {
     var br = brandOf(w), cs = MC.consent ? MC.consent.settings(w) : { topics: [], doubleOptIn: false };
     return assign({ enabled: true, purpose: 'marketing', channels: ['email'], topics: [], text: FL.DEFAULT_CONSENT_TEXT, privacyUrl: br.privacy, sender: br.name, lawful: 'consent', preTicked: false, doubleOptIn: !!cs.doubleOptIn }, extra || {});
@@ -892,7 +894,7 @@ var FL = {};
             thumb: { kind: 'text', title: f.title || f.name, lines: f.fields.slice(0, 3).map(function (x) { return x.label; }) } };
         });
       },
-      open: function (item) { if (FM.ui) { FM.ui.sel = item && item.id; FM.ui.tab = 'build'; } if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'forms', formId: item && item.id }); },
+      open: function (item) { if (FM.ui) { FM.ui.sel = item && item.id; FM.ui.tab = 'build'; FM.ui.noAuto = false; FM.ui.openTick = (FM.ui.openTick || 0) + 1; } if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'forms', formId: item && item.id }); },
       create: function () { if (FM.ui) FM.ui.creating = true; if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'forms', new: true }); } };
   }
   if (MC.contentTypes && MC.contentTypes.register) MC.contentTypes.register(libraryType());

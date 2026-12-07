@@ -22,7 +22,7 @@
   function Pill(p) { var C = MC.ui && MC.ui.StatusPill; return C ? h`<${C} tone=${p.tone}>${p.children}<//>` : h`<span>${p.children}</span>`; }
   function isReal(w) { return !!(w && w.meta && w.meta.real); }
 
-  var memo = { sel: null, tab: 'build', creating: false, selField: null, brief: '', q: '', status: '', src: '', drafts: {} };
+  var memo = { sel: null, tab: 'build', creating: false, selField: null, brief: '', q: '', status: '', src: '', drafts: {}, noAuto: true, openTick: 0 };
   var SIMPLE = FL() ? null : null;
 
   /* ---------------- the form, as a visitor will see it ---------------- */
@@ -93,124 +93,18 @@
   function Sel(p) { return h`<label className="fm-f"><span>${p.label}</span><select className="fm-in" value=${p.value === null || p.value === undefined ? '' : p.value} onChange=${function (e) { p.onChange(e.target.value); }}>${p.options.map(function (o) { return h`<option key=${o.value} value=${o.value}>${o.label}</option>`; })}</select></label>`; }
   function Chk(p) { return h`<label className="fm-opt"><input type="checkbox" checked=${!!p.value} onChange=${function (e) { p.onChange(e.target.checked); }} /> <span>${p.label}</span></label>`; }
 
-  function Inspector(p) {
-    var f = p.field, L = FL(), w = world(), attrs = FM().attributes(w);
-    function set(patch) { p.onChange(Object.assign({}, f, patch)); }
-    var map = FM().mappingError(w, f), canMap = !L.DISPLAY[f.type];
-    return h`<div className="fm-insp" role="group" aria-label=${'Settings for ' + (f.label || L.TYPE_LABEL[f.type])}>
-      <p className="fm-k">${L.TYPE_LABEL[f.type]}</p>
-      <${Inp} label=${f.type === 'paragraph' ? 'Text' : (f.type === 'heading' ? 'Heading' : 'Question')} value=${f.label} max=${f.type === 'paragraph' ? 400 : 120} area=${f.type === 'paragraph'} onChange=${function (v) { set({ label: v }); }} />
-      ${canMap && f.type !== 'hidden' ? h`<${Inp} label="Help text (optional)" value=${f.help} max=${200} onChange=${function (v) { set({ help: v }); }} />` : null}
-      ${['text', 'textarea', 'email', 'phone', 'number', 'select'].indexOf(f.type) >= 0 ? h`<${Inp} label="Placeholder (optional)" value=${f.placeholder} max=${80} onChange=${function (v) { set({ placeholder: v }); }} />` : null}
-      ${L.CHOICE[f.type] ? h`<${Inp} label="Choices (one per line)" area=${true} rows=${4} value=${f.options.map(function (o) { return o.label; }).join('\n')} onChange=${function (v) { set({ options: v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 40).map(function (x) { return { value: x, label: x }; }) }); }} />` : null}
-      ${canMap && f.type !== 'hidden' ? h`<${Chk} label="Required" value=${f.required} onChange=${function (v) { set({ required: v }); }} />` : null}
-      ${canMap && f.type !== 'hidden' ? h`<${Sel} label="Width" value=${f.width} options=${[{ value: 'full', label: 'Full width' }, { value: 'half', label: 'Half width' }]} onChange=${function (v) { set({ width: v }); }} />` : null}
-      ${canMap ? h`<${Sel} label="Saved to (person attribute)" value=${f.map} options=${[{ value: '', label: 'Not saved to the person' }].concat(attrs.map(function (a) { return { value: a.key, label: a.label + (a.usable ? '' : ' (not reviewed yet)') }; }))} onChange=${function (v) { set({ map: v }); }} />` : null}
-      ${map ? h`<p className="fm-err" role="alert">${map} <button type="button" className="fm-link" onClick=${function () { MC.nav.go('data', {}); }}>Open the data model</button></p>` : null}
-      ${f.type === 'hidden' ? h`<${Sel} label="Value comes from" value=${f.source} options=${L.HIDDEN_SOURCES.map(function (s) { return { value: s, label: { param: 'A web address parameter', fixed: 'A fixed value', referrer: 'The referring page', page: 'The page it is on', campaign: 'The campaign', message: 'The message', goal: 'The goal' }[s] || s.replace('utm_', 'UTM ') }; })} onChange=${function (v) { set({ source: v }); }} />
-        <${Inp} label=${f.source === 'param' ? 'Parameter name' : 'Fixed value (if any)'} value=${f.value} max=${300} onChange=${function (v) { set({ value: v }); }} />` : null}
-      ${f.type === 'number' || f.type === 'slider' || f.type === 'scale' ? h`<div className="fm-two"><${Inp} label="Lowest" type="number" value=${f.min} onChange=${function (v) { set({ min: v === '' ? null : +v }); }} /><${Inp} label="Highest" type="number" value=${f.max} onChange=${function (v) { set({ max: v === '' ? null : +v }); }} /></div>` : null}
-      ${f.type === 'date' ? h`<div className="fm-two"><${Inp} label="Earliest" type="date" value=${f.minDate} onChange=${function (v) { set({ minDate: v }); }} /><${Inp} label="Latest" type="date" value=${f.maxDate} onChange=${function (v) { set({ maxDate: v }); }} /></div>` : null}
-      ${f.type === 'text' || f.type === 'textarea' || f.type === 'phone' ? h`<${MC.ui.Details} id="fm-pat" summary="Pattern check (advanced)"><${Inp} label="Must match (regular expression)" value=${f.pattern || ''} max=${120} onChange=${function (v) { set({ pattern: v }); }} /><//>` : null}
-      ${canMap && f.type !== 'hidden' && f.type !== 'email' ? h`<${Chk} label="Ask only until we know the answer (progressive)" value=${f.progressive} onChange=${function (v) { set({ progressive: v }); }} />` : null}
-      ${f.type === 'file' ? h`<p className="fm-meta">In this release only the file name is saved.</p>` : null}
-    </div>`;
+  /* The Build tab: the form builder is a full-screen studio (js/studio/b-form.js) with the same three panes as the email studio.
+     Entering the tab opens it; closing it leaves this plain summary with one button to open it again. */
+  function BuildTab(p) {
+    var React = R(), f = p.form, S = MC.studio, w = world(), L = FL(), checks = FM().checks(w, f).filter(function (x) { return x.level === 'error'; }), pages = L.pages(f).length;
+    var rs = React.useState(0), bump = rs[1];
+    function open() { if (S && S.openForm) S.openForm({ formId: f.id, onClose: function (go) { memo.noAuto = true; if (go) { memo.tab = go; if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'forms', formId: f.id, n: Date.now() }); } bump(function (n) { return n + 1; }); } }); }
+    React.useEffect(function () { if (!memo.noAuto) open(); }, [f.id, memo.openTick]);
+    return h`<div className="fm-build-sum"><p className="fm-meta">${plural(f.fields.filter(function (x) { return x.type !== 'pagebreak'; }).length, 'question')} on ${plural(pages, 'page')}. The builder shows the form as people see it, with the settings for each question beside it.</p>
+      <div className="fm-actions"><${Btn} kind="primary" id="fm-open-builder" onClick=${open}>Open the builder<//></div>
+      ${checks.length ? h`<ul className="fm-err-list" role="alert">${checks.map(function (x, i) { return h`<li key=${i}>${x.text}</li>`; })}</ul>` : null}</div>`;
   }
 
-  function PreviewField(p) {
-    var f = p.f, L = FL(), t = L.TYPE_LABEL[f.type], opts = f.options || [];
-    var box = f.type === 'heading' ? h`<h4 className="fm-vis-sec">${f.label}</h4>` : f.type === 'paragraph' ? h`<p>${f.label}</p>` : f.type === 'pagebreak' ? h`<p className="fm-pb">New page${f.label ? ': ' + f.label : ''}</p>`
-      : f.type === 'hidden' ? h`<p className="fm-meta">Hidden field “${f.name}”, filled from ${f.source}. Visitors do not see it.</p>`
-      : h`<div><span className="fm-lab">${f.label || 'Untitled question'}${f.required ? '' : h`<span className="fm-meta"> (optional)</span>`}</span>
-        ${f.type === 'textarea' ? h`<div className="fm-in fm-fake fm-tall"></div>` : L.CHOICE[f.type] ? h`<ul className="fm-fakeopts">${opts.slice(0, 4).map(function (o) { return h`<li key=${o.value}>${o.label}</li>`; })}${opts.length > 4 ? h`<li>${'+' + (opts.length - 4) + ' more'}</li>` : null}</ul>` : f.type === 'rating' ? h`<div className="fm-meta">★ ★ ★ ★ ★</div>` : h`<div className="fm-in fm-fake">${f.placeholder || t}</div>`}
-        ${f.help ? h`<span className="fm-meta">${f.help}</span>` : null}</div>`;
-    return box;
-  }
-
-  function Builder(p) {
-    var React = R(), f = p.form, L = FL(), w = world();
-    var init = function () { return memo.drafts[f.id] && memo.drafts[f.id].ver === f.ver ? memo.drafts[f.id].d : L.cleanForm(f); };
-    var ds = React.useState(init), d = ds[0], setD0 = ds[1], ms = React.useState(''), msg = ms[0], setMsg = ms[1];
-    var ss = React.useState(memo.selField && d.fields.some(function (x) { return x.id === memo.selField; }) ? memo.selField : null), sel = ss[0], setSel0 = ss[1];
-    var vs = React.useState('edit'), view = vs[0], setView = vs[1], phs = React.useState(false), phone = phs[0], setPhone = phs[1];
-    var drs = React.useState(null), drag = drs[0], setDrag = drs[1], tys = React.useState('text'), addType = tys[0], setAddType = tys[1];
-    var anns = React.useState(''), ann = anns[0], setAnn = anns[1];
-    React.useEffect(function () { setD0(init()); setMsg(''); }, [f.id, f.ver]);
-    function setD(x) { memo.drafts[f.id] = { ver: f.ver, d: x }; setD0(x); }
-    function setSel(id) { memo.selField = id; setSel0(id); }
-    var base = L.cleanForm(f), dirty = JSON.stringify(d) !== JSON.stringify(base);
-    var consentRev = L.reviewVerdict(d), checks = FM().checks(w, Object.assign({ id: f.id }, d)).filter(function (x) { return x.level === 'error'; });
-    function nextFieldId(fields) { var n = 1, used = {}; fields.forEach(function (x) { used[x.id] = 1; }); while (used['f' + n]) n++; return 'f' + n; }
-    function addField(type, at) {
-      if (d.fields.length >= L.LIMITS.fields) { setMsg('Forms hold up to ' + L.LIMITS.fields + ' questions.'); return; }
-      var nf = L.cleanField({ type: type, label: L.DISPLAY[type] ? (type === 'heading' ? 'A heading' : (type === 'pagebreak' ? '' : 'Some text')) : 'New question', id: nextFieldId(d.fields) }, {}, {}), names = {};
-      d.fields.forEach(function (x) { names[x.name] = 1; }); var nm = nf.name, n = 2; while (names[nm]) nm = nf.name.slice(0, 36) + '_' + (n++); nf.name = nm;
-      var fields = d.fields.slice(); fields.splice(at === undefined ? fields.length : at, 0, nf); setD(Object.assign({}, d, { fields: fields })); setSel(nf.id); setAnn('Added ' + L.TYPE_LABEL[type] + '.');
-    }
-    function move(i, dir) { var j = i + dir; if (j < 0 || j >= d.fields.length) return; var fields = d.fields.slice(), t = fields[i]; fields[i] = fields[j]; fields[j] = t; setD(Object.assign({}, d, { fields: fields })); setAnn((d.fields[i].label || 'Question') + ' moved to position ' + (j + 1) + ' of ' + fields.length + '.'); return j; }
-    function drop(to) {
-      if (drag === null || drag === undefined) return;
-      if (typeof drag === 'string' && drag.indexOf('new:') === 0) { addField(drag.slice(4), to); setDrag(null); return; }
-      var from = +drag, fields = d.fields.slice(), it = fields.splice(from, 1)[0]; fields.splice(to > from ? to - 1 : to, 0, it); setD(Object.assign({}, d, { fields: fields })); setDrag(null);
-    }
-    function save() {
-      var patch = {}, keys = ['title', 'intro', 'fields', 'rules', 'consent', 'confirmation', 'followUp', 'settings', 'theme', 'progressive', 'embed', 'translations'];
-      keys.forEach(function (k) { if (JSON.stringify(d[k]) !== JSON.stringify(base[k])) patch[k] = d[k]; });
-      if (!Object.keys(patch).length) return true;
-      var r = dispatch('form/update', { id: f.id, patch: patch }); setMsg(r.ok ? '' : r.error); if (r.ok) { delete memo.drafts[f.id]; } return r.ok;
-    }
-    var selected = d.fields.filter(function (x) { return x.id === sel; })[0] || null, SIMPLE_T = L.SIMPLE_TYPES.filter(function (t) { return t !== 'hidden' || true; });
-    var presentation = d.settings.presentation === 'auto' ? (phone ? 'steps' : 'page') : d.settings.presentation;
-    function c(patch) { setD(Object.assign({}, d, { consent: Object.assign({}, d.consent, patch) })); }
-    function s(patch) { setD(Object.assign({}, d, { settings: Object.assign({}, d.settings, patch) })); }
-    return h`<div className="fm-build">
-      <div className="fm-bar-top"><${MC.ui.Segmented} id="fm-view" label="Preview" size="sm" options=${[{ value: 'edit', label: 'Edit' }, { value: 'try', label: 'Try it' }]} value=${view} onChange=${setView} />
-        <${MC.ui.Segmented} id="fm-dev" label="Device" size="sm" options=${[{ value: 'desktop', label: 'Desktop' }, { value: 'phone', label: 'Phone' }]} value=${phone ? 'phone' : 'desktop'} onChange=${function (v) { setPhone(v === 'phone'); }} />
-        <span className="fm-meta">${presentation === 'steps' ? 'One question at a time' : 'All on one page'}${d.settings.presentation === 'auto' ? ' (automatic)' : ''}</span></div>
-      <div className="fm-cols">
-        <div className="fm-main">
-          ${view === 'try' ? h`<${TryForm} key=${f.id + ':' + presentation} form=${d} formId=${f.id} mode=${presentation} phone=${phone} />` : h`<div className=${cx('fm-vis', 'fm-edit', phone && 'is-phone')} style=${themeVars(d.theme)}
-              onDragOver=${function (e) { if (drag !== null) e.preventDefault(); }} onDrop=${function (e) { e.preventDefault(); drop(d.fields.length); }}>
-            <label className="fm-f fm-title"><span className="fm-sr">Form title</span><input className="fm-in fm-h" value=${d.title} maxLength=${80} aria-label="Form title" onChange=${function (e) { setD(Object.assign({}, d, { title: e.target.value })); }} /></label>
-            <label className="fm-f"><span className="fm-sr">Short intro</span><input className="fm-in" value=${d.intro} maxLength=${300} placeholder="A sentence under the title (optional)" aria-label="Intro" onChange=${function (e) { setD(Object.assign({}, d, { intro: e.target.value })); }} /></label>
-            <ol className="fm-items" aria-label="Questions">${d.fields.map(function (x, i) {
-              var on = sel === x.id, err = FM().mappingError(w, x);
-              return h`<li key=${x.id} className=${cx('fm-item', on && 'is-on', drag === String(i) && 'is-drag')} draggable="true" onDragStart=${function (e) { setDrag(String(i)); try { e.dataTransfer.setData('text/plain', x.id); } catch (z) { /* ignore */ } }} onDragEnd=${function () { setDrag(null); }}
-                onDragOver=${function (e) { if (drag !== null) e.preventDefault(); }} onDrop=${function (e) { e.preventDefault(); e.stopPropagation(); drop(i); }}>
-                <div className="fm-item-bar"><button type="button" className="fm-handle" id=${'fm-h-' + x.id} aria-label=${'Move ' + (x.label || L.TYPE_LABEL[x.type]) + '. Use the up and down arrow keys. Position ' + (i + 1) + ' of ' + d.fields.length}
-                  onKeyDown=${function (e) { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); var j = move(i, e.key === 'ArrowUp' ? -1 : 1); if (j !== undefined) setTimeout(function () { var b = document.getElementById('fm-h-' + x.id); if (b) b.focus(); }, 0); } }}><span aria-hidden="true">⠿</span></button>
-                  <button type="button" className="fm-pick" aria-pressed=${on ? 'true' : 'false'} onClick=${function () { setSel(on ? null : x.id); }}><span className="fm-k">${L.TYPE_LABEL[x.type]}${x.map ? ' ' + DOT + ' saved to ' + x.map : ''}</span><${PreviewField} f=${x} /></button>
-                  <span className="fm-tools"><${Btn} kind="ghost" size="sm" disabled=${i === 0} onClick=${function () { move(i, -1); }} aria-label=${'Move ' + (x.label || 'question') + ' up'}>Up<//><${Btn} kind="ghost" size="sm" disabled=${i === d.fields.length - 1} onClick=${function () { move(i, 1); }} aria-label=${'Move ' + (x.label || 'question') + ' down'}>Down<//>
-                  <${Btn} kind="ghost" size="sm" onClick=${function () { setD(Object.assign({}, d, { fields: d.fields.filter(function (y) { return y.id !== x.id; }), rules: d.rules.filter(function (r) { return r.conds.every(function (q) { return q.field !== x.id; }) && r.then.every(function (q) { return q.target !== x.id; }); }) })); if (sel === x.id) setSel(null); }} aria-label=${'Remove ' + (x.label || 'question')}>Remove<//></span></div>
-                ${err ? h`<p className="fm-err" role="alert">${err}</p>` : null}
-                ${on ? h`<${Inspector} field=${x} onChange=${function (nf) { setD(Object.assign({}, d, { fields: d.fields.map(function (y) { return y.id === x.id ? nf : y; }) })); }} />` : null}</li>`;
-            })}</ol>
-            <div className="fm-add"><span className="fm-k">Add a question</span><div className="fm-types" role="group" aria-label="Question types">${['text', 'email', 'phone', 'select', 'radio', 'checkboxes', 'checkbox', 'textarea', 'number', 'date', 'rating', 'heading', 'paragraph', 'hidden'].map(function (t) { return h`<button key=${t} type="button" className="fm-type" draggable="true" onDragStart=${function () { setDrag('new:' + t); }} onDragEnd=${function () { setDrag(null); }} onClick=${function () { addField(t); }}>${L.TYPE_LABEL[t]}</button>`; })}</div>
-              <${MC.ui.Details} id="fm-more-types" summary="More question types"><div className="fm-types">${L.DETAIL_TYPES.map(function (t) { return h`<button key=${t} type="button" className="fm-type" onClick=${function () { addField(t); }}>${L.TYPE_LABEL[t]}</button>`; })}</div><//></div>
-            ${d.consent.enabled ? h`<div className="fm-consent"><p className="fm-opt"><span className="fm-box" aria-hidden="true"></span> <span>${d.consent.text || L.DEFAULT_CONSENT_TEXT}</span></p><p className="fm-meta">${d.consent.sender ? 'From ' + d.consent.sender + '. ' : ''}${d.consent.privacyUrl ? 'Privacy policy link shown.' : 'No privacy link yet.'}</p></div>` : null}
-            <span className="fm-sub">${d.settings.submitLabel}</span></div>`}
-          <p className="fm-sr" role="status" aria-live="polite">${ann}</p>
-        </div>
-        <div className="fm-side">
-          <div className="fm-block"><h4 className="fm-h4">Permission to message</h4>
-            <${Chk} label="Ask for permission to send marketing messages" value=${d.consent.enabled} onChange=${function (v) { c({ enabled: v }); }} />
-            ${d.consent.enabled ? h`<div className="fm-fs-col"><${Inp} label="What people agree to (shown next to an unticked box)" area=${true} value=${d.consent.text} max=${600} onChange=${function (v) { c({ text: v }); }} placeholder=${L.DEFAULT_CONSENT_TEXT} />
-              <${Inp} label="Privacy policy link (https://)" value=${d.consent.privacyUrl} max=${300} onChange=${function (v) { c({ privacyUrl: v }); }} /><${Inp} label="Who the messages are from" value=${d.consent.sender} max=${80} onChange=${function (v) { c({ sender: v }); }} />
-              <${Chk} label="Also ask for permission to text (its own box)" value=${d.consent.channels.indexOf('sms') >= 0} onChange=${function (v) { c({ channels: v ? ['email', 'sms'] : ['email'] }); }} />
-              ${d.consent.channels.indexOf('sms') >= 0 ? h`<${Inp} label="Text wording (say how to stop)" area=${true} value=${d.consent.smsText} max=${600} placeholder=${L.DEFAULT_SMS_TEXT} onChange=${function (v) { c({ smsText: v }); }} />` : null}
-              <${Chk} label="Make the permission box required" value=${d.consent.required} onChange=${function (v) { c({ required: v }); }} /></div>` : h`<p className="fm-meta">People are saved as contact-only and are not added to marketing audiences.</p>`}
-            <div className=${cx('fm-review', consentRev.verdict === 'pass' ? 'is-pass' : 'is-back')} role="status"><strong>${consentRev.verdict === 'pass' ? 'Reviewer: wording passes' : 'Reviewer would send this back'}</strong>
-              <ul>${consentRev.reasons.map(function (r, i) { return h`<li key=${i}>${r.text}</li>`; })}</ul></div></div>
-          <label className="fm-f"><span>Thank-you message</span><textarea className="fm-in" rows="2" maxLength=${300} value=${d.confirmation.message} onChange=${function (e) { setD(Object.assign({}, d, { confirmation: Object.assign({}, d.confirmation, { message: e.target.value }) })); }}></textarea></label>
-          <${Inp} label="Button label" value=${d.settings.submitLabel} max=${30} onChange=${function (v) { s({ submitLabel: v }); }} />
-          ${checks.length ? h`<ul className="fm-err-list" role="alert">${checks.map(function (x, i) { return h`<li key=${i}>${x.text}</li>`; })}</ul>` : null}
-          <div className="fm-actions"><${Btn} kind="primary" disabled=${!dirty} onClick=${save}>Save changes<//><${Btn} kind="ghost" disabled=${!dirty} onClick=${function () { delete memo.drafts[f.id]; setD0(L.cleanForm(f)); setMsg(''); }}>Discard<//></div>
-          ${msg ? h`<p className="fm-err" role="alert">${msg}</p>` : null}
-          <${MC.ui.Details} id="fm-adv" summary="Logic, steps, limits, theme and translations"><${Advanced} d=${d} setD=${setD} s=${s} form=${f} /><//>
-        </div></div></div>`;
-  }
-
-  /* ---------------- advanced: rules, presentation, limits, retention, theme, translations, follow-up ---------------- */
   function Advanced(p) {
     var d = p.d, setD = p.setD, s = p.s, L = FL(), w = world(), f = p.form;
     var inputs = d.fields.filter(function (x) { return x.type !== 'pagebreak'; }), pageOpts = [{ value: 'p1', label: 'Page 1' }];
@@ -441,14 +335,14 @@
         <p className="fm-meta">${f.status === 'live' ? 'Live' : (f.status === 'closed' ? 'Closed' : 'Draft')}${f.author && String(f.author).indexOf('agent:') === 0 ? ' ' + DOT + ' drafted by the Designer' : ''}${c.fresh ? ' ' + DOT + ' ' + c.fresh + ' new' : ''}</p></div>
         <${Pill} tone=${tone}>${f.status === 'live' ? (FM().changedSincePublish(f) ? 'Live, with unpublished changes' : 'Live') : (f.status === 'closed' ? 'Closed' : 'Draft')}<//></header>
       <div className="fm-tabs" role="tablist" aria-label="Form sections">${TABS.map(function (t) { return h`<button key=${t[0]} type="button" role="tab" id=${'fm-tab-' + t[0]} aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="fm-panel" className=${cx('fm-tab', tab === t[0] && 'is-on')} onClick=${function () { p.onTab(t[0]); }}>${t[1]}${t[0] === 'responses' && c.submits ? ' (' + c.submits + ')' : ''}</button>`; })}</div>
-      <div id="fm-panel" role="tabpanel" aria-labelledby=${'fm-tab-' + tab}>${tab === 'build' ? h`<${Builder} key=${f.id} form=${f} />` : tab === 'responses' ? h`<${Responses} key=${f.id} form=${f} />` : tab === 'results' ? h`<${Results} key=${f.id} form=${f} />` : h`<${Share} key=${f.id} form=${f} />`}</div>
+      <div id="fm-panel" role="tabpanel" aria-labelledby=${'fm-tab-' + tab}>${tab === 'build' ? h`<${BuildTab} key=${f.id} form=${f} />` : tab === 'responses' ? h`<${Responses} key=${f.id} form=${f} />` : tab === 'results' ? h`<${Results} key=${f.id} form=${f} />` : h`<${Share} key=${f.id} form=${f} />`}</div>
     </section>`;
   }
 
   /* ---------------- start a form ---------------- */
   function Creator(p) {
     var React = R(), ts = React.useState(memo.brief || ''), text = ts[0], setText = ts[1], ds = React.useState(null), draft = ds[0], setDraft = ds[1], ms = React.useState(''), msg = ms[0], setMsg = ms[1], w = world();
-    function use(d) { var body = Object.assign({}, d); delete body.notes; var r = dispatch('form/create', { form: body }); if (r.ok) { memo.sel = (r.created && r.created[0]) || null; memo.tab = 'build'; memo.creating = false; p.onDone(); } else setMsg(r.error); }
+    function use(d) { var body = Object.assign({}, d); delete body.notes; var r = dispatch('form/create', { form: body }); if (r.ok) { memo.sel = (r.created && r.created[0]) || null; memo.noAuto = false; memo.openTick++; memo.tab = 'build'; memo.creating = false; p.onDone(); } else setMsg(r.error); }
     return h`<section className="fm-create" aria-label="Start a form">
       <label className="fm-f"><span>Describe the form you need</span><textarea className="fm-in" rows="2" id="fm-brief" value=${text} maxLength=${300} placeholder="A lead form for the gift guide, with first name and interests" onChange=${function (e) { setText(e.target.value); memo.brief = e.target.value; }}></textarea></label>
       <div className="fm-actions"><${Btn} kind="primary" disabled=${text.trim().length < 6} onClick=${function () { setDraft(FM().fromBrief(w, text)); setMsg(''); }}>Draft it<//><${Btn} kind="ghost" onClick=${function () { memo.creating = false; p.onDone(); }}>Cancel<//></div>
@@ -494,12 +388,13 @@
         var on = !creating && sel && sel.id === x.id, c = FM().counts(w, x.id);
         return h`<button key=${x.id} type="button" role="listitem" className=${cx('fm-row', on && 'is-on')} aria-current=${on ? 'true' : null} onClick=${function () { memo.creating = false; memo.sel = x.id; again(); }}><span className="fm-row-t">${x.name}</span><span className="fm-row-s">${x.status === 'live' ? 'Live' : (x.status === 'closed' ? 'Closed' : 'Draft')}${c.submits ? ' ' + DOT + ' ' + c.submits : ''}</span></button>`;
       })}</div>` : null}
-      <div className="fm-main">${creating ? h`<${Creator} onDone=${again} />` : (sel ? h`<${FormPage} key=${sel.id} form=${sel} tab=${memo.tab} onTab=${function (t) { memo.tab = t; again(); }} />` : null)}</div></div>
+      <div className="fm-main">${creating ? h`<${Creator} onDone=${again} />` : (sel ? h`<${FormPage} key=${sel.id} form=${sel} tab=${memo.tab} onTab=${function (t) { memo.tab = t; memo.noAuto = false; memo.openTick++; again(); }} />` : null)}</div></div>
     </div>`;
   }
   MC.views.forms = Forms;
   MC.views.formsPreview = TryForm;
 
+  MC.views.formsParts = { TryForm: TryForm, Advanced: Advanced, Inp: Inp, Sel: Sel, Chk: Chk, themeVars: themeVars, memo: memo, Btn: Btn };   // js/studio/b-form.js builds on these
   FM().ui = memo;   // the Library type (js/core/forms.js) opens and creates through this
   MC.forms.openCreator = function () { memo.creating = true; memo._newSeen = true; if (MC.nav && MC.nav.go) MC.nav.go('content', { tab: 'forms', new: true }); };
 })();
