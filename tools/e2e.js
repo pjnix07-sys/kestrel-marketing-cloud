@@ -4286,7 +4286,9 @@ async function secP9C() {
     await page.click('.fm > .fm-actions .k-btn--primary'); await page.waitForSelector('.fm-create');
     await check('p9c: New form opens alone (no other form editor under it, no second New form button)', !(await has('.fm-form')) && (await page.locator('.fm > .fm-actions .k-btn--primary').count()) === 0, '', page);
     await snap('form-new-1440');
-    await page.click('.fm-tpl-b >> nth=0'); await page.waitForSelector('.fm-form');
+    await page.click('.fm-tpl-b >> nth=0'); await page.waitForSelector('#bf-host .st-root', { timeout: 8000 });
+    await check('p9c: a new form opens in the full-screen form builder', await has('#bf-host #bf-go-share'), '', page);
+    await page.click('#bf-go-share'); await page.waitForSelector('.fm-form'); await page.waitForSelector('#bf-host', { state: 'detached' });
     await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
     await page.click('#fm-tab-share'); await page.waitForSelector('.fm-conn');
     const used = await text('.fm-share');

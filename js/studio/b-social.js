@@ -44,7 +44,7 @@
   K.GL = { heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.4A4 4 0 0 1 19 10c0 5.6-7 10-7 10z', comment: 'M4 5h16v11H9l-5 4z', send: 'M21 3L3 11l7 3 3 7z', mark: 'M6 4h12v17l-6-4-6 4z', like: 'M7 11v9H4v-9zM7 11l4-8c2 0 3 1 3 3l-1 4h6a2 2 0 0 1 2 2l-1 6a2 2 0 0 1-2 2H7', share: 'M4 12v7h16v-7M12 3v12M8 7l4-4 4 4', repost: 'M4 9l3-3 3 3M7 6v8a3 3 0 0 0 3 3h3M20 15l-3 3-3-3M17 18v-8a3 3 0 0 0-3-3h-3', more: 'M5 12h.01M12 12h.01M19 12h.01', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', view: 'M4 20V10M10 20V4M16 20v-7M22 20H2' };
   K.Counter = function Counter(p) { return h`<span id=${p.id} className=${cx('ch-count', p.over && 'is-over', p.warn && 'is-warn')} role="status">${p.children}</span>`; };
   K.Field = function Field(p) {
-    return h`<div className=${cx('ch-field', p.wide && 'is-wide')}><div className="ch-field-h"><label htmlFor=${p.id}>${p.label}</label>${p.count || null}</div>${p.children}${p.note ? h`<p className="ch-note" id=${p.id + '-note'}>${p.note}</p>` : null}</div>`;
+    return h`<div className=${cx('ch-field', p.wide && 'is-wide')}><div className="ch-field-h"><label htmlFor=${p.id} className=${MC.studio.builders && MC.studio.builders.sameAsHeading && MC.studio.builders.sameAsHeading(p.label) ? 'ch-sr' : undefined}>${p.label}</label>${p.count || null}</div>${p.children}${p.note ? h`<p className="ch-note" id=${p.id + '-note'}>${p.note}</p>` : null}</div>`;
   };
   K.lockNote = function (level) { return level === 'locked' ? 'Locked by the brand kit. Ask someone with the brand role to change it.' : (level === 'position' ? 'Position only: the words are set by the brand kit.' : ''); };
   K.Seg = function Seg(p) {
@@ -59,9 +59,9 @@
   // a part of a frame: clickable, focusable, outlined when selected; Enter or Space selects it
   K.Part = function Part(p) {
     var Tag = p.tag || 'div';
-    return h`<${Tag} data-bid=${p.id} className=${cx('bx-part', p.className, p.selected && 'is-sel')} role="button" tabIndex=${p.tab === false ? -1 : 0} aria-pressed=${p.selected ? 'true' : 'false'} aria-label=${p.label}
+    return h`<${Tag} data-bid=${p.id} className=${cx('bx-part', p.className, p.selected && 'is-sel')} role="button" tabIndex=${p.tab === false ? -1 : 0} aria-pressed=${p.selected ? 'true' : 'false'}
       style=${p.style} onClick=${function (e) { e.stopPropagation(); K.focusNext = true; p.onSelect(p.id); }}
-      onKeyDown=${function (e) { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); K.focusNext = true; p.onSelect(p.id); } }}>${p.children}<//>`;
+      onKeyDown=${function (e) { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); K.focusNext = true; p.onSelect(p.id); } }}><span className="ch-sr">${p.label + '. '}</span>${p.children}<//>`;
   };
   // A textarea you type in, with the words past the fold tinted behind it (the "highlighter" layer), so the cut is where you type.
   K.HlText = function HlText(p) {
@@ -223,7 +223,7 @@
     }
     if (id === 'caption') {
       return h`<div className="ch-form bx-insp" data-part="caption">
-        <${K.Field} id="ch-social-text" label="Post" wide=${true} note=${K.lockNote(lk)} count=${h`<${K.Counter} id="ch-social-count" over=${i.over}>${i.chars.toLocaleString()}/${i.max.toLocaleString()}${i.maxTags ? ' ' + DOT + ' ' + i.tags + '/' + i.maxTags + ' hashtags' : ''}<//>`}>
+        <${K.Field} id="ch-social-text" label="Post text" wide=${true} note=${K.lockNote(lk)} count=${h`<${K.Counter} id="ch-social-count" over=${i.over}>${i.chars.toLocaleString()}/${i.max.toLocaleString()}${i.maxTags ? ' ' + DOT + ' ' + i.tags + '/' + i.maxTags + ' hashtags' : ''}<//>`}>
           <textarea id="ch-social-text" className="st-in ch-ta" rows="6" value=${f.text} readOnly=${ro} onChange=${function (e) { set({ text: e.target.value }); }}></textarea><//>
         <p className="ch-note">${i.seeMore ? 'People see about the first ' + i.seeMore + ' characters, then “' + FOLD_LABEL[n] + '”. The tinted words in the frame are past it. Put the point first.' : 'X shows the whole post. A link counts as 23 characters.'}</p>
       </div>`;

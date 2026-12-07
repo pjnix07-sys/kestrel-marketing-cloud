@@ -56,7 +56,7 @@
 .bld-ed:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 .bld-ph { opacity: .55; font-style: italic; }
 .bld-chip { display: inline; padding: 0 3px; border-radius: 4px; cursor: pointer; }
-.bld-chip.is-link { color: #0A5BD6; text-decoration: underline; background: rgba(10, 91, 214, .1); }
+.bld-chip.is-link { color: #0850C4; text-decoration: underline; background: rgba(10, 91, 214, .1); }
 .bld-chip.is-name { background: rgba(33, 71, 217, .14); border-bottom: 1px dashed currentColor; }
 .bld-chip.is-bare { background: rgba(168, 56, 15, .16); }
 .bld-cut { opacity: .38; text-decoration: line-through; text-decoration-thickness: 1px; }
@@ -71,7 +71,7 @@
 .bld-phone.is-dark { --ph-bg: #000; --ph-ink: #F2F4F5; --ph-sub: #9AA5AD; --ph-in: #26272B; --ph-head: #151618; --ph-line: #2B2D31; }
 .bld-status { display: flex; justify-content: space-between; padding: 10px 22px 4px; font-size: 12.5px; font-weight: 650; }
 .bld-ph-head { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 12px 8px; background: var(--ph-head); border-bottom: 1px solid var(--ph-line); position: relative; }
-.bld-avatar { width: 34px; height: 34px; border-radius: 50%; background: #8793A0; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 650; font-size: 15px; }
+.bld-avatar { width: 34px; height: 34px; border-radius: 50%; background: #5F6B78; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 650; font-size: 15px; }
 .bld-sender { font-size: 12px; font-weight: 600; min-width: 80px; text-align: center; padding: 0 6px; }
 .bld-ph-sub { font-size: 11px; color: var(--ph-sub); }
 .bld-thread { flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -161,3 +161,8 @@
 .bld-root .ch-issue { flex-direction: column; align-items: stretch; gap: 6px; }
 .bld-root .ch-issue-a .k-btn { white-space: normal; height: auto; min-height: 28px; text-align: left; }
 .bld-root .ch-issue-a:empty { display: none; }
+
+.ch-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bld-insp .ch-field-h .ch-count { margin-left: auto; }
+/* the part's name for screen readers, put before its visible words (so the name always contains what is shown) */
+.bld-ed[data-sr]::before { content: attr(data-sr); position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

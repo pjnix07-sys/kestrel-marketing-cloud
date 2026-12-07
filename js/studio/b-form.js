@@ -173,7 +173,8 @@
       <${Ed} className="bf-title" id="bf-title" label="Form title" value=${d.title} max=${80} placeholder="Form title" onPick=${function (e) { e.stopPropagation(); p.onSelect(null); }} onChange=${p.onTitle} />
       <${Ed} className="bf-intro" label="Short intro" value=${d.intro} max=${300} placeholder="A sentence under the title (optional)" onPick=${function (e) { e.stopPropagation(); p.onSelect(null); }} onChange=${p.onIntro} />
       <div className="bf-items" role="group" aria-label="Questions">${rows}${d.fields.length ? null : h`<p className="st-empty">Nothing here yet. Add a question from the left, or ask the agent to draft the form.</p>`}</div>
-      ${cs.enabled ? h`<div id="bf-consent" data-bid="consent" tabIndex="0" role="button" aria-label="Permission to message. Select to edit the wording" className=${cx('fm-consent', 'bf-q', 'bf-block', sel === 'consent' && 'is-sel')} onClick=${function (e) { e.stopPropagation(); p.onSelect('consent'); }} onFocus=${function (e) { if (e.target === e.currentTarget) p.onSelect('consent'); }}>
+      ${cs.enabled ? h`<div id="bf-consent" data-bid="consent" tabIndex="0" role="button" className=${cx('fm-consent', 'bf-q', 'bf-block', sel === 'consent' && 'is-sel')} onClick=${function (e) { e.stopPropagation(); p.onSelect('consent'); }} onFocus=${function (e) { if (e.target === e.currentTarget) p.onSelect('consent'); }}>
+        <span className="ch-sr">Permission to message. Select to edit the wording. </span>
         <p className="fm-opt"><span className="bf-box" aria-hidden="true"></span> <span>${cs.text || L.DEFAULT_CONSENT_TEXT}</span></p>
         ${cs.channels.indexOf('sms') >= 0 ? h`<p className="fm-opt"><span className="bf-box" aria-hidden="true"></span> <span>${cs.smsText || L.DEFAULT_SMS_TEXT}</span></p>` : null}
         <p className="fm-meta">${cs.sender ? 'From ' + cs.sender + '. ' : ''}${cs.privacyUrl ? 'Privacy policy link shown.' : 'No privacy link yet.'}</p></div>` : null}

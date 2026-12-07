@@ -51,8 +51,11 @@
   /* ======================= shared pieces ======================= */
   function Counter(p) { return h`<span id=${p.id} className=${cx('ch-count', p.over && 'is-over', p.warn && 'is-warn')} role="status">${p.children}</span>`; }
   // Field: a label, an optional counter, the control, an optional one-line note.
+  /* the panel heading already names the selected part: a field label that says the same word is kept for screen readers only */
+  function sameAsHeading(label) { var t = MC.studio && MC.studio.bldHeading; return !!t && typeof label === 'string' && label.trim().toLowerCase() === t.trim().toLowerCase(); }
+  B.sameAsHeading = sameAsHeading;
   function Field(p) {
-    return h`<div className=${cx('ch-field', p.wide && 'is-wide')}><div className="ch-field-h"><label htmlFor=${p.id}>${p.label}</label>${p.count || null}</div>${p.children}
+    return h`<div className=${cx('ch-field', p.wide && 'is-wide')}><div className="ch-field-h"><label htmlFor=${p.id} className=${sameAsHeading(p.label) ? 'ch-sr' : undefined}>${p.label}</label>${p.count || null}</div>${p.children}
       ${p.note ? h`<p className=${cx('ch-note', p.tone && 'is-' + p.tone)} id=${p.id + '-note'}>${p.note}</p>` : null}</div>`;
   }
   function Meter(p) { return h`<div className=${cx('chn-meter', p.level && 'is-' + p.level)} role="img" aria-label=${p.label || ''}><span style=${{ width: Math.max(0, Math.min(100, p.pct || 0)) + '%' }}></span></div>`; }
@@ -83,7 +86,7 @@
         }}
         onPaste=${function (e) { e.preventDefault(); var t = (e.clipboardData || window.clipboardData).getData('text'); if (!p.multiline) t = t.replace(/\s*\n\s*/g, ' '); document.execCommand('insertText', false, t); }}></${Tag}>`;
     }
-    return h`<${Tag} key="view" id=${p.id} className=${cls} data-bid=${p.bid} role="button" tabIndex="0" aria-label=${'Edit ' + (p.label || 'text') + (value ? ': ' + value : ', empty')}
+    return h`<${Tag} key="view" id=${p.id} className=${cls} data-bid=${p.bid} role="button" tabIndex="0" data-sr=${'Edit ' + (p.label || 'text') + (value ? ': ' : ', empty: ')}
       onClick=${function (e) { e.stopPropagation(); start(); }}
       onKeyDown=${function (e) { if ((e.key === 'Enter' || e.key === 'F2') && !e.altKey) { e.preventDefault(); start(); } }}>${value ? (p.view ? p.view(value) : value) : h`<span className="bld-ph">${p.placeholder || 'Write here'}</span>`}</${Tag}>`;
   }
@@ -307,6 +310,7 @@
             ${it.removable !== false ? h`<button type="button" className="bld-mini" aria-label=${'Remove ' + it.label} onClick=${function () { removeId(it.id); }}><${Icon} name="trash" size=${14} /></button>` : null}</span>` : null}
         </li>`;
       })}</ul></div>`;
+    MC.studio.bldHeading = flat ? '' : (selItem ? selItem.label : '');
     var inspector = h`<div className="bld-insp" id="bld-insp">
       ${flat ? null : h`<h2 className="bld-insp-h">${selItem ? selItem.label : 'Nothing selected'}</h2>`}
       ${Insp ? h`<${Insp} ...${fprops} />` : null}
@@ -315,7 +319,7 @@
     var canvas = h`<div className="bld-stage" id="bld-stage" onClick=${function () { /* a click on empty canvas keeps the selection */ }}><${Frame} ...${fprops} /></div>`;
 
     var platOpts = (spec.platforms || []).map(function (x) { return { value: x.id, label: x.label }; });
-    var phoneTabs = [['frame', 'Preview'], ['add', 'Add'], ['parts', 'Structure'], ['edit', selItem ? selItem.label : 'Edit']];
+    var phoneTabs = [['frame', 'Preview'], ['add', 'Add'], ['parts', 'Structure'], ['edit', 'Edit']];
     return h`<div className=${cx('st-root', 'ch-root', 'bld-root', narrow && 'is-narrow')} ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" data-kind=${kind} onKeyDown=${onKeyDown}>
       <header className="st-top">
         <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the studio. You have unsaved changes' : 'Close the studio'} onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
