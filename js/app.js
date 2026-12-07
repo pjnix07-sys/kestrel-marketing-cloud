@@ -1390,6 +1390,7 @@
       <//>` : null}
       <${SearchDialog} />
       ${/* AV2-A4 */ MC.ui && MC.ui.AskHost ? html`<${MC.ui.AskHost} />` : null}
+      ${/* L0: the companion pane (Home) */ ready && MC.ui && MC.ui.CompanionHost ? html`<${MC.ui.CompanionHost} route=${route} />` : null}
       ${MC.ui && MC.ui.ChordHint ? html`<${MC.ui.ChordHint} />` : null}
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}

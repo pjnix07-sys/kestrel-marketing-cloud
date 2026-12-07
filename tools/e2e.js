@@ -3343,9 +3343,10 @@ async function secBldA() {
     await check('bld-a sms: Delete on a selected part removes it (one follow-up left)', (await page.evaluate(() => document.querySelectorAll('.bld-follow').length)) === 1, '', page);
     await page.click('#st-tab-add'); await page.click('#bld-add-link').catch(() => {});
     await page.fill('#st-ask', 'weekend sale on rain jackets, 20% off, ends Sunday'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result', { timeout: 5000 }).catch(() => {});
-    const askOk = await has('#st-agent-result') || await has('#st-ask-q');
+    const askOk = await has('#st-agent-result') || await has('#st-ask-q') || await has('.cp--builder .cp-turn.is-agent');   /* L0: the SMS Ask bar starts a thread in the companion pane; the draft arrives as pending edits */
     await check('bld-a sms: the Ask bar returns a proposal (or a question) and changes nothing until you accept', askOk, '', page);
     if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(150); }
+    while (await has('.bld-pend-keep')) { await page.click('.bld-pend-keep'); await page.waitForTimeout(150); }
     await page.click('#st-save'); await page.waitForTimeout(300);
     const sd = await saved('sms');
     await check('bld-a sms: Save goes through the logged action and the saved design holds the edits (keyword, follow-up)', !!sd && !!sd.fields.keyword && Array.isArray(sd.fields.follow) && sd.fields.follow.length === 1, sd ? JSON.stringify(sd.fields).slice(0, 200) : 'none', page);
@@ -4550,12 +4551,119 @@ async function secBldD() {
   } finally { await ctx.close(); }
 }
 
+
+/* ============================== agent-l0: the companion pane, presence and pending edits, moments ============================== */
+async function secAgentL0() {
+  const calls = { n: 0 };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-expose-headers': '*' };
+  const stub = route => {
+    const req = route.request(), send = (st, j) => route.fulfill({ status: st, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(j) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'GET') return send(200, { type: 'model', id: 'claude-haiku-5-5' });
+    calls.n++;
+    let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch (e) { /* ignore */ }
+    const props = b.output_config && b.output_config.format ? Object.keys(b.output_config.format.schema.properties) : [];
+    const msg = o => ({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }], usage: { input_tokens: 500, output_tokens: 100 } });
+    calls.models = (calls.models || []).concat([b.model]);
+    if (props.includes('edits')) return send(200, msg({ say: 'Shorter, with the offer and the link kept.', edits: [{ field: 'text', after: 'Fernway: Get 20% off every jacket this weekend. Shop now, ends Sunday {link}' }], followups: ['Warmer'] }));
+    return send(200, msg({ say: 'Nothing here.' }));
+  };
+  const LONG = "Fernway Outfitters: Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Don't miss out. Shop now before it ends Sunday {link}";
+  const ctx = await newCtx({ stub });
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+    const brief = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); return e ? { t: e.innerText, why: !!e.querySelector('.cp-why'), moment: !!e.querySelector('.cp-turn.is-moment'), btns: [...e.querySelectorAll('.cp-opts button')].length, label: e.getAttribute('aria-label') } : null; });
+    await check('agent-l0 home: opening Home puts a brief in the pane, with a decision you can answer there and why now', !!brief && brief.moment && brief.why && /Why now/.test(brief.t) && /Lead/.test(brief.label || ''), brief ? brief.t.slice(0, 120) : 'no pane', page);
+    const thr = await page.evaluate(() => MC.threads.list(MC.store.getState()).map(t => t.key + ':' + t.turns.length));
+    await check('agent-l0 home: the brief is a logged thread turn (thread/say), one for Home', thr.length === 1 && /^home\|\|:1$/.test(thr[0]), thr.join());
+    await page.evaluate(() => { MC.ui.companion.setOpen('home', false); });
+    await check('agent-l0 home: collapsed it is one status line', (await has('#cp-toggle-home')) && !(await has('#cp-pane-home')) && /Lead/.test(await page.innerText('#cp-toggle-home')), await page.innerText('#cp-toggle-home').catch(() => ''), page);
+    await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
+    await page.fill('#cp-in-home', 'why did revenue drop on Tuesday'); await page.press('#cp-in-home', 'Enter'); await page.waitForTimeout(300);
+    const turns = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
+    await check('agent-l0 home: replying adds your turn and an agent turn to the same thread', turns === 3, 'turns ' + turns, page);
+
+    /* ---- the SMS builder ---- */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' }));
+    await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#ch-sms-text', LONG); await page.waitForTimeout(150);
+    await check('agent-l0 sms: the Ask bar stays as the entry and a status line sits beside it', (await has('#st-ask')) && (await has('#cp-toggle-builder')), '', page);
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    const pend = await page.evaluate(() => { const e = document.querySelector('[data-pending="text"]'); return e ? { t: e.innerText, ins: e.querySelectorAll('ins').length, del: e.querySelectorAll('del').length, keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop') } : null; });
+    await check('agent-l0 sms: the change is a pending diff on the phone frame with Keep and Drop, and nothing was changed yet', !!pend && pend.ins > 0 && pend.del > 0 && pend.keep && pend.drop && (await page.inputValue('#ch-sms-text')) === LONG && !(await has('#st-agent-result')), JSON.stringify(pend), page);
+    await check('agent-l0 sms: the pane names the role and what it is looking at, and shows the trail of what it did', /Copy, looking at your SMS: Message/.test(await page.innerText('#cp-pane-builder .cp-title')) && (await has('#cp-pane-builder .cp-trail li')), '', page);
+    await page.click('[data-pending="text"] .bld-pend-keep'); await page.waitForTimeout(200);
+    const kept = await page.inputValue('#ch-sms-text');
+    await check('agent-l0 sms: Keep puts the change in through the normal set (the field changes, the pending layer is gone)', kept !== LONG && /^Fernway: /.test(kept) && !(await has('[data-pending="text"]')), kept, page);
+    await page.click('#st-undo'); await page.waitForTimeout(150);
+    await check('agent-l0 sms: undo takes the kept change back in one step', (await page.inputValue('#ch-sms-text')) === LONG, await page.inputValue('#ch-sms-text'), page);
+    await page.fill('#cp-in-builder', 'shorter still'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(300);
+    const two = await page.evaluate(() => { const w = MC.store.getState(), th = MC.threads.list(w).filter(t => t.route === 'studio'); return { n: th.length, turns: th[0] && th[0].turns.length, pend: MC.threads.pending(w, th[0].objectKey).map(p => p.item.after) }; });
+    await check('agent-l0 sms: a reply refines in the same thread and the newest suggestion replaces the older one', two.n === 1 && two.turns === 4 && two.pend.length === 1 && /^Fernway: Get 20% off/.test(two.pend[0]), JSON.stringify(two), page);
+    await page.click('[data-pending="text"] .bld-pend-drop'); await page.waitForTimeout(200);
+    await check('agent-l0 sms: Drop discards it and the message is untouched', !(await has('[data-pending="text"]')) && (await page.inputValue('#ch-sms-text')) === LONG, '', page);
+
+    /* ---- moments and the budget ---- */
+    const bud = await page.evaluate(() => {
+      MC.moments.reset(); const info = { route: 'studio', object: { kind: 'sms', id: 'budget' }, part: 'text', label: 'x', builder: 'sms', fields: {} };
+      const r = [1, 2, 3, 4].map(i => MC.moments.nudge({ id: 'n' + i, info, roleId: 'copy', why: 'test', result: { text: 'Nudge ' + i, parts: [] } }));
+      return r.map(x => x.shown + ':' + (x.reason || ''));
+    });
+    await check('agent-l0 moments: the budget stops a fourth uninvited nudge', bud.join() === 'true:,true:,true:,false:budget', bud.join());
+    await page.evaluate(() => MC.moments.reset());
+    await page.click('#bld-tab-structure'); await page.click('[data-part="optOut"]'); await page.fill('#ch-sms-optout', ''); await page.waitForTimeout(150);
+    await page.click('#st-save'); await page.waitForTimeout(400);
+    const rev = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder'); return e ? { t: e.innerText, moment: !!e.querySelector('.cp-turn.is-moment'), keep: !!e.querySelector('.cp-keep'), b: MC.moments.budget() } : null; });
+    await check('agent-l0 moments: Save with a failing check puts a one-line review in the pane with the fix, saying why now, and it uses the budget', !!rev && rev.moment && /Why now: You just saved/.test(rev.t) && rev.keep && rev.b.used === 1, rev ? rev.t.slice(0, 160) : 'no pane', page);
+    await page.click('#cp-pane-builder .cp-keep'); await page.waitForTimeout(200);
+    await check('agent-l0 moments: keeping the fix fills the field and nothing was saved by it', /STOP/i.test(await page.inputValue('#ch-sms-optout').catch(() => '')) && (await has('#st-unsaved')), '', page);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    await check('agent-l0 moments: the same moment does not fire twice for the same trigger', (await page.evaluate(() => MC.moments.budget().used)) === 1, '');
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-l0: replay still verifies with threads in the log', rv === 'match', rv, page);
+    await page.evaluate(() => MC.studio.close());
+
+    /* ---- Claude: Haiku for the builder turn, the result logged, replay without the API ---- */
+    await page.evaluate(() => MC.ai.connect('sk-ant-e2e-key-000000000000000000000000'));
+    await page.waitForFunction(() => MC.ai.isOn(), null, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#ch-sms-text', LONG); await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go');
+    await page.waitForFunction(() => MC.threads.list(MC.store.getState()).some(t => t.route === 'studio' && t.turns.some(x => x.brain === 'claude')), null, { timeout: 8000 }).catch(() => {});
+    const cl = await page.evaluate(() => { const t = MC.threads.list(MC.store.getState()).filter(t => t.turns.some(x => x.brain === 'claude'))[0]; const x = t && t.turns.filter(y => y.brain === 'claude')[0]; return x ? { say: x.text, model: x.model, log: MC.store.getState().log.some(a => a.type === 'thread/result') } : null; });
+    await check('agent-l0 claude: a builder turn is written by Haiku, validated, and logged as thread/result', !!cl && /Shorter/.test(cl.say) && /haiku/.test(cl.model || '') && cl.log && (calls.models || []).includes('claude-haiku-5-5'), JSON.stringify(cl) + ' ' + (calls.models || []).join(), page);
+    const before = calls.n;
+    const rv2 = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-l0 claude: replay does not call the API', rv2 === 'match' && calls.n === before, rv2 + ' ' + (calls.n - before), page);
+    await page.evaluate(() => MC.studio.close());
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-l0: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 390 layout ---- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c2, 'home');
+    await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+    const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-home'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-home button, #cp-pane-home input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.height < 43.5) && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight, small }; });
+    await check('agent-l0 390 home: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 5000 }).catch(() => {});
+    const b = await page.evaluate(() => { const p = document.querySelector('#cp-pane-builder'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-builder button, #cp-pane-builder input')].filter(e => { const x = e.getBoundingClientRect(); return x.width > 0 && x.height < 43.5 && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight + 1, small }; });
+    await check('agent-l0 390 sms: the thread is a sheet over the builder, with 44 px Keep and Drop', b.over <= 1 && b.sheet && b.small.length === 0, JSON.stringify(b), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-l0 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
   const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['bld-a', secBldA], ['p8c', secP8C] /* P8-C */, ['bld-b', secBldB] /* builders: social and ads */, ['bld-c', secBldC] /* builders: forms */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
-  secs.push(['bld-d', secBldD]);   /* builders lane D */
+  secs.push(['bld-d', secBldD]);
+  secs.push(['agent-l0', secAgentL0]);   /* L0: companion, presence, moments */   /* builders lane D */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

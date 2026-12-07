@@ -90,7 +90,25 @@
       onClick=${function (e) { e.stopPropagation(); start(); }}
       onKeyDown=${function (e) { if ((e.key === 'Enter' || e.key === 'F2') && !e.altKey) { e.preventDefault(); start(); } }}>${value ? (p.view ? p.view(value) : value) : h`<span className="bld-ph">${p.placeholder || 'Write here'}</span>`}</${Tag}>`;
   }
-  B.ui = { Field: Field, Counter: Counter, Meter: Meter, Editable: Editable, Icon: Icon, Btn: Btn, Seg: Seg, cx: cx, plural: plural, str: str, clone: clone, imageOptions: imageOptions, DOT: DOT, ELL: ELL };
+  // Agent presence and pending edits, shared by every builder that opts in (spec.companion). `agent` = { pending: {field: {item}}, presence: {field, label, color}|null, color, keep(fields), drop(fields) }
+  // (from MC.ui.companion.useBuilder). AgentTag draws the "Copy is editing" outline around a part while an agent is really working on it; Pending draws a change
+  // the agent suggests, inline, as a marked diff with Keep and Drop. Nothing here saves or edits: Keep goes through the shell's own undoable set.
+  function AgentTag(p) {
+    var pr = p.agent && p.agent.presence;
+    if (!pr || pr.field !== p.field) return p.children;
+    return h`<div className="bld-agent" style=${{ '--ag': pr.color }} data-agent-for=${p.field}><span className="bld-agent-tag" aria-hidden="true">${pr.label}</span>${p.children}</div>`;
+  }
+  function Pending(p) {
+    var pd = p.agent && p.agent.pending && p.agent.pending[p.field], CP = MC.ui && MC.ui.companion;
+    if (!pd || !CP) return p.children;
+    var label = p.label || 'text', who = (MC.threads && MC.threads.shortRole) ? MC.threads.shortRole('copy') : 'Agent';
+    return h`<div className=${cx('bld-pend', p.className)} style=${{ '--ag': p.agent.color }} role="group" aria-label=${'Suggested change to the ' + label} data-pending=${p.field}>
+      <span className="bld-pend-tag">${who} suggests</span>
+      <div className="bld-pend-text"><${CP.DiffText} before=${pd.item.before} after=${pd.item.after} /></div>
+      <div className="bld-pend-acts"><button type="button" className="bld-pend-keep" onClick=${function (e) { e.stopPropagation(); p.agent.keep([p.field]); }} aria-label=${'Keep the change to the ' + label}>Keep</button>
+        <button type="button" className="bld-pend-drop" onClick=${function (e) { e.stopPropagation(); p.agent.drop([p.field]); }} aria-label=${'Drop the change to the ' + label}>Drop</button></div></div>`;
+  }
+  B.ui = { AgentTag: AgentTag, Pending: Pending, Field: Field, Counter: Counter, Meter: Meter, Editable: Editable, Icon: Icon, Btn: Btn, Seg: Seg, cx: cx, plural: plural, str: str, clone: clone, imageOptions: imageOptions, DOT: DOT, ELL: ELL };
 
   /* ======================= the checks (from MC.channels lint) ======================= */
   function Checks(p) {
@@ -236,6 +254,7 @@
       if (!doc.id && p.messageId) dispatch('studio/attach', { id: id, to: { kind: 'message', id: p.messageId, channel: kind } });
       var saved = Object.assign({}, doc, { id: id, version: rec.version });
       setHist(function (s) { return Object.assign({}, s, { doc: saved }); }); setSaved(M.toJSON(saved)); setMsg({ text: 'Saved.', tone: 'good' });
+      if (cp) { try { cp.onSave(res, saved, { labels: spec.fieldLabels, partOf: function (k) { return spec.fieldPart ? spec.fieldPart(k) : null; } }); } catch (e) { /* the review is a courtesy; saving already worked */ } }
       return saved;
     }
     function close(force) { if (!force && dirty) { setConfirmClose(true); return; } S.close(); if (p.onClose) p.onClose(); }
@@ -244,9 +263,13 @@
     function partOf(i) { var id = spec.fieldPart && i.field ? spec.fieldPart(i.field) : null; return id && ids(items).indexOf(id) >= 0 ? id : null; }
     function showPart(id) { select(id); if (narrow) setMtab('edit'); }
 
+    /* ---- the companion (opt-in with spec.companion, js/ui/companion.js): the agent beside you, presence and pending edits on the frame ---- */
+    var CPN = MC.ui && MC.ui.companion, cp = spec.companion && CPN && CPN.useBuilder ? CPN.useBuilder({ world: world, kind: kind, doc: doc, spec: spec, selId: selId, selLabel: selItem ? selItem.label : '', fields: f, commit: function (fn) { commit(fn); }, select: showPart, announce: setAnnounce }) : null;
+
     /* ---- the Ask-the-agent bar: the sentence goes to the drafter and comes back as a proposal you accept ---- */
     function askAgent() {
       var brief = ask.prompt.trim(); if (!brief) return;
+      if (cp) { setAsk(Object.assign({}, ask, { prompt: '', proposal: null, question: '' })); cp.ask(brief); return; }   // the thread in the pane answers; the bar is where you start it
       var d = null, q = '';
       try { d = C.draftFromBrief(world, kind, brief); q = (C.lastQuestion && (C.lastQuestion.text || C.lastQuestion)) || ''; } catch (e) { d = null; }
       if (!d) { setAsk(Object.assign({}, ask, { proposal: null, question: typeof q === 'string' && q ? q : 'The agent needs a little more: say what the message is about and the offer, if there is one.' })); return; }
@@ -275,7 +298,7 @@
 
     var blocked = res.counts.error, att = null;
     var attached = doc.id && world.content.designs.byId[doc.id] && world.content.designs.byId[doc.id].attached; att = attached && attached.kind === 'message' ? MC.content.message(world, attached.id) : null;
-    var fprops = { doc: doc, fields: f, platform: platform, selectedId: selId, onSelect: select, onEditText: editText, dark: dark, set: set, setPlatform: setPlatform, ctx: ctx, readOnly: !role.edit, lock: ctx.lock, role: role, images: images, world: world, f: f };
+    var fprops = { doc: doc, fields: f, platform: platform, selectedId: selId, onSelect: select, onEditText: editText, dark: dark, set: set, setPlatform: setPlatform, ctx: ctx, readOnly: !role.edit, lock: ctx.lock, role: role, images: images, world: world, f: f, agent: cp ? cp.agent : null };
     var Frame = spec.Frame, Insp = spec.Inspector;
     var sendInfo = spec.testPayload ? spec.testPayload(f) : null;
 
@@ -344,7 +367,7 @@
       ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askAgent(); }}>
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder=${spec.askHint || 'Describe it and the agent drafts it: “a weekend sale on jackets”…'} onChange=${function (e) { setAsk(Object.assign({}, ask, { prompt: e.target.value })); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${!ask.prompt.trim()}>Ask<//></form>` : null}
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${!ask.prompt.trim()}>Ask<//>${cp ? cp.status : null}</form>` : null}
       ${ask.question ? h`<div className="st-bar st-bar--warn" id="st-ask-q" role="status"><span>${ask.question}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setAsk(Object.assign({}, ask, { question: '' })); }}>×</button></div>` : null}
       ${ask.proposal ? h`<section className="st-agent bld-prop" id="st-agent-result" aria-label="The agent’s draft">
         <header><h3>${ask.proposal.changes.length ? 'The agent suggests ' + plural(ask.proposal.changes.length, 'change') : 'No changes'}</h3><span className="st-f-note">Nothing changes until you apply it.</span></header>
@@ -353,7 +376,7 @@
           <${Btn} size="sm" id="st-agent-discard" onClick=${function () { setAsk(Object.assign({}, ask, { proposal: null })); }}>${ask.proposal.changes.length ? 'Discard' : 'Close'}<//></footer></section>` : null}
       <p className="bld-live" role="status" aria-live="polite">${announce}</p>
       ${narrow && !flat ? h`<div className="st-mtabs" role="tablist" aria-label="Builder panes">${phoneTabs.map(function (t) { return h`<button key=${t[0]} role="tab" type="button" id=${'bld-mtab-' + t[0]} aria-selected=${mtab === t[0] ? 'true' : 'false'} className=${cx('st-mtab', mtab === t[0] && 'is-on')} onClick=${function () { setMtab(t[0]); }}>${t[1]}</button>`; })}</div>` : null}
-      <div className=${cx('st-work', 'bld-work', flat && 'is-flat', narrow && 'is-narrow')}>
+      <div className=${cx('st-work', 'bld-work', flat && 'is-flat', narrow && 'is-narrow', cp && cp.open && 'has-cp')}>
         ${flat || narrow ? null : h`<aside className="st-left" aria-label="Add and structure"><div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
           <button role="tab" type="button" id="bld-tab-structure" aria-selected=${left === 'structure' ? 'true' : 'false'} className=${cx('st-tab', left === 'structure' && 'is-on')} onClick=${function () { setLeft('structure'); }}>Structure</button></div>
           <div className="st-left-body">${left === 'add' ? addPane : structPane}</div></aside>`}
@@ -361,6 +384,7 @@
         ${narrow && !flat && mtab === 'add' ? h`<main className="bld-sheet" aria-label="Add">${addPane}</main>` : null}
         ${narrow && !flat && mtab === 'parts' ? h`<main className="bld-sheet" aria-label="Structure">${structPane}</main>` : null}
         ${(narrow && !flat && mtab !== 'edit') ? null : h`<aside className=${cx('st-right', 'bld-right')} aria-label="Inspector and checks">${inspector}</aside>`}
+        ${cp && cp.pane ? cp.pane : null}
       </div>
       ${previewing && MC.ui.Drawer ? h`<${MC.ui.Drawer} open=${true} id="bld-preview" title=${'Preview: ' + M.KIND_LABEL[kind]} width=${520} onClose=${function () { setPreviewing(false); }}>
         <div className="bld-pv"><div className="bld-pv-b">${platOpts.length > 1 ? h`<${Seg} id="bld-pv-platform" label="Device" options=${platOpts} value=${platform} onChange=${setPlatform} />` : null}
