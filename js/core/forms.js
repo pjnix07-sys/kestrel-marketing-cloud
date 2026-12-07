@@ -94,7 +94,7 @@ var FL = {};
     if (type === 'table') { o.columns = (Array.isArray(f.columns) ? f.columns : ['Item', 'Quantity']).slice(0, 6).map(function (c) { return FL.txt(c, 40); }).filter(Boolean); if (!o.columns.length) o.columns = ['Item']; o.rows = typeof f.rows === 'number' && f.rows >= 1 && f.rows <= 10 ? Math.floor(f.rows) : 3; }
     if (f.progressive === true && type !== 'email') o.progressive = true;       // asked only until we know the answer (never the email)
     if (f.default !== undefined && !FL.CHOICE[type] && type !== 'hidden') o.default = FL.txt(f.default, 200);
-    if (f.prefill === true && !FL.DISPLAY[type] && type !== 'hidden' && o.map) o.prefill = true;     // filled from the person's profile when we know them (needs a saved-to attribute)
+    if (typeof f.prefill === 'boolean' && !FL.DISPLAY[type] && type !== 'hidden' && (f.prefill === false || o.map)) o.prefill = f.prefill;     // undefined means on for a mapped field (the old behaviour); only an explicit false turns it off
     return o;
   };
   // The built-in consent block. Never ticked for the person (checked is always false when saved; the Reviewer fails a form that says otherwise).
@@ -451,6 +451,12 @@ var FL = {};
     var b = (w && w.brandBook) || {}, name = (w && w.meta && (w.meta.tenant || (w.meta.real && w.meta.real.name))) || 'us';
     return { name: b.name || name, privacy: 'https://fernway.co/privacy', accent: (b.colors && b.colors[0] && /^#[0-9a-f]{6}$/i.test(b.colors[0].hex || b.colors[0]) ? (b.colors[0].hex || b.colors[0]) : '#1f5c46') };
   }
+  // A sample person for the builder's preview (the first person in the sample world, or a plain stand-in): what a known visitor would see prefilled.
+  FM.samplePerson = function (w) {
+    var P = w && w.profiles, o = { email: 'sam@example.com', first_name: 'Sam', phone: '', name: 'Sam Rivers' };
+    if (P && P.n) { Object.keys(P).forEach(function (k) { var c = P[k]; if (Array.isArray(c) && typeof c[0] === 'string' && c[0]) o[k] = c[0]; }); if (P.name && P.name[0]) o.first_name = String(P.name[0]).split(' ')[0]; if (P.email && P.email[0]) o.email = P.email[0]; }
+    return o;
+  };
   FM.brand = brandOf;   // the brand kit's name, privacy link and first colour (the builder styles the form frame from it)
   function consentFor(w, extra) {
     var br = brandOf(w), cs = MC.consent ? MC.consent.settings(w) : { topics: [], doubleOptIn: false };

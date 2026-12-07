@@ -202,7 +202,7 @@ function create({ pool, key, box, connectors, credsOf, dp, production = false })
     const prog = form.progressive.enabled && known ? FL.progressive(form, Object.fromEntries(form.fields.map(f => [f.name, valueFromProfile(f, known)]).filter(x => x[1] !== undefined))) : { ask: [], skip: [] };
     const prefill = Object.assign({}, vals);
     form.fields.forEach(f => {
-      if (prefill[f.name] !== undefined || FL.DISPLAY[f.type] || f.type === 'hidden' || !f.prefill) return;   // only fields the builder marked "Prefill"; the starting value (f.default) is the fallback in renderField
+      if (prefill[f.name] !== undefined || FL.DISPLAY[f.type] || f.type === 'hidden' || f.prefill === false) return;   // an explicit Prefill off; otherwise as before. The starting value (f.default) is the fallback in renderField
       const key = f.map || f.name, raw = req.query && typeof req.query[key] === 'string' ? req.query[key] : (req.query && f.map && typeof req.query[f.name] === 'string' ? req.query[f.name] : undefined);
       const fromUrl = raw !== undefined ? FL.txt(raw, 200) : undefined;
       const fromProfile = valueFromProfile(f, known);
