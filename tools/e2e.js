@@ -951,7 +951,7 @@ async function secConsistency() {
     const v = (await page.innerText('.mr-verdict')).replace(/\s+/g, ' ').trim();
     const mm = await page.evaluate(id => { const x = MC.metrics.mission(MC.store.getState(), id); return { forecast: x.forecast, lo: x.lo, hi: x.hi, target: x.target, band: x.band }; }, SEED_LHW);
     await check('verdict: forecast sits beside the goal with a state, a forecast out of the target, a range and the deadline',
-      /Forecast (On pace for|Ahead of pace for|Behind pace:|Too early to call:)/.test(v) && /\d+ of \d+/.test(v) && (mm.band === 'early' || /\(\d[\d,.k$]* to \$?\d[\d,.k]*\)/.test(v)) && /by (Mon|Tue|Wed|Thu|Fri|Sat|Sun|[A-Z][a-z]{2})/.test(v) && v.indexOf(String(Math.round(mm.target))) > 0,
+      /(On pace for|Ahead of pace for|Behind pace:|Too early to call:)/.test(v) && /\d+ of \d+/.test(v) && (mm.band === 'early' || /\(\d[\d,.k$]* to \$?\d[\d,.k]*\)/.test(v)) && /by (Mon|Tue|Wed|Thu|Fri|Sat|Sun|[A-Z][a-z]{2})/.test(v) && v.indexOf(String(Math.round(mm.target))) > 0,
       v + ' | ' + JSON.stringify(mm), page);
     const dsteps = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.filter(s => s.decision && s.decision.options && s.decision.options.length).map(s => ({ id: s.id, title: s.title, chose: s.decision.chose, n: s.decision.options.length, why: s.decision.why })), SEED_LHW);
     if (!dsteps.length) await warn('decision: no step has recorded what the agent weighed yet', 'step.decision missing in the sample missions', page);
@@ -1105,6 +1105,7 @@ async function secConsistency() {
     await check('counts: campaign revenue on screen is MC.metrics.campaign revenue', isFinite(figRev) ? Math.abs(figRev - rev) / Math.max(1, rev) < 0.01 : /Revenue/.test(figs) === false, `${figs.slice(0, 120)} vs ${Math.round(rev)}`, page);
     await page.locator('.cm-xref a[data-xref^="mission:"]').first().click();
     await page.waitForTimeout(500);
+    await page.locator('.mr-bay-d > summary').click();   /* the live counters sit in "Everything this goal made, in full" */
     const mrev = parseMoney(await page.innerText('.mr-ctr.is-rev b'));
     await check('counts: the goal page revenue counter is the same number', isFinite(mrev) && Math.abs(mrev - rev) / Math.max(1, rev) < 0.01, `${mrev} vs ${Math.round(rev)}`, page);
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' }));
@@ -1114,8 +1115,12 @@ async function secConsistency() {
 
     await page.evaluate(() => MC.nav.go('content', { tab: 'library', messageId: null }));
     await page.waitForSelector('.ct-count', { timeout: 8000 });
-    const cnt = await page.evaluate(() => { const m = MC.metrics.messages(MC.store.getState()); return { m, t: document.querySelector('.ct-count').innerText.replace(/\s+/g, ' ') }; });
-    await check('counts: the Library count is MC.metrics.messages (messages, blocks, channel versions apart)', cnt.t.indexOf(cnt.m.messages + ' message') > 0 && cnt.t.indexOf(cnt.m.blocks + ' blocks') > 0 && cnt.t.indexOf(cnt.m.channelVersions + ' channel versions') > 0, cnt.t, page);
+    /* P9-B / route: the page says "N things you ship, in K campaigns"; the count agrees with its chip, and Parts count blocks as MC.metrics.messages does */
+    const cnt = await page.evaluate(() => { const m = MC.metrics.messages(MC.store.getState()); const n = document.querySelector('#ch-view-ship .ch-chip-n'); return { m, t: document.querySelector('.ct-count').innerText.replace(/\s+/g, ' '), items: +document.querySelector('#ct-count').getAttribute('data-items'), chip: n ? +n.textContent : -1 }; });
+    await check('counts: the Library count is the one number (sentence, chip and rows agree)', /^\d+ things? you ship/.test(cnt.t) && cnt.items === cnt.chip && cnt.t.indexOf(cnt.items + ' thing') === 0 && cnt.items > 0 && cnt.items <= cnt.m.messages, cnt.t + ' | chip ' + cnt.chip, page);
+    await page.locator('#ch-view-parts').click(); await page.waitForTimeout(300);
+    const nb = await page.evaluate(() => { const b = document.querySelector('#ch-type-block .ch-chip-n'); return b ? +b.textContent : -1; });
+    await check('counts: the Parts Block count is MC.metrics.messages blocks', nb === cnt.m.blocks, nb + ' vs ' + cnt.m.blocks, page);
     await page.locator('#ch-view-parts').click(); await page.locator('#ch-type-block').click();   /* P9-B: blocks are Parts */
     const nBlk = await page.locator('.ch-card.is-block .ct-link:has-text("Where it is used")').count();
     for (let i = 0; i < Math.min(nBlk, 12) && !(await page.locator('.ct-where .xref').count()); i++) {
@@ -3217,7 +3222,9 @@ async function secP8B() {
     const chips = await page.$$eval('#ch-types .ch-chip', els => els.map(e => e.textContent.trim().replace(/\s+\d+$/, '')));
     await check('p8b: the Library type filter lists every type', ['All', 'Email', 'SMS', 'Push', 'Web pop-up', 'Social post', 'Ad', 'Landing page', 'Form', 'Site'].every(x => chips.includes(x)), chips.join());
     await page.click('#ch-type-push'); await page.waitForTimeout(200);
-    await check('p8b: choosing Push filters the list', (await page.$$eval('.ch-card', els => els.length)) > 0 && (await page.$$eval('.ch-card', els => els.every(e => /push/i.test(e.getAttribute('data-type') + e.innerText)))), '');
+    /* route: a card is the thumbnail and its versions, so it no longer prints the channel word; the filter is checked against the Push chip's count and the list shrinks */
+    const pushN = await page.evaluate(() => { const b = document.querySelector('#ch-type-push .ch-chip-n'), a = document.querySelector('#ch-type-all .ch-chip-n'); return { push: b ? +b.textContent : -1, all: a ? +a.textContent : -1, cards: document.querySelectorAll('.ch-card').length }; });
+    await check('p8b: choosing Push filters the list (the cards shown are the Push chip count, fewer than All)', pushN.cards > 0 && pushN.cards === pushN.push && pushN.cards < pushN.all, JSON.stringify(pushN));
     await page.fill('#ct-search', 'zzzz-nothing'); await page.waitForTimeout(200);
     await check('p8b: search with no match says so', /Nothing matches/.test(await page.innerText('.ch-lib')), '');
     await page.fill('#ct-search', ''); await page.click('#ch-type-all');

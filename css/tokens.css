@@ -29,7 +29,7 @@
   --control-border: #6B8290; /* inputs, checkboxes: >= 3:1 (WCAG 1.4.11) */
 
   /* moss: done work, positive, primary buttons */
-  --moss: #16805F;
+  --moss: #116F51;
   --accent: var(--lake);   /* primary action: route cobalt; moss stays "done" */
   --accent-text: #2147D9;   /* cobalt for text and links: 5.9:1 on paper (fills keep --accent) */
   --accent-soft: #DCE4FF;

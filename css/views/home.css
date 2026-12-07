@@ -184,5 +184,7 @@
 .dec-more .mc-details-sum { min-height: 24px; }
 .dec-btn .dec-imp { color: inherit; font-size: inherit; margin-left: 8px; }
 .v-home .mc-details-sum, .v-home .hm-more a, .hm-rev-big a, .hm-dig a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 759.98px) { .app-main .dec-more .mc-details-sum, .app-main .mr-ask.rt-fork .mc-details-sum { min-height: 44px; } }
+@media (max-width: 759.98px) { .hm-rev-big a { display: inline-flex; align-items: center; min-height: 44px; } }
 .hm-dig a { color: var(--ink); }
 .act-goal { color: var(--ink-2); }

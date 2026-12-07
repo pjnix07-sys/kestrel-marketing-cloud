@@ -42,3 +42,12 @@
 .hp-sec { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); min-width: 0; }
 .hp-sec:first-child { border-top: 0; padding-top: 4px; }
 .hp-jobs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+
+/* phones: the hint keeps a 44px target but draws as a small circle (no oval) */
+@media (max-width: 759.98px) {
+  .gl-mark { width: 44px; height: 44px; min-width: 44px; margin: 0 -12px; border: 0; background: transparent; font-size: 0; line-height: 0; vertical-align: middle; }
+  .gl-mark::after { display: none; }
+  .gl-mark::before { content: "?"; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); box-sizing: border-box; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: inherit; }
+  .gl-mark:hover, .gl-mark[aria-expanded="true"] { background: transparent; color: inherit; }
+  .gl-mark:hover::before, .gl-mark[aria-expanded="true"]::before { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+}

@@ -469,6 +469,7 @@
 .v-campaigns .cm-detail-titles { flex: 1 1 auto; }
 .v-campaigns .cm-detail-thumb { flex: none; }
 .v-campaigns .cm-detail-actions { flex: none; justify-content: flex-end; }
+@media (max-width: 759.98px) { .v-campaigns .cm-detail-actions { flex: 1 1 100%; justify-content: flex-start; } }
 .v-campaigns .cm-detail-meta .rt-dot { margin-right: -10px; }
 .v-campaigns .cm-sub { color: var(--ink-3); font-size: 14px; }
 .v-campaigns .cm-fig-value { font-size: 40px; font-weight: 800; letter-spacing: var(--track-display); }

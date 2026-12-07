@@ -704,7 +704,19 @@
     if (curCount !== null && cntRef.current.cur !== curCount) cntRef.current = { cur: curCount, prev: cntRef.current.cur };
     var proposals = useSel(function (w) { return w.proposals; });
     var guessP = null;
-    if (proposals && !leafCount && !b.editingId) (proposals.open || []).forEach(function (id) { var pr = proposals.byId[id]; if (!guessP && pr && pr.agentId === 'scout' && pr.status === 'pending' && segAction(pr)) guessP = pr; });
+    /* a best guess must reach someone: take the first Scout suggestion with people in it (a rule that matches nobody today is skipped); if none does, the first one */
+    if (proposals && !leafCount && !b.editingId) {
+      var firstP = null;
+      (proposals.open || []).forEach(function (id) {
+        var pr = proposals.byId[id];
+        if (guessP || !pr || pr.agentId !== 'scout' || pr.status !== 'pending' || !segAction(pr)) return;
+        if (!firstP) firstP = pr;
+        var w0 = world(), e0 = null;
+        try { e0 = w0 ? evaluate(w0, segAction(pr).rule) : null; } catch (e) { e0 = null; }
+        if (e0 && !e0.error && e0.count > 0) guessP = pr;
+      });
+      if (!guessP) guessP = firstP;
+    }
     var guess = guessP ? segAction(guessP) : null;
     var guessLive = React.useMemo(function () {
       var w = world();

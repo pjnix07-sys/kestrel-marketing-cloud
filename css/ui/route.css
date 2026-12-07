@@ -64,7 +64,8 @@
 .mr-ask.rt-fork .mr-ask-who { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 600; color: color-mix(in srgb, var(--paper) 78%, var(--ink)); }
 .mr-ask.rt-fork .mr-ask-who svg { stroke: currentColor !important; }
 .mr-ask.rt-fork .mc-details { border-color: color-mix(in srgb, var(--paper) 25%, var(--ink)); color: var(--paper); }
-.mr-ask.rt-fork .mc-details-sum { color: color-mix(in srgb, var(--paper) 78%, var(--ink)); min-height: 24px; font-size: 13.5px; }
+.mr-ask.rt-fork .mc-details-sum { color: color-mix(in srgb, var(--paper) 78%, var(--ink)); font-size: 13.5px; }
+@media (max-width: 759.98px) { .mr-ask.rt-fork .mc-details-sum { min-height: 44px; } }
 .mr-ask.rt-fork .rt-why { font-size: 14px; line-height: 1.4; margin: 6px 0; color: var(--paper); }
 .mr-ask.rt-fork .ag-undo { color: color-mix(in srgb, var(--paper) 82%, var(--ink)) !important; }
 .mr-ask.rt-fork .ag-undo strong { color: var(--paper) !important; }
