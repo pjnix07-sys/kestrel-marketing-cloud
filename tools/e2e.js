@@ -128,6 +128,7 @@ async function openApp(ctx, hash, o) {
   if (hash === 'approvals' && !o.inbox) { await page.locator('#desk-tabs-decisions').click().catch(() => {}); await page.waitForTimeout(150); }   /* lane Q: Approvals opens on the Inbox tab; groups written before it read the Decisions tab */
   return { page, w };
 }
+const steerVia = async (page, text) => { await page.evaluate(() => MC.ui.companion.setOpen('goal', true)); await page.waitForSelector('#cp-in-goal'); await page.fill('#cp-in-goal', text); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.rp .rp-accept', { timeout: 6000 }); await page.click('.rp .rp-accept'); await page.waitForTimeout(350); };   /* lane Q: steering is reply, diff, Accept */
 const toDecisions = async page => { const t = page.locator('#desk-tabs-decisions'); if (await t.count()) { await t.click().catch(() => {}); await page.waitForTimeout(150); } };   /* lane Q */
 const W = (page, fn, arg) => page.evaluate(fn, arg);
 const world = page => page.evaluate(() => MC.store.getState());
@@ -340,8 +341,8 @@ async function secShell() {
     await check('home: answering a decision from Home resolves it and the rail count drops', (await askCount(page)) === before - 1 && (await page.locator('.dec-row[data-ask]').count()) === dec.asks - 1, `${before} -> ${await askCount(page)}`, page);
     await page.click('.gl-row .gl-title a');
     await page.waitForFunction(() => /^#goals\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
-    await page.waitForSelector('.mr-steer', { timeout: 6000 }).catch(() => {});
-    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('.mr-steer').count()) === 1, await page.evaluate(() => location.hash), page);
+    await page.waitForSelector('#goal-thread', { timeout: 6000 }).catch(() => {});
+    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('#goal-thread').count()) === 1, await page.evaluate(() => location.hash), page);
     const errs = w.take();
     await check('home: no console errors', !errs.length, errs.join(' / ') || 'none', page);
     await page.close();
@@ -438,8 +439,8 @@ async function secMissions() {
     await check('goal page: artifact panels hold real objects', filled >= 3, filled + ' of 4 filled', page);
 
     /* Steer + Activity */
-    const side = await page.evaluate(() => { const s = document.querySelector('.mr-side'); return { steer: !!s.querySelector('.mr-steer #mr-steer-input'), activity: !!s.querySelector('.mr-activity'), h: [...s.querySelectorAll('h2')].map(e => e.textContent.trim()), label: (document.querySelector('label[for=mr-steer-input]') || {}).textContent, chips: [...s.querySelectorAll('.mr-chips button')].map(b => b.textContent.trim()), send: !!s.querySelector('.mr-send'), thread: document.querySelectorAll('.mr-thread, .mr-compose').length, tabs: document.querySelectorAll('#app-mission-tabs').length }; });
-    await check('goal page: the right column is Steer and Activity (no Lead chat, no goal tabs)', side.steer && side.activity && side.send && side.h.join() === 'Steer,Activity' && /Steer this goal/.test(side.label) && side.chips.length >= 3 && side.thread === 0 && side.tabs === 0, JSON.stringify(side), page);
+    const side = await page.evaluate(() => { const s = document.querySelector('.mr-side'); return { steer: !!document.querySelector('#mr-steer-input, .mr-send'), activity: !!s.querySelector('.mr-activity'), h: [...s.querySelectorAll('h2')].map(e => e.textContent.trim()), thread: !!document.querySelector('#goal-thread'), chips: [...document.querySelectorAll('#goal-thread .gq-chip')].map(b => b.textContent.trim()), tabs: document.querySelectorAll('#app-mission-tabs').length }; });
+    await check('goal page: the right column is Activity only; the one way to steer is the goal thread under the route, with reply suggestions (no goal tabs)', !side.steer && side.activity && side.h.join() === 'Activity' && side.thread && side.chips.length >= 3 && side.tabs === 0, JSON.stringify(side), page);
     const act = await page.$$eval('.mr-activity .act-row', els => els.map(e => ({ who: e.querySelector('.act-who').innerText.replace(/\s+/g, ' ').trim(), text: e.querySelector('.act-text').textContent.trim(), cls: e.className })));
     await check('goal page: Activity lists what the agents did, as facts with who and when', act.length >= 3 && act.every(a => a.text.length > 3 && /\S/.test(a.who)), `${act.length} rows; ${act.slice(0, 2).map(a => a.who + ': ' + a.text.slice(0, 40)).join(' | ')}`, page);
     const voice = await page.evaluate(() => { const bad = []; MC.missions.list(MC.store.getState()).forEach(m => MC.goalUi.factsOf(m).forEach(f => { if (f.agentId !== 'you' && /\b(I'll|I’ll|I'm|I’m|I've|I’ve|I will|I am)\b|\bGot it\b/.test(f.text)) bad.push(m.id + ': ' + f.text.slice(0, 60)); })); return bad; });
@@ -480,19 +481,17 @@ async function secMissions() {
   try {
     const { page, w } = await openApp(ctx, 'missions/' + SEED_LHW);
     const m0 = await mission(page, SEED_LHW), n0 = m0.plan.length;
-    await check('steer: the Steer button waits for words', await page.locator('.mr-send').isDisabled(), 'disabled while empty', page);
-    await page.click('.mr-chips button:has-text("Skip SMS")');
-    await check('steer: a chip fills the box', (await page.inputValue('#mr-steer-input')) === 'Skip SMS', await page.inputValue('#mr-steer-input'), page);
-    await page.fill('#mr-steer-input', 'skip SMS');
-    await page.click('.mr-send');
-    await page.waitForTimeout(350);
+    await page.evaluate(() => MC.ui.companion.setOpen('goal', true)); await page.waitForSelector('#cp-in-goal');
+    await check('steer: Send waits for words', await page.locator('#cp-pane-goal .cp-send').isDisabled(), 'disabled while empty', page);
+    await page.click('#goal-thread .gq-chip:has-text("No SMS")'); await page.waitForSelector('.rp .rp-accept', { timeout: 6000 });
+    await check('steer: a reply suggestion sends it and the Lead shows the diff first; nothing changed yet', (await mission(page, SEED_LHW)).steers.length === 0 && (await page.locator('.rp .rtd-node.is-add').count()) >= 1, 'diff shown, steers 0', page);
+    await page.click('.rp .rp-accept'); await page.waitForTimeout(350);
     const m1 = await mission(page, SEED_LHW);
     const replan = m1.log.filter(b => b.kind === 'replan' && b.agentId === 'lead' && /SMS/.test(b.text));
-    await check('steer: "skip SMS" is recorded and the Planner re-plans with a visible fact', m1.steers.length === 1 && m1.steers[0].text === 'skip SMS' && replan.length >= 1, `steers ${m1.steers.length}, replan facts ${replan.map(b => b.text.slice(0, 60))}`, page);
+    await check('steer: "skip SMS" is recorded and the Planner re-plans with a visible fact', m1.steers.length === 1 && m1.steers[0].text === 'No SMS' && replan.length >= 1, `steers ${m1.steers.length}, replan facts ${replan.map(b => b.text.slice(0, 60))}`, page);
     await check('steer: the limit is added to the goal', m1.objective.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms') && /sms/i.test((await page.innerText('.mr-meta'))), JSON.stringify(m1.objective.constraints), page);
     const rows = await page.$$eval('.mr-activity .act-row', els => els.map(e => e.querySelector('.act-who').innerText.replace(/\s+/g, ' ').trim() + '|' + e.querySelector('.act-text').textContent.trim()));
-    await check('steer: Activity shows "You steered: skip SMS" and the Planner\'s fact, in plain voice', rows.some(r => /^You\b.*\|You steered: skip SMS$/.test(r)) && rows.some(r => /^Planner\b.*\|.*SMS/.test(r)) && !rows.some(r => FIRST_PERSON.test(r)), rows.slice(0, 2).join(' || '), page);
-    await check('steer: the box is cleared after sending', (await page.inputValue('#mr-steer-input')) === '', 'empty', page);
+    await check('steer: Activity shows "You steered: skip SMS" and the Planner\'s fact, in plain voice', rows.some(r => /^You\b.*\|You steered: No SMS$/.test(r)) && rows.some(r => /^Planner\b.*\|.*SMS/.test(r)) && !rows.some(r => FIRST_PERSON.test(r)), rows.slice(0, 2).join(' || '), page);
     await check('steer: the plan gains steps that take SMS out', m1.plan.length > n0 && m1.plan.slice(n0).some(s => /SMS/.test(s.title)) && (await page.locator('.mr-blk').count()) === m1.plan.length, `${n0} -> ${m1.plan.length} steps: ${m1.plan.slice(n0).map(s => s.title)}`, page);
     await pulse(page, 40);
     const m2 = await mission(page, SEED_LHW);
@@ -870,7 +869,7 @@ async function secNoTheatre() {
     const { page } = await openApp(ctx, 'missions/' + SEED_LHW);
     /* the Steer chips ("Skip SMS", "Pause until Monday") and the Steer box are things you tell the Planner, not playback controls */
     const scan = () => page.evaluate(() => {
-      const ok = e => !e.closest('.mr-chips, .mr-steer') && !e.classList.contains('app-skip');   // the "Skip to content" link is keyboard navigation, not playback
+      const ok = e => !e.closest('.gq-chips, #goal-thread') && !e.classList.contains('app-skip');   // the "Skip to content" link is keyboard navigation, not playback
       const nameOf = e => (e.getAttribute('aria-label') || e.getAttribute('title') || e.innerText || e.getAttribute('placeholder') || e.value || '').replace(/\s+/g, ' ').trim();
       const els = [...document.querySelectorAll('button, a, summary, input, select, textarea, [role=button], [role=tab], [role=switch], [role=menuitem], [aria-label]')].filter(ok);
       return { names: els.map(e => ({ n: nameOf(e), tag: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '') })),
@@ -982,9 +981,7 @@ async function secConsistency() {
   try {
     const { page, w } = await openApp(ctx, 'missions/' + SEED_LHW);
     const m0 = await mission(page, SEED_LHW), n0 = m0.plan.length;
-    await page.fill('#mr-steer-input', 'skip SMS');
-    await page.click('.mr-send');
-    await page.waitForTimeout(350);
+    await steerVia(page, 'skip SMS');
     const m1 = await mission(page, SEED_LHW);
     const withDiff = m1.log.filter(b => b.diff && b.diff.length);
     if (!withDiff.length) await warn('steer diff: the re-plan fact carries no diff yet', 'beat.diff missing', page);
@@ -2237,7 +2234,7 @@ async function secA11y() {
     await page.click('#bbar-missions'); await page.waitForSelector('#page-title', { timeout: 10000 });
     await noScroll('Goals');
     await page.evaluate(() => { location.hash = '#missions/m-lhw'; }); await page.waitForTimeout(900);
-    const g = await page.evaluate(() => ({ steer: !!document.querySelector('#mr-steer-input'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    const g = await page.evaluate(() => ({ steer: !!document.querySelector('#goal-thread'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
     await check('a11y phone: the goal page shows status and a steering box', g.steer && g.doc, JSON.stringify({ steer: g.steer, doc: g.doc }), page);
     await check('a11y phone: the goal page shows a message preview with no hover needed', (await page.locator('.rt-stop .rt-mail, .rt-stop .rt-bubble').count()) >= 1, 'route thumbnail', page);
     // Stop and Resume: More, then Stop everything; Resume is on the banner (one tap)

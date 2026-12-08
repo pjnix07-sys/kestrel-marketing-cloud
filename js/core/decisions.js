@@ -41,7 +41,7 @@
     for (var i = 0; i < rs.length; i++) if (rs[i].agent === agentId || rs[i].id === agentId) return rs[i].id;
     return agentId === 'guard' ? 'steward' : 'lead';
   }
-  function firstSentence(s) { s = str(s).replace(/\s+/g, ' ').trim(); var m = /^(.+?[.!?])(\s|$)/.exec(s); return cap(m ? m[1] : s, 220); }
+  function firstSentence(s) { s = str(s).replace(/\s+/g, ' ').trim().replace(/^(.+?) \(([^)]+)\) is /, function (m, name, par) { var n = name.toLowerCase(); return par.toLowerCase().split(/\s+/).every(function (w) { return n.indexOf(w.replace(/^a$/, '')) >= 0; }) ? name + ' is ' : m; }); var m = /^(.+?[.!?])(\s|$)/.exec(s); return cap(m ? m[1] : s, 220); }
   function lc1(s) { s = str(s); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
   function chLabel(ch) { try { return MC.CH.LABEL[ch] || ch; } catch (e) { return ch; } }
   function owned() { try { return MC.CH.OWNED; } catch (e) { return ['email', 'sms', 'push']; } }
@@ -55,6 +55,12 @@
   function draftOf(p) { var a = p.actions && p.actions[0]; return a && a.type === 'campaign/create' && a.payload && a.payload.campaign ? a.payload.campaign : null; }
   function sendsIn(c, ch) { var n = 0; ((c.journey && c.journey.steps) || []).forEach(function (s) { if (s.type === 'send' && s.channel === ch) n++; }); return n || ((c.channels || []).indexOf(ch) >= 0 ? 1 : 0); }
   function plainName(p) { var d = draftOf(p); return d && d.name ? str(d.name) : str(p.title).replace(/^Draft:\s*/, '').replace(/\s*\(always-on\)\s*$/, ''); }
+  // "Standard shipping cutoff campaign for email subscribers" -> "shipping cutoff"
+  function shortName(p) {
+    var n = plainName(p).replace(/\s+for\s+.*$/i, '').replace(/\b(campaign|standard)\b/ig, '').replace(/\s+/g, ' ').trim();
+    return (n || plainName(p)).replace(/^./, function (c) { return c.toLowerCase(); });
+  }
+  function startVerb(p) { var d = draftOf(p); return d && d.endTick - d.startTick > 24 * 60 ? 'Start' : 'Send'; }
   function impactText(p) { var im = p.impact; return im && fin(im.lo) && fin(im.hi) && (im.lo || im.hi) ? '+' + money(im.lo) + ' to ' + money(im.hi) : ''; }
   function mid(p) { var im = p.impact; return im && fin(im.delta) ? im.delta : 0; }
 
@@ -64,12 +70,12 @@
   function cardOf(kind, key, a, b, o) {
     var out = { key: 'dc:' + key, kind: kind, title: o.title, tick: Math.max(a.tick || 0, b.tick || 0), ids: [a.id, b.id], risk: a.risk === 'high' || b.risk === 'high' ? 'high' : (a.risk === 'medium' || b.risk === 'medium' ? 'medium' : 'low'),
       positions: [position(a, o.stanceA), position(b, o.stanceB)], evidence: o.evidence.slice(0, 6), recommendation: { pick: o.pick, text: o.reco }, options: [] };
-    var sa = o.shortA, sb = o.shortB, opts = [
-      { id: 'a', label: 'Approve ' + sa + ', hold ' + sb, approve: [a.id], dismiss: [b.id] },
-      { id: 'b', label: 'Approve ' + sb + ', hold ' + sa, approve: [b.id], dismiss: [a.id] }
+    var na = o.fullA || o.shortA, nb = o.fullB || o.shortB, opts = [
+      { id: 'a', label: o.labelA, detail: 'Approves ' + na + ' and holds ' + nb + ' for now. The held one comes back if its agent still wants it.', approve: [a.id], dismiss: [b.id] },
+      { id: 'b', label: o.labelB, detail: 'Approves ' + nb + ' and holds ' + na + ' for now. The held one comes back if its agent still wants it.', approve: [b.id], dismiss: [a.id] }
     ];
-    if (o.both !== false) opts.push({ id: 'both', label: 'Approve both', approve: [a.id, b.id], dismiss: [] });
-    opts.push({ id: 'none', label: 'Hold both', approve: [], dismiss: [a.id, b.id] });
+    if (o.both !== false) opts.push({ id: 'both', label: 'Both', detail: 'Approves both. The frequency caps still apply, so the sends that would go over are held back.', approve: [a.id, b.id], dismiss: [] });
+    opts.push({ id: 'none', label: 'Hold both', detail: 'Approves neither. Both agents may bring theirs back later.', approve: [], dismiss: [a.id, b.id] });
     // the recommended option first and primary
     opts.sort(function (x, y) { return (y.id === o.pick ? 1 : 0) - (x.id === o.pick ? 1 : 0); });
     opts.forEach(function (x) { if (x.id === o.pick) { x.primary = true; x.recommended = true; } });
@@ -110,7 +116,7 @@
       out.push(cardOf('overmessage', [A.id, B.id].sort().join('+'), A, B, {
         title: plainName(A) + ' and ' + plainName(B) + ' would message the same ' + num(both) + ' people',
         stanceA: (A === first && (draftOf(A).tone === 'urgent') ? 'Send it, the timing is urgent' : 'Send it'), stanceB: 'Also needs these people',
-        evidence: ev, pick: pick, shortA: plainName(A), shortB: plainName(B),
+        evidence: ev, pick: pick, shortA: shortName(A), shortB: shortName(B), fullA: plainName(A), fullB: plainName(B), labelA: startVerb(A) + ' ' + shortName(A) + ' first', labelB: startVerb(B) + ' ' + shortName(B) + ' first',
         reco: 'Approve ' + plainName(recoP) + ' and hold ' + plainName(otherP) + ' for now: ' + (mid(recoP) > mid(otherP) ? (impactText(recoP) ? 'it is expected to bring ' + impactText(recoP) + ' and it runs for days, not for good.' : 'it is the one with an estimate.') : 'it started first, and the cap would hold back the later sends anyway.') + ' The held one comes back if the agent still wants it.'
       }));
     }
@@ -133,7 +139,7 @@
         var pick = mid(s) > mid(x) ? 'a' : 'b';
         out.push(cardOf('budget-extend', [s.id, x.id].sort().join('+'), s, x, {
           title: name + ': move the budget now or run longer?', stanceA: 'Move the money now', stanceB: 'Give it more days first',
-          evidence: ev, pick: pick, shortA: 'the shift', shortB: 'the extension',
+          evidence: ev, pick: pick, shortA: 'the shift', shortB: 'the extension', labelA: 'Shift budget first', labelB: 'Extend first',
           reco: pick === 'a' ? 'Do the shift first: it is expected to add more (' + (impactText(s) || 'more') + ' against ' + (impactText(x) || 'less') + '). The extension can come back once the new split has results.'
             : 'Extend first: it is expected to add more (' + (impactText(x) || 'more') + ' against ' + (impactText(s) || 'less') + '). The shift changes with the extra days, so the Budget Pacer will redo it.'
         }));
@@ -153,7 +159,7 @@
         out.push(cardOf('pause-send', [z.id, o.id].sort().join('+'), z, o, {
           title: name + ': pause ' + chLabel(z.target.channel || 'a channel') + ' or keep sending?', stanceA: 'Stop sending on it', stanceB: 'Keep going',
           evidence: [{ label: 'Pause', value: cap(z.title, 120) }, { label: 'Other change', value: cap(o.title, 120) }].concat((z.evidence || []).slice(0, 2).map(function (e) { return { label: e.label, value: e.value }; })),
-          pick: 'a', shortA: 'the pause', shortB: 'the change', both: false,
+          pick: 'a', shortA: 'the pause', shortB: 'the change', both: false, labelA: 'Pause first', labelB: 'Keep sending',
           reco: 'Approve the pause first: it protects people, and the other change can return when the pause ends.'
         }));
       });
@@ -455,7 +461,7 @@
       return { kind: 'answer', text: vt || 'It is running. Nothing needs you right now.', steps: ['Read the goal’s progress', 'Read the forecast'], parts: [{ type: 'link', label: 'Open the plan', route: 'missions', focus: m.id }, { type: 'options', options: [{ label: 'What would make this miss?', reply: 'What would make this miss?' }] }] };
     }
     var rp = D.replan(w, m, t);
-    if (!rp.ok || rp.noop) return { kind: 'answer', text: 'I could not turn that into a change to the plan. Try a limit, a deadline or a channel.', steps: ['Read your reply', 'Looked for a limit, a deadline, a channel or a pause'], parts: [{ type: 'options', options: [{ label: 'Keep the discount under 10%', reply: 'Keep the discount under 10%' }, { label: 'Leave out SMS', reply: 'Leave out SMS' }, { label: 'Pause this goal', reply: 'Pause this goal' }] }] };
+    if (!rp.ok || rp.noop) return { kind: 'answer', text: 'I could not turn that into a change to the plan. Try a limit, a deadline or a channel.', steps: ['Read your reply', 'Looked for a limit, a deadline, a channel or a pause'], parts: [{ type: 'options', options: [{ label: 'Keep the discount under 10%', reply: 'Keep the discount under 10%' }, { label: 'No SMS', reply: 'No SMS' }, { label: 'Pause this goal', reply: 'Pause this goal' }] }] };
     var bits = [];
     if (rp.added.length) bits.push(plural(rp.added.length, 'step') + ' added');
     if (rp.dropped.length) bits.push(plural(rp.dropped.length, 'step') + ' dropped');
