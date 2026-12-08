@@ -43,7 +43,7 @@
   }
   function PreviewBlock(p) {
     var b = p.block, w = p.w, site = p.site, comp;
-    if (b.type === 'hero') return h`<section className="pv-sec"><h1>${b.headline}</h1>${b.sub ? h`<p>${b.sub}</p>` : null}${b.cta && b.cta.label ? h`<span className="pv-btn">${b.cta.label}</span>` : null}</section>`;
+    if (b.type === 'hero') return h`<section className="pv-sec"><h2 className="pv-h1">${b.headline}</h2>${b.sub ? h`<p>${b.sub}</p>` : null}${b.cta && b.cta.label ? h`<span className="pv-btn">${b.cta.label}</span>` : null}</section>`;
     if (b.type === 'products' || b.type === 'list') {
       var items = b.type === 'list' ? itemsOfList(w, site, b) : b.items;
       return h`<section className="pv-sec">${b.title ? h`<h2>${b.title}</h2>` : null}<ul className="pv-grid" style=${p.cols ? { gridTemplateColumns: 'repeat(' + p.cols + ', minmax(0, 1fr))' } : null}>${items.map(function (i, k) { return h`<li key=${k}><strong>${i.name}</strong>${typeof i.price === 'number' ? h`<span>${'$' + i.price.toFixed(2)}</span>` : null}</li>`; })}</ul>${b.type === 'list' && !items.length ? h`<p className="sx-meta">No approved items in this collection yet.</p>` : null}</section>`;

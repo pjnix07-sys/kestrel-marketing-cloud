@@ -46,6 +46,11 @@ const provider = {
       return { id: String(d.id), name: d.domain, status: d.valid ? 'verified' : 'pending', verified: !!d.valid, records: recs };
     });
   },
+  // Asks SendGrid to validate the domain's DNS records again.
+  async verifyDomain(creds, id) {
+    const r = await http(provider, 'https://api.sendgrid.com/v3/whitelabel/domains/' + encodeURIComponent(id) + '/validate', { method: 'POST', headers: H(creds), body: '{}' });
+    return { ok: r.ok };
+  },
   async sync() { return { counts: {} }; },
   async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
   async sendTest(ctx, creds, config, { to, subject, body, html, headers }) {

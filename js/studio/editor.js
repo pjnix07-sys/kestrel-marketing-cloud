@@ -425,7 +425,8 @@
     var zoomLabel = zoom === 'fit' ? 'Fit' : Math.round(zoom * 100) + '%';
     function stepZoom(dir) { var cur = zoom === 'fit' ? (document.querySelector('.st-frame') && parseFloat(document.querySelector('.st-frame').style.zoom)) || 1 : zoom, nz = Math.max(0.25, Math.min(2, Math.round((cur + dir * 0.25) * 100) / 100)); setZoom(nz); }
     var R = S.render, Code = S.CodeEditor;
-    return h`<div className="st-root" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" onKeyDown=${onKeyDown}>
+    var GC = S.builders && S.builders.GhostCtx;
+    return h`<${GC ? GC.Provider : React.Fragment} ...${GC ? { value: cp ? cp.ghost : null } : {}}><div className="st-root" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Design studio" onKeyDown=${onKeyDown}>
       ${codeMode && Code ? h`<${Code} doc=${doc} device=${device} world=${world} onChange=${function (d) { commit(function () { return d; }); }} onClose=${function () { setCodeMode(false); if (root.current) root.current.focus(); }} />` : null}
       <header className="st-top">
         <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the studio. You have unsaved changes' : 'Close the studio'} onClick=${function () { close(false); }}><${Icon} name="arrow-left" /></button>
@@ -487,7 +488,7 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
         ${modal.error ? h`<p className="st-warn" role="alert">${modal.error}</p>` : null}
         <div className="st-note-acts"><${Btn} size="sm" kind="primary" type="submit" id="st-mod-save" disabled=${!modal.name.trim()}>Save section<//><${Btn} size="sm" onClick=${function () { setModal(null); }}>Cancel<//></div></form></div>` : null}
       ${previewing ? h`<${PreviewDrawer} doc=${doc} device=${device} onClose=${function () { setPreviewing(false); }} />` : null}
-    </div>`;
+    </div><//>`;
   }
 
   function PreviewDrawer(p) {

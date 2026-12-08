@@ -91,6 +91,7 @@
           addAll(facts, f.SENT, sent); addAll(facts, f.COST, sent * (UNIT[ch] || 0));
         }
         if (Rw) { Rw.sentTotals[cid || '-'] = (Rw.sentTotals[cid || '-'] || 0) + sent; }
+        if (MC.golive && MC.golive.addSent) MC.golive.addSent(w, p.ref, { c: cid, ch: ch }, sent, +p.counts.failed || 0, !!p.testOnly, ctx.tick);   // Lane S: per-send delivery counts for the steward
         MC.util.bump(w, 'metrics');
       },
       inverse: function () { return []; },
@@ -197,6 +198,7 @@
         }
       }
     });
+    if (MC.golive && MC.golive.note && (p.sendUpdates || []).length) MC.golive.note(world, p.sendUpdates, tick);   // Lane S: delivered, opened, clicked, bounced, complained per send
     if (p.cursor !== undefined && p.cursor !== null) Rw.cursor = p.cursor;
     MC.util.bump(world, 'metrics', 'profiles', 'enroll');
   }
@@ -345,7 +347,7 @@
     var w = world();
     if (!w || !w.meta.real) return;
     var it = null;
-    for (var k = 0; k < w.real.outbox.length; k++) if (!inflight[w.real.outbox[k].id]) { it = w.real.outbox[k]; break; }
+    for (var k = 0; k < w.real.outbox.length; k++) if (!inflight[w.real.outbox[k].id] && !(MC.golive && MC.golive.isHeld(w, w.real.outbox[k]))) { it = w.real.outbox[k]; break; }   // a held send waits (Lane S)
     set({ outbox: w.real.outbox.length });
     if (!it) return;
     var gap = SEND_GAP_MS - (Date.now() - lastSendAt);
@@ -369,6 +371,8 @@
     var content = contentOf(w, v), ci = 0;
     (function next() {
       if (ci >= chunks.length) return done();
+      // The steward (or you) paused this send: the batches that have not gone stay in the outbox; resuming sends the rest (earlier batches replay as already sent).
+      if (ci > 0 && MC.golive && MC.golive.isHeld(world(), it)) { sendBusy = false; delete inflight[it.id]; set({ outbox: world().real.outbox.length }); sendNext(); return; }
       var n = ci++;
       api().request('POST', '/api/send', { workspace: wsId, body: { channel: it.channel, messageRef: it.id, recipients: chunks[n], content: content, batchId: it.id + ':' + n } }).then(function (r) {
         if (r.ok && r.data) {
@@ -389,6 +393,33 @@
     })();
   }
   R.flushOutbox = sendNext;
+  R.contentOf = contentOf;
+  R.workspaceId = function () { return wsId; };
+
+  /* ---- a test of one campaign, to the test addresses only (Lane S) ----
+     "Send me a test of this campaign": the campaign's own message for the channel, posted to POST /api/send/test once per test address of that
+     channel. Only while sending is in test mode. Nothing is logged: a test changes nothing in the workspace, and the server audits it. */
+  R.sendTest = function (campaignId, channel) {
+    var w = world(), c = w && w.campaigns && w.campaigns.byId[campaignId], ch = channel || 'email';
+    if (!w || !w.meta.real || !wsId) return Promise.resolve({ ok: false, error: 'Open your own workspace to send a test.' });
+    if (!c) return Promise.resolve({ ok: false, error: 'That campaign is gone.' });
+    var vs = MC.catalog.variantsOf(w, c.id, ch).filter(function (v) { return v.status !== 'retired'; });
+    if (!vs.length) return Promise.resolve({ ok: false, error: 'This campaign has no ' + (ch === 'sms' ? 'SMS' : 'email') + ' message yet.' });
+    return api().request('GET', '/api/workspace', { workspace: wsId }).then(function (r) {
+      if (!r.ok || !r.data) return { ok: false, error: (r && r.error) || 'Could not read your test addresses.' };
+      var s = r.data.settings || {}, seeds = (s.seedList || []).filter(function (x) { return ch === 'sms' ? String(x).indexOf('@') < 0 : String(x).indexOf('@') >= 0; });
+      if (s.sendMode === 'live') return { ok: false, error: 'Sending is live. Tests go to your test addresses only while sending is in test mode.' };
+      if (!seeds.length) return { ok: false, error: 'Add a ' + (ch === 'sms' ? 'phone number' : 'test email address') + ' first.' };
+      var content = contentOf(w, vs[0]), sent = 0, failed = 0, first = null;
+      return seeds.reduce(function (p, to) {
+        return p.then(function () {
+          return api().request('POST', '/api/send/test', { workspace: wsId, body: { channel: ch, to: to, subject: content.subject ? '[Test] ' + content.subject : undefined, body: content.body } }).then(function (x) {
+            if (x.ok && x.data && x.data.ok) sent++; else { failed++; if (!first) first = (x.data && (x.data.error || x.data.message)) || x.error || 'The send failed.'; }
+          });
+        });
+      }, Promise.resolve()).then(function () { return { ok: sent > 0, sent: sent, failed: failed, to: seeds, error: sent ? null : first, note: failed ? first : null }; });
+    });
+  };
 
   /* ---- outcomes ---- */
   function cursorKey() { return 'cursor'; }

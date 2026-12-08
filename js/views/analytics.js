@@ -1506,7 +1506,7 @@
       <header className="an-pagehead">
         <h1 id="page-title" tabIndex="-1" className="an-h1">Results</h1>
         <${AsOf} />
-        ${/* Lane R: ask the Analyst why a number moved, or what to change this week */ MC.ui.PageAgent && MC.pageAgents ? html`<${MC.ui.PageAgent} id="analytics" route="analytics" part="chart" label="your results" roleId="analyst" entry="Ask about these results" intro=${MC.pageAgents.intro.analytics} />` : null}
+        ${/* Lane R: ask the Analyst why a number moved, or what to change this week */ MC.ui.PageAgent && MC.pageAgents ? html`<${MC.ui.PageAgent} id="analytics" route="analytics" part="chart" label="your results" roleId="analyst" entry="Ask about these results" intro=${MC.pageAgents.intro.analytics} />` : null}${MC.ui.PageMoment ? html`<${MC.ui.PageMoment} id="page-results" />` : null}
       </header>
       <${ResultsTabs} tab=${tab} />
       <div id="analytics-tab-panel" role="tabpanel" aria-labelledby=${'analytics-tabs-' + tab} className="an-tabpanel">

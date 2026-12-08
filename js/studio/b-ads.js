@@ -117,6 +117,14 @@
           <button type="button" className="ch-x" aria-label=${'Remove ' + p.single.toLowerCase() + ' ' + (i + 1)} disabled=${textRo} onClick=${function () { p.onChange(list.filter(function (x, k) { return k !== i; })); }}>${TIMES}</button></div>`; })}
       ${list.length < p.max && !textRo ? h`<button type="button" className="ct-link" id=${'ch-' + p.kind + '-add'} onClick=${function () { p.onChange(list.concat([{ text: '', pin: 0 }])); }}>Add ${p.single.toLowerCase()}</button>` : null}</div>`;
   }
+  // keywords: one a line; "phrase" and [exact] markers say how each matches, anything else is broad
+  var KW_MAX = 20, KW_LEN = 80;
+  function kwList(text) {
+    return str(text).split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+      var m = /^\[(.*)\]$/.exec(l), q = /^"(.*)"$/.exec(l);
+      return m ? { text: m[1].trim(), match: 'exact' } : (q ? { text: q[1].trim(), match: 'phrase' } : { text: l, match: 'broad' });
+    }).filter(function (k) { return k.text; });
+  }
   function SearchInspector(p) {
     var f = p.fields || {}, set = p.set, id = p.selectedId, L = RL(), ri = CH().rsaInfo(f), world = p.world;
     var hi = sIndex(id, 'h'), di = sIndex(id, 'd'), si = sIndex(id, 's'), ci = sIndex(id, 'c');
@@ -153,6 +161,15 @@
         ${cl.map(function (c, k) { var w = CH().adWidth(c.text), bad = w > L.calloutLen; return h`<div key=${k} className=${cx('ch-row ch-asset', k === ci && 'is-cur')}><input id=${'ch-rsa-co-' + k} aria-label=${'Callout ' + (k + 1)} className=${cx('st-in', bad && 'is-bad')} value=${str(c.text)} onChange=${function (e) { set({ callouts: cl.map(function (x, j) { return j === k ? { text: e.target.value } : x; }) }); }} /><span className=${cx('ch-count', bad && 'is-over')}>${w}/${L.calloutLen}</span><button type="button" className="ch-x" aria-label=${'Remove callout ' + (k + 1)} onClick=${function () { set({ callouts: cl.filter(function (x, j) { return j !== k; }) }); }}>${TIMES}</button></div>`; })}
       </div>`;
     }
+    if (id === 'kw') {
+      var kws = kwList(f.keywords);
+      return h`<div className="ch-form bx-insp" data-part=${id}>
+        <${K().Field} id="ch-rsa-kw" label="Keywords" wide=${true} count=${h`<${K().Counter} over=${kws.length > KW_MAX}>${kws.length}/${KW_MAX}<//>`} note="The searches this ad is for, one a line. Put a phrase in quotes and an exact match in square brackets.">
+          <textarea id="ch-rsa-kw" className="st-in ch-ta" rows="6" value=${str(f.keywords)} placeholder=${'winter jackets\n"rain jacket"\n[waterproof shell]'} onChange=${function (e) { set({ keywords: e.target.value }); }}></textarea><//>
+        ${kws.length ? h`<ul className="ch-kw-l" id="ch-rsa-kw-list" aria-label="How each keyword matches">${kws.map(function (k, i) { return h`<li key=${i}><span>${k.text}</span> <small>${k.match}${k.text.length > KW_LEN ? ', too long' : ''}</small></li>`; })}</ul>` : null}
+        ${kws.length && !kws.some(function (k) { return arr(f.headlines).some(function (x) { return str(x.text).toLowerCase().indexOf(k.text.toLowerCase().split(/\s+/)[0]) >= 0; }); }) ? h`<p className="ch-note" id="ch-rsa-kw-note">None of your headlines uses a word from these keywords. Ads that echo the search tend to be shown more.</p>` : null}
+      </div>`;
+    }
     // nothing selected: the ad as a whole
     return h`<div className="ch-form bx-insp" data-part="ad">
       <${Strength} info=${ri} reasons=${true} onAdd=${function (what) { set(addFor(f, what)); }} />
@@ -177,6 +194,7 @@
       arr(f.headlines).forEach(function (x, i) { out.push({ id: 'h' + i, label: 'Headline ' + (i + 1) + (x.pin ? ' (pin ' + x.pin + ')' : '') + (str(x.text).trim() ? ': ' + trunc(x.text, 22) : ': empty'), icon: 'edit', removable: true, movable: true }); });
       arr(f.descriptions).forEach(function (x, i) { out.push({ id: 'd' + i, label: 'Description ' + (i + 1) + (x.pin ? ' (pin ' + x.pin + ')' : '') + (str(x.text).trim() ? ': ' + trunc(x.text, 20) : ': empty'), icon: 'edit', removable: true, movable: true }); });
       out.push({ id: 'url', label: 'Address and path', icon: 'external', removable: false, movable: false });
+      out.push({ id: 'kw', label: 'Keywords' + (kwList(f.keywords).length ? ' (' + kwList(f.keywords).length + ')' : ''), icon: 'target', removable: false, movable: false });
       arr(f.sitelinks).forEach(function (x, i) { out.push({ id: 's' + i, label: 'Sitelink ' + (i + 1) + (str(x.text).trim() ? ': ' + trunc(x.text, 18) : ': empty'), icon: 'external', removable: true, movable: true }); });
       arr(f.callouts).forEach(function (x, i) { out.push({ id: 'c' + i, label: 'Callout ' + (i + 1) + (str(x.text).trim() ? ': ' + trunc(x.text, 18) : ': empty'), icon: 'check', removable: true, movable: true }); });
       return out;

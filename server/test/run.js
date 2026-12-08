@@ -499,6 +499,7 @@ function sh(args, opts = {}) { // run a postgres binary, as the postgres user wh
     await require('./admin')({ t, pool, app, assert }); // P7B-W6: roles, IP allowlist, people, retention, customer view, error queue, inspector
     await require('./datamodel')({ t, pool, app, assert }); // P8-D: data model, connector contract v2, runs, quality, identity, governance, destinations
     await require('./p9e')({ t, pool, app, assert }); // P9-E: JSON-over-HTTPS source: SSRF, encrypted credentials, discovery, incremental reads, rejects
+    await require('./sendready')({ t, pool, assert }); // go-live: re-check sending domains, DMARC lookup
     await t('no response ever contained a stored secret or token hash', async () => {
       assert.ok(bodies.length > 20);
       for (const b of bodies) { assert.ok(!b.includes(SECRET)); assert.ok(!b.includes('secret_enc')); }

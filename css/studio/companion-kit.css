@@ -24,6 +24,8 @@
 /* ghost text: faint words after the caret; Tab takes them, Escape drops them */
 .bld-ed[data-ghost]::after { content: attr(data-ghost); opacity: 0.5; font-style: normal; pointer-events: none; }
 .bx-ghost { opacity: 0.5; }
+.st-editing[data-ghost]::after, .bf-lab-in[data-ghost]::after { content: attr(data-ghost); opacity: 0.5; font-style: normal; pointer-events: none; }
+.bf-ghost-hint { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-3); }
 
 /* the left rail steps aside when the pane is open, so the frame keeps its room (>= 560px at 1440) */
 @media (min-width: 1400px) {
@@ -47,10 +49,10 @@
 .cpv-i { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .cpv-t, .cpv-d, .cpv-p { margin: 0; font-size: 12.5px; }
 .cpv-d, .cpv-p { color: var(--ink-3); }
-.cpv-f { overflow: hidden; height: 360px; pointer-events: none; }
+.cpv-f { overflow: hidden; height: auto; max-height: 360px; pointer-events: none; }
 .cpv-f > * { zoom: 0.55; transform-origin: top left; }
 .cpv-use { align-self: stretch; }
-@media (max-width: 1100px) { .cpv-l { grid-template-columns: 1fr; } .cpv-f { height: 300px; } }
+@media (max-width: 1100px) { .cpv-l { grid-template-columns: 1fr; } .cpv-f { max-height: 300px; } }
 @media (max-width: 899.98px) { .cpv-x, .cpv-use { min-height: 44px; } }
 
 /* the same icon strip for the email studio and the form builder (their rails hold blocks and layers) */

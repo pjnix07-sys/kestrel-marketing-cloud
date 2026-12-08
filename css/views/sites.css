@@ -78,9 +78,11 @@ textarea.sx-in { resize: vertical; line-height: 1.4; }
 .pv-head { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .pv-nav { display: flex; gap: 10px; color: var(--ink-2); flex-wrap: wrap; }
 .pv-sec { padding: 14px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.pv-sec h1 { font-size: 22px; line-height: 1.15; margin: 0; }
-.pv-small .pv-sec h1 { font-size: 17px; }
+.pv-sec h1, .pv-sec .pv-h1 { font-size: 22px; line-height: 1.15; margin: 0; }
+.pv-small .pv-sec h1, .pv-small .pv-sec .pv-h1 { font-size: 17px; }
 .pv-sec h2 { font-size: 15px; margin: 0; }
+.pv-sec h2.pv-h1 { font-size: 22px; }
+.pv-small .pv-sec h2.pv-h1 { font-size: 17px; }
 .pv-sec p, .pv-sec dt, .pv-sec dd { margin: 0; }
 .pv-sec dt { font-weight: 600; margin-top: 6px; }
 .pv-btn { display: inline-block; background: var(--ink); color: var(--surface); padding: 6px 12px; font-weight: 600; }

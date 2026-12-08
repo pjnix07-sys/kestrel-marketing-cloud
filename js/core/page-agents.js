@@ -415,5 +415,143 @@
   var prevDecorate = MC.learn && MC.learn.decorate;
   if (MC.learn) MC.learn.decorate = function (w, roleId, res) { var r = prevDecorate ? prevDecorate(w, roleId, res) : res; return K.decorate(w, roleId, r); };
 
+  /* ======================= uninvited moments for the page agents (budgeted: MC.moments allows three a session) =======================
+     Each is fired by its page when it opens (or, for audiences, when the rule you are building is small), says WHY NOW, and speaks in the same thread
+     the page's quiet entry opens (the thread key is route|object|part, so the info below must match the page's PageAgent). Pure functions of the world. */
+  PA.info = {
+    audiences: function () { return { route: 'audiences', object: null, part: 'draft', label: 'your audiences', roleId: 'audience', builder: null }; },
+    results: function () { return { route: 'analytics', object: null, part: 'chart', label: 'your results', roleId: 'analyst', builder: null }; },
+    data: function () { return { route: 'data', object: null, part: 'data', label: 'your data', roleId: 'steward', builder: null }; },
+    form: function (f) { return { route: 'content', object: { kind: 'form', id: f.id }, part: 'form', label: 'the form “' + f.name + '”', roleId: 'designer', builder: null }; },
+    journey: function (c) { return { route: 'campaigns', object: { kind: 'campaign', id: c.id }, part: 'journey', label: 'the journey “' + c.name + '”', roleId: 'lifecycle', builder: null }; }
+  };
+  var MM = MC.moments;
+  if (MM && MM.define) {
+    var nothing = { ok: true, shown: false, reason: 'nothing' };
+    function say(id, info, dedupe, why, result) { return MM.nudge({ id: id, dedupe: dedupe, info: info, roleId: info.roleId, why: why, result: result }); }
+    // audiences: the rule you are building matches few people -> a wider cut (the segment part draws the lookalike and predictive options with their reasons)
+    MM.define('page-audiences', function (info, args) {
+      var w = world0(), S = MC.segments, rule = isObj(args.rule) ? args.rule : null;
+      if (!w || !S || !rule || !Array.isArray(rule.items) || !rule.items.length || S.validate(rule).length) return nothing;
+      var n = w.profiles ? w.profiles.n : 0, cnt = countOf(w, rule);
+      if (cnt < 1 || cnt >= Math.max(100, Math.round(n * 0.015))) return nothing;
+      return say('page-audiences', PA.info.audiences(), 'aud:' + JSON.stringify(rule), 'The audience you are building matches only ' + num(cnt) + ' people, so a campaign to it would barely register.',
+        { text: 'Only ' + plural(cnt, 'person matches', 'people match') + ' this rule today. I checked what could widen it.', steps: ['Counted who matches today', 'Compared the count with your list (' + num(n) + ' people)', 'Looked for a lookalike and a predictive cut'], parts: [{ type: 'segment', rule: rule, name: '' }] });
+    });
+    // journeys: opening one that has a dead end or lands two messages on a person in a day -> the fix, one click
+    MM.define('page-journey', function (info, args) {
+      var w = world0(), c = w && w.campaigns && w.campaigns.byId[args.campaignId], steps = (MC.walkthrough && MC.walkthrough.steps(args.campaignId)) || (c && c.journey && c.journey.steps) || [];
+      if (!c || !steps.length || !MC.whatif) return nothing;
+      var idx = personFor(w, c, 'Sam'), p = MC.whatif.personFrom(w, idx), nm = p && p.name ? p.name : 'Sam', fin = PA.journeyFindings(w, c, steps, idx);
+      var blocks = fin.guard.filter(function (g) { return g.severity === 'block'; }), coll = fin.collisions;
+      if (!blocks.length && !fin.dead && !coll.length) return nothing;
+      var line = coll.length ? nm + ' would get ' + coll[0].count + ' messages on ' + coll[0].label + '.' : (blocks.length ? plural(blocks.length, 'step leads', 'steps lead') + ' nowhere.' : 'A path in this journey leads nowhere.');
+      var parts = [replies(['Walk me through ' + nm])];
+      if (fin.fixes.length) parts.push({ type: 'options', title: 'Fix it before you publish', why: coll.length ? 'Too many in a day is the quickest way to lose someone.' : '', undo: 'Each fix can be undone from the toast.', options: fin.fixes.slice(0, 3).map(function (fx, i) { return { label: fx.label, primary: i === 0, act: fx.act }; }) });
+      return say('page-journey', PA.info.journey(c), 'jny:' + c.id + ':' + (coll[0] ? coll[0].day + ':' + coll[0].count : 'dead') + ':' + blocks.length, 'You opened “' + cap(c.name, 50) + '” and I walked ' + nm + ' through it first.',
+        { text: line + (coll.length ? ' ' + (fin.fixes.length ? 'One click fixes it.' : '') : ''), steps: ['Picked ' + nm + ' from the audience', 'Walked the journey with the real send rules', 'Checked every path for dead ends', 'Checked the next 14 days for collisions'], parts: parts });
+    });
+    // results: a point on the chart broke from its expected range -> the cause in one line and Why?
+    MM.define('page-results', function (info, args) {
+      var w = world0(), X = MC.explore, m = (args && args.metric) || 'revenue';
+      if (!w || !X || !X.band || !X.metric || !X.metric(m)) return nothing;
+      var b = null; try { b = X.band(w, { metric: m }); } catch (e) { return nothing; }
+      if (!b || !b.ok || b.learning) return nothing;
+      var hit = (b.points || []).filter(function (q) { return !q.learning && q.out && !q.expectedEvent; }).sort(function (a, c) { return Math.abs(c.z) - Math.abs(a.z); })[0];
+      if (!hit) return nothing;
+      var why = null; try { why = X.why(w, { metric: m, day: hit.day }); } catch (e2) { why = null; }
+      var ready = why && why.ok && why.ready !== false && why.headline, day = dayName(hit.day);
+      return say('page-results', PA.info.results(), 'res:' + m + ':' + hit.day, 'One day on this chart broke from its expected range, and you have not looked at why.',
+        { text: ready ? why.headline : b.label + ' on ' + day + ' was ' + X.formatValue(m, hit.value) + ', ' + (hit.dir === 'up' ? 'above' : 'below') + ' the usual range.', steps: ['Compared each day with its expected range', 'Found ' + day + ' furthest outside it', 'Split the change by campaign, channel and audience'], parts: [{ type: 'options', options: [{ label: 'Why?', primary: true, reply: 'Why was ' + b.label.toLowerCase() + ' ' + (hit.dir === 'up' ? 'above' : 'below') + ' expected on ' + day + '?' }] }] });
+    });
+    // data: a source changed a field it was sending -> what it means and the one-click fix
+    MM.define('page-data', function () {
+      var w = world0(), open = w ? PA.driftOpen(w) : [];
+      if (!open.length) return nothing;
+      var d = open[0];
+      return say('page-data', PA.info.data(), 'drift:' + d.id, 'A source changed a field after you last connected it, and reports read that field.',
+        { text: PA.driftWords(d), steps: ['Compared each source with its accepted fields', 'Found what reads the changed field'], parts: [{ type: 'options', title: PA.driftWords(d), why: 'Nothing downstream changes before you decide.', undo: 'You can reopen it from the source.', options: [assign({ primary: true }, PA.driftFix(d))].concat(d.kind === 'renamed' ? [{ label: 'Ignore it', act: { type: 'connection/driftResolve', payload: { id: d.id, decision: 'ignore' } } }] : []) }] });
+    });
+    // forms: one question loses the most people -> say which, and offer the test (the reply builds the proposal with its numbers)
+    MM.define('page-forms', function (info, args) {
+      var w = world0(), lead = w ? PA.formLead(w, args.formId) : null;
+      if (!lead || !lead.top || !lead.kind) return nothing;
+      var t = lead.top, leave = Math.round((t.leaveRate || 0) * 100);
+      return say('page-forms', PA.info.form(lead.form), 'form:' + lead.form.id + ':' + t.field, 'This form has been live for a while, and one question is costing you submissions.',
+        { text: leave + '% of the ' + num(t.reached) + ' people who reach “' + t.label + '” leave there; no other question loses as many.', steps: ['Read per-question drop-off for the last 30 days', 'Found the question people leave most'], parts: [{ type: 'options', options: [{ label: lead.kind === 'cut' ? 'Test taking it out' : 'Test asking it last', primary: true, reply: 'Where do people leave this form?' }] }] });
+    });
+  }
+  function world0() { try { return MC.store.getState(); } catch (e) { return null; } }
+
+  /* ======================= pause one step, or one channel's send, from the goal's thread (logged, undoable) =======================
+     mission/holdStep marks one queued step as held: the engine skips it (and so everything that waits on it) until you resume it. It is not a new step
+     status, so every existing view of a plan still reads it. A single send is the campaign's channel switch (campaign/setChannelPaused), which already
+     exists and is undoable. Reply "pause the SMS step" or "hold the SMS send" in the goal's thread; the Lead answers with the one-click change. */
+  if (C && C.define) {
+    C.define('mission/holdStep', {
+      by: ['user'], label: 'Pause or resume one step of a goal', entity: function () { return undefined; },
+      validate: function (w, p) {
+        var m = isObj(p) && w.missions && w.missions.byId[p.id]; if (!m) return 'That goal no longer exists.';
+        if (m.status === 'stopped' || m.status === 'done') return 'That goal has finished.';
+        var s = (m.plan || []).filter(function (x) { return x.id === p.stepId; })[0]; if (!s) return 'That step no longer exists.';
+        if (typeof p.held !== 'boolean') return 'Say whether to pause or resume the step.';
+        if (p.held && s.status !== 'queued' && s.status !== 'blocked') return s.status === 'working' ? 'That step is running and will finish in a moment.' : 'That step has already finished.';
+        return null;
+      },
+      reduce: function (w, p) {
+        var m = w.missions.byId[p.id], byId = assign({}, w.missions.byId);
+        byId[p.id] = assign({}, m, { plan: m.plan.map(function (s) { return s.id !== p.stepId ? s : assign({}, s, p.held ? { held: true } : { held: false }); }) });
+        w.missions = assign({}, w.missions, { byId: byId });
+      },
+      inverse: function (w, p) { return [{ type: 'mission/holdStep', payload: { id: p.id, stepId: p.stepId, held: !p.held } }]; },
+      describe: function (w, p) {
+        var m = isObj(p) && w.missions && w.missions.byId[p.id], s = m && (m.plan || []).filter(function (x) { return x.id === p.stepId; })[0];
+        return 'You ' + (p && p.held ? 'paused' : 'resumed') + ' the step “' + (s ? s.title : 'a step') + '”';
+      }
+    });
+    if (C.UNDO_TABLE) C.UNDO_TABLE['mission/holdStep'] = ['setting', 'puts the step back as it was'];
+  }
+  PA.holdWords = function (w, m, text) {
+    var low = str(text).toLowerCase(), resume = /\b(resume|continue|restart|unpause|un-pause|carry on|release)\b/.test(low), pause = /\b(pause|hold|hold off|stop|wait on|freeze)\b/.test(low);
+    if ((!pause && !resume) || /\b(until|till|for (?:a|the|\d+)\s*(?:day|days|week|weeks|month)|the goal|everything|the whole)\b/.test(low)) return null;
+    var CH = { sms: /\b(sms|texts?|text messages?)\b/, email: /\bemails?\b/, push: /\bpush\b/, social: /\bsocial\b/ }, ch = Object.keys(CH).filter(function (k) { return CH[k].test(low); })[0] || null;
+    var words = low.replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (x) { return x.length > 3 && !/^(pause|resume|hold|step|send|sends|that|this|the|and|then|please|continue|restart|stop|wait|freeze)$/.test(x); });
+    var steps = (m.plan || []).filter(function (s) { return resume ? s.held : (s.status === 'queued' || s.status === 'blocked' || s.status === 'working'); });
+    var hit = steps.filter(function (s) {
+      var t = str(s.title).toLowerCase(); if (ch && (s.channel === ch || t.indexOf(ch) >= 0 || (ch === 'sms' && /\btext/.test(t)))) return true;
+      return words.some(function (x) { return t.indexOf(x) >= 0; });
+    })[0] || null;
+    return { resume: resume, ch: ch, step: hit };
+  };
+  function holdReply(w, ctx) {
+    var o = ctx.object, m = o && w.missions && w.missions.byId[o.id], hw = m ? PA.holdWords(w, m, ctx.text) : null;
+    if (!m || !hw) return { kind: 'answer', text: 'Say which step to pause, for example “pause the SMS step”.', steps: [], parts: [] };
+    var parts = [], text, camp = m.data && m.data.campaignId && w.campaigns && w.campaigns.byId[m.data.campaignId], s = hw.step, steps = ['Read your reply', 'Looked through the plan for the step you meant'];
+    if (s && hw.resume) {
+      text = '“' + s.title + '” is paused. I can start it again; nothing it was waiting on has changed.';
+      parts.push({ type: 'options', title: 'Resume “' + s.title + '”', undo: 'You can pause it again from here.', options: [{ label: 'Resume “' + cap(s.title, 40) + '”', primary: true, act: { type: 'mission/holdStep', payload: { id: m.id, stepId: s.id, held: false } } }] });
+    } else if (s && (s.status === 'queued' || s.status === 'blocked')) {
+      var waits = (m.plan || []).filter(function (x) { return (x.needs || []).indexOf(s.id) >= 0 && x.status !== 'done' && x.status !== 'skipped'; });
+      text = 'I can hold “' + s.title + '”. It has not started, so nothing goes out.' + (waits.length ? ' ' + plural(waits.length, 'step') + ' that wait on it will hold too.' : '') + ' Nothing else in the goal stops.';
+      parts.push({ type: 'options', title: 'Pause “' + s.title + '”', why: 'Held steps stay where they are until you resume them.', undo: 'Undo from the toast, or say “resume” here.', options: [{ label: 'Pause “' + cap(s.title, 40) + '”', primary: true, act: { type: 'mission/holdStep', payload: { id: m.id, stepId: s.id, held: true } } }] });
+    } else if (s) {
+      text = '“' + s.title + '” is already running, so it finishes in a moment. I can still stop its channel from sending on the campaign.';
+    } else {
+      text = 'I could not find that step in this goal’s plan' + (hw.ch ? '' : '. Name it, for example “pause the SMS step”.');
+    }
+    var chan = hw.ch || (s && s.channel);
+    if (camp && chan && camp.channels && camp.channels.indexOf(chan) >= 0 && (camp.status === 'live' || camp.status === 'scheduled')) {
+      var already = camp.channelPaused && camp.channelPaused[chan], lab = { sms: 'SMS', email: 'Email', push: 'Push', social: 'Social' }[chan] || chan;
+      parts.push({ type: 'options', title: (already ? 'Resume ' : 'Pause ') + lab + ' sends on “' + cap(camp.name, 40) + '”', why: 'Only this channel on this campaign; every other send carries on. Nobody is dropped.', undo: 'Undo from the toast.',
+        options: [{ label: (already ? 'Resume ' : 'Pause ') + lab + ' sends', primary: !parts.length, act: { type: 'campaign/setChannelPaused', payload: { id: camp.id, channel: chan, paused: !already } } }] });
+    }
+    return { kind: parts.length ? 'draft' : 'answer', text: text, steps: steps, parts: parts };
+  }
+  if (A && A.skill) A.skill('lead', { id: 'goal-hold', label: 'Pause one step or one send', match: function (t, ctx) {
+    if (!ctx || ctx.route !== 'goal' || !ctx.object) return 0;
+    var w = MC.store.getState(), m = w.missions && w.missions.byId[ctx.object.id], hw = m ? PA.holdWords(w, m, t) : null;
+    return hw && (hw.step || hw.ch) ? 0.99 : 0;
+  }, run: function (w, ctx) { return holdReply(w, ctx || {}); } });
+
   PA.COACH = COACH;
 })();

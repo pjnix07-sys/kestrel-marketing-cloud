@@ -32,8 +32,13 @@
       if (!pn || !mv || !M.canContain(pn.type, mv.type) || M.contains(mv, parentId) || p.isLocked(parentId)) return null;
       return { id: n.id, mode: mode, parentId: parentId, index: index };
     }
+    // roving tabindex: the selected row is the one tab stop; with nothing selected (or the selection folded away) the first row is, so the tree can always be reached
+    var tabId = rows.some(function (r) { return r.n.id === p.selectedId; }) ? p.selectedId : rows[0].n.id;
     function onKey(e, row, i) {
       if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'Home' && rows[0]) { e.preventDefault(); p.onSelect(rows[0].n.id); focusRow(rows[0].n.id); return; }
+      if (e.key === 'End' && rows.length) { e.preventDefault(); var last = rows[rows.length - 1].n.id; p.onSelect(last); focusRow(last); return; }
+      if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); p.onSelect(row.n.id); return; }
       if (e.key === 'ArrowDown' && rows[i + 1]) { e.preventDefault(); p.onSelect(rows[i + 1].n.id); focusRow(rows[i + 1].n.id); }
       else if (e.key === 'ArrowUp' && rows[i - 1]) { e.preventDefault(); p.onSelect(rows[i - 1].n.id); focusRow(rows[i - 1].n.id); }
       else if (e.key === 'ArrowRight' && row.n.children && row.n.children.length) { e.preventDefault(); setClosed(Object.assign({}, closed, (function () { var o = {}; o[row.n.id] = false; return o; })())); }
@@ -44,7 +49,7 @@
     return h`<div className="st-layers" role="tree" aria-label="Layers">
       ${rows.map(function (row, i) {
         var n = row.n, sel = p.selectedId === n.id, locked = p.isLocked(n.id), kids = (n.children || []).length, isDrop = drop && drop.id === n.id, name = M.label(n);
-        return h`<div key=${n.id} id=${'st-layer-' + n.id} role="treeitem" aria-selected=${sel ? 'true' : 'false'} aria-level=${row.depth + 1} aria-expanded=${kids ? (closed[n.id] ? 'false' : 'true') : null} tabIndex=${sel ? 0 : -1}
+        return h`<div key=${n.id} id=${'st-layer-' + n.id} role="treeitem" aria-selected=${sel ? 'true' : 'false'} aria-level=${row.depth + 1} aria-expanded=${kids ? (closed[n.id] ? 'false' : 'true') : null} tabIndex=${n.id === tabId ? 0 : -1}
           className=${cx('st-layer', sel && 'is-sel', n.hidden && 'is-hidden', locked && 'is-locked', isDrop && 'drop-' + drop.mode)} style=${{ paddingLeft: 6 + row.depth * 14 + 'px' }}
           onClick=${function () { p.onSelect(n.id); }} onKeyDown=${function (e) { onKey(e, row, i); }}
           draggable=${n.id !== 'root' && !locked && renaming !== n.id ? 'true' : 'false'}

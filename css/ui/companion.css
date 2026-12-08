@@ -186,3 +186,13 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
 
 /* the versions grid on the canvas already says when the versions are indistinguishable; the pane list does not repeat it */
 body:has(#cp-variants) .cp-vars .cp-var-same { display: none; }
+
+/* a phone sheet is short: a pending change is one line (what, how big) with Keep and Drop beside it; the words open on tap */
+@media (max-width: 899.98px) {
+  .cp-edit.is-pending { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; padding: 4px 10px; }
+  .cp-edit.is-pending .cp-edit-s { grid-column: 1; grid-row: 1; flex-direction: column; gap: 0; }
+  .cp-edit.is-pending > .cp-acts { grid-column: 2; grid-row: 1; flex-wrap: nowrap; }
+  .cp-edit.is-pending > .cp-acts .k-btn--ghost { display: none; }
+  .cp-edit.is-pending > details, .cp-edit.is-pending > .k-details, .cp-edit.is-pending > .mc-details, .cp-edit.is-pending > .cp-edit-t { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+}
+@media (max-width: 599.98px) { .cp--builder:has(.cp-edit.is-pending):not(.is-full), .st-work.has-cp .cp--builder:has(.cp-edit.is-pending):not(.is-full) { height: min(50vh, 420px); } }

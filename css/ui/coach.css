@@ -89,3 +89,6 @@
 /* the lit step on the journey canvas */
 .jc-node.is-walk rect:first-child { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 0; }
 .jc-node.is-walk { filter: none; }
+/* an agent spoke here unasked: the entry says who, until you open it */
+.pa-entry.is-new { color: #fff; background: var(--accent); border-color: var(--accent); }
+.pa-entry.is-new:hover { border-color: var(--ink); }
