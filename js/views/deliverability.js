@@ -80,7 +80,9 @@
   }
 
   function Warmup() {
-    var React = R(), D = MC.deliverability, s = D.state(world()), w = world(), ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    var React = R(), D = MC.deliverability, w = world(), ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    if (!w || !w.meta) return null;   // the workspace is reloading (a real workspace swaps its world)
+    var s = D.state(w);
     var plan = D.warmupPlan((s.warmup && s.warmup.startVol) || 200, 10);
     var on = !!(s.warmup && s.warmup.on), day = Math.floor(w.meta.tick / 24);
     function toggle() { var r = dispatch('deliverability/warmup', { on: !on, startVol: 200 }); setMsg(r.ok ? { good: true, text: on ? 'Warm-up ended.' : 'Warm-up started. Email grows from 200 a day.' } : { good: false, text: r.error }); }
@@ -93,9 +95,10 @@
 
   function Page(p) {
     var React = R(), sample = !p.workspace || p.workspace.kind !== 'real', Sec = MC.settings && MC.settings.Section;
-    MC.hooks.useSelect(function (w) { return w.deliverability ? w.deliverability.ver : 0; });
-    MC.hooks.useSelect(function (w) { return w.meta.tick; });
+    MC.hooks.useSelect(function (w) { return w && w.deliverability ? w.deliverability.ver : 0; });
+    MC.hooks.useSelect(function (w) { return w && w.meta ? w.meta.tick : 0; });
     var au = useAuth({ sample: sample, api: p.api, wsId: p.workspace && p.workspace.id }), ms = React.useState(null), msg = ms[0], setMsg = ms[1];
+    if (!world() || !world().meta) return null;   // the workspace is reloading
     var w = world(), D = MC.deliverability, v = D.verdict(w, au.auth), s = D.state(w);
     var body = h`<div className="dl" id="dl">
       <${Verdict} verdict=${v} onMsg=${setMsg} />
