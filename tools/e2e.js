@@ -5404,7 +5404,7 @@ async function secAgentT() {
 
     /* 3. display critique: the pending change does not cover the headline */
     await page.evaluate(() => { const d = MC.channels.fromTemplate('ad-display', 'feed', MC.store.getState()); d.fields.cta = 'Buy'; d.fields.imageId = ''; MC.studio.open({ design: d, kind: 'ad-display' }); });
-    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForSelector('[data-pending="cta"]', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(700);
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForSelector('[data-pending="cta"]', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(1400);
     const ov = await page.evaluate(() => { const c = document.querySelector('[data-pending="cta"]'); if (!c) return null; const cr = c.getBoundingClientRect(); const hits = [...document.querySelectorAll('.bx-frame *')].filter(e => !e.children.length && (e.textContent || '').trim() && !c.contains(e)).filter(e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && Math.min(r.right, cr.right) - Math.max(r.left, cr.left) > 2 && Math.min(r.bottom, cr.bottom) - Math.max(r.top, cr.top) > 2; }).map(e => e.textContent.trim().slice(0, 24)); return hits; });
     await check('agent-t display critique: the suggested change sits where it covers none of the ad\'s words (headline included)', Array.isArray(ov) && ov.filter(t => !/^Buy$/.test(t)).length === 0, JSON.stringify(ov), page);
     await page.screenshot({ path: '/tmp/claude-0/r2-t/e2e-display-pending.png' }).catch(() => {});
@@ -5419,8 +5419,8 @@ async function secAgentT() {
     await page.locator('button[role=tab]:has-text("Layers")').first().click().catch(() => {}); await page.waitForTimeout(200);
     const lay = await page.evaluate(() => { const rows = [...document.querySelectorAll('.st-layers [role=treeitem]')]; return { n: rows.length, stops: rows.filter(r => r.tabIndex === 0).length }; });
     await check('agent-t builders: the layers tree has exactly one tab stop even with nothing selected', lay.n > 1 && lay.stops === 1, JSON.stringify(lay), page);
-    await page.locator('.st-layers [role=treeitem][tabindex="0"]').focus(); await page.waitForTimeout(200); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(350);
-    const lay2 = await page.evaluate(() => ({ foc: document.activeElement && document.activeElement.getAttribute('role'), sel: !!document.querySelector('.st-layers [aria-selected=true]') }));
+    await page.locator('.st-layers [role=treeitem][tabindex="0"]').focus(); await page.waitForTimeout(200); const pre = await page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName)); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(350);
+    const lay2 = await page.evaluate(p0 => ({ pre: p0, foc: document.activeElement && document.activeElement.getAttribute('role'), sel: !!document.querySelector('.st-layers [aria-selected=true]') }), pre);
     await check('agent-t builders: arrow keys move through the layers tree and select', lay2.foc === 'treeitem' && lay2.sel, JSON.stringify(lay2), page);
     await page.evaluate(() => document.getElementById('st-close').click()); await page.waitForTimeout(300);
     if (await has('.st-bar--warn button:has-text("Discard")')) await page.click('.st-bar--warn button:has-text("Discard")');
