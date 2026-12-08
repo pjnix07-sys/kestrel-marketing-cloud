@@ -25,7 +25,7 @@
     { id: 'home', label: 'Home', route: 'home', key: 'h', words: 'home overview today' },
     { id: 'missions', label: 'Goals', route: 'missions', key: 'g', words: 'goals goal missions outcomes' },
     { id: 'plan', label: 'Goals: Budget and scenarios', route: 'plan', key: 'p', words: 'plan budget scenarios quarter envelope' },   /* P8-A: Plan is inside Goals */
-    { id: 'approvals', label: 'Approvals', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
+    { id: 'approvals', label: 'Inbox', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
     { id: 'data', label: 'Data', route: 'data', key: 'd', words: 'data model sources connections identity quality destinations governance fields' },   /* P8-A */
     { id: 'campaigns', label: 'Campaigns', route: 'campaigns', key: 'c', words: 'campaigns sends journeys programs offers' },
     { id: 'audiences', label: 'Audiences', route: 'audiences', key: 'u', words: 'audiences segments customers people profiles' },
@@ -207,7 +207,7 @@
       jobs: [{ text: 'Start a goal: describe the outcome, a deadline and any limits', act: 'new-goal' }, { text: 'Answer a question an agent asked you', go: { route: 'approvals' } }, { text: 'Steer or stop a goal from its page', go: { route: 'missions' } }] },
     plan: { title: 'Plan', purpose: 'Budget and timing for the quarter: what each goal may spend, and when campaigns run.', terms: ['envelope', 'pacing', 'scenario'],
       jobs: [{ text: 'Set the quarter budget and each goal\u2019s share', go: { route: 'plan' } }, { text: 'Try a what-if with a scenario before changing the plan', go: { route: 'plan', scroll: 'pl-scenarios' } }, { text: 'Move a campaign by dragging it, or focus it and press Enter then the arrow keys', go: { route: 'plan' } }] },
-    approvals: { title: 'Approvals', purpose: 'Everything an agent wants to do that needs a person: what changes, for how many people, what it costs and whether it can be undone.', terms: ['reversible', 'autonomy', 'guardrail'],
+    approvals: { title: 'Inbox', purpose: 'Everything an agent wants to do that needs a person: what changes, for how many people, what it costs and whether it can be undone.', terms: ['reversible', 'autonomy', 'guardrail'],
       jobs: [{ text: 'Approve, edit or say not now to each request', go: { route: 'approvals' } }, { text: 'Undo something an agent already did', go: { route: 'agents', focus: { tab: 'history' } } }, { text: 'Choose what agents may do without asking', go: { route: 'settings', focus: { section: 'agents' } } }] },
     campaigns: { title: 'Campaigns', purpose: 'Every campaign the agents or you made: status, audience, messages, budget and results.', terms: ['journey', 'variant', 'cap', 'quiet-hours'],
       jobs: [{ text: 'Pause or resume a campaign: type \u201cpause\u201d and its name in the palette', act: 'palette:pause ' }, { text: 'Open a campaign to change its audience, messages or budget', go: { route: 'campaigns' } }, { text: 'Check that it is ready before it sends', go: { route: 'campaigns' } }] },
@@ -230,7 +230,7 @@
     cmo: { id: 'cmo', role: 'Marketing lead', title: 'Run marketing by outcome', steps: [
       { id: 'goal', title: 'Hand over an outcome', text: 'Start with one sentence: what you want, by when, and any limits. The agents plan it and show you what they understood.', go: { route: 'missions' } },
       { id: 'plan', title: 'Set the budget', text: 'Plan shows what each goal may spend this quarter. Try a scenario before you change anything.', go: { route: 'plan' } },
-      { id: 'decide', title: 'Make the real decisions', text: 'Approvals holds only what needs you: what changes, for how many people, the cost, and whether it can be undone.', go: { route: 'approvals' } },
+      { id: 'decide', title: 'Make the real decisions', text: 'The inbox holds only what needs you: what changes, for how many people, the cost, and whether it can be undone.', go: { route: 'approvals' } },
       { id: 'results', title: 'Read the results', text: 'Results explains what moved and why. Every number links to the people and sends behind it.', go: { route: 'analytics' } },
       { id: 'limits', title: 'Set what agents may do alone', text: 'Pick, for each kind of action, whether agents ask first or act and tell you.', go: { route: 'settings', focus: { section: 'agents' } } }] },
     channel: { id: 'channel', role: 'Channel manager', title: 'Run campaigns', steps: [
@@ -317,8 +317,8 @@
     });
     return out;
   };
-  K.HASH_OF = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
-  var OLD_HASH = { team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
+  K.HASH_OF = { approvals: 'inbox', agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
+  var OLD_HASH = { inbox: 'approvals', team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
   K.routeOfHash = function (seg) { return OLD_HASH[seg] || seg; };
   // Splits '#campaigns/x?mode=detail' -> {path:'campaigns/x', route:'campaigns', query:'mode=detail'}.
   K.splitHash = function (h) {
@@ -411,7 +411,7 @@
         sub: frozen ? 'Everything is already stopped.' : 'Sends stop and agent changes are held. Resume puts them back; nothing missed is replayed.',
         reversible: true, disabled: frozen ? 'Everything is already stopped.' : null, run: { dispatch: { type: 'workspace/freeze', payload: { on: true, reason: 'Stopped from the palette' } }, then: { go: { route: 'home' } }, say: 'Everything is stopped.' } }));
     } else if ((m = /^(?:resume|restart|unfreeze|continue)\s+(?:everything|all|all sends|all campaigns|sending)\b/.exec(t))) {
-      out.push(item({ id: 'freeze-off', title: 'Resume everything', score: 120, sub: frozen ? 'Sends and goal steps carry on from now. Held changes return to Approvals.' : 'Nothing is stopped.',
+      out.push(item({ id: 'freeze-off', title: 'Resume everything', score: 120, sub: frozen ? 'Sends and goal steps carry on from now. Held changes return to the inbox.' : 'Nothing is stopped.',
         reversible: true, disabled: frozen ? null : 'Nothing is stopped.', run: { dispatch: { type: 'workspace/freeze', payload: { on: false } }, say: 'Everything is running again.' } }));
     }
     /* pause / resume one campaign */
@@ -440,7 +440,7 @@
         out.push(item({ id: 'pause:pick', title: 'Pause a campaign\u2026', score: 100, sub: 'Type part of its name.', run: { palette: 'pause ' } }));
         if (bv === 'stop' && !frozen) out.push(item({ id: 'freeze-on', title: 'Stop everything', score: 98, sub: 'Sends stop and agent changes are held. Resume puts them back; nothing missed is replayed.', reversible: true, run: { dispatch: { type: 'workspace/freeze', payload: { on: true, reason: 'Stopped from the palette' } }, then: { go: { route: 'home' } }, say: 'Everything is stopped.' } }));
       } else if (/^(resume|restart|unpause|continue)$/.test(bv)) {
-        if (frozen) out.push(item({ id: 'freeze-off', title: 'Resume everything', score: 114, sub: 'Sends and goal steps carry on from now. Held changes return to Approvals.', reversible: true, run: { dispatch: { type: 'workspace/freeze', payload: { on: false } }, say: 'Everything is running again.' } }));
+        if (frozen) out.push(item({ id: 'freeze-off', title: 'Resume everything', score: 114, sub: 'Sends and goal steps carry on from now. Held changes return to the inbox.', reversible: true, run: { dispatch: { type: 'workspace/freeze', payload: { on: false } }, say: 'Everything is running again.' } }));
         camps.filter(function (c) { return c.status === 'paused' && !isArch(c); }).slice(0, 3).forEach(function (c, i) {
           out.push(item({ id: 'resume:' + c.id, title: 'Resume ' + c.name, score: 112 - i, subject: c.id, sub: 'Paused now. Sends restart from now; missed sends are not replayed.', reversible: true, undoWindow: 'Undo any time with Pause',
             run: { dispatch: { type: 'campaign/setStatus', payload: { id: c.id, status: 'live' } }, then: { go: { route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'overview' } } }, say: 'Resumed ' + c.name + '.' } }));

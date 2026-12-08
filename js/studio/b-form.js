@@ -366,7 +366,7 @@
       var r = dispatch('form/update', { id: f.id, patch: patch });
       if (!r.ok) { setMsg({ text: r.error, tone: 'crit' }); return false; }
       var nf = FM().form(world(), f.id); hd({ type: 'reset', doc: L.cleanForm(nf) });   // the saved form is the new start; undo goes back to here
-      setMsg({ text: 'Saved.', tone: 'good' }); return true;
+      setMsg({ text: 'Saved.', tone: 'good' }); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return true;
     }
     function close(go, force) {
       if (!force && dirty) { setLeave(go || ''); return; }
@@ -434,6 +434,11 @@
           onIntro=${function (v) { commit(function (dd) { return Object.assign({}, dd, { intro: v }); }, 'intro'); }} onLabel=${function (id, v) { setField(id, { label: v }, 'f:' + id + 'label'); }} onRemove=${remove} onMove=${move}
           onOver=${setDropAt} onDrop=${dropOn} onDragStart=${setDrag} onDragEnd=${function () { setDrag(null); setDropAt(null); }} />`;
 
+    /* ---- the agent beside you (js/ui/companion.js): the form itself is the fields it may edit; changes are drawn next to the question and Keep goes through commit ---- */
+    var CPN = MC.ui && MC.ui.companion, selQ = sel ? d.fields.filter(function (x) { return x.id === sel; })[0] : null;
+    var cp = CPN && CPN.useBuilder && MC.threads && MC.threads.builderCfg('form') ? CPN.useBuilder({ world: w, kind: 'form', doc: { id: f.id, name: d.title }, spec: { companion: { name: 'form', role: 'copy' } }, selId: sel || '', selLabel: selQ ? label(selQ) : 'Form', fields: d,
+      commit: function (fn) { commit(fn); }, select: function (part) { select(part || null); }, announce: setAnn,
+      lintIssues: function () { return problems.map(function (x, i) { return { id: 'form-' + i, severity: x.level === 'error' ? 'error' : 'warn', rule: 'form', title: String(x.text || '').slice(0, 100), detail: '', part: '' }; }); } }) : null;
     var Seg = MC.ui.Segmented;
     return h`<div className="st-root bf-root fm-build" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Form builder" onKeyDown=${onKey}>
       <header className="st-top">
@@ -461,19 +466,21 @@
       <form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askGo(); }}>
         <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder="A lead form for the gift guide with first name and interests…" maxLength="300" onChange=${function (e) { setAsk({ prompt: e.target.value, draft: null }); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 6}>Draft<//></form>
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 6}>Draft<//>${cp ? cp.status : null}</form>
       ${ask.draft ? h`<section className="st-agent" id="st-agent-result" aria-label="Proposed form"><header><h3>The Designer drafts “${ask.draft.title}”</h3><span className="st-f-note">${ask.draft.fields.length + ' questions and a permission line. Nothing changes until you choose.'}</span></header>
         <ul className="st-step-d">${ask.draft.fields.map(function (x, i) { return h`<li key=${i}>${L.TYPE_LABEL[x.type] + ': ' + x.label}</li>`; })}</ul>
         <footer><${Btn} size="sm" kind="primary" id="bf-draft-use" onClick=${function () { useDraft('replace'); }}>Use this draft<//><${Btn} size="sm" id="bf-draft-add" onClick=${function () { useDraft('add'); }}>Add its questions<//><${Btn} size="sm" onClick=${function () { setAsk({ prompt: ask.prompt, draft: null }); }}>Discard<//></footer></section>` : null}
       ${narrow ? h`<div className="st-mtabs" role="tablist">${[['form', 'Form'], ['add', 'Add'], ['structure', 'Structure'], ['settings', 'Settings']].map(function (t) { return h`<button key=${t[0]} role="tab" type="button" aria-selected=${mtab === t[0] ? 'true' : 'false'} className=${cx('st-mtab', mtab === t[0] && 'is-on')} onClick=${function () { setMtab(t[0]); }}>${t[1]}</button>`; })}</div>` : null}
-      <div className=${cx('st-work', narrow && 'is-narrow')}>
+      <div className=${cx('st-work', narrow && 'is-narrow', cp && cp.open && 'has-cp')}>
         ${narrow && mtab !== 'add' && mtab !== 'structure' ? null : h`<aside className="st-left" aria-label="Add and structure">${narrow ? null : h`<div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
           <button role="tab" type="button" id="st-tab-structure" aria-selected=${left === 'structure' ? 'true' : 'false'} className=${cx('st-tab', left === 'structure' && 'is-on')} onClick=${function () { setLeft('structure'); }}>Structure</button></div>`}
           <div className="st-left-body">${(narrow ? mtab : left) === 'add' ? palette : structure}</div></aside>`}
         ${narrow && mtab !== 'form' ? null : h`<main className="st-center" aria-label="The form"><div className="st-stage bf-stage" onClick=${function () { select(null); }}><div className="st-stage-in">${stage}</div></div>
           <p className="fm-sr" role="status" aria-live="polite">${ann}</p></main>`}
         ${narrow && mtab !== 'settings' ? null : h`<aside className="st-right" aria-label="Settings">${inspector}${checksList && !checksOpen ? h`<div className="st-insp-body">${checksList}</div>` : null}</aside>`}
+        ${cp && cp.pane ? cp.pane : null}
       </div>
+      ${cp && window.MC.studio.FrameLayer ? h`<${window.MC.studio.FrameLayer} agent=${cp.agent} rootRef=${root} />` : null}
     </div>`;
   }
 

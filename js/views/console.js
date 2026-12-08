@@ -1441,7 +1441,7 @@
     else if (tab === 'board' && MC.views.teamBoard) body = html`<${MC.views.teamBoard} />`;   /* AV2-A1 */
     else if (tab === 'team') body = html`<div><p className="cn-muted"><${Link} id="agents-back-team" onClick=${function () { setFocus({ tab: 'board', agentId: null, auditId: null }); }}>Back to the team<//>. Settings, limits and run history for each skill.</p><${TeamBoard} roster=${roster} tick=${tick} focusId=${focus.agentId || null} auditId=${focus.auditId || null} /></div>`;
     else if (tab === 'activity' || tab === 'history') body = html`<${ActivityRuns} roster=${roster} tick=${tick} runs=${asRuns} />`;
-    else if (tab === 'approvals') body = html`<p className="cn-muted">Approvals have their own page. <${Link} id="agents-to-approvals" onClick=${function () { go('approvals'); }}>Open Approvals<//></p>`;
+    else if (tab === 'approvals') body = html`<p className="cn-muted">The inbox is its own page. <${Link} id="agents-to-approvals" onClick=${function () { go('approvals'); }}>Open the inbox<//></p>`;
     else if (tab === 'guardrails') body = html`<${GuardrailsTab} />`;
     else body = html`<${HistoryTab} roster=${roster} tick=${tick} />`;
     var subBits = [];

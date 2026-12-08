@@ -79,7 +79,7 @@ const API_ORIGIN = 'https://kestrel-marketing-cloud.onrender.com';   // MC.confi
 const externals = [];           // every non-localhost request that is not api.anthropic.com
 const FORBIDDEN = [/kestrel/i, /sim day/i, /simulat/i, /\bseeds?\b/i, /\bticks?\b/i, /\bmissions?\b/i, /teammate/i];
 /* [hash, ui route, h1 prefix (null = a goal sentence)] */
-const ROUTES = [['home', 'home', 'Home'], ['missions', 'missions', 'Goals'], ['missions/m-lhw', 'missions', null], ['approvals', 'approvals', 'Approvals'], ['team', 'agents', 'Agents'],
+const ROUTES = [['home', 'home', 'Home'], ['missions', 'missions', 'Goals'], ['missions/m-lhw', 'missions', null], ['approvals', 'approvals', 'Inbox'], ['team', 'agents', 'Agents'],
   ['campaigns', 'campaigns', 'Campaigns'], ['content', 'content', 'Content'], ['audiences', 'audiences', 'Audiences'], ['analytics', 'analytics', 'Results']];
 /* agent voice in Activity is impersonal past-tense facts: no first person, no chat acknowledgements */
 const FIRST_PERSON = /\b(I'll|I’ll|I'm|I’m|I've|I’ve|I will|I am)\b|\bGot it\b/;
@@ -125,8 +125,11 @@ async function openApp(ctx, hash, o) {
   await page.waitForFunction(READY, null, { timeout: 120000 });
   if (o.pause !== false) await page.evaluate(() => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } });
   await page.waitForTimeout(o.settle === undefined ? 400 : o.settle);
+  if (hash === 'approvals' && !o.inbox) { await page.locator('#desk-tabs-decisions').click().catch(() => {}); await page.waitForTimeout(150); }   /* lane Q: Approvals opens on the Inbox tab; groups written before it read the Decisions tab */
   return { page, w };
 }
+const steerVia = async (page, text) => { await page.evaluate(() => MC.ui.companion.setOpen('goal', true)); await page.waitForSelector('#cp-in-goal'); await page.fill('#cp-in-goal', text); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.rp .rp-accept', { timeout: 6000 }); await page.click('.rp .rp-accept'); await page.waitForTimeout(350); };   /* lane Q: steering is reply, diff, Accept */
+const toDecisions = async page => { const t = page.locator('#desk-tabs-decisions'); if (await t.count()) { await t.click().catch(() => {}); await page.waitForTimeout(150); } };   /* lane Q */
 const W = (page, fn, arg) => page.evaluate(fn, arg);
 const world = page => page.evaluate(() => MC.store.getState());
 /* run `fn(world)` in the page (fn must be self-contained) */
@@ -196,8 +199,8 @@ async function secBoot() {
 }
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
-const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
-const RAIL_HASH = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
+const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Inbox'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
+const RAIL_HASH = { approvals: 'inbox', agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
   /* --- the icon rail --- */
@@ -242,9 +245,9 @@ async function secShell() {
     /* approvals count */
     const lbl = await page.getAttribute('#rail-approvals', 'aria-label'), badge = (await page.locator('#rail-approvals .rail-badge').count()) ? (await page.innerText('#rail-approvals .rail-badge')).trim() : '';
     const exp = await expectedAsks(page);
-    await check('rail: the Approvals count (aria-label and badge) is MC.metrics.asks(w).count', exp >= 1 && lbl === `Approvals, ${exp} waiting` && badge === String(exp) && asks0 === exp, `label "${lbl}", badge "${badge}", metrics ${exp}`, page);
+    await check('rail: the Approvals count (aria-label and badge) is MC.metrics.asks(w).count', exp >= 1 && lbl === `Inbox, ${exp} waiting` && badge === String(exp) && asks0 === exp, `label "${lbl}", badge "${badge}", metrics ${exp}`, page);
     const tipApp = await tipState(page, 'rail-approvals');
-    await check('rail: the Approvals tooltip carries the count', new RegExp('^Approvals \\(' + exp + '\\)$').test(tipApp.text), tipApp.text, page);
+    await check('rail: the Approvals tooltip carries the count', new RegExp('^Inbox \\(' + exp + '\\)$').test(tipApp.text), tipApp.text, page);
     await page.evaluate(() => { const m = MC.missions.list(MC.store.getState()).find(m => m.asks.some(a => a.status === 'open')); const a = m.asks.find(a => a.status === 'open'); MC.missions.answer(m.id, a.id, a.default); });
     await page.waitForTimeout(300);
     await check('rail: the count follows an answer without a reload', (await askCount(page)) === exp - 1 && (await expectedAsks(page)) === exp - 1, `${exp} -> ${await askCount(page)}`, page);
@@ -320,6 +323,7 @@ async function secShell() {
   ctx = await newCtx();
   try {
     const { page, w } = await openApp(ctx, 'home');
+    await page.evaluate(() => MC.ui.companion.setOpen('home', false)); await page.waitForTimeout(250);   /* lane Q: with the brief open beside Home, its decisions are not listed twice; this group reads the whole list */
     const info = await page.evaluate(() => { const w = MC.store.getState(), live = MC.missions.list(w).filter(m => m.status !== 'stopped');
       return { hero: document.querySelector('.hm-hero').innerText.trim(), h2: [...document.querySelectorAll('.v-home h2')].map(e => e.textContent.replace(/\s+/g, ' ').trim()), asks: MC.metrics.asks(w).count, goals: live.map(m => m.id), rows: [...document.querySelectorAll('.gl-row')].map(r => ({ id: r.dataset.goal, href: r.querySelector('a').getAttribute('href'), t: r.querySelector('a').textContent.trim() })),
         titles: Object.fromEntries(live.map(m => [m.id, m.goalText])), chart: document.querySelectorAll('#hm-rev-h ~ * svg, #hm-rev-h ~ svg, #hm-rev-h ~ div svg').length, newBtn: [...document.querySelectorAll('.hm-head button')].map(b => b.textContent.trim()) }; });
@@ -337,8 +341,8 @@ async function secShell() {
     await check('home: answering a decision from Home resolves it and the rail count drops', (await askCount(page)) === before - 1 && (await page.locator('.dec-row[data-ask]').count()) === dec.asks - 1, `${before} -> ${await askCount(page)}`, page);
     await page.click('.gl-row .gl-title a');
     await page.waitForFunction(() => /^#goals\/m-/.test(location.hash), null, { timeout: 5000 }).catch(() => {});
-    await page.waitForSelector('.mr-steer', { timeout: 6000 }).catch(() => {});
-    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('.mr-steer').count()) === 1, await page.evaluate(() => location.hash), page);
+    await page.waitForSelector('#goal-thread', { timeout: 6000 }).catch(() => {});
+    await check('home: a goal row opens its goal page', (await routeNow(page)) === 'missions' && /^#goals\/m-/.test(await page.evaluate(() => location.hash)) && (await page.locator('#goal-thread').count()) === 1, await page.evaluate(() => location.hash), page);
     const errs = w.take();
     await check('home: no console errors', !errs.length, errs.join(' / ') || 'none', page);
     await page.close();
@@ -352,7 +356,7 @@ async function secShell() {
     await check('phone 390: the bottom bar holds Home, Goals, Approvals, Results and More; the rail is gone', JSON.stringify(bar.map(b => b.id)) === JSON.stringify(['bbar-home', 'bbar-missions', 'bbar-approvals', 'bbar-analytics', 'app-menu-btn']) && bar.every(b => b.name && b.label) && !(await page.evaluate(() => { const r = document.querySelector('nav.rail'); return !!r && getComputedStyle(r).display !== 'none' && r.getBoundingClientRect().width > 0; })), bar.map(b => b.name).join(' | '), page);
     await check('phone 390: bottom bar targets are at least 44 px and the current page is marked', bar.every(b => b.h >= 44 && b.w >= 44) && bar.filter(b => b.cur === 'page').map(b => b.id).join() === 'bbar-home', bar.map(b => b.w + 'x' + b.h).join(' ') + ' current ' + bar.filter(b => b.cur === 'page').map(b => b.id), page);
     const n = await expectedAsks(page), lab = await page.getAttribute('#bbar-approvals', 'aria-label');
-    await check('phone 390: the Approvals item carries the same count', lab === `Approvals, ${n} waiting` && n === (await askCount0(page)), lab + ' vs ' + n, page);
+    await check('phone 390: the Approvals item carries the same count', lab === `Inbox, ${n} waiting` && n === (await askCount0(page)), lab + ' vs ' + n, page);
     for (const r of ['missions', 'approvals', 'analytics', 'home']) {
       await page.click('#bbar-' + r);
       await page.waitForFunction(x => MC.uiStore.getState().route === x, r, { timeout: 5000 }).catch(() => {});
@@ -435,8 +439,8 @@ async function secMissions() {
     await check('goal page: artifact panels hold real objects', filled >= 3, filled + ' of 4 filled', page);
 
     /* Steer + Activity */
-    const side = await page.evaluate(() => { const s = document.querySelector('.mr-side'); return { steer: !!s.querySelector('.mr-steer #mr-steer-input'), activity: !!s.querySelector('.mr-activity'), h: [...s.querySelectorAll('h2')].map(e => e.textContent.trim()), label: (document.querySelector('label[for=mr-steer-input]') || {}).textContent, chips: [...s.querySelectorAll('.mr-chips button')].map(b => b.textContent.trim()), send: !!s.querySelector('.mr-send'), thread: document.querySelectorAll('.mr-thread, .mr-compose').length, tabs: document.querySelectorAll('#app-mission-tabs').length }; });
-    await check('goal page: the right column is Steer and Activity (no Lead chat, no goal tabs)', side.steer && side.activity && side.send && side.h.join() === 'Steer,Activity' && /Steer this goal/.test(side.label) && side.chips.length >= 3 && side.thread === 0 && side.tabs === 0, JSON.stringify(side), page);
+    const side = await page.evaluate(() => { const s = document.querySelector('.mr-side'); return { steer: !!document.querySelector('#mr-steer-input, .mr-send'), activity: !!s.querySelector('.mr-activity'), h: [...s.querySelectorAll('h2')].map(e => e.textContent.trim()), thread: !!document.querySelector('#goal-thread'), chips: [...document.querySelectorAll('#goal-thread .gq-chip')].map(b => b.textContent.trim()), tabs: document.querySelectorAll('#app-mission-tabs').length }; });
+    await check('goal page: the right column is Activity only; the one way to steer is the goal thread under the route, with reply suggestions (no goal tabs)', !side.steer && side.activity && side.h.join() === 'Activity' && side.thread && side.chips.length >= 3 && side.tabs === 0, JSON.stringify(side), page);
     const act = await page.$$eval('.mr-activity .act-row', els => els.map(e => ({ who: e.querySelector('.act-who').innerText.replace(/\s+/g, ' ').trim(), text: e.querySelector('.act-text').textContent.trim(), cls: e.className })));
     await check('goal page: Activity lists what the agents did, as facts with who and when', act.length >= 3 && act.every(a => a.text.length > 3 && /\S/.test(a.who)), `${act.length} rows; ${act.slice(0, 2).map(a => a.who + ': ' + a.text.slice(0, 40)).join(' | ')}`, page);
     const voice = await page.evaluate(() => { const bad = []; MC.missions.list(MC.store.getState()).forEach(m => MC.goalUi.factsOf(m).forEach(f => { if (f.agentId !== 'you' && /\b(I'll|I’ll|I'm|I’m|I've|I’ve|I will|I am)\b|\bGot it\b/.test(f.text)) bad.push(m.id + ': ' + f.text.slice(0, 60)); })); return bad; });
@@ -477,19 +481,17 @@ async function secMissions() {
   try {
     const { page, w } = await openApp(ctx, 'missions/' + SEED_LHW);
     const m0 = await mission(page, SEED_LHW), n0 = m0.plan.length;
-    await check('steer: the Steer button waits for words', await page.locator('.mr-send').isDisabled(), 'disabled while empty', page);
-    await page.click('.mr-chips button:has-text("Skip SMS")');
-    await check('steer: a chip fills the box', (await page.inputValue('#mr-steer-input')) === 'Skip SMS', await page.inputValue('#mr-steer-input'), page);
-    await page.fill('#mr-steer-input', 'skip SMS');
-    await page.click('.mr-send');
-    await page.waitForTimeout(350);
+    await page.evaluate(() => MC.ui.companion.setOpen('goal', true)); await page.waitForSelector('#cp-in-goal');
+    await check('steer: Send waits for words', await page.locator('#cp-pane-goal .cp-send').isDisabled(), 'disabled while empty', page);
+    await page.click('#goal-thread .gq-chip:has-text("No SMS")'); await page.waitForSelector('.rp .rp-accept', { timeout: 6000 });
+    await check('steer: a reply suggestion sends it and the Lead shows the diff first; nothing changed yet', (await mission(page, SEED_LHW)).steers.length === 0 && (await page.locator('.rp .rtd-node.is-add').count()) >= 1, 'diff shown, steers 0', page);
+    await page.click('.rp .rp-accept'); await page.waitForTimeout(350);
     const m1 = await mission(page, SEED_LHW);
     const replan = m1.log.filter(b => b.kind === 'replan' && b.agentId === 'lead' && /SMS/.test(b.text));
-    await check('steer: "skip SMS" is recorded and the Planner re-plans with a visible fact', m1.steers.length === 1 && m1.steers[0].text === 'skip SMS' && replan.length >= 1, `steers ${m1.steers.length}, replan facts ${replan.map(b => b.text.slice(0, 60))}`, page);
+    await check('steer: "skip SMS" is recorded and the Planner re-plans with a visible fact', m1.steers.length === 1 && m1.steers[0].text === 'No SMS' && replan.length >= 1, `steers ${m1.steers.length}, replan facts ${replan.map(b => b.text.slice(0, 60))}`, page);
     await check('steer: the limit is added to the goal', m1.objective.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms') && /sms/i.test((await page.innerText('.mr-meta'))), JSON.stringify(m1.objective.constraints), page);
     const rows = await page.$$eval('.mr-activity .act-row', els => els.map(e => e.querySelector('.act-who').innerText.replace(/\s+/g, ' ').trim() + '|' + e.querySelector('.act-text').textContent.trim()));
-    await check('steer: Activity shows "You steered: skip SMS" and the Planner\'s fact, in plain voice', rows.some(r => /^You\b.*\|You steered: skip SMS$/.test(r)) && rows.some(r => /^Planner\b.*\|.*SMS/.test(r)) && !rows.some(r => FIRST_PERSON.test(r)), rows.slice(0, 2).join(' || '), page);
-    await check('steer: the box is cleared after sending', (await page.inputValue('#mr-steer-input')) === '', 'empty', page);
+    await check('steer: Activity shows "You steered: skip SMS" and the Planner\'s fact, in plain voice', rows.some(r => /^You\b.*\|You steered: No SMS$/.test(r)) && rows.some(r => /^Planner\b.*\|.*SMS/.test(r)) && !rows.some(r => FIRST_PERSON.test(r)), rows.slice(0, 2).join(' || '), page);
     await check('steer: the plan gains steps that take SMS out', m1.plan.length > n0 && m1.plan.slice(n0).some(s => /SMS/.test(s.title)) && (await page.locator('.mr-blk').count()) === m1.plan.length, `${n0} -> ${m1.plan.length} steps: ${m1.plan.slice(n0).map(s => s.title)}`, page);
     await pulse(page, 40);
     const m2 = await mission(page, SEED_LHW);
@@ -583,10 +585,10 @@ async function secAsks() {
     const revs = await page.evaluate(() => MC.metrics.asks(MC.store.getState()).reviews || 0);
     await check('approvals: the rail count = open goal asks + pending proposals + content reviews', n === sel + revs && n + props === sel + props + revs, `P8-A: rail = decisions (goal asks + reviews): rail ${n}, goal asks ${sel}, proposals ${props}, reviews ${revs}`, page);
     await check('approvals: the count is shown as a badge', (await page.innerText('#rail-approvals .rail-badge')).trim() === String(n), (await page.innerText('#rail-approvals')).replace(/\s+/g, ' '), page);
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     const h1 = (await page.innerText('h1#page-title')).trim(), lede = (await page.innerText('.app-page-lede')).replace(/\s+/g, ' ');
-    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
+    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Inbox' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
     const pg = page.locator('.app-approvals-page');
     const cards = await pg.locator('.app-ask').count();
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);
@@ -867,7 +869,7 @@ async function secNoTheatre() {
     const { page } = await openApp(ctx, 'missions/' + SEED_LHW);
     /* the Steer chips ("Skip SMS", "Pause until Monday") and the Steer box are things you tell the Planner, not playback controls */
     const scan = () => page.evaluate(() => {
-      const ok = e => !e.closest('.mr-chips, .mr-steer') && !e.classList.contains('app-skip');   // the "Skip to content" link is keyboard navigation, not playback
+      const ok = e => !e.closest('.gq-chips, #goal-thread') && !e.classList.contains('app-skip');   // the "Skip to content" link is keyboard navigation, not playback
       const nameOf = e => (e.getAttribute('aria-label') || e.getAttribute('title') || e.innerText || e.getAttribute('placeholder') || e.value || '').replace(/\s+/g, ' ').trim();
       const els = [...document.querySelectorAll('button, a, summary, input, select, textarea, [role=button], [role=tab], [role=switch], [role=menuitem], [aria-label]')].filter(ok);
       return { names: els.map(e => ({ n: nameOf(e), tag: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '') })),
@@ -899,7 +901,7 @@ async function secNoTheatre() {
     bad = s.names.filter(x => PLAYBACK.test(x.n));
     await check('no-theatre: nothing in the Help popover is a playback control', !bad.length, bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : 'clean', page);
     await page.keyboard.press('Escape');
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     s = await scan();
     bad = s.names.filter(x => PLAYBACK.test(x.n));
@@ -979,9 +981,7 @@ async function secConsistency() {
   try {
     const { page, w } = await openApp(ctx, 'missions/' + SEED_LHW);
     const m0 = await mission(page, SEED_LHW), n0 = m0.plan.length;
-    await page.fill('#mr-steer-input', 'skip SMS');
-    await page.click('.mr-send');
-    await page.waitForTimeout(350);
+    await steerVia(page, 'skip SMS');
     const m1 = await mission(page, SEED_LHW);
     const withDiff = m1.log.filter(b => b.diff && b.diff.length);
     if (!withDiff.length) await warn('steer diff: the re-plan fact carries no diff yet', 'beat.diff missing', page);
@@ -1132,7 +1132,7 @@ async function secConsistency() {
     /* Approvals: one count, grouped by goal */
     const n = await askCount(page), mc = await page.evaluate(() => MC.metrics.asks(MC.store.getState()));
     await check('approvals: one count - the rail badge is MC.metrics.asks decisions (goal questions + reviews); suggestions are counted apart and the total is their sum', n === mc.decisions && mc.decisions === mc.missionAsks.length + (mc.reviews || 0) && mc.count === mc.decisions + mc.suggestions && mc.suggestions === mc.proposals.length, `bar ${n}, decisions ${mc.decisions} = ${mc.missionAsks.length} asks + ${mc.reviews || 0} reviews; ${mc.suggestions} suggestions`, page);
-    await page.click('#rail-approvals');
+    await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     const groups = await page.$$eval('.app-approvals-page .app-asks-mission', els => els.map(e => ({ id: e.dataset.mission, h: e.querySelector('h3 a').innerText, asks: e.querySelectorAll('.app-ask').length, props: e.querySelectorAll('article:not(.app-ask)').length })));
     const live = await page.evaluate(() => MC.missions.list(MC.store.getState()).filter(m => m.status !== 'done' && m.status !== 'stopped').map(m => m.id));
@@ -2224,7 +2224,7 @@ async function secA11y() {
     const before = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied' || x.status === 'auto').length);
     await page.click('#bbar-approvals'); await page.waitForSelector('.app-approvals-page', { timeout: 10000 });
     await noScroll('Approvals');
-    const ap = page.locator('.app-prop-list button:has-text("Approve")').first();
+    const ap = page.locator('.qi[data-kind="proposal"] .k-btn:has-text("Approve")').first();   /* lane Q: the Approve button is on the Inbox tab now */
     const hit = await ap.boundingBox();
     await check('a11y phone: the Approve button is at least 44 px tall', hit && hit.height >= 43.5, JSON.stringify(hit), page);
     await ap.click(); await page.waitForTimeout(500);
@@ -2234,7 +2234,7 @@ async function secA11y() {
     await page.click('#bbar-missions'); await page.waitForSelector('#page-title', { timeout: 10000 });
     await noScroll('Goals');
     await page.evaluate(() => { location.hash = '#missions/m-lhw'; }); await page.waitForTimeout(900);
-    const g = await page.evaluate(() => ({ steer: !!document.querySelector('#mr-steer-input'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    const g = await page.evaluate(() => ({ steer: !!document.querySelector('#goal-thread'), text: document.body.innerText, doc: document.documentElement.scrollWidth <= innerWidth + 1 }));
     await check('a11y phone: the goal page shows status and a steering box', g.steer && g.doc, JSON.stringify({ steer: g.steer, doc: g.doc }), page);
     await check('a11y phone: the goal page shows a message preview with no hover needed', (await page.locator('.rt-stop .rt-mail, .rt-stop .rt-bubble').count()) >= 1, 'route thumbnail', page);
     // Stop and Resume: More, then Stop everything; Resume is on the banner (one tap)
@@ -3024,13 +3024,13 @@ async function secP8A() {
     /* --- one Approvals --- */
     await go('approvals'); await page.waitForTimeout(500);
     const cnt = await page.evaluate(() => { const a = MC.metrics.asks(MC.store.getState()); return { d: a.decisions, s: a.suggestions, total: a.count, label: document.getElementById('rail-approvals').getAttribute('aria-label') }; });
-    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Approvals, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
+    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Inbox, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
     const lede = await text('.app-page-lede');
     await check('p8a approvals: the page says decisions and suggestions separately', /decision/.test(lede) && (cnt.s === 0 || /suggestion/.test(lede)), lede, page);
     const tabs = await page.$$eval('#desk-tabs [role=tab]', els => els.map(e => e.innerText.replace(/\d+/g, '').trim()));
-    await check('p8a approvals: tabs are Decisions and Rules and cover (Inbox moved to Settings, Notifications)', JSON.stringify(tabs) === JSON.stringify(['Decisions', 'Rules and cover']), tabs.join(), page);
+    await check('p8a approvals: tabs are Inbox, Decisions, and Rules and cover (lane Q: the agent inbox is first; notification settings stay in Settings)', JSON.stringify(tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), tabs.join(), page);
     const roster = await page.evaluate(() => MC.team.roles().map(r => r.title).concat(['Planner', 'Lead']));
-    const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
+    await toDecisions(page); const filt = await page.$$eval('#approvals-agent option', els => els.map(e => e.textContent.trim()).filter(t => t !== 'All agents'));
     await check('p8a approvals: the agent filter uses current role names', filt.length > 0 && filt.every(n => roster.includes(n)) && !filt.some(n => /Fatigue Guard|Segment Scout|Variant Optimizer/.test(n)), filt.join(), page);
     /* --- one Agents --- */
     await go('agents', { tab: 'board' }); await page.waitForSelector('#team-board', { timeout: 15000 });
@@ -3119,7 +3119,7 @@ async function secP8A() {
     await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
     const sheet = await page.$$eval('#app-menu .app-new-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').split(' ')[0]));
     const nav = await page.$$eval('#app-menu a.app-menu-item', els => els.map(e => e.innerText.trim().replace(/\s*\(\d+\)$/, '')));
-    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 13 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
+    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 13 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Inbox', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview' })); await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
     await page.waitForTimeout(500);
@@ -3343,9 +3343,10 @@ async function secBldA() {
     await check('bld-a sms: Delete on a selected part removes it (one follow-up left)', (await page.evaluate(() => document.querySelectorAll('.bld-follow').length)) === 1, '', page);
     await page.click('#st-tab-add'); await page.click('#bld-add-link').catch(() => {});
     await page.fill('#st-ask', 'weekend sale on rain jackets, 20% off, ends Sunday'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result', { timeout: 5000 }).catch(() => {});
-    const askOk = await has('#st-agent-result') || await has('#st-ask-q');
+    const askOk = await has('#st-agent-result') || await has('#st-ask-q') || await has('.cp--builder .cp-turn.is-agent');   /* L0: the SMS Ask bar starts a thread in the companion pane; the draft arrives as pending edits */
     await check('bld-a sms: the Ask bar returns a proposal (or a question) and changes nothing until you accept', askOk, '', page);
     if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(150); }
+    while (await has('.bld-pend-keep')) { await page.click('.bld-pend-keep'); await page.waitForTimeout(150); }
     await page.click('#st-save'); await page.waitForTimeout(300);
     const sd = await saved('sms');
     await check('bld-a sms: Save goes through the logged action and the saved design holds the edits (keyword, follow-up)', !!sd && !!sd.fields.keyword && Array.isArray(sd.fields.follow) && sd.fields.follow.length === 1, sd ? JSON.stringify(sd.fields).slice(0, 200) : 'none', page);
@@ -4401,9 +4402,9 @@ async function secP9E() {
     await check('p9e flow: the studio creates a design for every channel (email, page, pop-up, in-app, SMS, push, social, search ad, display ad)', kindsOk, '', page);
     const ad = await page.evaluate(() => { const C = MC.content || {}; return { diff: !!(C.versionsOf || C.adapt || (MC.adapt && MC.adapt.diff)) }; });
     if (ad.diff) await check('p9e flow: adapt shows a per-version diff when the master changes', true, '', page); else await warn('p9e flow: adapt diff', 'lane B master-and-adapt is not in this build yet; asserted by tools/p9b-test.js when it lands', page);
-    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('.ap-row, .app-ask', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('.qi', { timeout: 8000 }).catch(() => {});
     const hh = await page.evaluate(() => document.documentElement.scrollHeight);
-    await check('p9e flow: Approvals is under 4,000 px with the Architect\'s new proposals in it', hh < 4000, String(hh), page);
+    await check('p9e flow: the Inbox is under 4,000 px with the Architect\'s new proposals in it', hh < 4000, String(hh), page);
     await check('p9e: no console errors on any of these pages', errs.length === 0, errs.slice(0, 2).join(' / '), page);
     /* replay: the same actions rebuild the same world */
     const rv = await page.evaluate(async () => { MC.engine.step(30); const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
@@ -4550,12 +4551,662 @@ async function secBldD() {
   } finally { await ctx.close(); }
 }
 
+
+/* ============================== agent-l0: the companion pane, presence and pending edits, moments ============================== */
+async function secAgentL0() {
+  const calls = { n: 0 };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-expose-headers': '*' };
+  const stub = route => {
+    const req = route.request(), send = (st, j) => route.fulfill({ status: st, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(j) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'GET') return send(200, { type: 'model', id: 'claude-haiku-5-5' });
+    calls.n++;
+    let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch (e) { /* ignore */ }
+    const props = b.output_config && b.output_config.format ? Object.keys(b.output_config.format.schema.properties) : [];
+    const msg = o => ({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }], usage: { input_tokens: 500, output_tokens: 100 } });
+    calls.models = (calls.models || []).concat([b.model]);
+    if (props.includes('edits')) return send(200, msg({ say: 'Shorter, with the offer and the link kept.', edits: [{ field: 'text', after: 'Fernway: Get 20% off every jacket this weekend. Shop now, ends Sunday {link}' }], followups: ['Warmer'] }));
+    return send(200, msg({ say: 'Nothing here.' }));
+  };
+  const LONG = "Fernway Outfitters: Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Don't miss out. Shop now before it ends Sunday {link}";
+  const ctx = await newCtx({ stub });
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+    const brief = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); return e ? { t: e.innerText, why: !!e.querySelector('.cp-why'), moment: !!e.querySelector('.cp-turn.is-moment'), btns: [...e.querySelectorAll('.cp-opts button')].length, label: e.getAttribute('aria-label') } : null; });
+    await check('agent-l0 home: opening Home puts a brief in the pane, with a decision you can answer there and why now', !!brief && brief.moment && brief.why && /Why now/.test(brief.t) && /Lead/.test(brief.label || ''), brief ? brief.t.slice(0, 120) : 'no pane', page);
+    const thr = await page.evaluate(() => MC.threads.list(MC.store.getState()).map(t => t.key + ':' + t.turns.length));
+    await check('agent-l0 home: the brief is a logged thread turn (thread/say), one for Home', thr.length === 1 && /^home\|\|:1$/.test(thr[0]), thr.join());
+    await page.evaluate(() => { MC.ui.companion.setOpen('home', false); });
+    await check('agent-l0 home: collapsed it is one status line', (await has('#cp-toggle-home')) && !(await has('#cp-pane-home')) && /Lead/.test(await page.innerText('#cp-toggle-home')), await page.innerText('#cp-toggle-home').catch(() => ''), page);
+    await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
+    await page.fill('#cp-in-home', 'why did revenue drop on Tuesday'); await page.press('#cp-in-home', 'Enter'); await page.waitForTimeout(300);
+    const turns = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
+    await check('agent-l0 home: replying adds your turn and an agent turn to the same thread', turns === 3, 'turns ' + turns, page);
+
+    /* ---- the SMS builder ---- */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' }));
+    await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#ch-sms-text', LONG); await page.waitForTimeout(150);
+    await check('agent-l0 sms: the Ask bar stays as the entry and a status line sits beside it', (await has('#st-ask')) && (await has('#cp-toggle-builder')), '', page);
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    const pend = await page.evaluate(() => { const e = document.querySelector('[data-pending="text"]'); return e ? { t: e.innerText, ins: e.querySelectorAll('ins').length, del: e.querySelectorAll('del').length, keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop') } : null; });
+    await check('agent-l0 sms: the change is a pending diff on the phone frame with Keep and Drop, and nothing was changed yet', !!pend && (pend.ins > 0 && pend.del > 0 || /Changed/.test(pend.t) && /Show what changed/.test(pend.t)) && pend.keep && pend.drop && (await page.inputValue('#ch-sms-text')) === LONG && !(await has('#st-agent-result')), JSON.stringify(pend), page);
+    await check('agent-l0 sms: the pane names the role and what it is looking at, and shows the trail of what it did', /Copy, looking at your SMS: Message/.test(await page.innerText('#cp-pane-builder .cp-title')) && (await has('#cp-pane-builder .cp-trail li')), '', page);
+    await page.click('[data-pending="text"] .bld-pend-keep'); await page.waitForTimeout(200);
+    const kept = await page.inputValue('#ch-sms-text');
+    await check('agent-l0 sms: Keep puts the change in through the normal set (the field changes, the pending layer is gone)', kept !== LONG && /^Fernway: /.test(kept) && !(await has('[data-pending="text"]')), kept, page);
+    await page.click('#st-undo'); await page.waitForTimeout(150);
+    await check('agent-l0 sms: undo takes the kept change back in one step', (await page.inputValue('#ch-sms-text')) === LONG, await page.inputValue('#ch-sms-text'), page);
+    await page.fill('#cp-in-builder', 'shorter still'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(300);
+    const two = await page.evaluate(() => { const w = MC.store.getState(), th = MC.threads.list(w).filter(t => t.route === 'studio'); return { n: th.length, turns: th[0] && th[0].turns.length, pend: MC.threads.pending(w, th[0].objectKey).map(p => p.item.after) }; });
+    await check('agent-l0 sms: a reply refines in the same thread and the newest suggestion replaces the older one', two.n === 1 && two.turns === 4 && two.pend.length === 1 && /^Fernway: Get 20% off/.test(two.pend[0]), JSON.stringify(two), page);
+    await page.click('[data-pending="text"] .bld-pend-drop'); await page.waitForTimeout(200);
+    await check('agent-l0 sms: Drop discards it and the message is untouched', !(await has('[data-pending="text"]')) && (await page.inputValue('#ch-sms-text')) === LONG, '', page);
+
+    /* ---- moments and the budget ---- */
+    const bud = await page.evaluate(() => {
+      MC.moments.reset(); const info = { route: 'studio', object: { kind: 'sms', id: 'budget' }, part: 'text', label: 'x', builder: 'sms', fields: {} };
+      const r = [1, 2, 3, 4].map(i => MC.moments.nudge({ id: 'n' + i, info, roleId: 'copy', why: 'test', result: { text: 'Nudge ' + i, parts: [] } }));
+      return r.map(x => x.shown + ':' + (x.reason || ''));
+    });
+    await check('agent-l0 moments: the budget stops a fourth uninvited nudge', bud.join() === 'true:,true:,true:,false:budget', bud.join());
+    await page.evaluate(() => MC.moments.reset());
+    await page.click('#bld-tab-structure'); await page.click('[data-part="optOut"]'); await page.fill('#ch-sms-optout', ''); await page.waitForTimeout(150);
+    await page.click('#st-save'); await page.waitForTimeout(400);
+    const rev = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder'); return e ? { t: e.innerText, moment: !!e.querySelector('.cp-turn.is-moment'), keep: !!e.querySelector('.cp-keep'), b: MC.moments.budget() } : null; });
+    await check('agent-l0 moments: Save with a failing check puts a one-line review in the pane with the fix, saying why now, and it is free (not budgeted)', !!rev && rev.moment && /Why now: You just saved/.test(rev.t) && rev.keep && rev.b.used === 0, rev ? rev.t.slice(0, 160) : 'no pane', page);
+    await page.click('#cp-pane-builder .cp-keep'); await page.waitForTimeout(200);
+    await check('agent-l0 moments: keeping the fix fills the field and nothing was saved by it', /STOP/i.test(await page.inputValue('#ch-sms-optout').catch(() => '')) && (await has('#st-unsaved')), '', page);
+    await page.click('#st-save'); await page.waitForTimeout(300);
+    await check('agent-l0 moments: the same review does not fire twice for the same trigger', (await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + t.turns.filter(x => x.moment && x.moment.id === 'save-review').length, 0))) === 1, '');
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-l0: replay still verifies with threads in the log', rv === 'match', rv, page);
+    await page.evaluate(() => MC.studio.close());
+
+    /* ---- Claude: Haiku for the builder turn, the result logged, replay without the API ---- */
+    await page.evaluate(() => MC.ai.connect('sk-ant-e2e-key-000000000000000000000000'));
+    await page.waitForFunction(() => MC.ai.isOn(), null, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#ch-sms-text', LONG); await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go');
+    await page.waitForFunction(() => MC.threads.list(MC.store.getState()).some(t => t.route === 'studio' && t.turns.some(x => x.brain === 'claude')), null, { timeout: 8000 }).catch(() => {});
+    const cl = await page.evaluate(() => { const t = MC.threads.list(MC.store.getState()).filter(t => t.turns.some(x => x.brain === 'claude'))[0]; const x = t && t.turns.filter(y => y.brain === 'claude')[0]; return x ? { say: x.text, model: x.model, log: MC.store.getState().log.some(a => a.type === 'thread/result') } : null; });
+    await check('agent-l0 claude: a builder turn is written by Haiku, validated, and logged as thread/result', !!cl && /Shorter/.test(cl.say) && /haiku/.test(cl.model || '') && cl.log && (calls.models || []).includes('claude-haiku-5-5'), JSON.stringify(cl) + ' ' + (calls.models || []).join(), page);
+    const before = calls.n;
+    const rv2 = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-l0 claude: replay does not call the API', rv2 === 'match' && calls.n === before, rv2 + ' ' + (calls.n - before), page);
+    await page.evaluate(() => MC.studio.close());
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-l0: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 390 layout ---- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c2, 'home');
+    /* a phone never gets the brief opened over the page unasked: it waits as one line, and opens on tap */
+    await check('agent-l0 390 home: the brief waits as one line above the bar and does not cover the page', !(await page.locator('#cp-pane-home').count()) && (await page.locator('#cp-toggle-home').count()) === 1, '', page);
+    await page.click('#cp-toggle-home');
+    await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+    const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-home'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-home button, #cp-pane-home input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.height < 43.5) && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight, small }; });
+    await check('agent-l0 390 home: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 5000 }).catch(() => {});
+    const b = await page.evaluate(() => { const p = document.querySelector('#cp-pane-builder'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-builder button, #cp-pane-builder input')].filter(e => { const x = e.getBoundingClientRect(); return x.width > 0 && x.height < 43.5 && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight + 1, small }; });
+    await check('agent-l0 390 sms: the thread is a sheet over the builder, with 44 px Keep and Drop', b.over <= 1 && b.sheet && b.small.length === 0, JSON.stringify(b), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-l0 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+}
+
+/* ============================== Lane R: visible memory, coach, and agents inside the work pages ============================== */
+async function secAgentR() {
+  const CSV = '/tmp/claude-0/e2e-agent-r-import.csv';
+  fs.writeFileSync(CSV, 'customer_id,mobile,favourite_colour,zip,email\n1,555 010 2000,blue,97201,a@x.com\n2,555 010 2001,green,97202,b@x.com\n3,555 010 2002,,97203,c@x.com\n');
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* ---- G7: a keep then a drop of the same kind is learned, shown, editable, turn-off-able and cited ---- */
+    const l0 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r1' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const say = (b, a, o) => { const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: b, after: a }] }] }); T.resolve(r.threadId, r.turnId, 'text', o); };
+      say('Big sale! Shop now!', 'Big sale. Shop now.', 'kept'); say('Huge deal! Hurry!', 'Huge deal. Hurry.', 'dropped');
+      return MC.learn.list(MC.store.getState(), { source: 'edits' }).map(x => ({ key: x.key, text: x.text, status: x.status, n: x.n }));
+    });
+    await check('agent-r learn: a keep then a drop of the same kind becomes one learned preference with its evidence', l0.length === 1 && /exclamation/.test(l0[0].text) && l0[0].n === 2 && l0[0].status === 'learned', JSON.stringify(l0));
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('#learned-panel', { state: 'attached' });
+    await page.evaluate(() => { const d = document.querySelector('#learned-d'); const det = d && (d.closest('details') || d.querySelector('details')); if (det) det.open = true; });
+    const shown = await page.evaluate(() => { const r = document.querySelector('.lp-row[data-key="copy:exclaim-cut"]'); return r ? { t: r.innerText, keep: !!r.querySelector('.lp-keep'), off: !!r.querySelector('.lp-off'), edit: !!r.querySelector('.lp-edit-b') } : null; });
+    await check('agent-r learn: What the team has learned shows it as a sentence with its count and Keep using, Turn off and Edit', !!shown && /exclamation/.test(shown.t) && /2 times/.test(shown.t) && shown.keep && shown.off && shown.edit, shown ? shown.t.slice(0, 160) : 'missing', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/learned-preferences.png', fullPage: false }).catch(() => {});
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-edit-b'); await page.fill('.lp-row[data-key="copy:exclaim-cut"] input.k-input', 'You like calm drafts without exclamation marks; I write them that way.');
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-save'); await page.waitForTimeout(200);
+    const edited = await page.evaluate(() => { const x = MC.learn.get(MC.store.getState(), 'copy:exclaim-cut'); return x && x.text; });
+    await check('agent-r learn: you can reword it (learn/edit is logged)', /calm drafts/.test(edited || '') && (await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'learn/edit'))), edited);
+    // a split preference is still cited on the next agent turn
+    const c1 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r2' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info)).turns.slice(-1)[0], l = t.result.parts.filter(p => p.type === 'learned')[0];
+      return { line: l && l.items[0].line, after: t.result.parts[0].items[0].after };
+    });
+    await check('agent-r learn: the next agent turn cites it in one line', !!c1.line && /exclamation/.test(c1.line) && /split/.test(c1.line), JSON.stringify(c1));
+    // one more keep makes it a clear preference: the agent applies it and says so
+    const c2 = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r3' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      const k = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Hi! Hello!', after: 'Hi. Hello.' }] }] }); T.resolve(k.threadId, k.turnId, 'text', 'kept');
+      T.resolve(k.threadId, k.turnId, 'text', 'kept');
+      const info2 = Object.assign({}, info, { object: { kind: 'sms', id: 'r4' } });
+      T.speak(info2, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info2)).turns.slice(-1)[0], l = t.result.parts.filter(p => p.type === 'learned')[0], x = MC.learn.get(MC.store.getState(), 'copy:exclaim-cut');
+      return { line: l && l.items[0].line, after: t.result.parts[0].items[0].after, status: x.status, cite: MC.learn.citations('copy').map(c => c.line) };
+    });
+    await check('agent-r learn: once it is clear the agent applies it to its own draft, says so, and the status becomes applied', /Applied/.test(c2.line || '') && !/!/.test(c2.after) && c2.status === 'applied' && c2.cite.length === 1, JSON.stringify(c2));
+    await page.evaluate(() => MC.nav.go('agents', { tab: 'board' })); await page.waitForSelector('.lp-row[data-key="copy:exclaim-cut"]', { state: 'attached' });
+    await page.evaluate(() => { const det = document.querySelector('#learned-d').closest('details'); if (det) det.open = true; });
+    await page.click('.lp-row[data-key="copy:exclaim-cut"] .lp-off'); await page.waitForTimeout(200);
+    const off = await page.evaluate(() => {
+      const T = MC.threads, info = { route: 'studio', object: { kind: 'sms', id: 'r5' }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+      T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale', after: 'Flash sale! Go now!' }] }] });
+      const t = T.byKey(MC.store.getState(), T.key(info)).turns.slice(-1)[0];
+      return { status: MC.learn.get(MC.store.getState(), 'copy:exclaim-cut').status, learned: t.result.parts.some(p => p.type === 'learned'), after: t.result.parts[0].items[0].after, logged: MC.store.getState().log.some(a => a.type === 'learn/forget') };
+    });
+    await check('agent-r learn: turning it off stops it being applied or cited (and is logged)', off.status === 'off' && !off.learned && /!/.test(off.after) && off.logged, JSON.stringify(off));
+
+    /* ---- G9: coach mode ---- */
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-coach', { timeout: 6000 }).catch(() => {});
+    const co = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder .cp-coach'); return e ? { t: e.innerText, kind: e.getAttribute('data-coach') } : null; });
+    await check('agent-r coach: after a suggestion the pane says in one line why it works and offers Show me how', !!co && /Why this works/.test(co.t) && /Show me how/.test(co.t), co ? co.t.slice(0, 100) : 'no coach', page);
+    await page.click('#cp-pane-builder .cp-coach-how'); await page.waitForTimeout(150);
+    await check('agent-r coach: Show me how lists the steps to do it yourself', (await page.locator('#cp-pane-builder .cp-coach-steps li').count()) >= 2, '', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/coach.png' }).catch(() => {});
+    const fade = await page.evaluate(() => {
+      const T = MC.threads;
+      for (let i = 0; i < 5; i++) { const info = { route: 'studio', object: { kind: 'sms', id: 'cf' + i }, part: 'text', label: 'sms', builder: 'sms', fields: { text: 'x' }, roleId: 'copy' };
+        const r = T.speak(info, 'copy', { text: 'Draft', parts: [{ type: 'diff', items: [{ key: 'text', label: 'Message', field: 'text', before: 'Sale now on', after: 'Sale on' + ' '.repeat(i) + 'x' }] }] }); T.resolve(r.threadId, r.turnId, 'text', 'kept'); }
+      return MC.coach.accepted(MC.store.getState(), 'edit');
+    });
+    await page.fill('#cp-in-builder', 'shorter still'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(500);
+    const faded = await page.evaluate(() => ({ shows: MC.coach.shows(MC.store.getState(), 'edit'), logged: MC.store.getState().log.some(a => a.type === 'coach/fade'), dom: !!document.querySelector('#cp-pane-builder .cp-turn:last-child .cp-coach') }));
+    await check('agent-r coach: after five accepted suggestions of a kind it stops explaining that kind, and the fade is logged', fade >= 5 && !faded.shows && faded.logged && !faded.dom, JSON.stringify([fade, faded]), page);
+    await page.evaluate(() => MC.studio.close());
+
+    /* ---- audiences: build a segment by talking ---- */
+    await page.evaluate(() => MC.nav.go('audiences', {})); await page.waitForSelector('[data-page-agent="audiences"]');
+    await page.click('[data-page-agent="audiences"]'); await page.waitForSelector('#cp-pane-page');
+    const say = async t => { await page.fill('#cp-in-page', t); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(500); };
+    await say('customers who ordered in the last 30 days');
+    const n1 = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? +e.getAttribute('data-seg-count') : -1; });
+    await say('only in OR');
+    const n2 = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? { n: +e.getAttribute('data-seg-count'), ov: e.querySelectorAll('.pp-ov-r').length } : null; });
+    await check('agent-r audiences: each reply refines the rule and the live count changes (with overlap)', n1 > 100 && n2 && n2.n > 0 && n2.n < n1 && n2.ov >= 1, n1 + ' -> ' + JSON.stringify(n2), page);
+    await say('also hiking fans');
+    const small = await page.evaluate(() => { const e = [...document.querySelectorAll('#cp-pane-page .pp-seg')].pop(); return e ? { n: +e.getAttribute('data-seg-count'), look: !!e.querySelector('.pp-look'), pred: !!e.querySelector('.pp-pred'), t: e.querySelector('.pp-widen') ? e.querySelector('.pp-widen').innerText.slice(0, 160) : '' } : null; });
+    await check('agent-r audiences: a small count gets a lookalike and a predictive cut, with the reason', !!small && small.n < 100 && small.look && small.pred && /Only/.test(small.t), JSON.stringify(small), page);
+    await page.click('#cp-pane-page .pp-save'); await page.waitForTimeout(400);
+    await check('agent-r audiences: Save this audience is one logged action', await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'segment/create')), '', page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/audience-conversation.png' }).catch(() => {});
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- journeys: walk me through Sam ---- */
+    await page.evaluate(() => { const st = [{ id: 's1', type: 'entry', label: 'Audience enters', next: 's2' }, { id: 's2', type: 'send', label: 'Send email', channel: 'email', next: 's3' }, { id: 's3', type: 'send', label: 'Send another email', channel: 'email', next: 's10' }, { id: 's10', type: 'exit', label: 'Exit' }]; MC.store.dispatch({ type: 'campaign/setJourney', payload: { id: 'c-hgg', steps: st } }); });
+    await page.evaluate(() => MC.nav.go('campaigns', { id: 'c-hgg', mode: 'detail', tab: 'journey' })); await page.waitForSelector('[data-page-agent="journey"]');
+    await page.click('[data-page-agent="journey"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+    await page.click('#cp-pane-page .cp-opts button'); await page.waitForSelector('#cp-pane-page .pp-walk', { timeout: 6000 }).catch(() => {});
+    const wk1 = await page.evaluate(() => ({ lit: [...document.querySelectorAll('.jc-node.is-walk')].map(e => e.getAttribute('data-step')), step: document.querySelector('.pp-walk') ? document.querySelector('.pp-walk').getAttribute('data-walk-step') : null, flags: [...document.querySelectorAll('#cp-pane-page .pp-flag')].map(e => e.innerText), fixes: [...document.querySelectorAll('#cp-pane-page .cp-opts.is-decision button')].map(b => b.innerText) }));
+    await check('agent-r journey: Walk me through Sam lights the current node on the canvas and says what Sam gets and when', wk1.lit.length === 1 && wk1.lit[0] === wk1.step && /Sam/.test(await page.innerText('#cp-pane-page .pp-walk')), JSON.stringify(wk1), page);
+    await check('agent-r journey: it flags the collision (two messages in a day) with a one-click fix', wk1.flags.some(f => /Too many messages/.test(f)) && wk1.fixes.some(f => /Wait a day/.test(f)), JSON.stringify(wk1), page);
+    await page.click('#cp-pane-page .pp-next'); await page.waitForTimeout(250);
+    const wk2 = await page.evaluate(() => [...document.querySelectorAll('.jc-node.is-walk')].map(e => e.getAttribute('data-step')));
+    await check('agent-r journey: Next step moves the lit node (you drive it; nothing plays by itself)', wk2.length === 1 && wk2[0] !== wk1.lit[0], JSON.stringify(wk2));
+    await page.screenshot({ path: '/tmp/claude-0/act-r/sam-walkthrough.png' }).catch(() => {});
+    await page.click('#cp-pane-page .cp-opts.is-decision button'); await page.waitForTimeout(500);
+    const fixed = await page.evaluate(() => MC.store.getState().campaigns.byId['c-hgg'].journey.steps.map(s => s.type).join());
+    await check('agent-r journey: the fix adds a wait between the two sends (one logged action, undoable)', /send,wait,send/.test(fixed), fixed);
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- results: anomaly on the chart, Why? opens the story ---- */
+    await page.evaluate(() => MC.nav.go('analytics', {})); await page.waitForSelector('#pa-chart .pa-why', { timeout: 10000 }).catch(() => {});
+    const an = await page.evaluate(() => { const e = document.querySelector('#pa-chart'); return e ? e.innerText : ''; });
+    await check('agent-r results: the Analyst marks what broke from its expected range under the chart, with a likely cause', /rose|fell/.test(an) && /Mostly|likely/i.test(an), an.slice(0, 160), page);
+    await page.click('#pa-chart .pa-why'); await page.waitForSelector('#cp-pane-page .pp-story', { timeout: 6000 }).catch(() => {});
+    const st = await page.evaluate(() => { const e = document.querySelector('#cp-pane-page .pp-story'); return e ? { svgs: e.querySelectorAll('svg').length, t: e.innerText.slice(0, 120) } : null; });
+    await check('agent-r results: Why? opens a story made of real charts (the metric around that day and what moved it)', !!st && st.svgs >= 2, JSON.stringify(st), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/chart-why-story.png' }).catch(() => {});
+    await check('agent-r results: the weekly card proposes one change and Make it a goal starts a goal', (await has('#pa-week .pa-week-go')), '', page);
+    const g0 = await page.evaluate(() => MC.missions.list(MC.store.getState()).length);
+    await page.click('#pa-week .pa-week-go'); await page.waitForTimeout(500);
+    await check('agent-r results: accepting turns it into a goal (mission/create is logged)', (await page.evaluate(() => MC.missions.list(MC.store.getState()).length)) === g0 + 1, '');
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false));
+
+    /* ---- data: live mapping with questions, and drift in plain words ---- */
+    await page.evaluate(() => MC.nav.go('data', { tab: 'sources' })); await page.waitForSelector('#pa-drift', { timeout: 8000 }).catch(() => {});
+    const dr = await page.evaluate(() => { const e = document.querySelector('#pa-drift'); return e ? e.innerText : ''; });
+    await check('agent-r data: a changed field is explained in plain words with a one-click fix', /order_total/.test(dr) && /total_price/.test(dr) && (await has('#pa-drift .pa-drift-fix')), dr.slice(0, 160), page);
+    await page.click('#pa-drift .pa-drift-fix'); await page.waitForTimeout(300);
+    await check('agent-r data: the fix is the existing connection/driftResolve and the note goes away', (await page.evaluate(() => MC.store.getState().log.some(a => a.type === 'connection/driftResolve'))) && !(await has('#pa-drift')), '', page);
+    await page.evaluate(() => { let e = document.querySelector('#dm-file'); while (e) { if (e.tagName === 'DETAILS') e.open = true; e = e.parentElement; } });
+    await page.setInputFiles('#dm-file-input', CSV); await page.waitForSelector('#pa-map', { timeout: 6000 }).catch(() => {});
+    const q1 = await page.evaluate(() => [...document.querySelectorAll('#pa-map .pa-map-q')].map(e => e.getAttribute('data-col')));
+    await check('agent-r data: on import the Architect asks about the ambiguous columns (a guessed match, an unknown column)', q1.includes('mobile') && q1.includes('favourite_colour'), JSON.stringify(q1), page);
+    await page.click('#pa-map .pa-map-q[data-col="mobile"] .pa-map-yes'); await page.waitForTimeout(250);
+    const q2 = await page.evaluate(() => ({ cols: [...document.querySelectorAll('#pa-map .pa-map-q')].map(e => e.getAttribute('data-col')), row: [...document.querySelectorAll('#dm-file-cols tbody tr')].map(r => r.innerText.replace(/\s+/g, ' ')).filter(t => /mobile/.test(t))[0] }));
+    await check('agent-r data: answering updates the mapping live (the question goes away, the table shows where it goes)', !q2.cols.includes('mobile') && /phone/.test(q2.row || ''), JSON.stringify(q2), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/data-mapping.png' }).catch(() => {});
+
+    /* ---- forms: drop-off proposal runs as a test ---- */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms' })); await page.waitForSelector('#fm-prop-test', { timeout: 8000 }).catch(() => {});
+    await page.click('#fm-prop-test'); await page.waitForSelector('#cp-pane-page .pp-ftest', { timeout: 6000 }).catch(() => {});
+    const ft = await page.evaluate(() => { const e = document.querySelector('#cp-pane-page .pp-ftest'); return e ? e.innerText : ''; });
+    await check('agent-r forms: the agent proposes cutting the question people leave, with the drop-off and how many visitors a test needs', /Take out/.test(ft) && /visitors/.test(ft) && /leave|reached/.test(ft), ft.slice(0, 200), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/forms-proposal.png' }).catch(() => {});
+    await page.click('#cp-pane-page .pp-ftest-go'); await page.waitForTimeout(400);
+    const ftst = await page.evaluate(() => ({ items: (MC.store.getState().formTests || { items: [] }).items.map(x => x.status + ':' + x.kind), ui: !!document.querySelector('#pa-ftests'), log: MC.store.getState().log.some(a => a.type === 'formtest/start') }));
+    await check('agent-r forms: accepting starts a test (logged formtest/start) and the form shows it running', ftst.items.join() === 'running:cut' && ftst.ui && ftst.log, JSON.stringify(ftst), page);
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); if (r && r.match) return 'match'; const o = r.replayed || r.replay || r.re || {}; const lp = (r.live && r.live.parts) || {}, rp = (o.parts) || (r.replay && r.replay.parts) || {}; return 'diff parts: ' + Object.keys(lp).filter(k => lp[k] !== rp[k]).join(',') + ' first ' + JSON.stringify(r.firstDivergence).slice(0, 400); });
+    await check('agent-r: replay still verifies with the new actions in the log', rv === 'match', rv, page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-r: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 390 layout and a dark shot ---- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c2, 'audiences');
+    await page.waitForSelector('[data-page-agent="audiences"]'); await page.click('[data-page-agent="audiences"]'); await page.waitForSelector('#cp-pane-page');
+    await page.fill('#cp-in-page', 'customers who ordered in the last 30 days'); await page.press('#cp-in-page', 'Enter'); await page.waitForSelector('#cp-pane-page .pp-seg');
+    const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), r = p.getBoundingClientRect(); const small = [...p.querySelectorAll('button, input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.height < 43.5; }).map(e => (e.innerText || e.id || e.className).slice(0, 30)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: r.width >= innerWidth - 2 && r.top > 100, small }; });
+    await check('agent-r 390 audiences: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
+    await page.screenshot({ path: '/tmp/claude-0/act-r/audience-390.png' }).catch(() => {});
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-r 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+}
+
+
+/* ============================== agent-p: the agent beside you in every builder (active-agents lane P) ============================== */
+async function secAgentP() {
+  const LONGT = "Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Don't miss out. Shop now before it ends Sunday";
+  const ctx = await newCtx({});
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const saveOpen = (kind, tpl, patch) => page.evaluate(({ kind, tpl, patch }) => {
+      const d = MC.channels.fromTemplate(kind, tpl, MC.store.getState()); new Function('d', patch)(d);
+      const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind }); return null;
+    }, { kind, tpl, patch });
+    const openPane = async () => { if (!(await has('#cp-pane-builder'))) await page.click('#cp-toggle-builder'); await page.waitForSelector('#cp-pane-builder'); };
+    const askPane = async t => { await page.fill('#cp-in-builder', t); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(500); };
+    const closeStudio = async () => { await page.evaluate(() => { try { MC.studio.closeForm(null); } catch (e) { /* ignore */ } try { MC.studio.close(); } catch (e) { /* ignore */ } }); await page.waitForTimeout(250); };
+    const unsaved = () => has('#st-unsaved');
+    async function cycle(label, setup, ask, field0) {
+      const f1 = await setup(); const field = field0 || f1; await openPane();
+      const dirty0 = await unsaved();
+      await askPane(ask);
+      const sel = `[data-pending="${field}"]`;
+      await page.waitForSelector(sel, { timeout: 4000 }).catch(() => {});
+      const pend = await page.evaluate(s => { const e = document.querySelector(s); const r = e ? e.getBoundingClientRect() : null; return e ? { t: e.innerText.replace(/\n/g, ' ').slice(0, 100), keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop'), vis: r.width > 0 && r.height > 0 } : null; }, sel);
+      await check(`agent-p ${label}: "${ask}" puts a pending change on the frame with Keep and Drop, nothing changed yet`, !!pend && pend.keep && pend.drop && pend.vis && (await unsaved()) === dirty0, JSON.stringify(pend), page);
+      await check(`agent-p ${label}: the pane carries a compact summary (name, size, Keep, Drop), the frame carries the words`, await page.evaluate(f => { const li = document.querySelector(`#cp-pane-builder .cp-edit[data-field="${f}"]`); return !!li && !!li.querySelector('.cp-edit-n') && !!li.querySelector('.cp-keep') && !!li.querySelector('.cp-drop'); }, field), '', page);
+      await page.click(`${sel} .bld-pend-keep`); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: Keep applies it through the normal set (unsaved now, pending gone)`, (await unsaved()) && !(await has(sel)), '', page);
+      await page.click('#st-undo'); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: undo takes it back in one step`, (await unsaved()) === dirty0, '', page);
+      await askPane(ask); await page.waitForSelector(sel, { timeout: 4000 }).catch(() => {});
+      await page.click(`${sel} .bld-pend-drop`); await page.waitForTimeout(300);
+      await check(`agent-p ${label}: Drop discards it and leaves the design as it was`, !(await has(sel)) && (await unsaved()) === dirty0, '', page);
+      await closeStudio();
+    }
+    await cycle('sms', () => saveOpen('sms', 'offer', `d.fields.text = ${JSON.stringify('Fernway Outfitters: ' + LONGT + ' {link}')};`), 'make it shorter', 'text');
+    await cycle('push', () => saveOpen('push', 'offer', `d.fields.body = ${JSON.stringify(LONGT)};`), 'make the body shorter', 'body');
+    await cycle('social', () => saveOpen('social', 'launch', `d.fields.text = ${JSON.stringify(LONGT + ' #winter')};`), 'make the caption shorter', 'text');
+    await cycle('search ad', () => saveOpen('ad-search', 'brand', `d.fields.descriptions[0].text = 'You can get 20% off every jacket in the store. Dont miss out. Shop now, ends Sunday';`), 'make description 1 shorter', 'descriptions.0.text');
+    await cycle('display ad', () => saveOpen('ad-display', 'feed', `d.fields.primaryText = ${JSON.stringify(LONGT)};`), 'make the primary text shorter', 'primaryText');
+    await cycle('web pop-up', () => page.evaluate(t => {
+      const M = MC.studio.model; let d = MC.studio.onsite.starter('web', 'signup', MC.store.getState(), { name: 'Pop' }), hit = null;
+      M.walk(d, n => { if (!hit && n.type === 'heading') { hit = n.id; d = M.update(d, n.id, { props: { html: t } }); } });
+      const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind: 'web' }); return 'nodes.' + hit + '.text';
+    }, LONGT), 'make the headline shorter', null);
+    await cycle('form', async () => { await page.evaluate(() => MC.studio.openForm({ formId: 'fm-1' })); await page.waitForSelector('.bf-root'); return 'fields.0.label'; }, 'reword the question', null);
+
+    /* ---- critique pins: on Save, numbered, next to the element, each with a fix that lands as a pending edit ---- */
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('ad-display', 'feed', MC.store.getState()); d.fields.cta = 'Buy'; d.fields.imageId = ''; MC.studio.open({ design: d, kind: 'ad-display' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    const pins = await page.evaluate(() => [...document.querySelectorAll('.cpl-pin')].map(e => { const r = e.getBoundingClientRect(); return { n: e.dataset.pin, l: e.getAttribute('aria-label'), vis: r.width > 0 }; }));
+    await check('agent-p critique (display ad): Save pins numbered findings on the frame, each named', pins.length >= 2 && pins.every(x => x.vis && /^Finding \d+: /.test(x.l)) && pins[0].n === '1', JSON.stringify(pins), page);
+    await check('agent-p critique (display ad): the most serious fix waits on the frame as a pending change, free of the nudge budget', (await has('[data-pending="cta"]')) && (await page.evaluate(() => MC.moments.budget().used)) === 0, '', page);
+    await page.click('[data-pending="cta"] .bld-pend-keep'); await page.waitForTimeout(250);
+    await check('agent-p critique (display ad): keeping the fix changes the button', /Shop now/.test(await page.evaluate(() => document.querySelector('.bx-frame') ? document.querySelector('.bx-frame').innerText : '')), '', page);
+    await closeStudio();
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = 'Fernway: Don’t miss it – 20% off ends Sunday {link}'; d.fields.optOut = ''; MC.studio.open({ design: d, kind: 'sms' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    const sp = await page.evaluate(() => [...document.querySelectorAll('.cpl-pin')].length);
+    await check('agent-p critique (sms): two findings are pinned', sp >= 2, 'pins ' + sp, page);
+    await page.click('.cpl-pin[data-pin="2"]'); await page.waitForSelector('.cpl-pop');
+    const hasFix = await has('.cpl-pop .cpl-fix');
+    await check('agent-p critique (sms): a pin opens its finding with a one-click fix', hasFix, await page.innerText('.cpl-pop').catch(() => ''), page);
+    if (hasFix) {
+      const before = await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + MC.threads.pending(MC.store.getState(), t.objectKey).length, 0));
+      await page.click('.cpl-pop .cpl-fix'); await page.waitForTimeout(400);
+      const after = await page.evaluate(() => MC.threads.list(MC.store.getState()).reduce((n, t) => n + MC.threads.pending(MC.store.getState(), t.objectKey).length, 0));
+      await check('agent-p critique (sms): the fix lands as a pending edit you can keep or drop', after > before && (await has('[data-pending]')), 'pending ' + before + ' -> ' + after, page);
+    }
+    await closeStudio();
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', 'Winter sale 20% off jackets ends Sunday'); const M = MC.studio.model; let d = r.design; M.walk(d, n => { if (n.type === 'image') d = M.update(d, n.id, { props: { alt: '' } }); }); MC.studio.open({ design: d, kind: 'email' }); });
+    await page.waitForSelector('#st-save'); await page.click('#st-save'); await page.waitForTimeout(700);
+    await check('agent-p critique (email): pins on the canvas and the fix (alt text) waiting as a pending change', (await page.locator('.cpl-pin').count()) >= 1 && (await has('[data-pending^="nodes."]')), '', page);
+    await closeStudio();
+
+    /* ---- make variants: three versions in the real frame, pick one = pending edit ---- */
+    await saveOpen('push', 'offer', `d.fields.title = 'Winter jackets: 20% off until Sunday';`); await openPane();
+    await askPane('make three versions of the title'); await page.waitForSelector('#cp-variants', { timeout: 4000 }).catch(() => {});
+    const vg = await page.evaluate(() => ({ n: document.querySelectorAll('#cp-variants .cpv-i').length, frames: document.querySelectorAll('#cp-variants .bld-phone').length, how: [...document.querySelectorAll('#cp-variants .cpv-d')].every(e => e.textContent.length > 8), cards: document.querySelectorAll('#cp-pane-builder .cp-var').length }));
+    await check('agent-p variants (push): three versions side by side in the real frame, each saying what is different', vg.n === 3 && vg.frames === 3 && vg.how && vg.cards === 3, JSON.stringify(vg), page);
+    await page.click('#cp-variants .cpv-i:nth-child(2) .cpv-use'); await page.waitForTimeout(400);
+    await check('agent-p variants (push): picking one makes it a pending edit, and the grid closes', (await has('[data-pending="title"]')) && !(await has('#cp-variants')), '', page);
+    await page.click('[data-pending="title"] .bld-pend-keep'); await page.waitForTimeout(250);
+    await check('agent-p variants (push): Keep puts the picked version in', await unsaved(), '', page);
+    await closeStudio();
+
+    /* ---- adapt to SMS, push and social ---- */
+    await page.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', 'Winter jacket sale, 20% off every jacket, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' }); });
+    await page.waitForSelector('#st-save'); await openPane();
+    const nDesigns = await page.evaluate(() => MC.store.getState().content.designs.order.length);
+    await askPane('adapt this to sms, push and social'); await page.click('.cp-adapt-go'); await page.waitForTimeout(600);
+    const ad = await page.evaluate(() => ({ links: document.querySelectorAll('.cp-adapt-open').length, made: MC.store.getState().content.designs.order.length, kinds: MC.store.getState().content.designs.order.map(id => MC.store.getState().content.designs.byId[id]).filter(d => / · (SMS|Push|Social)$/.test(d.name)).map(d => d.kind).sort().join(), logged: MC.store.getState().log.filter(a => a.type === 'studio/save').length >= 3 }));
+    await check('agent-p adapt (email): linked drafts for SMS, push and social are made, logged, and shown with a link to open each', ad.links === 3 && ad.made - nDesigns === 3 && ad.kinds === 'push,sms,social' && ad.logged, JSON.stringify(ad), page);
+    await closeStudio();
+
+    /* ---- ghost text (Claude stubbed on) ---- */
+    await saveOpen('social', 'launch', `d.fields.text = 'Trail season runs late.';`);
+    await page.evaluate(() => { window.__ghost = 0; MC.ai.isOn = () => true; MC.ai.call = async () => { window.__ghost++; return { ok: true, data: { continuation: ' Link in bio.' } }; }; });
+    await page.click('[data-bid="caption"]'); await page.waitForSelector('#bx-caption-text');
+    await page.fill('#bx-caption-text', 'Trail season runs late and the new layers keep up'); await page.press('#bx-caption-text', 'End'); await page.type('#bx-caption-text', ' with you', { delay: 15 });
+    await page.waitForTimeout(500);
+    await check('agent-p ghost: nothing appears while you are still typing (debounced about 800 ms)', (await page.locator('.bx-ghost').count()) === 0 && (await page.evaluate(() => window.__ghost)) === 0, '', page);
+    await page.waitForSelector('.bx-ghost', { timeout: 3000 }).catch(() => {});
+    const gcalls = await page.evaluate(() => window.__ghost);
+    await check('agent-p ghost: after a pause a faint continuation appears, from one call', (await page.locator('.bx-ghost').count()) === 1 && gcalls === 1, 'calls ' + gcalls, page);
+    await page.press('#bx-caption-text', 'Escape'); await page.waitForTimeout(150);
+    await check('agent-p ghost: Escape dismisses it and nothing is logged', (await page.locator('.bx-ghost').count()) === 0 && (await page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'thread/ghost').length)) === 0, '', page);
+    await page.type('#bx-caption-text', '!', { delay: 10 }); await page.press('#bx-caption-text', 'Backspace'); await page.waitForSelector('.bx-ghost', { timeout: 3000 }).catch(() => {});
+    await page.press('#bx-caption-text', 'Tab'); await page.waitForTimeout(300);
+    const gv = await page.inputValue('#bx-caption-text');
+    await check('agent-p ghost: Tab accepts it into the text and only then is it logged (thread/ghost)', /with you Link in bio\.$/.test(gv) && (await page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'thread/ghost').length)) === 1, gv, page);
+    await page.evaluate(() => { MC.ai.isOn = () => false; });
+    await page.fill('#bx-caption-text', 'Trail season runs late and the layers keep up'); await page.waitForTimeout(1200);
+    await check('agent-p ghost: without Claude there is no ghost text', (await page.locator('.bx-ghost').count()) === 0, '', page);
+    await closeStudio();
+    const rv = await page.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-p: replay still verifies with pending edits, findings, versions and drafts in the log', rv === 'match', rv, page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await ctx.close(); }
+
+  /* ---- 1440 room, usage line, 390 layout ---- */
+  const c2 = await newCtx({});
+  try {
+    const { page, w } = await openApp(c2, 'home');
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask');
+    await page.click('#cp-toggle-builder'); await page.waitForSelector('#cp-pane-builder'); await page.waitForTimeout(200);
+    const fw = await page.evaluate(() => { const r = document.querySelector('.bld-canvas').getBoundingClientRect(); return Math.round(r.width); });
+    await check('agent-p layout 1440: with the pane open the frame keeps at least 560 px (the Add and Structure rail becomes an icon strip)', fw >= 560, 'frame ' + fw, page);
+    await check('agent-p usage: no usage line while Claude is off', !(await page.locator('#cp-pane-builder .cp-usage').count()), '', page);
+    await page.evaluate(() => { MC.ai.isOn = () => true; MC.ai.call = async () => ({ ok: false }); MC.ai.usage = () => ({ calls: 3, cost: 0.004 }); });
+    await page.fill('#cp-in-builder', 'shorter'); await page.press('#cp-in-builder', 'Enter'); await page.waitForTimeout(400);
+    await check('agent-p usage: with Claude on the pane footer shows this session’s calls and cost', /3 Claude calls.*under \$0\.01/.test(await page.locator('#cp-pane-builder .cp-usage').innerText().catch(() => '')), await page.locator('#cp-pane-builder .cp-usage').innerText().catch(() => ''), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p 1440 push: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c2.close(); }
+  const c3 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page, w } = await openApp(c3, 'home');
+    await page.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = 'Fernway Outfitters: Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Shop now before it ends Sunday {link}'; MC.studio.open({ design: d, kind: 'sms' }); }); await page.waitForSelector('#ch-sms-bubble');
+    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => {
+      const p = document.querySelector('#cp-pane-builder').getBoundingClientRect(), pe = document.querySelector('[data-pending="text"]'), r = pe ? pe.getBoundingClientRect() : null, g = document.querySelector('.cp-grab'), gr = g ? g.getBoundingClientRect() : null;
+      const small = [...document.querySelectorAll('#cp-pane-builder button, #cp-pane-builder input')].filter(e => { const x = e.getBoundingClientRect(); return x.width > 0 && x.height < 43.5 && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20));
+      return { paneH: Math.round(p.height), vh: innerHeight, frameAbove: !!r && r.bottom <= p.top + 2 && r.top >= 0, grab: !!gr && gr.height >= 44, over: document.documentElement.scrollWidth - innerWidth, small };
+    });
+    await check('agent-p 390: the sheet is half height with the change visible on the frame above it, nothing overflows, targets are 44 px', m.paneH <= m.vh * 0.5 && m.frameAbove && m.grab && m.over <= 1 && m.small.length === 0, JSON.stringify(m), page);
+    await page.click('.cp-grab'); await page.waitForTimeout(250);
+    const full = await page.evaluate(() => document.querySelector('#cp-pane-builder').getBoundingClientRect().height);
+    await check('agent-p 390: the grip expands the sheet to the full screen', full > 844 * 0.8, 'height ' + Math.round(full), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-p 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await c3.close(); }
+}
+
+/* ============================== agent-q: the work surfaces become active (inbox, brief, decisions, goal thread, co-planning, pre-flight, moments) ============================== */
+async function secAgentQ() {
+  const calls = { n: 0, models: [] };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-expose-headers': '*' };
+  const stub = route => {
+    const req = route.request(), send = (st, j) => route.fulfill({ status: st, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(j) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'GET') return send(200, { type: 'model', id: 'claude-haiku-5-5' });
+    calls.n++;
+    let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch (e) { /* ignore */ }
+    calls.models.push(b.model);
+    const msg = o => ({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }], usage: { input_tokens: 500, output_tokens: 100 } });
+    return send(200, msg({ say: 'Here is what would make this miss, with a step to guard against each.' }));
+  };
+  const ctx = await newCtx({ stub });
+  let page, w;
+  const has = sel => page.locator(sel).count().then(n => n > 0);
+  const undoable = () => page.evaluate(() => {
+    const w = MC.store.getState(), id = Object.keys(w.proposals.byId).filter(k => w.proposals.byId[k].status === 'pending' && w.proposals.byId[k].risk === 'low' && w.proposals.byId[k].kind === 'new-blocks')[0];
+    if (!id) return null;
+    MC.runtime.apply(w, id, 'agent:copy'); MC.catalog.closeProposal(w, w.proposals.byId[id], { status: 'auto', reason: 'Applied on Autopilot', decidedTick: w.meta.tick, undoUntil: w.meta.tick + 72 }); MC.store.notify();
+    return id;
+  });
+  try {
+    /* ---------------- the agent inbox: triage ---------------- */
+    ({ page, w } = await openApp(ctx, 'approvals', { inbox: true }));
+    await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await page.evaluate(() => { MC.moments.reset(); MC.moments.nudge({ id: 'qtest', info: MC.moments.INBOX, roleId: 'lead', why: 'a test', result: { text: 'Test: something changed that you may want to see.', parts: [] } }); }); await page.waitForTimeout(300);
+    const inb = await page.evaluate(() => { const items = [...document.querySelectorAll('.qi[data-type]')]; return { types: items.map(e => e.dataset.type), acts: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-acts .k-btn, .dcard-opts .k-btn')), reply: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-talk')), tabs: [...document.querySelectorAll('[role=tab]')].map(t => t.textContent.replace(/\d+/g, '').trim()), h1: document.querySelector('h1').textContent.trim(), reviews: items.filter(e => e.dataset.type === 'review').length, more: (document.getElementById('inbox-show-more') || { textContent: '' }).textContent, height: document.documentElement.scrollHeight }; });
+    await check('agent-q inbox: one triage list of Question, Review and Notify threads, each with one primary action and a reply box', ['question', 'review', 'notify'].every(t => inb.types.includes(t)) && inb.acts && inb.reply, JSON.stringify({ types: [...new Set(inb.types)], acts: inb.acts, reply: inb.reply }), page);
+    await check('agent-q inbox: the page is the Inbox (h1, tabs Inbox, Decisions, Rules and cover)', inb.h1 === 'Inbox' && JSON.stringify(inb.tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), inb.h1 + ' ' + inb.tabs.join(), page);
+    await check('agent-q inbox: reviews beyond the first five wait behind "Show N more", so the page is under 4,000 px by default', inb.reviews <= 5 && /^Show \d+ more reviews?$/.test(inb.more) && inb.height < 4000, JSON.stringify({ reviews: inb.reviews, more: inb.more, height: inb.height }), page);
+    const ranked = inb.types;
+    await check('agent-q inbox: the most important come first (questions, then reviews, then notifications)', ranked[0] === 'question' && ranked.indexOf('review') < ranked.indexOf('notify') && ranked.lastIndexOf('question') < ranked.indexOf('review'), ranked.join(','), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+
+    /* ---------------- the home brief ---------------- */
+    const seeded = await undoable(); await page.evaluate(() => { MC.moments.reset(); MC.moments.fire('home-open', MC.moments.HOME); MC.ui.companion.setOpen('home', true); }); await page.waitForTimeout(400);
+    const dones = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); const rows = e ? [...e.querySelectorAll('.cp-turn.is-agent:last-of-type [data-part="done"] .cp-did-r')] : []; return { n: rows.length, undo: rows.filter(r => r.querySelector('.cp-undo')).length, decs: e ? e.querySelectorAll('.cp-turn.is-agent:last-of-type .cp-opts.is-decision, .cp-turn.is-agent:last-of-type .dcard').length : 0 }; });
+    await check('agent-q brief: the team-did list is not empty and has at most five rows (the old list was empty)', dones.n >= 1 && dones.n <= 5, JSON.stringify(dones) + ' seeded ' + seeded, page);
+    await check('agent-q brief: the most recent undoable agent actions come first, each with an Undo button', dones.undo >= 1 || seeded === null, JSON.stringify(dones), page);
+    await check('agent-q brief: two decisions worth your time are answerable in the pane', dones.decs === 2, JSON.stringify(dones), page);
+    const dup = await page.evaluate(() => ({ rows: document.querySelectorAll('.dec-row').length, more: (document.getElementById('home-more-inbox') || {}).textContent || '', pane: !!document.querySelector('#cp-pane-home') }));
+    await check('agent-q brief: with the pane open the Waiting list collapses to "N more in the inbox" (no item is on screen twice)', dup.pane && dup.rows === 0 && /\d+ more in the inbox/.test(dup.more), JSON.stringify(dup), page);
+    await page.evaluate(() => MC.ui.companion.setOpen('home', false)); await page.waitForTimeout(250);
+    const full = await page.evaluate(() => ({ asks: document.querySelectorAll('.dec-row[data-ask]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length }));
+    await check('agent-q brief: closing the pane brings the whole Waiting list back', full.asks === full.mAsks && full.asks >= 1, JSON.stringify(full), page);
+    await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
+    const askN0 = await askCount(page);
+    /* answer the last one (a goal question): the decision card, when the brief shows one, is first and is checked in the inbox below */
+    await page.locator('#cp-pane-home .cp-opts.is-decision').last().locator('.k-btn').first().click(); await page.waitForTimeout(500);
+    const askN1 = await askCount(page);
+    await check('agent-q brief: answering a decision in the pane resolves it (the rail count drops)', askN1 === askN0 - 1, askN0 + ' -> ' + askN1, page);
+    const chart = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-home .cp-chart svg text')].map(t => t.textContent.trim()).filter(t => /^-?\$/.test(t)));
+    await check('agent-q brief: the forecast chart never shows a negative amount on its y-axis', chart.length >= 1 && chart.every(t => !/^-/.test(t)), chart.join(' '), page);
+    /* nothing undoable: plain past-tense lines, no buttons, one quiet line */
+    const old = await page.evaluate(() => { const w = MC.store.getState(); const b = MC.decisions.brief(w); const d = b.result.parts.filter(p => p.type === 'done')[0]; return { items: d ? d.items.length : 0, buttons: d ? d.items.filter(i => i.undo).length : 0, quiet: d && d.quiet, past: d ? d.items.every(i => !/^(Pause|Shift|Write|Move|Extend|Draft) /.test(i.text)) : false }; });
+    await check('agent-q brief: with nothing undoable it shows the latest 3 as past-tense lines with no buttons and one quiet line, not "Permanent" rows', old.buttons > 0 || (old.items === 3 && old.quiet === 'Older than 3 days, so these can’t be undone here.' && old.past), JSON.stringify(old), page);
+
+    /* ---------------- decision card ---------------- */
+    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
+    await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
+    const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
+    await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
+    await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
+    const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
+    await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+    /* the recap steps the clock 30 minutes; it runs after the decision card, which the planner can withdraw when the day turns */
+    await page.evaluate(() => { MC.moments.reset(); });
+    const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
+    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(500);
+    const rc = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'home||'), t = th.turns.filter(x => x.moment && x.moment.id === 'recap'); return { recap: t.length, free: t[0] ? t[0].moment.uninvited === false : null, used: MC.moments.budget().used }; });
+    await check('agent-q recap: when the day turns the Lead posts an end-of-day recap in the Home thread, and it is free (the budget is untouched)', rc.recap >= 1 && rc.free === true && rc.used === 0, JSON.stringify(rc) + ' from ' + rc0, page);
+
+    await page.goto(BASE + '#inbox'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await check('agent-q inbox: #inbox is the address and #approvals still works as an alias', (await routeNow(page)) === 'approvals' && (await has('#agent-inbox')) && (await page.evaluate(() => location.hash)) === '#inbox', await page.evaluate(() => location.hash), page);
+    await page.goto(BASE + '#approvals'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await check('agent-q inbox: #approvals opens the same page and is rewritten to #inbox', (await routeNow(page)) === 'approvals' && (await page.evaluate(() => location.hash)) === '#inbox', await page.evaluate(() => location.hash), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.locator('.qi[data-kind="proposal"] .qi-talk').first().click();
+    const key = await page.locator('.qi[data-kind="proposal"]').first().getAttribute('data-item');
+    await page.locator('.qi[data-kind="proposal"] .qi-in').first().fill('why'); await page.locator('.qi[data-kind="proposal"] .qi-in').first().press('Enter'); await page.waitForTimeout(400);
+    const rep = await page.evaluate(k => { const w = MC.store.getState(), th = MC.threads.byKey(w, 'inbox|inbox:' + k + '|'); return th ? { turns: th.turns.length, by: th.turns.map(t => t.by).join(), skill: th.turns[1] && th.turns[1].skillId, dom: document.querySelectorAll('.qi-thread .cp-turn.is-agent').length } : null; }, key);
+    await check('agent-q inbox: a reply goes to MC.threads and the agent answers in that thread (a logged thread/say), shown under the item', !!rep && rep.turns === 2 && rep.by === 'you,agent' && rep.skill === 'inbox-reply' && rep.dom >= 1, JSON.stringify(rep), page);
+    const b0 = await page.evaluate(() => ({ lows: MC.agentInbox.batch(MC.store.getState(), 'admin', MC.agentInbox.items(MC.store.getState(), 'admin')).ids.length, applied: Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length }));
+    const bl = await page.innerText('#inbox-approve-batch');
+    await page.click('#inbox-approve-batch'); await page.click('#inbox-batch-confirm button:has-text("Approve")'); await page.waitForTimeout(600);
+    const b1 = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length);
+    await check('agent-q inbox: "Approve all N low-risk" approves the similar Review items together (one confirm, each undoable)', b0.lows >= 2 && new RegExp('Approve all ' + b0.lows + ' low-risk').test(bl) && b1 >= b0.applied + b0.lows - 1, bl + '; applied ' + b0.applied + ' -> ' + b1, page);
+    const run = await page.evaluate(() => [...document.querySelectorAll('.qi-run')].map(e => e.dataset.goal));
+    await check('agent-q inbox: every goal in progress is on the loop with Pause and Steer', run.length >= 1 && (await page.locator('.qi-run .qi-pause').count()) === run.length && (await page.locator('.qi-run .qi-steer').count()) === run.length, run.join(), page);
+    const gid = run[0];
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-pause').click(); await page.waitForTimeout(400);
+    const ps = await page.evaluate(id => MC.store.getState().missions.byId[id].status, gid);
+    await check('agent-q inbox: Pause stops new work on the goal and the row offers Resume', ps === 'paused' && (await has('.qi-run[data-goal="' + gid + '"] .qi-resume')), ps, page);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-resume').click(); await page.waitForTimeout(300);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-steer').click();
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-in').fill('keep the discount under 10%'); await page.locator('.qi-run[data-goal="' + gid + '"] .qi-in').press('Enter'); await page.waitForTimeout(500);
+    const st1 = await page.evaluate(id => ({ steers: (MC.store.getState().missions.byId[id].steers || []).length, rp: document.querySelectorAll('.qi-run[data-goal="' + id + '"] .rp .rtd').length, add: document.querySelectorAll('.qi-run[data-goal="' + id + '"] .rtd-node.is-add').length }), gid);
+    await check('agent-q inbox: steering a running goal from its thread shows the change on the route first, and changes nothing yet', st1.steers === 0 && st1.rp === 1 && st1.add >= 1, JSON.stringify(st1), page);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .rp-accept').click(); await page.waitForTimeout(500);
+    await check('agent-q inbox: accepting applies it through the existing steer action', (await page.evaluate(id => (MC.store.getState().missions.byId[id].steers || []).length, gid)) === 1, '', page);
+
+    /* ---------------- the goal page ---------------- */
+    await page.evaluate(() => MC.nav.go('missions', 'm-lhw')); await page.waitForSelector('#goal-thread', { timeout: 8000 });
+    await page.click('#cp-toggle-goal'); await page.waitForSelector('#cp-pane-goal');
+    const n0 = await page.evaluate(() => MC.store.getState().missions.byId['m-lhw'].plan.length);
+    await page.fill('#cp-in-goal', 'What would make this miss?'); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.pm .pm-r', { timeout: 6000 }).catch(() => {});
+    const pm = await page.evaluate(() => ({ risks: document.querySelectorAll('.pm .pm-r').length, adds: document.querySelectorAll('.pm .pm-add').length }));
+    await check('agent-q goal: "What would make this miss?" lists risks from the goal\'s numbers, with a step that guards against each', pm.risks >= 2 && pm.adds >= 1, JSON.stringify(pm), page);
+    await page.locator('.pm .pm-add').first().click(); await page.waitForTimeout(500);
+    const pm2 = await page.evaluate(() => ({ n: MC.store.getState().missions.byId['m-lhw'].plan.length, log: MC.store.getState().log.slice(-3).map(a => a.type), added: document.querySelectorAll('.pm .pm-r .cp-state').length }));
+    await check('agent-q goal: adding a mitigation puts a real step in the plan (a logged mission/plan)', pm2.n === n0 + 1 && pm2.log.includes('mission/plan') && pm2.added >= 1, JSON.stringify(pm2), page);
+    const m0 = await mission(page, SEED_LHW);
+    await page.fill('#cp-in-goal', 'skip SMS'); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.rp .rtd', { timeout: 6000 }).catch(() => {});
+    const rp = await page.evaluate(() => { const e = document.querySelector('.rp .rtd'); return e ? { add: e.querySelectorAll('.rtd-node.is-add').length, keep: e.querySelectorAll('.rtd-node.is-keep').length, steers: MC.store.getState().missions.byId['m-lhw'].steers.length } : null; });
+    await check('agent-q goal: a reply in the goal thread shows the re-plan as a diff on the route (steps added, kept) before anything changes', !!rp && rp.add >= 1 && rp.keep >= 1 && rp.steers === m0.steers.length, JSON.stringify(rp), page);
+    await page.click('.rp .rp-accept'); await page.waitForTimeout(500);
+    const m1 = await mission(page, SEED_LHW);
+    await check('agent-q goal: Accept applies it through the existing mission/steer (the steer is recorded and the plan grows)', m1.steers.length === m0.steers.length + 1 && m1.plan.length > m0.plan.length && m1.objective.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms'), `${m0.plan.length} -> ${m1.plan.length} steps`, page);
+
+    /* ---------------- campaigns: co-planning ---------------- */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#brief-describe');
+    await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.waitForSelector('#cmp-coplan', { timeout: 6000 }).catch(() => {}); await page.waitForFunction(() => /Weekend/.test((document.getElementById('brief-name') || {}).value || ''), null, { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(250);
+    const cp1 = await page.evaluate(() => ({ plan: !!document.getElementById('cmp-coplan'), lines: document.querySelectorAll('#cmp-coplan .pp div').length, asks: document.querySelectorAll('#cmp-coplan-ask').length, q: (document.getElementById('cmp-coplan-ask') || { innerText: '' }).innerText.slice(0, 80), formAskVisible: !!document.querySelector('#brief-ask:not(.k-sr)'), name: document.getElementById('brief-name') && document.getElementById('brief-name').value }));
+    await check('agent-q coplan: typing the brief fills the plan preview beside it, without pressing a button', cp1.plan && cp1.lines >= 4 && /Weekend/.test(cp1.name || ''), JSON.stringify(cp1), page);
+    await check('agent-q coplan: it asks the single most important missing question inline, once (the form does not repeat it on screen)', cp1.asks === 1 && /budget/i.test(cp1.q) && !cp1.formAskVisible, JSON.stringify(cp1), page);
+    await page.locator('#cmp-coplan-ask button:has-text("$4,000")').click(); await page.waitForTimeout(500);
+    const cp2 = await page.evaluate(() => ({ asks: document.querySelectorAll('#cmp-coplan-ask').length, budget: document.getElementById('brief-budget').value, read: (document.getElementById('cmp-coplan-read') || { innerText: '' }).innerText }));
+    await check('agent-q coplan: answering the question fills the brief and the plan updates (the question goes away)', cp2.asks === 0 && +cp2.budget === 4000 && cp2.read.length > 10, JSON.stringify(cp2), page);
+    const noSave = await page.evaluate(() => MC.store.getState().log.filter(a => /^campaign\//.test(a.type) && a.tick >= MC.store.getState().meta.tick).length);
+    await check('agent-q coplan: nothing is saved while you type (no campaign action in the log)', noSave === 0, String(noSave), page);
+
+    /* ---------------- launch pre-flight ---------------- */
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' })); await page.waitForSelector('#cmp-schedule-open');
+    const rd0 = await page.evaluate(() => Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length);
+    await page.click('#cmp-schedule-open'); await page.waitForSelector('#cmp-preflight .pf', { timeout: 8000 }).catch(() => {});
+    const pf = await page.evaluate(() => ({ fixed: document.querySelectorAll('#cmp-preflight .pf-r.is-fixed').length, ask: document.querySelectorAll('#cmp-preflight .pf-r.is-ask').length, undo: document.querySelectorAll('#cmp-preflight .pf-undo').length, why: !!document.querySelector('#cmp-preflight .cp-why'), used: MC.moments.budget().used, readiness: Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length, log: MC.store.getState().log.slice(-4).map(a => a.type) }));
+    await check('agent-q preflight: opening Schedule makes the agent walk the checklist: it fixes what policy allows (logged, with Undo) and asks about the rest', pf.fixed >= 1 && pf.undo >= 1 && pf.ask >= 1 && pf.log.includes('launch/runChecks') && pf.readiness > rd0, JSON.stringify(pf), page);
+    await check('agent-q preflight: it says why now, and it is free (the nudge budget is untouched)', pf.why && pf.used === 0, JSON.stringify(pf), page);
+    await page.locator('#cmp-preflight .pf-undo').first().click(); await page.waitForTimeout(400);
+    const rd1 = await page.evaluate(() => Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length);
+    await check('agent-q preflight: Undo puts the checklist back as it was', rd1 === rd0, rd0 + ' -> ' + pf.readiness + ' -> ' + rd1, page);
+
+    /* ---------------- moments ---------------- */
+    await page.evaluate(() => MC.nav.go('missions', 'm-lhw')); await page.waitForSelector('#goal-thread'); await page.evaluate(() => MC.moments.reset());
+    const mo = await page.evaluate(() => {
+      MC.moments.reset(); MC.moments.config.idleMs = 0;
+      const b0 = MC.moments.budget().used, r1 = MC.moments.checkIdle(), b1 = MC.moments.budget().used;
+      const t0 = MC.store.getState().missions.byId['m-lhw']; MC.moments.config.idleMs = 20000;
+      const r2 = MC.moments.fire('metric-move', MC.moments.goalInfo(t0), { goalId: 'm-lhw', from: 'on', to: 'behind' }), b2 = MC.moments.budget().used;
+      const r3 = MC.moments.fire('publish', MC.moments.launchInfo(MC.store.getState().campaigns.byId['c-hgg']), { campaignId: 'c-hgg' }), b3 = MC.moments.budget().used;
+      return { pause: r1 && r1.shown, b: [b0, b1, b2, b3], metric: r2.shown, publishFree: b3 === b2, why: MC.threads.list(MC.store.getState()).flatMap(th => th.turns.filter(t => t.moment && /^(pause-|metric-move)/.test(t.moment.id)).map(t => t.moment.id + ': ' + (t.moment.why || '').slice(0, 40))) };
+    });
+    await check('agent-q moments: pause (idle on a page with something to say) is one budgeted nudge, and says why now', mo.pause && mo.b[1] === 1 && mo.why.some(x => /^pause-/.test(x) && /: \S/.test(x)), JSON.stringify(mo), page);
+    await check('agent-q moments: metric-move (a goal crossing its pace line) is a budgeted notification, and says why now', mo.metric && mo.b[2] === 2 && mo.why.some(x => /^metric-move: The forecast moved/.test(x)), JSON.stringify(mo), page);
+    await check('agent-q moments: publish (pre-flight) is free', mo.publishFree, JSON.stringify(mo.b), page);
+    const ni = await page.evaluate(() => MC.agentInbox.items(MC.store.getState(), 'admin').filter(i => i.type === 'notify').length);
+    await check('agent-q moments: nudges show up in the inbox as Notify items you can dismiss', ni >= 2, String(ni), page);
+    await page.evaluate(() => { MC.moments.reset(); MC.moments._setBand('m-lhw', 'behind'); });
+    await page.evaluate(() => MC.engine.step(1)); await page.waitForTimeout(300);
+    const wt2 = await page.evaluate(() => ({ used: MC.moments.budget().used }));
+    await check('agent-q moments: the watcher runs on each new hour without error and never exceeds the budget', wt2.used <= 3, JSON.stringify(wt2), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => { const i = MC.moments.INBOX; for (let k = 1; k <= 4; k++) MC.moments.nudge({ id: 'b' + k, info: i, roleId: 'lead', why: 'test', result: { text: 'B' + k, parts: [] } }); });
+    const lim = await page.evaluate(() => MC.moments.budget());
+    await check('agent-q moments: the budget stops the fourth uninvited nudge (3 a session)', lim.used === 3 && lim.left === 0, JSON.stringify(lim), page);
+    await page.evaluate(() => { MC.moments.reset(); MC.nav.go('home'); }); await page.waitForTimeout(400);
+    const f0 = await has('#cp-budget');
+    await page.evaluate(() => { MC.moments.nudge({ id: 'f1', info: MC.moments.INBOX, roleId: 'lead', why: 'test', result: { text: 'F1', parts: [] } }); MC.ui.companion.setOpen('home', true); }); await page.waitForTimeout(400);
+    const f1 = await has('#cp-budget') ? await page.innerText('#cp-budget') : '';
+    await check('agent-q moments: the pane footer says "2 of 3 nudges left today" once one is used, and is hidden when none is', f0 === false && /2 of 3 nudges left today/.test(f1), JSON.stringify({ f0, f1 }), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q: no console errors', errs.length === 0, errs.slice(0, 3).join(' | '), page);
+  } finally { await closeCtx(ctx); }
+
+  /* ---------------- Sonnet on the goal thread, replay without the API ---------------- */
+  const c3 = await newCtx({ stub });
+  try {
+    const { page: p3, w: w3 } = await openApp(c3, 'missions/m-lhw');
+    await p3.evaluate(() => MC.ai.connect('sk-ant-e2e-key-000000000000000000000000')); await p3.waitForFunction(() => MC.ai.isOn(), null, { timeout: 5000 }).catch(() => {});
+    await p3.click('#cp-toggle-goal'); await p3.waitForSelector('#cp-pane-goal');
+    calls.models = []; await p3.fill('#cp-in-goal', 'What would make this miss?'); await p3.press('#cp-in-goal', 'Enter');
+    await p3.waitForFunction(() => MC.threads.list(MC.store.getState()).some(t => t.route === 'goal' && t.turns.some(x => x.brain === 'claude')), null, { timeout: 8000 }).catch(() => {});
+    const so = await p3.evaluate(() => { const t = MC.threads.list(MC.store.getState()).filter(t => t.route === 'goal')[0], x = t && t.turns.filter(y => y.brain === 'claude')[0]; return x ? { model: x.model, parts: x.result.parts.map(p => p.type), log: MC.store.getState().log.some(a => a.type === 'thread/result') } : null; });
+    await check('agent-q goal: with Claude on, Sonnet writes the pre-mortem sentence, the risks stay the rules\' own, and the result is logged', !!so && /sonnet/.test(so.model || '') && so.parts.includes('premortem') && so.log && calls.models.some(m => /sonnet/.test(m || '')), JSON.stringify(so) + ' ' + calls.models.join(), p3);
+    const before = calls.n;
+    const rv = await p3.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-q: replay verifies with decisions, threads and moments in the log, and never calls the API', rv === 'match' && calls.n === before, rv + ' ' + (calls.n - before), p3);
+    const errs3 = w3.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q claude: no console errors', errs3.length === 0, errs3.slice(0, 3).join(' | '), p3);
+  } finally { await closeCtx(c3); }
+
+  /* ---------------- 390 layout ---------------- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page: p2, w: w2 } = await openApp(c2, 'approvals', { inbox: true });
+    await p2.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await p2.locator('.qi .qi-talk').first().click();
+    const m = await p2.evaluate(() => { const small = [...document.querySelectorAll('#agent-inbox button, #agent-inbox input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5 && !e.closest('summary'); }).map(e => (e.textContent || e.id).slice(0, 24) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, small: small.slice(0, 6), sides: getComputedStyle(document.querySelector('.dcard-sides') || document.body).gridTemplateColumns }; });
+    await check('agent-q 390 inbox: nothing overflows sideways, targets are 44 px, the decision sides stack', m.over <= 1 && m.small.length === 0 && (m.sides === 'none' || m.sides.split(' ').length === 1), JSON.stringify(m), p2);
+    await p2.evaluate(() => MC.nav.go('missions', 'm-lhw')); await p2.waitForSelector('#goal-thread'); await p2.click('#cp-toggle-goal'); await p2.waitForSelector('#cp-pane-goal');
+    await p2.fill('#cp-in-goal', 'skip SMS'); await p2.press('#cp-in-goal', 'Enter'); await p2.waitForSelector('.rp .rtd', { timeout: 6000 }).catch(() => {});
+    const g = await p2.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('#goal-thread button, #goal-thread input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5 && !e.closest('summary'); }).map(e => (e.textContent || '').slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)).slice(0, 5), diff: !!document.querySelector('.rp .rtd') }));
+    await check('agent-q 390 goal: the re-plan diff fits the phone, with 44 px buttons', g.over <= 1 && g.small.length === 0 && g.diff, JSON.stringify(g), p2);
+    await p2.evaluate(() => MC.nav.go('campaigns', { mode: 'planner', id: null })); await p2.waitForSelector('#brief-describe'); await p2.fill('#brief-describe', 'Weekend sale by email and text'); await p2.waitForSelector('#cmp-coplan', { timeout: 6000 }).catch(() => {});
+    const cpm = await p2.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, plan: !!document.getElementById('cmp-coplan') }));
+    await check('agent-q 390 coplan: the preview fits the phone', cpm.over <= 1 && cpm.plan, JSON.stringify(cpm), p2);
+    const errs2 = w2.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q 390: no console errors', errs2.length === 0, errs2.slice(0, 3).join(' | '), p2);
+  } finally { await closeCtx(c2); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
   const secs = [['w5', secW5], ['boot', secBoot], ['shell', secShell], ['missions', secMissions], ['asks', secAsks], ['team', secTeam], ['artifacts', secArtifacts], ['connect', secConnect], ['no-theatre', secNoTheatre], ['consistency', secConsistency], ['determinism', secDeterminism], ['settings', secSettings], ['depth', secDepth], ['whatif', secWhatIf], ['content5', secContent5], ['studio', secStudio], ['reports', secReports], ['a11y', secA11y], ['w4', secW4] /* P7B-W4 */, ['w3', secW3] /* P7B-W3 */, ['w1', secW1] /* P7B-W1 */, ['w6', secW6] /* P7B-W6 */, ['w2', secW2] /* P7B-W2 */, ['p8a', secP8A], ['p8b', secP8B] /* P8A */, ['bld-a', secBldA], ['p8c', secP8C] /* P8-C */, ['bld-b', secBldB] /* builders: social and ads */, ['bld-c', secBldC] /* builders: forms */, ['p8d', secP8D], ['p8e', secP8E], ['p9b', secP9B] /* P8-D */, ['p8g', secP8G] /* P8-G */, ['p8f', secP8F] /* P8-F */, ['p9d', secP9D] /* P9-D */, ['p9a', secP9A], ['p9c', secP9C] /* P9-A */, ['p9e', secP9E] /* P9-E */];
-  secs.push(['bld-d', secBldD]);   /* builders lane D */
+  secs.push(['bld-d', secBldD]);
+  secs.push(['agent-p', secAgentP]);   /* active agents lane P: the companion in every builder */
+  secs.push(['agent-l0', secAgentL0]);
+  secs.push(['agent-q', secAgentQ]);   /* lane Q: inbox, brief, decision cards, goal thread, co-planning, pre-flight, moments */
+  secs.push(['agent-r', secAgentR]);   /* Lane R: memory, coach, agents inside the work pages */   /* L0: companion, presence, moments */   /* builders lane D */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

@@ -135,7 +135,7 @@
 .st-swatch.is-on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink); }
 .st-swatch--none { background: var(--surface); line-height: 1; }
 .st-tokrow { display: flex; gap: 6px; align-items: center; }
-.st-colorpick { width: 30px; height: 30px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: transparent; }
+.st-colorpick { flex: none; min-width: 30px; width: 30px; height: 30px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: transparent; }
 .st-seg { display: inline-flex; border: 1px solid var(--control-border); border-radius: var(--radius-md); overflow: hidden; }
 .st-seg-b { padding: 5px 12px; border: 0; background: var(--surface); cursor: pointer; border-right: 1px solid var(--line); }
 .st-seg-b:last-of-type { border-right: 0; }

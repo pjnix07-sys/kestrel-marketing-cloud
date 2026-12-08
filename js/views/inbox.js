@@ -25,7 +25,7 @@
   function sameSlices(a, b) { return !!a && !!b && a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
   // Re-render when anything the collaboration views read changes.
   function useWorld() {
-    return MC.hooks.useSelect(function (w) { return w ? [w.collab, w.proposals, w.missions, w.content, w.campaigns, w.segments, w.meta.tick] : null; }, sameSlices);
+    return MC.hooks.useSelect(function (w) { return w ? [w.collab, w.proposals, w.missions, w.content, w.campaigns, w.segments, w.threads, w.meta.tick] : null; }, sameSlices);
   }
   function nav(route, focus) { try { MC.uiStore.set({ drawer: null }); } catch (e) { /* noop */ } if (MC.nav && MC.nav.go) MC.nav.go(route, focus); }
 
@@ -53,7 +53,7 @@
     function notNow() {
       var r = d.type === 'proposal' ? dispatch('proposal/reject', { id: d.id, reason: 'not-now' }) : dispatch('collab/defer', { person: who, key: d.key });
       if (!r.ok) setErr(r.error);
-      else toast(d.type === 'proposal' ? 'Dismissed for now. The agent will wait a day before suggesting it again.' : 'Not now. It stays in Approvals and drops to the end of your list.', 'neutral');
+      else toast(d.type === 'proposal' ? 'Dismissed for now. The agent will wait a day before suggesting it again.' : 'Not now. It stays in the inbox and drops to the end of your list.', 'neutral');
     }
     function gotIt() { var r = dispatch('collab/seen', { person: who, keys: [d.key] }); if (!r.ok) setErr(r.error); }
     return h`<div className=${cx('dc', deferred && 'is-deferred')} data-decision=${d.key}>
@@ -253,18 +253,310 @@
     </div>`;
   }
 
+  /* ======================= lane Q: the agent inbox (G5, G8) ======================= */
+  /* One triage list. Every item is a thread with a type (Notify, Question, Review), one primary action and a reply box.
+     Newest important first. Goals in progress sit under the list ("on the loop"): pause one, or reply to steer it.
+     MC.agentInbox.items(w, who) is the model (tests read it); MC.views.AgentInbox is the page body. */
+  var T_ = function () { return MC.threads; };
+  var CP_ = function () { return MC.ui && MC.ui.companion; };
+  var TYPE_NAME = { notify: 'Notify', question: 'Question', review: 'Review' };
+  function assign() { return Object.assign.apply(Object, arguments); }
+  function cap(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
+  function worldNow() { return MC.store.getState(); }
+  function Mark(p) { var C = ui('AgentMark'); return C ? h`<${C} id=${p.id} size=${p.size || 14} />` : null; }
+  function agentLabel(id) { try { return MC.lead.agentName(id); } catch (e) { return id; } }
+  function roleOfAgent(id) { var rs = (MC.ask && MC.ask.ROLES) || [], i; for (i = 0; i < rs.length; i++) if (rs[i].agent === id) return rs[i].id; return id === 'guard' ? 'steward' : 'lead'; }
+  function firstSentence(s) { s = String(s || '').replace(/\s+/g, ' ').trim(); var m = /^(.+?[.!?])(\s|$)/.exec(s); return cap(m ? m[1] : s, 200); }
+  function undoActs(ids) { return ids.map(function (id) { return { type: 'proposal/undo', payload: { id: id } }; }); }
+  function toastUndo(text, acts) {
+    toast(text, 'good', acts && acts.length ? [{ label: 'Undo', kind: 'run', run: function () { var bad = null; acts.slice().reverse().forEach(function (a) { var r = MC.store.dispatch(a); if (r && r.ok === false && !bad) bad = r.error; }); return bad ? { ok: false, error: bad } : { ok: true }; } }] : []);
+  }
+
+  function inboxItems(w, who) {
+    var CB = MC.collab, D = MC.decisions, out = [], cards = D ? D.find(w) : [], inCard = {};
+    cards.forEach(function (c) { c.ids.forEach(function (id) { inCard[id] = c.key; }); });
+    cards.forEach(function (c) { out.push({ key: c.key, type: 'question', kind: 'card', title: c.title, agentId: c.positions[0].agentId, roleId: c.positions[0].roleId, tick: c.tick, rank: 6, card: c, risk: c.risk }); });
+    CB.decisions(w).forEach(function (d) {
+      if (d.type === 'proposal' && inCard[d.id]) return;
+      var can = CB.canDecide(w, who, d), rank = d.type === 'ask' ? 5 : (d.type === 'review' ? 3 : (d.risk === 'high' ? 4 : d.risk === 'medium' ? 2.5 : 1.5));
+      out.push({ key: d.key, type: d.type === 'ask' ? 'question' : 'review', kind: d.type, title: d.title, agentId: d.agentId || (d.from || '').replace(/^agent:/, ''), roleId: roleOfAgent(d.agentId || (d.from || '').replace(/^agent:/, '')), tick: d.tick, rank: rank, d: d, risk: d.risk, can: can.ok });
+    });
+    // notifications: mentions, replies and what the team did (the collaboration inbox), and the agents' own moments
+    CB.inbox(w, who).rows.forEach(function (r) { if (r.type === 'ask') return; out.push({ key: r.key, type: 'notify', kind: 'row', title: r.title, text: r.text, tick: r.tick, rank: 1, row: r, agentId: 'lead', roleId: 'lead' }); });
+    T_().list(w).forEach(function (th) {
+      th.turns.forEach(function (t) {
+        if (t.by !== 'agent' || !t.moment || !t.moment.uninvited || (t.resolved && t.resolved.seen)) return;
+        out.push({ key: 'n:' + th.id + ':' + t.id, type: 'notify', kind: 'moment', title: t.text, text: t.moment.why ? 'Why now: ' + t.moment.why : '', tick: t.tick, rank: 2, thread: th, turn: t, agentId: T_().agentOf(t.roleId), roleId: t.roleId });
+      });
+    });
+    out.sort(function (a, b) { return (b.rank - a.rank) || (b.tick - a.tick) || (a.key < b.key ? -1 : 1); });
+    return out;
+  }
+  // The low-risk suggestions you may approve together (not inside a decision card).
+  function batchOf(w, who, items) {
+    var CB = MC.collab, ids = [], kinds = {};
+    items.forEach(function (it) {
+      if (it.kind !== 'proposal' || it.risk !== 'low' || !it.can) return;
+      var p = w.proposals.byId[it.d.id]; if (!p) return;
+      ids.push(p.id); kinds[p.kind] = 1;
+    });
+    void CB;
+    return { ids: ids, drafts: ids.length > 0 && Object.keys(kinds).every(function (k) { return k === 'campaign-draft'; }) };
+  }
+  MC.agentInbox = { items: inboxItems, batch: batchOf, TYPE_NAME: TYPE_NAME };
+
+  /* ---- a thread under an item: your replies and the agent's answers, as the same components the companion pane uses ---- */
+  function threadHost(info, extra) {
+    var host = {
+      send: function (t, e) { return T_().send(info, t, assign({}, extra || {}, e || {})); },
+      keep: function () {}, drop: function () {}, stale: function () { return false },
+      reply: function (t) { return host.send(t); },
+      redo: function (c, turn) { return host.send('Tell me more', c); }
+    };
+    return host;
+  }
+  function useThreads() { MC.hooks.useSelect(function (w) { return w ? w.threads : null; }); }
+  function ThreadInline(p) {
+    useThreads();
+    var Btn = ui('Button'), info = p.info, extra = p.extra, host = R().useMemo(function () { return threadHost(info, extra); }, [T_().key(info)]);
+    var ts = R().useState(''), text = ts[0], setText = ts[1], w = worldNow(), th = T_().byKey(w, T_().key(info));
+    var reg = (CP_() && CP_().parts) || {}, turns = th ? th.turns.slice(-4) : [], last = th ? T_().latestAgentTurn(th) : null;
+    function send(t) { t = String(t || '').trim(); if (t.length < 2) return; setText(''); host.send(t); if (p.onSent) p.onSent(); }
+    var steps = assign({}, host, { reply: send });
+    var role = T_().shortRole(info.roleId || 'lead'), id = 'ib-reply-' + String(p.id).replace(/[^a-zA-Z0-9_-]/g, '-');
+    return h`<div className="qi-thread" data-thread=${info.object.id}>
+      ${turns.length ? h`<ol className="qi-turns" aria-label=${'Conversation with ' + role} aria-live="polite">${turns.map(function (t) {
+        if (t.by === 'you') return h`<li key=${t.id} className="cp-turn is-you"><p className="cp-you"><span className="cp-sr">You said: </span>${t.text}</p></li>`;
+        var res = t.result || { parts: [] };
+        return h`<li key=${t.id} className="cp-turn is-agent" data-turn=${t.id}><p className="cp-who"><${Mark} id=${T_().agentOf(t.roleId)} size=${13} /> <b>${T_().shortRole(t.roleId)}</b></p>
+          <p className="cp-say">${t.text}</p>
+          ${res.parts.map(function (part, i) { var Cmp = reg[part.type]; return Cmp ? h`<${Cmp} key=${i} part=${part} index=${i} turn=${t} thread=${th} host=${steps} latest=${last && last.id === t.id} />` : null; })}</li>`;
+      })}</ol>` : null}
+      <form className="qi-reply" onSubmit=${function (e) { e.preventDefault(); send(text); }}>
+        <label className="k-sr" htmlFor=${id}>${'Reply to ' + role}</label>
+        <input id=${id} className="cp-in qi-in" type="text" autoComplete="off" maxLength="400" value=${text} onChange=${function (e) { setText(e.target.value); }} placeholder=${p.placeholder || ('Reply to ' + role + ': “why”, “not now”')} />
+        ${Btn ? h`<${Btn} kind="secondary" size="sm" type="submit" className="qi-send" disabled=${text.trim().length < 2}>Reply<//>` : null}
+      </form>
+    </div>`;
+  }
+
+  /* ---- the decision card: both positions, the evidence, a recommendation and the options (G8) ---- */
+  function cardIsOpen(w, ids) { var P = w.proposals; return ids.every(function (id) { var x = P && P.byId[id]; return x && x.status === 'pending' && !x.supersededBy; }); }
+  function DecisionCard(p) {
+    var part = p.part, w = worldNow(), Btn = ui('Button'), Det = ui('Details'), es = R().useState(null), err = es[0], setErr = es[1];
+    useWorld();
+    var open = cardIsOpen(w, part.ids), st = p.turn && p.turn.resolved ? p.turn.resolved.decision : null;
+    function pick(o) {
+      var r = MC.store.dispatch({ type: 'decision/resolve', payload: { key: part.key, option: o.id, label: o.label, ids: part.ids.slice(), approve: o.approve.slice(), dismiss: o.dismiss.slice() } });
+      if (!r || !r.ok) { setErr((r && r.error) || 'That did not go through.'); return; }
+      setErr(null);
+      if (p.turn && p.thread) T_().resolve(p.thread.id, p.turn.id, 'decision', 'picked');
+      toastUndo('Decided: ' + o.label + '. Both proposals are settled.', undoActs(o.approve));
+    }
+    var recId = part.recommendation && part.recommendation.pick;
+    return h`<section className=${cx('dcard', !open && 'is-done')} data-card=${part.key} aria-label=${'Decision: ' + part.title}>
+      <h3 className="dcard-t">${part.title}</h3>
+      <div className="dcard-sides">${part.positions.map(function (x, i) {
+        return h`<div key=${i} className="dcard-side" data-agent=${x.agentId}><p className="dcard-who"><${Mark} id=${x.agentId} size=${14} /> <b>${x.name}</b><span className="dcard-stance">${x.stance}</span></p><p className="dcard-text">${x.text}</p></div>`;
+      })}</div>
+      ${part.evidence.length ? h`<ul className="dcard-ev" aria-label="Evidence">${part.evidence.map(function (e, i) { return h`<li key=${i}><span>${e.label}</span> <b>${e.value}</b></li>`; })}</ul>` : null}
+      <p className="dcard-reco"><b>Recommended.</b> ${part.recommendation.text}</p>
+      ${open ? h`<div className="dcard-opts" role="group" aria-label="Your decision">${part.options.map(function (o) {
+        return Btn ? h`<${Btn} key=${o.id} kind=${o.primary ? 'primary' : 'secondary'} size="sm" className=${cx('dcard-opt', o.primary && 'is-reco')} data-option=${o.id} onClick=${function () { pick(o); }}>${o.label}${o.recommended ? h` <span className="dcard-badge">Recommended</span>` : null}<//>`
+          : h`<button key=${o.id} type="button" onClick=${function () { pick(o); }}>${o.label}</button>`; })}</div>`
+        : h`<p className="cp-state" role="status">${st || !open ? 'Decided. Both proposals are settled.' : ''}</p>`}
+      ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}
+      ${Det && recId ? h`<${Det} summary="What each option does"><ul className="dcard-det">${part.options.map(function (o) { return h`<li key=${o.id}><b>${o.label}.</b> ${o.detail}</li>`; })}</ul><p className="cp-why-t">Approved changes keep their own Undo for the window shown on each.</p><//>` : null}
+    </section>`;
+  }
+
+  /* ---- one inbox item ---- */
+  function ItemActions(p) {
+    var it = p.it, w = p.w, Btn = ui('Button'), who = persona(), es = R().useState(null), err = es[0], setErr = es[1];
+    function run(act, label, undoIds) {
+      var r = act.type === 'mission/answer' ? MC.missions.answer(act.payload.id, act.payload.askId, act.payload.answer) : MC.store.dispatch(act);
+      if (!r || r.ok === false) { setErr((r && r.error) || 'That did not go through.'); return; }
+      setErr(null); toastUndo(label, undoIds ? undoActs(undoIds) : []);
+    }
+    var btns = [];
+    if (it.kind === 'ask') {
+      var d = it.d; (d.options || []).forEach(function (o) { btns.push({ label: o, primary: o === d.defaultOption, onClick: function () { run({ type: 'mission/answer', payload: { id: d.missionId, askId: d.id, answer: o } }, 'Answered: ' + o + '.'); }, disabled: !it.can }); });
+    } else if (it.kind === 'proposal') {
+      var low = it.risk === 'low';
+      btns.push({ label: 'Approve', primary: low, disabled: !it.can, onClick: function () { run({ type: 'proposal/approve', payload: { id: it.d.id } }, 'Approved: ' + cap(it.title, 60), [it.d.id]); } });
+      if (!low) btns.push({ label: 'Review', primary: true, onClick: function () { p.onOpen(); } });
+    } else if (it.kind === 'review') {
+      btns.push({ label: 'Open to review', primary: true, onClick: function () { var t = MC.collab.target(w, it.d.obj); nav(t[0], t[1]); } });
+    } else if (it.kind === 'row') {
+      btns.push({ label: 'Open', primary: true, onClick: function () { var r = it.row; if (r.type === 'done') { nav('agents', { tab: 'history' }); return; } if (r.obj) { var t = MC.collab.target(w, r.obj); nav(t[0], t[1]); } } });
+      btns.push({ label: 'Done', onClick: function () { var r = dispatch('collab/inbox', { person: who, key: it.row.key, op: 'done' }); if (!r.ok) setErr(r.error); } });
+    } else if (it.kind === 'moment') {
+      btns.push({ label: 'Got it', primary: true, onClick: function () { T_().resolve(it.thread.id, it.turn.id, 'seen', 'dismissed'); } });
+    }
+    return h`<div className="qi-acts" role="group" aria-label="What you can do">${btns.map(function (b, i) { return Btn ? h`<${Btn} key=${i} kind=${b.primary ? 'primary' : (i === 0 ? 'secondary' : 'ghost')} size="sm" disabled=${b.disabled} onClick=${b.onClick}>${b.label}<//>` : null; })}${err ? h`<span className="rv-msg is-crit" role="alert">${err}</span>` : null}</div>`;
+  }
+  function InboxItem(p) {
+    var it = p.it, w = p.w, es = R().useState(false), talk = es[0], setTalk = es[1], os = R().useState(false), more = os[0], setMore = os[1];
+    var Det = ui('Details'), Btn = ui('Button'), DF = MC.ui.DecisionFacts;
+    var info = MC.moments.itemInfo(it.key, it.title, it.roleId), body = null;
+    if (it.kind === 'card') {
+      var part = assign({ type: 'decision' }, it.card);
+      body = h`<${DecisionCard} part=${part} />`;
+    }
+    var agent = it.kind === 'row' ? null : it.agentId;
+    return h`<li className=${cx('qi', 'is-' + it.type)} data-item=${it.key} data-type=${it.type} data-kind=${it.kind}>
+      <p className="qi-meta"><span className=${cx('qi-tag', 'is-' + it.type)}>${TYPE_NAME[it.type]}</span>${agent ? h`<${Mark} id=${agent} size=${13} /><span>${agentLabel(agent)}</span>` : null}<span className="qi-when">${DOT} ${rel(w, it.tick)}</span>${it.risk && it.risk !== 'low' && it.kind !== 'card' ? h`<span className=${'ap-risk is-' + it.risk}>${it.risk + ' risk'}</span>` : null}</p>
+      ${it.kind === 'card' ? body : h`<p className="qi-title">${it.title}</p>
+        ${it.kind === 'row' ? h`<p className="qi-text">${it.text}</p>` : (it.kind === 'moment' ? h`<p className="qi-text">${it.text}</p>` : (it.d && it.d.because ? h`<p className="qi-text">${firstSentence(it.d.because)}</p>` : null))}
+        <${ItemActions} it=${it} w=${w} onOpen=${function () { setMore(true); }} />`}
+      <div className="qi-foot">
+        ${Btn ? h`<${Btn} kind="ghost" size="sm" className="qi-talk" aria-expanded=${talk ? 'true' : 'false'} onClick=${function () { setTalk(!talk); }}>${talk ? 'Hide reply' : 'Reply'}<//>` : null}
+        ${(it.kind === 'proposal' || it.kind === 'ask') && Det && DF ? h`<${Det} summary="Why, cost and undo" open=${more ? true : undefined}><${DF} dkey=${it.key} noBecause=${!!(it.d && it.d.because)} /><//>` : null}
+      </div>
+      ${talk ? h`<${ThreadInline} id=${it.key} info=${info} extra=${{ roleId: it.roleId }} />` : null}
+    </li>`;
+  }
+
+  /* ---- goals on the loop: pause one, or reply to steer it ---- */
+  function RunningRow(p) {
+    var m = p.m, w = p.w, es = R().useState(false), talk = es[0], setTalk = es[1], Btn = ui('Button'), er = R().useState(null), err = er[0], setErr = er[1];
+    var work = (m.plan || []).filter(function (s) { return s.status === 'working'; })[0], paused = m.status === 'paused';
+    function setStatus(st) { var r = MC.missions.setStatus(m.id, st); if (!r || r.ok === false) setErr((r && r.error) || 'That did not go through.'); else { setErr(null); toast(st === 'paused' ? 'Paused. Reply to steer, or resume it.' : 'Back on.', 'good', []); } }
+    var line = paused ? 'Paused. Nothing new starts until you resume it.' : (work ? agentLabel(work.agentId) + ' is ' + String(work.title || '').replace(/^./, function (c) { return c.toLowerCase(); }) + '.' : (m.status === 'waiting' ? 'Waiting for your decision.' : 'Watching it every day.'));
+    return h`<li className=${cx('qi', 'qi-run', paused && 'is-paused')} data-goal=${m.id}>
+      <p className="qi-meta"><span className="qi-tag is-run">${paused ? 'Paused' : (work ? 'Running' : 'On the loop')}</span>${work ? h`<${Mark} id=${work.agentId} size=${13} />` : null}</p>
+      <p className="qi-title">${cap(m.goalText, 110)}</p>
+      <p className="qi-text" id=${'run-line-' + m.id}>${line}</p>
+      <div className="qi-acts">
+        ${Btn ? (paused ? h`<${Btn} kind="primary" size="sm" className="qi-resume" onClick=${function () { setStatus('running'); }}>Resume<//>` : h`<${Btn} kind="secondary" size="sm" className="qi-pause" onClick=${function () { setStatus('paused'); }}>Pause<//>`) : null}
+        ${Btn ? h`<${Btn} kind="ghost" size="sm" className="qi-steer" aria-expanded=${talk ? 'true' : 'false'} onClick=${function () { setTalk(!talk); }}>${talk ? 'Hide' : 'Steer'}<//>` : null}
+        ${err ? h`<span className="rv-msg is-crit" role="alert">${err}</span>` : null}
+      </div>
+      ${talk ? h`<${ThreadInline} id=${'run-' + m.id} info=${MC.moments.goalInfo(m)} placeholder="Steer it: “skip SMS”, “keep the discount under 10%”" />` : null}
+    </li>`;
+  }
+
+  function AgentInbox() {
+    var who = persona(), Btn = ui('Button'), IC = ui('InlineConfirm');
+    useWorld(); useThreads();
+    var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1], rs = R().useState(false), allRev = rs[0], setAllRev = rs[1];
+    if (!w || !MC.collab) return null;
+    var items = inboxItems(w, who), batch = batchOf(w, who, items), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
+    /* the first five reviews are listed; the rest wait behind "Show N more" so the page stays short at its default */
+    var REVIEW_MAX = 5, nRev = 0, hiddenRev = 0;
+    if (!allRev) shown = shown.filter(function (i) { if (i.type !== 'review') return true; nRev++; if (nRev > REVIEW_MAX) { hiddenRev++; return false; } return true; });
+    var n = { all: items.length, question: 0, review: 0, notify: 0 }; items.forEach(function (i) { n[i.type]++; });
+    var live = []; try { live = MC.missions.list(w).filter(function (m) { return m.status !== 'stopped' && m.status !== 'done'; }); } catch (e) { live = []; }
+    function approveBatch() {
+      var ids = batch.ids.slice(), r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids } });
+      setConfirm(false);
+      if (r && r.ok) { setMsg({ tone: 'good', text: 'Approved ' + plural(ids.length, 'low-risk ' + (batch.drafts ? 'draft' : 'suggestion'), 'low-risk ' + (batch.drafts ? 'drafts' : 'suggestions')) + '.' }); toastUndo('Approved ' + ids.length + ' low-risk.', undoActs(ids)); }
+      else setMsg({ tone: 'crit', text: (r && r.error) || 'Those did not go through.' });
+    }
+    var noun = batch.drafts ? 'draft' : 'suggestion';
+    return h`<div className="qinbox" id="agent-inbox">
+      <p className="qi-lede" id="agent-inbox-lede">${items.length ? plural(n.question, 'question') + ', ' + plural(n.review, 'review') + ' and ' + plural(n.notify, 'notification') + ' from the team. The important ones come first.' : 'Nothing is waiting. The team will bring you questions, reviews and notifications here.'}</p>
+      ${items.length ? h`<div className="qi-filter" role="group" aria-label="Show">${['all', 'question', 'review', 'notify'].map(function (f) {
+        return h`<button key=${f} type="button" className=${cx('qi-chip', filter === f && 'is-on')} aria-pressed=${filter === f ? 'true' : 'false'} onClick=${function () { setFilter(f); }}>${f === 'all' ? 'All' : (f === 'notify' ? 'Notifications' : TYPE_NAME[f] + 's')} <span className="num">${n[f]}</span></button>`; })}</div>` : null}
+      ${batch.ids.length > 1 && Btn ? h`<div className="qi-batch" id="inbox-batch">
+        ${confirm && IC ? h`<${IC} id="inbox-batch-confirm" message=${'Approve ' + plural(batch.ids.length, 'low-risk ' + noun, 'low-risk ' + noun + 's') + '? Each can be undone.'} confirmLabel="Approve" cancelLabel="Cancel" onConfirm=${approveBatch} onCancel=${function () { setConfirm(false); }} />`
+          : h`<${Btn} kind="secondary" size="sm" id="inbox-approve-batch" onClick=${function () { setConfirm(true); setMsg(null); }}>${'Approve all ' + batch.ids.length + ' low-risk ' + noun + 's'}<//>`}</div>` : null}
+      ${msg ? h`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
+      ${shown.length ? h`<ol className="qi-list" aria-label="Inbox">${shown.slice(0, 40).map(function (it) { return h`<${InboxItem} key=${it.key} it=${it} w=${w} />`; })}</ol>` : (items.length ? h`<p className="rv-hint">Nothing of that type right now.</p>` : null)}
+      ${hiddenRev ? h`<div className="qi-more"><${Btn} kind="secondary" size="sm" id="inbox-show-more" onClick=${function () { setAllRev(true); }}>${'Show ' + hiddenRev + ' more ' + (hiddenRev === 1 ? 'review' : 'reviews')}<//></div>` : null}
+      ${shown.length > 40 ? h`<p className="rv-hint">${plural(shown.length - 40, 'older item')} are in the Decisions tab.</p>` : null}
+      ${live.length ? h`<section className="qi-loop" aria-labelledby="qi-loop-h"><h2 id="qi-loop-h" className="app-asks-sub">On the loop</h2>
+        <p className="rv-hint">Goals the agents are working on. Pause one, or reply to steer it; you see the change on its route before it applies.</p>
+        <ol className="qi-list">${live.map(function (m) { return h`<${RunningRow} key=${m.id} m=${m} w=${w} />`; })}</ol></section>` : null}
+    </div>`;
+  }
+  MC.views.AgentInbox = AgentInbox;
+
+  /* ======================= lane Q: answers as components (CP.register) ======================= */
+  function runAct(act) {
+    var r = act.type === 'mission/answer' && MC.missions ? MC.missions.answer(act.payload.id, act.payload.askId, act.payload.answer) : MC.store.dispatch(act);
+    return r && r.ok !== false ? { ok: true } : { ok: false, error: (r && r.error) || 'That did not go through.' };
+  }
+  function resolveTurn(p, key, outcome) { if (p.thread && p.turn) T_().resolve(p.thread.id, p.turn.id, key, outcome); }
+  function registerParts() {
+    var CP = CP_(); if (!CP || !CP.register) return;
+    CP.register('decision', function (p) { return h`<${DecisionCard} part=${p.part} turn=${p.turn} thread=${p.thread} />`; });
+    CP.register('done', function DonePart(p) {
+      var part = p.part, items = part.items, st = R().useState({}), local = st[0], setLocal = st[1], er = R().useState(null), err = er[0], setErr = er[1], Btn = ui('Button');
+      return h`<div className="cp-did" data-part="done"><p className="cp-q">${part.title || 'Done by the team'}</p>
+        <ul className="cp-did-l">${items.map(function (it, i) {
+          var key = 'u' + p.index + '.' + i, state = (p.turn && p.turn.resolved && p.turn.resolved[key]) || local[key];
+          function undo() { var r = runAct(it.undo); if (!r.ok) { setErr(r.error); return; } setErr(null); setLocal(assign({}, local, (function () { var o = {}; o[key] = 'undone'; return o; })())); resolveTurn(p, key, 'undone'); toast('Undone: ' + cap(it.text, 80), 'good', []); }
+          return h`<li key=${i} className="cp-did-r" data-undo=${it.undo ? '1' : '0'}><span className="cp-did-t">${it.agentId ? h`<${Mark} id=${it.agentId} size=${13} /> ` : null}${it.text}</span>
+            ${state ? h`<span className="cp-state">Undone</span>` : (it.undo && Btn ? h`<${Btn} size="sm" kind="secondary" className="cp-undo" onClick=${undo} aria-label=${'Undo: ' + cap(it.text, 60)}>Undo<//>` : it.note ? h`<span className="cp-state">${it.note}</span>` : null)}</li>`;
+        })}</ul>${part.quiet ? h`<p className="cp-state" id="done-quiet">${part.quiet}</p>` : null}${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
+    });
+    CP.register('replan', function ReplanPart(p) {
+      var part = p.part, w = worldNow(), m = w.missions && w.missions.byId[part.goalId], Btn = ui('Button'), RD = MC.ui.RouteDiff, er = R().useState(null), err = er[0], setErr = er[1];
+      var st = p.turn && p.turn.resolved && p.turn.resolved.replan;
+      function accept() {
+        var r = MC.missions.steer(part.goalId, part.text);
+        if (!r || !r.ok) { setErr((r && r.error) || 'That did not go through.'); return; }
+        setErr(null); resolveTurn(p, 'replan', 'applied'); toast('Done. The route changed as shown.', 'good', []);
+      }
+      return h`<div className="rp" data-part="replan" data-goal=${part.goalId}>
+        <p className="cp-q">On the route</p>
+        ${m && RD ? h`<${RD} world=${w} m=${m} added=${part.added} dropped=${part.dropped} moved=${part.moved} status=${part.status} />` : null}
+        ${part.constraints.length ? h`<p className="cp-why-t">New limit: ${part.constraints.join('; ')}.</p>` : null}
+        ${st ? h`<p className="cp-state" role="status">${st === 'applied' ? 'Applied.' : 'Not applied.'}</p>`
+          : h`<div className="cp-acts">${Btn ? h`<${Btn} kind="primary" size="sm" className="rp-accept" onClick=${accept}>Accept this plan<//><${Btn} kind="ghost" size="sm" className="rp-no" onClick=${function () { resolveTurn(p, 'replan', 'dismissed'); }}>Not now<//>` : null}</div>`}
+        ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
+    });
+    CP.register('premortem', function PremortemPart(p) {
+      var part = p.part, Btn = ui('Button'), er = R().useState(null), err = er[0], setErr = er[1], ls = R().useState({}), local = ls[0], setLocal = ls[1];
+      return h`<div className="pm" data-part="premortem"><p className="cp-q">What would make this miss</p>
+        <ol className="pm-l">${part.risks.map(function (rk, i) {
+          var key = 'm:' + rk.id, state = (p.turn && p.turn.resolved && p.turn.resolved[key]) || local[key];
+          function add() {
+            var r = MC.missions.planEdit(part.goalId, { op: 'add', kind: rk.mitigation.kind, title: rk.mitigation.title });
+            if (!r || !r.ok) { setErr((r && r.error) || 'That did not go through.'); return; }
+            setErr(null); var o = {}; o[key] = 'applied'; setLocal(assign({}, local, o)); resolveTurn(p, key, 'applied'); toast('Added a step: ' + rk.mitigation.title + '.', 'good', []);
+          }
+          return h`<li key=${rk.id} className="pm-r" data-risk=${rk.id}><p className="pm-t">${rk.text}</p><p className="pm-w">${rk.why}</p>
+            ${rk.mitigation ? (state ? h`<p className="cp-state">Added as a step: ${rk.mitigation.title}.</p>` : (Btn ? h`<${Btn} kind="secondary" size="sm" className="pm-add" onClick=${add}>${'Add a step: ' + rk.mitigation.title}<//>` : null)) : null}</li>`; })}</ol>
+        ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
+    });
+    CP.register('preflight', function PreflightPart(p) {
+      var part = p.part, Btn = ui('Button'), Det = ui('Details'), ls = R().useState({}), local = ls[0], setLocal = ls[1], er = R().useState(null), err = er[0], setErr = er[1], WORD = { pass: 'Checked', fixed: 'Fixed', ask: 'Needs you' };
+      return h`<div className="pf" data-part="preflight"><p className="cp-q">${part.summary}</p>
+        ${(function () { var passed = part.rows.filter(function (r) { return r.status === 'pass'; }); return passed.length && Det ? h`<${Det} summary=${passed.length + ' other ' + (passed.length === 1 ? 'check' : 'checks') + ' passed'}><ul className="pf-l">${passed.map(function (r, i) { return h`<li key=${i} className="pf-r is-pass" data-status="pass"><span className="pf-s is-pass">Checked</span><span className="pf-t"><b>${r.label}</b> ${r.detail}</span></li>`; })}</ul><//>` : null; })()}
+        <ul className="pf-l">${part.rows.map(function (r, i) { if (r.status === 'pass' && Det) return null;
+          var key = 'pf' + i, undone = (p.turn && p.turn.resolved && p.turn.resolved[key]) || local[key];
+          function undo() { var x = runAct(r.undo); if (!x.ok) { setErr(x.error); return; } setErr(null); var o = {}; o[key] = 'undone'; setLocal(assign({}, local, o)); resolveTurn(p, key, 'undone'); }
+          return h`<li key=${i} className=${cx('pf-r', 'is-' + r.status)} data-check=${r.id} data-status=${r.status}><span className=${cx('pf-s', 'is-' + r.status)}>${undone ? 'Undone' : WORD[r.status]}</span><span className="pf-t"><b>${r.label}</b> ${r.detail}</span>
+            ${r.status === 'fixed' && r.undo && !undone && Btn ? h`<${Btn} size="sm" kind="secondary" className="pf-undo" onClick=${undo} aria-label=${'Undo: ' + r.label}>Undo<//>` : null}</li>`; })}</ul>
+        ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
+    });
+    CP.register('plan', function PlanPart(p) {
+      return h`<dl className="pp" data-part="plan">${p.part.lines.map(function (l, i) { return h`<div key=${i}><dt>${l.label}</dt><dd>${l.value}</dd></div>`; })}</dl>`;
+    });
+    // quiet footer in the pane: how many nudges are left (hidden until one has been used)
+    CP.footer = function BudgetFooter() {
+      var b = MC.moments ? MC.moments.budget() : null;
+      if (!b || !b.max || b.used === 0) return null;
+      return h`<p className="cp-budget" id="cp-budget" role="status">${b.left} of ${b.max} nudges left today</p>`;
+    };
+  }
+  registerParts();
+
   /* ======================= desk ======================= */
-  // P8-A: the Inbox moved to Settings -> Notifications; ?ap=inbox opens it there. Approvals keeps Decisions and Rules and cover.
-  var TABS = ['decisions', 'rules'];
+  // Lane Q: the first tab is the agent inbox (questions, reviews and notifications in one triage list). The per-person notification settings and
+  // digest stay in Settings -> Notifications (the old Inbox page). #inbox and ?ap=inbox open this tab.
+  var TABS = ['inbox', 'decisions', 'rules'];
   function tabFromAddress() {
     try {
       var t = new URL(window.location.href).searchParams.get('ap');
-      if (t === 'inbox') { window.setTimeout(function () { if (MC.nav && MC.nav.go) MC.nav.go('settings', 'notifications'); }, 0); return 'decisions'; }
-      return TABS.indexOf(t) >= 0 ? t : 'decisions';
-    } catch (e) { return 'decisions'; }
+      return TABS.indexOf(t) >= 0 ? t : 'inbox';
+    } catch (e) { return 'inbox'; }
   }
   function tabToAddress(t) {
-    try { var u = new URL(window.location.href); if (t === 'decisions') u.searchParams.delete('ap'); else u.searchParams.set('ap', t); window.history.replaceState(window.history.state, '', u.toString()); } catch (e) { /* no history */ }
+    try { var u = new URL(window.location.href); if (t === 'inbox') u.searchParams.delete('ap'); else u.searchParams.set('ap', t); window.history.replaceState(window.history.state, '', u.toString()); } catch (e) { /* no history */ }
   }
 
   function ApprovalsDesk(p) {
@@ -304,7 +596,8 @@
     function setSort(v) { if (!VS) return; var sp = v ? v.split(':') : null; setVs(Object.assign({}, vs, { sort: sp ? { key: sp[0], dir: sp[1] } : null })); }
     function go(t) { setTab(t); tabToAddress(t); }
     var nDec = all.filter(function (d) { return d.type !== 'proposal'; }).length;
-    var tabs = [{ id: 'decisions', label: 'Decisions', count: nDec || undefined, countTone: nDec ? 'agent' : null }   /* P8-A: the tab counts decisions, like the rail; suggestions are labelled in the page */, { id: 'rules', label: 'Rules and cover' }];
+    var nInbox = 0; try { nInbox = inboxItems(w, who).length; } catch (e0) { nInbox = 0; }
+    var tabs = [{ id: 'inbox', label: 'Inbox', count: nInbox || undefined, countTone: nInbox ? 'agent' : null }, { id: 'decisions', label: 'Decisions', count: nDec || undefined, countTone: nDec ? 'agent' : null }   /* P8-A: the tab counts decisions, like the rail; suggestions are labelled in the page */, { id: 'rules', label: 'Rules and cover' }];
     var Det = ui('Details');
     var barEl = VS && all.length > 1 ? h`<div className="desk-bar"><${VS.Bar} list="approvals" spec=${spec} rows=${all} shown=${shown} state=${vs} label="decisions" onState=${setVs} />
             <span className="desk-sort"><label htmlFor="desk-sort" className="rv-hint">Sort</label>
@@ -312,8 +605,9 @@
     // P8-A: on a phone the filters sit behind one line so the first decision is on screen without scrolling past them
     var barOut = barEl && Det ? h`<${Det} id="desk-filter-d" summary="Filter and sort" open=${filtered ? true : undefined}>${barEl}<//>` : barEl;
     return h`<div className="desk">
-      ${Tabs ? h`<${Tabs} id="desk-tabs" label="Approvals" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
+      ${Tabs ? h`<${Tabs} id="desk-tabs" label="Inbox" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
       <div id="desk-panel" role="tabpanel" aria-labelledby=${'desk-tabs-' + tab}>
+        ${tab === 'inbox' ? h`<${AgentInbox} />` : null}
         ${tab === 'decisions' ? h`<div>
           ${barOut}
           ${filtered && !shown.length ? h`<p className="rv-hint">Nothing waiting matches this view.</p>` : null}

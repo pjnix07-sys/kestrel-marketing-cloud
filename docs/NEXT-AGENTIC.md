@@ -167,6 +167,12 @@ Rough size: 2–3 working sessions. L1 and L2 carry most of the felt change; shi
 3. **Interruption level:** quiet (brief plus pre-flight only), balanced (about 3 nudges per session, the default), or chatty?
 4. **Model:** Haiku for live co-editing (fast, cheap) with Sonnet for planning and briefs, or Sonnet everywhere?
 
+### Decided by the user (Dec 7)
+1. Active agents first; real email next round.
+2. Claude-first for the companion and live co-editing; a thinner rules fallback without a key; replay stays deterministic.
+3. Balanced: daily brief, pre-publish checks and about 3 nudges per session, each saying why now.
+4. Haiku for live co-editing and nudges; Sonnet for planning, briefs and harder reasoning.
+
 ## 11. Kickstart prompt for the next session
 > Read CLAUDE.md, docs/NEXT-AGENTIC.md, docs/AGENTIC.md and docs/AGENTS-V2.md. Ask me the four decisions in section 10 in
 > one question set. Then do L0: prototype the companion pane and on-canvas agent presence on the SMS builder and Home, on

@@ -525,7 +525,7 @@ var FL = {};
   // True when the draft differs from what is live.
   FM.changedSincePublish = function (f) {
     if (!f || !f.published) return false;
-    var a = FL.cleanForm(f), b = f.published.def;
+    var a = FL.cleanForm(f), b = assign({}, f.published.def);   /* Lane R: a copy, so reading never changes the published snapshot (it broke replay whenever Forms was opened) */
     ['version', 'id', 'slug'].forEach(function (k) { delete b[k]; });
     return JSON.stringify(a) !== JSON.stringify(b);
   };

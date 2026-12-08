@@ -139,7 +139,7 @@
   B.register('push', {
     label: 'Push notification', noun: 'notification', platformLabel: 'Frame', platforms: [{ id: 'lock', label: 'Lock screen' }, { id: 'expanded', label: 'Expanded' }, { id: 'android', label: 'Android' }], defaultPlatform: 'lock', defaultSelected: 'title',
     structure: structure, palette: palette, move: move, remove: remove, setText: setText, fieldPart: fieldPart, Frame: Frame, Inspector: Inspector,
-    askHint: 'Describe the notification: “winter sale, 20% off until Sunday”…',
+    askHint: 'Describe the notification: “winter sale, 20% off until Sunday”…', companion: { name: 'push', role: 'copy' },
     fieldLabels: { title: 'title', body: 'body', subtitle: 'subtitle', deepLink: 'tap link', image: 'picture link', actions: 'buttons' },
     testPayload: function (f) { return JSON.stringify(CH().pushPayload(f), null, 2); }
   });

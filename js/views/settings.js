@@ -1118,7 +1118,7 @@
     content: { title: 'Content', head: 'No content yet', body: 'This workspace has no content yet. Agents write the messages for the campaigns they build.' },
     analytics: { title: 'Results', head: 'No results yet', body: 'Results appear here once campaigns have gone out.' },
     agents: { title: 'Agents', head: 'Your agents are ready', body: 'They start as soon as there is a goal. Everything they do shows up here.' },
-    approvals: { title: 'Approvals', head: 'Nothing is waiting for you', body: 'When an agent needs a decision, it shows up here.' }
+    approvals: { title: 'Inbox', head: 'Nothing is waiting for you', body: 'When an agent needs a decision, it shows up here.' }
   };
   function RealEmpty(p) {
     var e = EMPTY[p.route] || EMPTY.campaigns, E = U('EmptyState');

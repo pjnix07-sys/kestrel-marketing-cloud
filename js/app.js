@@ -160,7 +160,7 @@
     document.addEventListener('pointerdown', function () { d.setAttribute('data-input', 'pointer'); }, true);
   })();
 
-  var TITLES = { settings: 'Settings', missions: 'Goals', plan: 'Goals', data: 'Data', home: 'Home', approvals: 'Approvals', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
+  var TITLES = { settings: 'Settings', missions: 'Goals', plan: 'Goals', data: 'Data', home: 'Home', approvals: 'Inbox', agents: 'Agents', campaigns: 'Campaigns', content: 'Content', audiences: 'Audiences', analytics: 'Results' };
   function openGoal() { setUi({ drawer: 'goal' }); }
   var THEMES = [
     { value: 'system', label: 'System', icon: 'monitor', ariaLabel: 'System theme' },
@@ -288,7 +288,7 @@
   if (MC.nav.ROUTES) ['missions', 'plan', 'approvals', 'settings', 'data'].forEach(function (r) { if (MC.nav.ROUTES.indexOf(r) < 0) MC.nav.ROUTES.push(r); });
   // P8-A (NAV-2): the address says what the screen says. #goals, #approvals, #campaigns, #audiences, #data, #content, #results, #agents.
   // The old words (#missions, #team, #analytics, #plan) still open the right page and are rewritten to the new ones.
-  var HASH_WORD = { missions: 'goals', analytics: 'results', agents: 'agents', team: 'agents', plan: 'goals/budget' };
+  var HASH_WORD = { approvals: 'inbox', missions: 'goals', analytics: 'results', agents: 'agents', team: 'agents', plan: 'goals/budget' };
   function hashFor(route) { return HASH_WORD[route] || route; }
   function navTo(route, focusPatch, hash) {
     MC.uiStore.set(function (s) {
@@ -304,7 +304,7 @@
   }
   MC.nav.go = function (route, focus) {
     if (route === 'home') { setUi({ missionFocus: null }); navTo('home', null, 'home'); return; }
-    if (route === 'approvals') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'approvals'); return; }
+    if (route === 'approvals' || route === 'inbox') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'inbox'); return; }
     if (route === 'plan') { MC.nav.go('missions', 'budget'); return; }   // P8-A: Plan is Goals, "Budget and scenarios"
     if (route === 'missions') {
       var id = typeof focus === 'string' ? focus : (focus && typeof focus === 'object' && focus.id) || null;
@@ -346,7 +346,8 @@
     h = h.split('?')[0];   // Phase 7 N1: the part after ? is the page's deep-link query, restored by MC.commands.restore below
     var parts = h.split('/'), r = parts[0];
     if (!r || r === 'home') { MC.uiStore.set({ route: 'home', missionFocus: null }); return; }
-    if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }
+    if (r === 'approvals') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); try { window.history.replaceState(null, '', '#inbox'); } catch (e) { /* no history */ } return; }   /* #approvals is an alias; #inbox is the address */
+    if (r === 'inbox') { MC.uiStore.set({ route: 'approvals', missionFocus: null }); return; }   /* lane Q: #inbox is the agent inbox, the first tab of Approvals */
     if (r === 'plan') { MC.uiStore.set({ route: 'missions', missionFocus: null, goalsView: 'budget' }); try { window.history.replaceState(null, '', '#goals/budget'); } catch (e) { /* no history */ } return; }
     if (r === 'data') {   // P8-A
       var dt = null; try { dt = parts[1] ? decodeURIComponent(parts[1]) : null; } catch (e) { dt = null; }
@@ -414,7 +415,7 @@
   var NAV = [
     { route: 'home', label: 'Home', icon: 'home' },
     { route: 'missions', label: 'Goals', icon: 'goals' },
-    { route: 'approvals', label: 'Approvals', icon: 'inbox', count: true },
+    { route: 'approvals', label: 'Inbox', icon: 'inbox', count: true },
     { route: 'campaigns', label: 'Campaigns', icon: 'campaigns' },
     { route: 'audiences', label: 'Audiences', icon: 'audiences' },
     { route: 'data', label: 'Data', icon: 'data' },
@@ -493,7 +494,7 @@
           ${held.map(function (n, i) { return html`<li key=${'p' + i}>Agent change waiting: ${n}</li>`; })}
           ${s.steps - s.proposals > 0 ? html`<li>${s.steps - s.proposals === 1 ? '1 goal step is' : (s.steps - s.proposals) + ' goal steps are'} paused where they are</li>` : null}
         </ul>
-        <p className="app-menu-note">Resume lets sends and goal steps carry on from then. Nothing missed is replayed. Held changes go back to Approvals for you to decide.</p>
+        <p className="app-menu-note">Resume lets sends and goal steps carry on from then. Nothing missed is replayed. Held changes go back to the inbox for you to decide.</p>
       <//>` : null}
     </section>`;
   }
@@ -588,7 +589,7 @@
     var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? '; ' + plural1(sg, 'suggestion', 'suggestions') + ' can wait.' : '.')
       : (sg ? 'Nothing is blocked. ' + plural1(sg, 'suggestion', 'suggestions') + ' to take or leave.' : 'Nothing is waiting for you.');
     return html`<section className="app-page app-approvals-page">
-      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Approvals" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Approvals</h1><p className="app-page-lede">${lede}</p></header>`}
+      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Inbox" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Inbox</h1><p className="app-page-lede">${lede}</p></header>`}
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
   }
@@ -1338,6 +1339,7 @@
     var first = useRef(true);
     useLazyVersion();
     useSearchHotkey();
+    useEffect(function () { if (ready && MC.moments && MC.moments.start) MC.moments.start(); }, [ready]);   /* lane Q: the watchers behind the moments (idle, a new day, a goal crossing its pace line) */
     useEffect(function () {
       if (!ready) return undefined;
       if (tourWanted) loadLazy('tour').catch(report);
@@ -1390,6 +1392,7 @@
       <//>` : null}
       <${SearchDialog} />
       ${/* AV2-A4 */ MC.ui && MC.ui.AskHost ? html`<${MC.ui.AskHost} />` : null}
+      ${/* L0: the companion pane (Home) */ ready && MC.ui && MC.ui.CompanionHost ? html`<${MC.ui.CompanionHost} route=${route} />` : null}
       ${MC.ui && MC.ui.ChordHint ? html`<${MC.ui.ChordHint} />` : null}
       ${compact ? html`<${BottomBar} />` : null}
       ${Toasts ? html`<${Toasts} />` : null}

@@ -175,9 +175,11 @@
         <div className="dm-head-act">
           <${Btn} kind="primary" id="dm-primary" onClick=${function () { setTab(primary.tab); }}>${primary.label}<//>
           ${ui('AskButton') ? h`<${ui('AskButton')} label="Ask the Data Architect" roleId="architect" text="" />` : null}
+          ${/* Lane R: a changed field or an import, asked about */ ui('PageAgent') && MC.pageAgents ? h`<${ui('PageAgent')} id="data" route="data" part="data" label="your data" roleId="steward" entry="Ask about this data" intro=${MC.pageAgents.intro.data} />` : null}
         </div>
       </header>
       ${isReal() ? null : h`<${SampleNote} />`}
+      ${/* Lane R: a field that changed at a source, in plain words, with the one-click fix */ ui('DriftAgent') ? h`<${ui('DriftAgent')} />` : null}
       <${ArchitectStrip} world=${w} />
       <div className="dm-tabs-wrap">${Tabs ? h`<${Tabs} id="dm-tabs" label="Data sections" tabs=${TABS} value=${tab} onChange=${setTab} />` : null}</div>
       <div className="dm-panel" role="tabpanel" id=${'dm-panel-' + tab} aria-labelledby=${'dm-tabs-' + tab}>${body}</div>
@@ -582,9 +584,11 @@
 
   // S4: a file source with a mapping step: detect columns and types, propose the mapping, list rejects with row numbers, then import.
   function FileSource(p) {
-    var React = R(), d = DM(), st = React.useState(null), res = st[0], setRes = st[1], es = React.useState(''), err = es[0], setErr = es[1];
+    var React = R(), d = DM(), st = React.useState(null), res = st[0], setRes = st[1], es = React.useState(''), err = es[0], setErr = es[1], an = React.useState({}), answers = an[0], setAnswers = an[1];
+    // Lane R: answering the Architect's question changes where the column goes, live
+    function answer(col, to) { setAnswers(Object.assign({}, answers, (function () { var o = {}; o[col] = true; return o; })())); setRes(Object.assign({}, res, { map: res.map.map(function (m) { return m.from === col ? Object.assign({}, m, { to: to === col ? 'new:' + col : to, confidence: to ? 1 : 0, note: to ? 'You confirmed this.' : 'You left it out.' }) : m; }) })); }
     function pick(ev) {
-      var f = ev.target.files && ev.target.files[0]; setErr(''); setRes(null);
+      var f = ev.target.files && ev.target.files[0]; setErr(''); setRes(null); setAnswers({});
       if (!f) return;
       var rd = new FileReader();
       rd.onload = function () {
@@ -609,7 +613,7 @@
       { key: 'column', label: 'Column', render: function (r) { return h`<span className="dm-mono">${r.column}</span>`; } },
       { key: 'type', label: 'Looks like', render: function (r) { return r.type + (r.mixed ? ' (mixed: you decide)' : ''); } },
       { key: 'fill', label: 'Filled', align: 'right', render: function (r) { return pct(r.fill); } },
-      { key: 'to', label: 'Goes to', render: function (r) { var m = res.map.filter(function (x) { return x.from === r.column; })[0]; return m && m.to ? m.to : 'Left out'; } },
+      { key: 'to', label: 'Goes to', render: function (r) { var m = res.map.filter(function (x) { return x.from === r.column; })[0]; return m && m.to ? (/^new:/.test(m.to) ? 'A new field' : m.to) : 'Left out'; } },
       { key: 'suggestLabel', label: 'Suggested label', render: function (r) { return r.suggestLabel + ' (you review it)'; } }
     ];
     return h`<div className="dm-file" id="dm-file">
@@ -617,6 +621,7 @@
       <input type="file" accept=".csv,text/csv" id="dm-file-input" onChange=${pick} aria-label="Choose a CSV file" />
       <${Msg} text=${err} tone="bad" />
       ${res ? h`<div>
+        ${ui('MappingAgent') ? h`<${ui('MappingAgent')} res=${res} answers=${answers} onAnswer=${answer} />` : null}
         <p className="dm-lead" id="dm-file-sum">${plural(res.total, 'row')} read; ${plural(res.total - res.rejects.length, 'row')} would import and ${plural(res.rejects.length, 'row')} would be rejected.</p>
         <${Table} id="dm-file-cols" label="Columns found" columns=${cols} rows=${res.inf.fields.map(function (f) { return Object.assign({ id: f.key }, f); })} rowKey="id" pageSize=${10} />
         ${res.rejects.length ? h`<${Details} summary=${'Rejected rows (' + res.rejects.length + ')'}><ul className="dm-plain">${res.rejects.slice(0, 20).map(function (r) { return h`<li key=${r.index}>Row ${r.index}: ${r.reasons.join('; ')}</li>`; })}</ul><${Btn} size="sm" onClick=${download}>Download the list<//><//>` : null}

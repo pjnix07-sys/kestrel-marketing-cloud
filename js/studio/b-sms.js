@@ -9,7 +9,7 @@
   var S = MC.studio = MC.studio || {};
   var React = window.React, B = S.builders;
   if (!React || !MC.html || !B) return;
-  var h = MC.html, U = B.ui, DOT = U.DOT, ELL = U.ELL, str = U.str, cx = U.cx, plural = U.plural, Field = U.Field, Counter = U.Counter, Editable = U.Editable, Icon = U.Icon;
+  var h = MC.html, U = B.ui, AgentTag = U.AgentTag, Pending = U.Pending, DOT = U.DOT, ELL = U.ELL, str = U.str, cx = U.cx, plural = U.plural, Field = U.Field, Counter = U.Counter, Editable = U.Editable, Icon = U.Icon;
   function CH() { return MC.channels; }
   function arr(x) { return Array.isArray(x) ? x : []; }
   function assign(a, b) { return Object.assign({}, a, b); }
@@ -109,6 +109,8 @@
       return Object.assign({ label: label, value: value, selected: sel === (extra && extra.part || id), readOnly: ro, onSelect: function () { pick(extra && extra.part || id); }, onChange: function (t) { p.onEditText(id, t); } }, extra || {});
     }
     var inBub = function (kids, cls) { return h`<div className=${cx('bld-bub', 'is-in', cls)}>${kids}</div>`; };
+    /* the agent beside you (js/ui/companion.js): a part it is working on is outlined with its label; a change it suggests is drawn inline with Keep and Drop */
+    var ag = p.agent, mark = function (field, label, node) { return h`<${AgentTag} agent=${ag} field=${field}><${Pending} agent=${ag} field=${field} label=${label}>${node}<//><//>`; };
     return h`<div className="bld-phonewrap">
       <${Counts} f=${f} onAscii=${ro ? null : function () { p.set(function (x) { return assign(x, { text: CH().smsAscii(x.text), optOut: CH().smsAscii(x.optOut) }); }); }} />
       <div className=${cx('bld-phone', 'is-' + os, p.dark && 'is-dark')} role="group" aria-label=${(os === 'ios' ? 'iPhone' : 'Android') + ' text message thread'}>
@@ -121,15 +123,15 @@
         <div className="bld-thread">
           <p className="bld-stamp">Today 9:41 AM</p>
           ${f.mms ? inBub(h`<div className=${cx('bld-media', sel === 'media' && 'is-sel')} data-bid="media" role="button" tabIndex="0" aria-label="Picture" onClick=${function () { pick('media'); }} onKeyDown=${function (e) { if (e.key === 'Enter') pick('media'); }}>${sceneOf({ imageId: f.mediaId, style: { width: '100%', height: 150, objectFit: 'cover', borderRadius: 0 } })}</div>`, 'is-pic') : null}
-          ${inBub(h`<${Editable} id="ch-sms-bubble" tag="div" className="bld-bub-text" multiline=${true} placeholder="Type your message" view=${view} ...${bubbleProps('text', 'message', f.text, { bid: 'text', readOnly: textLocked })} />
-            ${kw ? h`<${Editable} tag="div" className="bld-bub-line" placeholder="Reply YES for…" ...${bubbleProps('keyword.line', 'keyword line', kw.line, { part: 'keyword', bid: 'keyword' })} />` : null}
-            ${str(f.optOut).trim() || sel === 'optOut' ? h`<${Editable} tag="div" className="bld-bub-line is-opt" placeholder="Reply STOP to opt out." ...${bubbleProps('optOut', 'opt-out line', f.optOut, { bid: 'optOut', readOnly: ro || lockedFor(ctx, 'optOut') })} />` : null}`)}
+          ${inBub(h`${mark('text', 'message', h`<${Editable} id="ch-sms-bubble" tag="div" className="bld-bub-text" multiline=${true} placeholder="Type your message" view=${view} ...${bubbleProps('text', 'message', f.text, { bid: 'text', readOnly: textLocked })} />`)}
+            ${kw ? mark('keyword.line', 'keyword line', h`<${Editable} tag="div" className="bld-bub-line" placeholder="Reply YES for…" ...${bubbleProps('keyword.line', 'keyword line', kw.line, { part: 'keyword', bid: 'keyword' })} />`) : null}
+            ${str(f.optOut).trim() || sel === 'optOut' ? mark('optOut', 'opt-out line', h`<${Editable} tag="div" className="bld-bub-line is-opt" placeholder="Reply STOP to opt out." ...${bubbleProps('optOut', 'opt-out line', f.optOut, { bid: 'optOut', readOnly: ro || lockedFor(ctx, 'optOut') })} />`) : null}`)}
           ${kw ? h`<div className="bld-bub is-out"><span className="bld-reply" data-bid="keyword" onClick=${function () { pick('keyword'); }}>${str(kw.word).trim() || 'YES'}</span></div>
-            ${inBub(h`<${Editable} tag="div" className="bld-bub-text" multiline=${true} placeholder="The answer they get" ...${bubbleProps('keyword.answer', 'keyword answer', kw.answer, { part: 'keyword', bid: 'keyword' })} />`)}` : null}
+            ${inBub(mark('keyword.answer', 'keyword answer', h`<${Editable} tag="div" className="bld-bub-text" multiline=${true} placeholder="The answer they get" ...${bubbleProps('keyword.answer', 'keyword answer', kw.answer, { part: 'keyword', bid: 'keyword' })} />`))}` : null}
           ${follows.map(function (x, i) {
             var fi = CH().smsFollowInfo(x, f), id = 'follow-' + i;
             return h`<div key=${i} className="bld-follow"><p className="bld-stamp">${afterLabel(x.afterHours)} later</p>
-              ${inBub(h`<${Editable} tag="div" className="bld-bub-text" multiline=${true} placeholder="Write the follow-up" view=${view} ...${bubbleProps(id, 'follow-up ' + (i + 1), x.text, { bid: id })} />
+              ${inBub(h`${mark('follow.' + i + '.text', 'follow-up ' + (i + 1), h`<${Editable} tag="div" className="bld-bub-text" multiline=${true} placeholder="Write the follow-up" view=${view} ...${bubbleProps(id, 'follow-up ' + (i + 1), x.text, { bid: id })} />`)}
                 <p className="bld-bub-n" id=${'ch-sms-follow-count-' + i}>${plural(fi.segments, 'segment')} ${DOT} ${fi.encoding}</p>`)}</div>`;
           })}
         </div>
@@ -177,7 +179,7 @@
   B.register('sms', {
     label: 'Text message (SMS)', noun: 'text', platformLabel: 'Phone', platforms: [{ id: 'ios', label: 'iPhone' }, { id: 'android', label: 'Android' }], defaultPlatform: 'ios', defaultSelected: 'text',
     structure: structure, palette: palette, move: move, remove: remove, setText: setText, fieldPart: fieldPart, Frame: Frame, Inspector: Inspector,
-    askHint: 'Describe the text: “weekend sale on jackets, 20% off, ends Sunday”…',
+    askHint: 'Describe the text: “weekend sale on jackets, 20% off, ends Sunday”…', companion: { name: 'SMS', role: 'copy' },
     fieldLabels: { text: 'message', optOut: 'opt-out line', sender: 'sender', link: 'link address', mms: 'picture message', mediaId: 'picture' },
     testPayload: function (f) { return [CH().smsInfo(f).body].concat(arr(f.follow).map(function (x, i) { return '(' + afterLabel(x.afterHours) + ' later) ' + CH().smsFollowInfo(x, f).body; })).join('\n\n'); }
   });

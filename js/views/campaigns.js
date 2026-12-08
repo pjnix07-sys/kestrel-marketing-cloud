@@ -428,7 +428,7 @@
       <${AgentNote} text="Suggested by Campaign Manager" />
       <p className="cm-suggest-title">${pr.title}</p>
       ${pr.rationale ? h`<p className="cm-suggest-why">${pr.rationale}</p>` : null}
-      <${Link} onClick=${openApprovals}>Review in Approvals<//>
+      <${Link} onClick=${openApprovals}>Review in the inbox<//>
     </li>`;
   }
 
@@ -937,7 +937,14 @@
       if (r.ok) { setErr(null); p.onClose(); } else setErr(r.error || 'Couldn’t schedule this campaign.');
     }
     var Panel = ui('Panel');
+    /* lane Q: opening Schedule is the moment you are about to publish. The Campaign Manager walks the launch checklist, fixes what policy lets it fix
+       (each fix logged and undoable) and asks about the rest, in the pane below. Free: you asked to go live. */
+    R().useEffect(function () { if (MC.moments) MC.moments.fire('publish', MC.moments.launchInfo(c), { campaignId: c.id }); }, [c.id]);
+    var LaunchPane = MC.ui && MC.ui.companion && MC.ui.companion.Pane, lInfo = MC.moments ? MC.moments.launchInfo(c) : null, lHost = R().useMemo(function () { return lInfo ? { send: function (t, extra) { return MC.threads.send(lInfo, t, extra); }, keep: function () {}, drop: function () {}, stale: function () { return false; } } : null; }, [c.id]);
+    useSel(function (w) { return w ? w.threads : null; });   // the thread appears once the moment has spoken
+    var lThread = lInfo && MC.threads ? MC.threads.byKey(getWorld(), MC.threads.key(lInfo)) : null;
     return h`<${Panel} id="cmp-schedule" title="Schedule this campaign" sub=${'Starts ' + dayLabel(dayOf(c.startTick)) + '. Preflight checks must pass first.'}>
+      ${LaunchPane && lThread && lHost ? h`<div className="cm-preflight" id="cmp-preflight"><${LaunchPane} surface="launch" info=${lInfo} host=${lHost} className="cp--launch" /></div>` : null}
       <${Collisions} campaignId=${c.id} id="cmp-schedule-collisions" />
       <${Forecast} campaign=${c} id="cmp-schedule-forecast" />
       <${RolloutChooser} campaign=${c} />
@@ -2146,6 +2153,13 @@
     var ms = R().useState(null), heard = ms[0], setHeard = ms[1];
     /* A sentence from New > Campaign (MC.create.open('campaign', text)) fills the brief once, as if typed and understood. */
     R().useEffect(function () { var t = String(p.initialLine || '').trim(); if (t) { setLine(t); understand(t); } }, [p.initialLine]);
+    /* lane Q (co-planning): the sentence fills the brief as you type, a moment after you stop. The plan preview beside the form reads the same brief. */
+    R().useEffect(function () {
+      var t = String(line || '').trim();
+      if (t.length < 8 || !p.live) return undefined;
+      var id = window.setTimeout(function () { if (lastHeard.current !== line) understand(line); }, 400);
+      return function () { window.clearTimeout(id); };
+    }, [line]);
     var kind = b.sendKind || 'oneoff', CB = MC.cbrief, shows = (MC.chx && has(MC.chx, 'sendKindShows')) ? MC.chx.sendKindShows(kind) : { audienceSize: true, offer: true, schedule: true, holdout: true, trigger: false };
     var kinds = (MC.chx && MC.chx.SEND_KINDS) || [{ id: 'oneoff', label: 'One-off' }, { id: 'recurring', label: 'Recurring' }, { id: 'event', label: 'Triggered by an event' }, { id: 'transactional', label: 'Transactional' }];
     var hasOwned = (b.channels || EMPTY).some(isOwned);
@@ -2155,14 +2169,19 @@
       if (k === 'transactional' || k === 'event') n.rollout = null;
       set(n);
     }
+    var lastHeard = R().useRef('');
     function understand(text) {
       if (!CB || !text.trim()) return;
-      var r = CB.parse(text, getWorld()), pt = r.patch || {}, n = Object.assign({}, b);
-      Object.keys(pt).forEach(function (k) { n[k] = pt[k]; });
-      if (pt.goal) n.goal = { type: pt.goal.type, target: pt.goal.target };
-      if (n.sendKind === 'transactional') n.offer = 'none';
-      if (pt.holdoutPct === 0 && !n.holdoutReason) n.holdoutReason = '';
-      set(n);
+      lastHeard.current = text;
+      var r = CB.parse(text, getWorld()), pt = r.patch || {};
+      set(function (cur) {   /* lane Q: from the newest brief, so an answer you gave a moment ago is not overwritten */
+        var n = Object.assign({}, cur);
+        Object.keys(pt).forEach(function (k) { n[k] = pt[k]; });
+        if (pt.goal) n.goal = { type: pt.goal.type, target: pt.goal.target };
+        if (n.sendKind === 'transactional') n.offer = 'none';
+        if (pt.holdoutPct === 0 && !n.holdoutReason) n.holdoutReason = '';
+        return n;
+      });
       setHeard(r);
     }
     var ROLL = [{ value: '', label: 'Send to everyone at once' }, { value: '10:24', label: 'Start with 10%, read after 24 hours, then release the rest' }, { value: '10:72', label: 'Start with 10%, read after 3 days' }, { value: '25:24', label: 'Start with 25%, read after 24 hours' }, { value: '50:24', label: 'Start with 50%, read after 24 hours' }];
@@ -2173,11 +2192,11 @@
         <label className="cm-label" htmlFor="brief-describe">Tell the Campaign Manager about it</label>
         <div className="cm-writebrief-row">
           <input id="brief-describe" className="k-input" type="text" maxLength="300" value=${line} placeholder="e.g. A weekend sale by email and text, $4k"
-            onChange=${function (e) { setLine(e.target.value); }} onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); understand(line); } }} />
+            onChange=${function (e) { setLine(e.target.value); if (p.onLine) p.onLine(e.target.value); }} onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); understand(line); } }} />
           <${Btn} kind="secondary" id="brief-describe-go" disabled=${!line.trim()} onClick=${function () { understand(line); }}>Fill in the brief<//>
         </div>
         <p className="cm-muted cm-small" role="status" aria-live="polite" id="brief-heard">${heard ? (heard.any ? 'Understood: ' + heard.said.join('; ') + '. Check it below.' : 'I could not pick anything out of that. Try a kind of send, channels, a budget and when.') : ''}</p>
-        ${heard && heard.question ? h`<p className="cm-ask" id="brief-ask"><strong>Campaign Manager asks:</strong> ${heard.question}</p>` : null}
+        ${heard && heard.question ? h`<p className=${cx('cm-ask', p.inlineAsk && 'k-sr')} id="brief-ask"><strong>Campaign Manager asks:</strong> ${heard.question}</p>` : null}
       </div>
       <div className="cm-field-plain" id="cmp-kind">
         <span className="cm-label" id="brief-kind-label">What kind of send is this?</span>
@@ -2367,6 +2386,72 @@
     </div>`;
   }
 
+  /* ================================================================
+     Lane Q: co-planning. As you write the brief the plan fills in beside it, and the Campaign Manager asks the one thing it still needs.
+     The rules brain answers at once from the same planner the Draft plan button uses (MC.runtime.preview, nothing is saved); when Claude is on, Sonnet
+     writes the one-sentence read-back and the numbers in it are checked against the preview. Replay never sees this: it is a screen, not state.
+     ================================================================ */
+  function dayText(d) { try { return dayShort(d); } catch (e) { return 'day ' + d; } }
+  function previewOf(brief, draftId) {
+    var b = Object.assign({}, brief, { name: String(brief.name || '').trim() || 'Draft' });
+    if (Object.keys(briefErrors(b)).length) return null;
+    var out = runPlanner(b, {}, draftId);
+    return out && out.plan ? out.plan : null;
+  }
+  function coplanOf(brief, line, answered, w, plan) {
+    var CB = MC.cbrief, r = CB && line.trim() ? CB.parse(line, w) : { said: [], question: null };
+    var segs = w && w.segments ? w.segments : null, seg = brief.segmentId && segs ? segs.byId[brief.segmentId] : null, sec = plan && plan.sections ? plan.sections : null;
+    var aud = sec && sec.audience ? sec.audience : null, chosen = aud && aud.options && aud.options.length ? aud.options[typeof aud.chosen === 'number' ? aud.chosen : 0] : null;
+    var lines = [];
+    lines.push({ label: 'Kind', value: CB ? CB.kindsText(brief.sendKind || 'oneoff').replace(/\.$/, '') : 'One send' });
+    lines.push({ label: 'Channels', value: (brief.channels || EMPTY).map(chLabel).join(', ') || 'None yet' });
+    lines.push({ label: 'Audience', value: seg ? seg.name + ' (' + num(seg.count) + ' people)' : (chosen ? chosen.name + ' (' + num(chosen.reach) + ' reachable), my pick' : 'I will pick the best one') });
+    lines.push({ label: 'Budget', value: fin(brief.budget) && brief.budget > 0 ? money(brief.budget) : 'Not set' });
+    if (fin(brief.startDay) && fin(brief.endDay)) lines.push({ label: 'When', value: dayText(brief.startDay) + ' to ' + dayText(brief.endDay) });
+    var f = sec && sec.forecast;
+    if (f && fin(f.lo) && fin(f.hi) && brief.goal) lines.push({ label: 'Expected', value: goalFmt(brief.goal.type, f.lo, true) + DASH + goalFmt(brief.goal.type, f.hi, true) + ' against a goal of ' + goalFmt(brief.goal.type, brief.goal.target, true) });
+    // the one question: what the sentence could not say, unless it has been answered
+    var q = null;
+    if (line.trim() && r.question) {
+      var key = /budget/i.test(r.question) ? 'budget' : 'channels';
+      if (!answered[key]) q = key === 'budget'
+        ? { key: key, text: r.question, options: [{ label: '$2,000', patch: { budget: 2000 } }, { label: '$4,000', patch: { budget: 4000 } }, { label: '$8,000', patch: { budget: 8000 } }] }
+        : { key: key, text: r.question, options: [{ label: 'Email', patch: { channels: ['email'] } }, { label: 'Email and text', patch: { channels: ['email', 'sms'] } }, { label: 'Email, text and push', patch: { channels: ['email', 'sms', 'push'] } }] };
+    }
+    var read = f && fin(f.lo) && fin(f.hi) && brief.goal ? 'At this size I expect ' + goalFmt(brief.goal.type, f.lo, true) + ' to ' + goalFmt(brief.goal.type, f.hi, true) + (brief.goal.type === 'revenue' ? ' in revenue' : '') + '.' : (r.said && r.said.length ? 'I need a little more to plan this.' : 'Tell me what you want to run.');
+    return { said: r.said || EMPTY, lines: lines, question: q, read: read, hasPlan: !!plan };
+  }
+  function CoPlan(p) {
+    var T = MC.threads, w = getWorld(), Btn = ui('Button'), ps = R().useState(null), polish = ps[0], setPolish = ps[1];
+    var plan = R().useMemo(function () { return previewOf(p.brief, p.draftId); }, [briefKey(p.brief), p.draftId]);
+    var cop = R().useMemo(function () { return coplanOf(p.brief, p.line, p.answered, w, plan); }, [briefKey(p.brief), p.line, p.answered, plan]);
+    // Sonnet reads the plan back in one sentence, after you stop typing for a moment. Every number it uses must be in the preview.
+    R().useEffect(function () {
+      setPolish(null);
+      if (!T || !T.claudeOn || !T.claudeOn() || !p.line.trim() || !MC.ai || !MC.ai.context) return undefined;
+      var dead = false, id = window.setTimeout(function () {
+        var built;
+        try { built = MC.ai.context.forTask(w, 'Say, in one plain sentence, what you would plan from the brief and what you still need to know. Use only numbers from the facts below. Facts: ' + cop.read + ' ' + cop.lines.map(function (l) { return l.label + ': ' + l.value; }).join('. '), { facts: { body: cop.read } }, p.line); } catch (e) { return; }
+        Promise.resolve(MC.ai.call({ system: built.system, user: built.user, schema: { type: 'object', additionalProperties: false, required: ['say'], properties: { say: { type: 'string' } } }, kind: 'task', name: 'plan:coplan', model: T.SONNET, maxTokens: 300, timeoutMs: 20000 })).then(function (res) {
+          if (dead || !res || !res.ok || !res.data || typeof res.data.say !== 'string') return;
+          var ok = false; try { ok = MC.ask && MC.ask._guard && MC.ask._guard(getWorld(), { text: res.data.say }, built.ground, 'planner'); } catch (e2) { ok = false; }
+          if (ok) { setPolish(res.data.say.trim().slice(0, 300)); if (MC.ai.noteRun) MC.ai.noteRun('task'); }
+        }, function () { /* the rules sentence stays */ });
+      }, 1200);
+      return function () { dead = true; window.clearTimeout(id); };
+    }, [p.line, cop.read]);
+    return h`<div className="cop" id="cmp-coplan" aria-live="polite" data-has-plan=${cop.hasPlan ? '1' : '0'}>
+      <h3 className="cop-h">${cop.hasPlan ? 'Your plan so far' : 'What I understood'}</h3>
+      ${cop.said.length ? h`<ul className="cop-said" aria-label="What I understood">${cop.said.map(function (x, i) { return h`<li key=${i}>${x}</li>`; })}</ul>` : null}
+      <p className="cop-read" id="cmp-coplan-read">${polish || cop.read}</p>
+      <dl className="pp">${cop.lines.map(function (l, i) { return h`<div key=${i}><dt>${l.label}</dt><dd>${l.value}</dd></div>`; })}</dl>
+      ${cop.question ? h`<div className="cop-ask" id="cmp-coplan-ask" role="group" aria-label="One question">
+        <p><strong>Campaign Manager asks:</strong> ${cop.question.text}</p>
+        <div className="cp-acts">${cop.question.options.map(function (o) { return Btn ? h`<${Btn} key=${o.label} kind="secondary" size="sm" onClick=${function () { p.onAnswer(cop.question.key, o.patch); }}>${o.label}<//>` : null; })}</div></div>` : null}
+      <p className="cop-note">${polish ? 'Written by Claude, numbers checked. ' : ''}This updates as you type. Nothing is saved until you draft the plan.</p>
+    </div>`;
+  }
+
   function PlannerView(p) {
     var React = R();
     var focus = p.focus || {};
@@ -2389,11 +2474,13 @@
     var ps = React.useState(planMemo), memo = ps[0], setMemoSt = ps[1];
     var lms = React.useState(''), liveMsg = lms[0], setLiveMsg = lms[1];
     var es = React.useState(null), msg = es[0], setMsg = es[1];
+    var lls = React.useState(''), liveLine = lls[0], setLiveLine = lls[1], ans = React.useState({}), answered = ans[0], setAnswered = ans[1];
     var vs = React.useState(false), showErrors = vs[0], setShowErrors = vs[1];
     var eds = React.useState(null), editing = eds[0], setEditing = eds[1];
     var cs = React.useState(false), confirmDiscard = cs[0], setConfirmDiscard = cs[1];
     function setMemo(patch) { Object.assign(planMemo, patch); setMemoSt(Object.assign({}, planMemo)); }
-    function setBrief(b) { setBriefSt(b); setBriefStore(b); }
+    var briefRef = React.useRef(brief); briefRef.current = brief;
+    function setBrief(b) { var nb = typeof b === 'function' ? b(briefRef.current) : b; briefRef.current = nb; setBriefSt(nb); setBriefStore(nb); }
     var segList = segments ? segments.order.map(function (id) { return segments.byId[id]; }).filter(Boolean) : EMPTY;
     var errs = briefErrors(brief);
     var valid = !Object.keys(errs).length;
@@ -2471,7 +2558,9 @@
     }
 
     var right;
-    if (!hasResult) {
+    if (!hasResult && liveLine.trim().length >= 3) {
+      right = h`<${CoPlan} brief=${brief} line=${liveLine} draftId=${draftId} answered=${answered} onAnswer=${function (key, patchObj) { var a = Object.assign({}, answered); a[key] = true; setAnswered(a); setBrief(function (cur) { return Object.assign({}, cur, patchObj); }); }} />`;
+    } else if (!hasResult) {
       right = h`<div className="cm-plan-empty">
         <p className="cm-plan-empty-title">${available ? 'Your plan appears here' : 'Plan by hand'}</p>
         <p className="cm-muted">${available
@@ -2538,7 +2627,7 @@
       </header>
       <div className="cm-plan-grid">
         <${Panel} id="cmp-brief-panel" title="Brief" className="cm-plan-left">
-          <${BriefForm} initialLine=${focus.brief || ''} brief=${brief} set=${setBrief} segments=${segList} errors=${errs} showErrors=${showErrors} />
+          <${BriefForm} initialLine=${focus.brief || ''} brief=${brief} set=${setBrief} segments=${segList} errors=${errs} showErrors=${showErrors} onLine=${setLiveLine} live=${true} inlineAsk=${!hasResult && liveLine.trim().length >= 3} />
           <div className="cm-row cm-gap-top">
             <${Btn} kind=${hasResult ? 'secondary' : 'primary'} id="plan-draft" onClick=${function () { draft(null); }}>${hasResult ? 'Redraft plan' : 'Draft plan'}<//>
           </div>

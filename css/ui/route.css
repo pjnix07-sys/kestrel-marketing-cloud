@@ -132,3 +132,29 @@
 @media (max-width: 639px) { .rt-pace-n { font-size: 52px; } .mr-ask-btn { min-height: 48px; } }
 /* Lead pass: the branch labels repeat the buttons. On Home (compact) the decision row holds them; on the goal page the fork card does. Keep the branches, drop the duplicate chips. */
 .rt.is-compact .rt-chip, .rt.has-card .rt-chip { display: none; }
+
+/* ---- a re-plan drawn on the route (MC.ui.RouteDiff, lane Q): thick moss where it is done, dotted where it is still to come ---- */
+.rtd, .rtd * { box-sizing: border-box; }
+.rtd { min-width: 0; color: var(--ink); font-family: var(--font-ui); }
+.rtd :where(ol, ul, p) { margin: 0; padding: 0; list-style: none; }
+.rtd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rtd-track { display: flex; flex-direction: column; gap: 0; padding: 4px 0 4px 6px; }
+.rtd-node { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 4px 0 8px; font-size: 13.5px; line-height: 1.3; min-width: 0; }
+.rtd-node::before { content: ""; position: absolute; left: 6px; top: 20px; bottom: -4px; width: 0; border-left: 4px dotted var(--ghost); }
+.rtd-node.is-done::before { border-left: 5px solid var(--moss); }
+.rtd-node:last-child::before { display: none; }
+.rtd-dot { flex: none; position: relative; z-index: 1; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--moss); border: 3px solid var(--paper); box-shadow: 0 0 0 1px var(--moss); }
+.rtd-node.is-keep .rtd-dot { background: var(--lake); box-shadow: 0 0 0 1px var(--lake); }
+.rtd-node.is-add .rtd-dot { background: var(--panel); border: 3px solid var(--signal); box-shadow: none; }
+.rtd-node.is-add .rtd-t { color: var(--ink); }
+.rtd-node.is-drop .rtd-dot { background: var(--panel); border: 3px solid var(--ink-3); box-shadow: none; }
+.rtd-node.rtd-end .rtd-dot { background: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.rtd-node.rtd-end .rtd-t { font-weight: 700; }
+.rtd-t { min-width: 0; overflow-wrap: anywhere; }
+.rtd-s { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.rtd-n { text-decoration: none; }
+.rtd-moved { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.rtd-moved s { color: var(--ink-3); }
+@media (min-width: 900px) {
+  .rtd-track.is-wide { flex-direction: row; flex-wrap: wrap; gap: 0 18px; }
+}

@@ -1624,6 +1624,8 @@
           <p className="aud-sub" id="aud-sentence">${sentence}</p>
         </div>
         ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}
+        ${/* Lane R: build an audience by talking to the Audience Strategist */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="audiences" route="audiences" part="draft" label="your audiences" roleId="audience" entry="Ask about this audience"
+          intro=${MC.pageAgents.intro.audiences} fieldsFrom=${MC.pageAgents.fieldsFrom.audiences} />` : null}
         ${pending ? h`<button type="button" className="aud-scout-flag" onClick=${function () { jumpTab('segments'); }}>
           ${plural(pending, 'audience suggestion', 'audience suggestions')} from ${MC.team && MC.team.name ? MC.team.name('scout') : 'the Audience Strategist'}</button>` : null}
       </header>

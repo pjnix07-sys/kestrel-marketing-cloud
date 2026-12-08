@@ -50,7 +50,7 @@
       <p className="dl-next" id="dl-next"><strong>Next:</strong> ${v.next}</p>
       ${prop ? h`<div className="dl-propose" id="dl-propose"><p>${prop.reason}</p>
         <${Btn} kind="primary" id="dl-throttle-now" onClick=${function () { var r = dispatch('deliverability/throttle', { dailyCap: prop.dailyCap, reason: prop.reason }); if (!r.ok) p.onMsg({ good: false, text: r.error }); else p.onMsg({ good: true, text: 'Email is capped at ' + num(prop.dailyCap) + ' a day. Undo it from the log if you change your mind.' }); }}>Cap email at ${num(prop.dailyCap)} a day<//>
-        <span className="dl-muted"> The guard agent drafts this for you in Approvals too.</span></div>` : null}
+        <span className="dl-muted"> The guard agent drafts this for you in the inbox too.</span></div>` : null}
     </section>`;
   }
 

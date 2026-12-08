@@ -47,6 +47,11 @@
       if (window.ResizeObserver) { var ro2 = new window.ResizeObserver(m); ro2.observe(el); return function () { ro2.disconnect(); }; }
       window.addEventListener('resize', m); return function () { window.removeEventListener('resize', m); };
     }, []);
+    /* Lane R: "Walk me through Sam" lights the step it is on (MC.walkthrough, UI only) and reads the steps on screen */
+    var wkS = React.useState(0), wkBump = wkS[1];
+    React.useEffect(function () { return MC.walkthrough ? MC.walkthrough.subscribe(function () { wkBump(function (n) { return n + 1; }); }) : undefined; }, []);
+    if (MC.walkthrough && p.campaignId) MC.walkthrough.setSteps(p.campaignId, steps);
+    var walkId = MC.walkthrough ? MC.walkthrough.highlight() : null;
     var byId = Jn.byId(steps);
     function at(id) { return drag && drag.id === id ? { x: drag.x, y: drag.y } : pos[id] || { x: 0, y: 0 }; }
     var bounds = React.useMemo(function () {
@@ -245,7 +250,7 @@
       var a = at(s.id), st = (p.stats || {})[s.id] || {}, isSel = p.selectedId === s.id || multi[s.id], tag = (p.tags || {})[s.id], cm = (p.comments || {})[s.id] || 0, ab = Jn.isAb(s);
       var stat = fin(st.inStep) ? num(st.inStep) + ' in step' : '', kick = ab ? 'A/B test' : Jn.kicker(s), title = s.label || stepTitle(s);
       var label = Jn.kicker(s) + ', ' + title + (stat ? '. ' + stat : '') + (cm ? '. ' + plural(cm, 'open comment', 'open comments') : '') + (tag ? '. ' + tag.text : '') + '. Arrow keys move between steps, Alt and arrow moves this step, c starts a link.';
-      return h`<g key=${s.id} data-step=${s.id} className=${cx('jc-node', isSel && 'is-selected', ab && 'is-ab', drag && drag.id === s.id && 'is-drag')} role="button" tabIndex="0" aria-pressed=${isSel ? 'true' : 'false'} aria-label=${label}
+      return h`<g key=${s.id} data-step=${s.id} className=${cx('jc-node', isSel && 'is-selected', ab && 'is-ab', drag && drag.id === s.id && 'is-drag', walkId === s.id && 'is-walk')} role="button" tabIndex="0" aria-pressed=${isSel ? 'true' : 'false'} aria-label=${label}
           onPointerDown=${function (ev) { onNodeDown(ev, s.id); }} onKeyDown=${function (ev) { onKey(ev, s.id); }} onFocus=${function () { if (p.selectedId !== s.id && false) p.onSelect(s.id); }}
           style=${{ cursor: ro ? 'pointer' : 'grab' }}>
         <rect x=${a.x} y=${a.y} width=${NW} height=${NH} rx="6" strokeWidth=${isSel ? 2 : 1} style=${{ fill: isSel ? 'var(--accent-soft)' : 'var(--surface)', stroke: isSel ? 'var(--accent)' : (tag ? 'var(--agent)' : 'var(--line-strong)') }} />
@@ -439,7 +444,10 @@
     MC.hooks.useSelect(function (w) { return w ? [w.jver, w.collab, w.campaigns] : null; }, function (a, b) { return !!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; });
     var w = MC.store.getState(), cur = w.campaigns.byId[c.id] || c, sel = (p.steps || []).filter(function (s) { return s.id === p.selectedId; })[0];
     var vers = J().versions(w, c.id).length;
+    if (MC.walkthrough) MC.walkthrough.setSteps(c.id, p.steps);
     return h`<div className="jd" id="jd">
+      ${/* Lane R: walk a real customer through it, flag dead ends and double sends before publishing */ MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the journey “' + c.name + '”'} roleId="lifecycle" entry="Walk me through a customer"
+        intro=${function (w2) { return MC.pageAgents.intro.journey(w2, w2.campaigns.byId[c.id]); }} />` : null}
       <${D} id="jd-comments-d" summary=${sel ? 'Comments on “' + (sel.label || J().describe(sel)) + '”' : 'Comments on a step'}>
         ${sel ? h`<${StepComments} key=${sel.id} campaignId=${c.id} stepId=${sel.id} />` : h`<p className="jd-muted">Select a step to read or write comments on it. A badge on a step shows its open comments.</p>`}<//>
       <${D} id="jd-versions-d" summary=${'Versions and what changed' + (vers ? ' (' + vers + ')' : '')}><${Versions} campaign=${cur} steps=${p.steps} onRestore=${p.onRestore} /><//>
