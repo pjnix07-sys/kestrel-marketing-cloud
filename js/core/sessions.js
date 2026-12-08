@@ -204,7 +204,7 @@
     return { id: S.idOf.person(idx), kind: 'person', agentId: 'lead', roleId: null, agentName: 'The team', title: n ? plural(n, 'thing') + ' the agents did for or to this customer.' : 'The agents have not acted on this customer directly.',
       object: { label: 'this customer', route: 'audiences', focus: { profileIdx: idx } }, status: 'idle', statusWord: n ? 'Done' : 'Nothing to report',
       plan: [], activity: activity.slice(0, 12), evidence: [], outputs: outputs.slice(0, 5), reviewer: null,
-      undo: { state: 'none', text: n ? 'Each change can be undone from the Approvals list or the campaign it belongs to.' : 'Nothing to undo.' }, handoffs: hand };
+      undo: { state: 'none', text: n ? 'Each change can be undone from the inbox or the campaign it belongs to.' : 'Nothing to undo.' }, handoffs: hand };
   };
 
   /* ---------------- read-only "Why?" (AGT-7): answers from the session, never changes anything ---------------- */

@@ -94,3 +94,5 @@
 .cop-read { margin: 0; font-size: 14.5px; line-height: 1.45; }
 .cp-did-r .k-btn, .pf-r .k-btn { flex: none; min-width: 64px; white-space: nowrap; }
 .cp-did-r .cp-state { flex: none; }
+.dcard-badge { margin-left: 6px; padding: 0 6px; font-size: 11px; font-weight: 700; border: 1.5px solid currentColor; border-radius: 4px; white-space: nowrap; }
+.dcard-det { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }

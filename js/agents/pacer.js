@@ -259,7 +259,7 @@
     var read = planRead(world);
     if (!read) return { kind: 'answer', text: 'The Plan has no spend to read yet.', evidence: [{ label: 'Plan', route: 'plan' }] };
     var text = read.lines.length ? read.lines.join(' ') : 'Every paid channel is within its pacing range, so I would not move anything.';
-    return { kind: 'answer', text: text + (read.proposal ? ' I can draft the move: ' + read.proposal.headline + '. It appears under Approvals on my next run.' : ''), evidence: [{ label: 'Plan', route: 'plan' }] };
+    return { kind: 'answer', text: text + (read.proposal ? ' I can draft the move: ' + read.proposal.headline + '. It appears in the inbox on my next run.' : ''), evidence: [{ label: 'Plan', route: 'plan' }] };
   } });
 
   MC.runtime.register({

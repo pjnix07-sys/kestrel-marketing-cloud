@@ -53,7 +53,7 @@
     function notNow() {
       var r = d.type === 'proposal' ? dispatch('proposal/reject', { id: d.id, reason: 'not-now' }) : dispatch('collab/defer', { person: who, key: d.key });
       if (!r.ok) setErr(r.error);
-      else toast(d.type === 'proposal' ? 'Dismissed for now. The agent will wait a day before suggesting it again.' : 'Not now. It stays in Approvals and drops to the end of your list.', 'neutral');
+      else toast(d.type === 'proposal' ? 'Dismissed for now. The agent will wait a day before suggesting it again.' : 'Not now. It stays in the inbox and drops to the end of your list.', 'neutral');
     }
     function gotIt() { var r = dispatch('collab/seen', { person: who, keys: [d.key] }); if (!r.ok) setErr(r.error); }
     return h`<div className=${cx('dc', deferred && 'is-deferred')} data-decision=${d.key}>
@@ -363,11 +363,11 @@
       ${part.evidence.length ? h`<ul className="dcard-ev" aria-label="Evidence">${part.evidence.map(function (e, i) { return h`<li key=${i}><span>${e.label}</span> <b>${e.value}</b></li>`; })}</ul>` : null}
       <p className="dcard-reco"><b>Recommended.</b> ${part.recommendation.text}</p>
       ${open ? h`<div className="dcard-opts" role="group" aria-label="Your decision">${part.options.map(function (o) {
-        return Btn ? h`<${Btn} key=${o.id} kind=${o.primary ? 'primary' : 'secondary'} size="sm" className=${cx('dcard-opt', o.primary && 'is-reco')} data-option=${o.id} aria-label=${o.label + (o.recommended ? ' (recommended)' : '')} onClick=${function () { pick(o); }}>${o.label}<//>`
+        return Btn ? h`<${Btn} key=${o.id} kind=${o.primary ? 'primary' : 'secondary'} size="sm" className=${cx('dcard-opt', o.primary && 'is-reco')} data-option=${o.id} onClick=${function () { pick(o); }}>${o.label}${o.recommended ? h` <span className="dcard-badge">Recommended</span>` : null}<//>`
           : h`<button key=${o.id} type="button" onClick=${function () { pick(o); }}>${o.label}</button>`; })}</div>`
         : h`<p className="cp-state" role="status">${st || !open ? 'Decided. Both proposals are settled.' : ''}</p>`}
       ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}
-      ${Det && recId ? h`<${Det} summary="Who did what, and how to undo"><p className="cp-why-t">Approved changes keep their own Undo for the window shown on each. A held proposal comes back after a day if the agent still thinks it is right.</p><//>` : null}
+      ${Det && recId ? h`<${Det} summary="What each option does"><ul className="dcard-det">${part.options.map(function (o) { return h`<li key=${o.id}><b>${o.label}.</b> ${o.detail}</li>`; })}</ul><p className="cp-why-t">Approved changes keep their own Undo for the window shown on each.</p><//>` : null}
     </section>`;
   }
 
@@ -440,9 +440,12 @@
   function AgentInbox() {
     var who = persona(), Btn = ui('Button'), IC = ui('InlineConfirm');
     useWorld(); useThreads();
-    var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1];
+    var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1], rs = R().useState(false), allRev = rs[0], setAllRev = rs[1];
     if (!w || !MC.collab) return null;
     var items = inboxItems(w, who), batch = batchOf(w, who, items), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
+    /* the first five reviews are listed; the rest wait behind "Show N more" so the page stays short at its default */
+    var REVIEW_MAX = 5, nRev = 0, hiddenRev = 0;
+    if (!allRev) shown = shown.filter(function (i) { if (i.type !== 'review') return true; nRev++; if (nRev > REVIEW_MAX) { hiddenRev++; return false; } return true; });
     var n = { all: items.length, question: 0, review: 0, notify: 0 }; items.forEach(function (i) { n[i.type]++; });
     var live = []; try { live = MC.missions.list(w).filter(function (m) { return m.status !== 'stopped' && m.status !== 'done'; }); } catch (e) { live = []; }
     function approveBatch() {
@@ -461,6 +464,7 @@
           : h`<${Btn} kind="secondary" size="sm" id="inbox-approve-batch" onClick=${function () { setConfirm(true); setMsg(null); }}>${'Approve all ' + batch.ids.length + ' low-risk ' + noun + 's'}<//>`}</div>` : null}
       ${msg ? h`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
       ${shown.length ? h`<ol className="qi-list" aria-label="Inbox">${shown.slice(0, 40).map(function (it) { return h`<${InboxItem} key=${it.key} it=${it} w=${w} />`; })}</ol>` : (items.length ? h`<p className="rv-hint">Nothing of that type right now.</p>` : null)}
+      ${hiddenRev ? h`<div className="qi-more"><${Btn} kind="secondary" size="sm" id="inbox-show-more" onClick=${function () { setAllRev(true); }}>${'Show ' + hiddenRev + ' more ' + (hiddenRev === 1 ? 'review' : 'reviews')}<//></div>` : null}
       ${shown.length > 40 ? h`<p className="rv-hint">${plural(shown.length - 40, 'older item')} are in the Decisions tab.</p>` : null}
       ${live.length ? h`<section className="qi-loop" aria-labelledby="qi-loop-h"><h2 id="qi-loop-h" className="app-asks-sub">On the loop</h2>
         <p className="rv-hint">Goals the agents are working on. Pause one, or reply to steer it; you see the change on its route before it applies.</p>
@@ -485,8 +489,8 @@
           var key = 'u' + p.index + '.' + i, state = (p.turn && p.turn.resolved && p.turn.resolved[key]) || local[key];
           function undo() { var r = runAct(it.undo); if (!r.ok) { setErr(r.error); return; } setErr(null); setLocal(assign({}, local, (function () { var o = {}; o[key] = 'undone'; return o; })())); resolveTurn(p, key, 'undone'); toast('Undone: ' + cap(it.text, 80), 'good', []); }
           return h`<li key=${i} className="cp-did-r" data-undo=${it.undo ? '1' : '0'}><span className="cp-did-t">${it.agentId ? h`<${Mark} id=${it.agentId} size=${13} /> ` : null}${it.text}</span>
-            ${state ? h`<span className="cp-state">Undone</span>` : (it.undo && Btn ? h`<${Btn} size="sm" kind="secondary" className="cp-undo" onClick=${undo} aria-label=${'Undo: ' + cap(it.text, 60)}>Undo<//>` : h`<span className="cp-state">${it.note || 'Permanent'}</span>`)}</li>`;
-        })}</ul>${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
+            ${state ? h`<span className="cp-state">Undone</span>` : (it.undo && Btn ? h`<${Btn} size="sm" kind="secondary" className="cp-undo" onClick=${undo} aria-label=${'Undo: ' + cap(it.text, 60)}>Undo<//>` : it.note ? h`<span className="cp-state">${it.note}</span>` : null)}</li>`;
+        })}</ul>${part.quiet ? h`<p className="cp-state" id="done-quiet">${part.quiet}</p>` : null}${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}</div>`;
     });
     CP.register('replan', function ReplanPart(p) {
       var part = p.part, w = worldNow(), m = w.missions && w.missions.byId[part.goalId], Btn = ui('Button'), RD = MC.ui.RouteDiff, er = R().useState(null), err = er[0], setErr = er[1];
@@ -601,7 +605,7 @@
     // P8-A: on a phone the filters sit behind one line so the first decision is on screen without scrolling past them
     var barOut = barEl && Det ? h`<${Det} id="desk-filter-d" summary="Filter and sort" open=${filtered ? true : undefined}>${barEl}<//>` : barEl;
     return h`<div className="desk">
-      ${Tabs ? h`<${Tabs} id="desk-tabs" label="Approvals" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
+      ${Tabs ? h`<${Tabs} id="desk-tabs" label="Inbox" tabs=${tabs} value=${tab} onChange=${go} panelId="desk-panel" />` : null}
       <div id="desk-panel" role="tabpanel" aria-labelledby=${'desk-tabs-' + tab}>
         ${tab === 'inbox' ? h`<${AgentInbox} />` : null}
         ${tab === 'decisions' ? h`<div>

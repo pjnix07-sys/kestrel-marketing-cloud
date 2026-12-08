@@ -419,9 +419,14 @@
 
   function registerSkills() {
     if (!A || !A.skill) return;
+    // every builder skill answers with a question, not an error, when it is called without a builder open
+    var Ask = { skill: function (role, d) {
+      if (/^b-/.test(d.id)) { var run = d.run; d.run = function (w, ctx) { return inB(ctx) ? run(w, ctx) : { kind: 'question', text: 'Open a design in a builder and ask again.' }; }; }
+      return A.skill(role, d);
+    } };
     var CH = function () { return MC.channels; };
     function noPart(ctx) { return { kind: 'question', text: 'Select a part with words in it, or open a builder, and ask again.' }; }
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-shorten', label: 'Make this shorter',
       match: function (t, ctx) { return inB(ctx) && /\b(shorter|shorten|trim|tighten|cut|condense|concise|fewer|briefer|less words|one segment|too long|fit)\b/i.test(t) ? 0.97 : 0; },
       run: function (w, ctx) {
@@ -442,7 +447,7 @@
       },
       claude: true
     });
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-keep', label: 'Keep something in the text',
       match: function (t, ctx) { return inB(ctx) && /\b(keep|don.?t (?:lose|drop|cut|remove)|leave in|put back|restore|bring back)\b.*\b(price|offer|discount|deal|link|name|date|day|%|\d)/i.test(t) ? 0.98 : 0; },
       run: function (w, ctx) {
@@ -462,7 +467,7 @@
       claude: true
     });
     var CONTRACT = [[/\bdo not\b/g, "don't"], [/\bDo not\b/g, "Don't"], [/\bwe are\b/g, "we're"], [/\bWe are\b/g, "We're"], [/\byou are\b/g, "you're"], [/\bYou are\b/g, "You're"], [/\bit is\b/g, "it's"], [/\bIt is\b/g, "It's"], [/\bcannot\b/g, "can't"], [/\bwill not\b/g, "won't"]];
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-tone', label: 'Change the tone',
       match: function (t, ctx) { return inB(ctx) && /\b(warm|warmer|friendly|friendlier|personal|plain|plainer|calm|calmer|less pushy|no exclamation|exclamation|simpler|simple)\b/i.test(t) ? 0.9 : 0; },
       run: function (w, ctx) {
@@ -489,7 +494,7 @@
       },
       claude: true
     });
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-draft', label: 'Draft it from a few words',
       match: function (t, ctx) { return inB(ctx) && !!MC.channels && MC.channels.isChannelKind && MC.channels.isChannelKind(ctx.builder) && t.length > 18 && /\b(sale|off|%|\$|launch|back in stock|new|welcome|cart|restock|offer|discount|ends?|weekend|free shipping)\b/i.test(t) && !/\b(shorter|shorten|trim|keep|warm|plain|variant|version|adapt|check)\b/i.test(t) ? 0.6 : 0; },
       run: function (w, ctx) {
@@ -507,7 +512,7 @@
       claude: true
     });
     /* ---- three versions to pick from ---- */
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-variants', label: 'Make three versions',
       match: function (t, ctx) { return inB(ctx) && /\b(variants?|versions?|alternatives?|options|three ways|different ways|a\/b|angles?|ideas)\b/i.test(t) ? 0.96 : 0; },
       run: function (w, ctx) {
@@ -523,7 +528,7 @@
       claude: true
     });
     /* ---- check this ---- */
-    A.skill('reviewer', {
+    Ask.skill('reviewer', {
       id: 'b-check', label: 'Check this',
       match: function (t, ctx) { return inB(ctx) && /\b(check (?:this|it|that)|review (?:this|it)|anything wrong|proofread|is (?:this|it) ok|look it over|problems?)\b/i.test(t) ? 0.96 : 0; },
       run: function (w, ctx) {
@@ -533,10 +538,11 @@
       }
     });
     /* ---- adapt to other channels ---- */
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-adapt', label: 'Adapt to other channels',
       match: function (t, ctx) { return inB(ctx) && BCFG[ctx.builder].source && /\b(adapt|repurpose|turn (?:this|it) into|also (?:as|for)|make (?:an? |it )?(?:sms|text|push|social|post)|other channels|for sms|for push)\b/i.test(t) ? 0.95 : 0; },
       run: function (w, ctx) {
+        if (!inB(ctx) || !BCFG[ctx.builder].source) return { kind: 'question', text: 'Open a design in a builder and ask again: I adapt what is written there.' };
         var src = BCFG[ctx.builder].source(ctx.fields) || '', kinds = ['sms', 'push', 'social'].filter(function (k) { return k !== ctx.builder; });
         if (/\b(sms|text)\b/i.test(ctx.text) && !/push|social/i.test(ctx.text)) kinds = kinds.filter(function (k) { return k === 'sms'; });
         else if (/\bpush\b/i.test(ctx.text) && !/sms|text|social/i.test(ctx.text)) kinds = kinds.filter(function (k) { return k === 'push'; });
@@ -550,7 +556,7 @@
     function newItems(ctx, e, texts, what) {
       return { kind: 'draft', text: texts.length === 1 ? 'One ' + what + ' to add. Keep it or drop it.' : texts.length + ' ' + what + 's to add. Keep the ones you like.', steps: ['Read what the ad already says', 'Used only its own offer, date and brand name', 'Checked each against the limit of ' + e.max + ' characters'], parts: [{ type: 'diff', items: texts.map(function (t) { return { key: t.path, label: t.label, part: t.part, field: t.path, before: '', after: t.text, value: t.text }; }) }] };
     }
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-headlines', label: 'Write more headlines or descriptions',
       match: function (t, ctx) { return ctx.builder === 'ad-search' && isObj(ctx.fields) && /\b(headlines?|descriptions?)\b/i.test(t) && !/\b(shorter|shorten|trim|keep|variant|version)\b/i.test(t) ? 0.93 : 0; },
       run: function (w, ctx) {
@@ -572,7 +578,7 @@
       },
       claude: true
     });
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-alt', label: 'Write alt text',
       match: function (t, ctx) { return inB(ctx) && /\b(alt(?:ernative)? text|alt\b|describe (?:the |this )?(?:picture|image|photo)|describe the pictures)\b/i.test(t) ? 0.95 : 0; },
       run: function (w, ctx) {
@@ -591,7 +597,7 @@
       claude: true
     });
     var CTAS = ['Shop now', 'Shop the sale', 'See the details', 'Get the offer', 'Learn more', 'Sign up', 'Book now', 'Order now'];
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-cta', label: 'Write the button words',
       match: function (t, ctx) { return inB(ctx) && /\b(cta|call to action|button (?:words|text|label)|button\b.*\b(?:say|read|word)|what should the button)\b/i.test(t) ? 0.94 : 0; },
       run: function (w, ctx) {
@@ -604,7 +610,7 @@
       },
       claude: true
     });
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-subject', label: 'Subject line and preheader',
       match: function (t, ctx) { return inB(ctx) && ctx.builder === 'email' && /\b(subject|preheader|pre-header|preview text|inbox)\b/i.test(t) ? 0.95 : 0; },
       run: function (w, ctx) {
@@ -625,7 +631,7 @@
       claude: true
     });
     var ASK = { email: 'What is your email address?', phone: 'What is your mobile number?', tel: 'What is your mobile number?', name: 'What is your name?', first_name: 'What is your first name?', firstName: 'What is your first name?', last_name: 'What is your last name?', company: 'Which company do you work for?', zip: 'What is your postcode?', city: 'Which city do you live in?', birthday: 'When is your birthday?', interests: 'What are you interested in?' };
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-question', label: 'Reword the questions',
       match: function (t, ctx) { return ctx.builder === 'form' && isObj(ctx.fields) && /\b(question|wording|reword|ask (?:it )?as|plainer|clearer|friendlier)\b/i.test(t) && !/\b(shorter|variant|version|adapt|check)\b/i.test(t) ? 0.94 : 0; },
       run: function (w, ctx) {
@@ -640,7 +646,7 @@
       },
       claude: true
     });
-    A.skill('copy', {
+    Ask.skill('copy', {
       id: 'b-caption', label: 'Put the point before the fold',
       match: function (t, ctx) { return ctx.builder === 'social' && isObj(ctx.fields) && /\b(caption|before the fold|first line|hook)\b/i.test(t) && !/\b(shorter|alt|variant|version|check|hashtag)\b/i.test(t) ? 0.92 : 0; },
       run: function (w, ctx) {

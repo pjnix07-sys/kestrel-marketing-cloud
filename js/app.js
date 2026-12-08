@@ -494,7 +494,7 @@
           ${held.map(function (n, i) { return html`<li key=${'p' + i}>Agent change waiting: ${n}</li>`; })}
           ${s.steps - s.proposals > 0 ? html`<li>${s.steps - s.proposals === 1 ? '1 goal step is' : (s.steps - s.proposals) + ' goal steps are'} paused where they are</li>` : null}
         </ul>
-        <p className="app-menu-note">Resume lets sends and goal steps carry on from then. Nothing missed is replayed. Held changes go back to Approvals for you to decide.</p>
+        <p className="app-menu-note">Resume lets sends and goal steps carry on from then. Nothing missed is replayed. Held changes go back to the inbox for you to decide.</p>
       <//>` : null}
     </section>`;
   }

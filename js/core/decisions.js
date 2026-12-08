@@ -214,6 +214,9 @@
 
   /* ======================= the team's recent work, with Undo ======================= */
   // The most recent changes agents made on their own, any age, newest first. `undo` is set only while the undo window is open.
+  var PAST = { Pause: 'Paused', Shift: 'Shifted', Write: 'Wrote', Move: 'Moved', Extend: 'Extended', Draft: 'Drafted', Hold: 'Held', Rest: 'Rested', Test: 'Tested', Map: 'Mapped', Add: 'Added', Stop: 'Stopped', Send: 'Sent', Set: 'Set', Let: 'Let' };
+  function pastTense(t) { return str(t).replace(/^([A-Z][a-z]+)\b/, function (m) { return PAST[m] || m; }); }
+  D.OLD_NOTE = 'Older than 3 days, so these can’t be undone here.';
   D.done = function (w, max) {
     var P = w.proposals || { byId: {}, order: [] }, out = [];
     P.order.slice().reverse().forEach(function (id) {
@@ -222,7 +225,7 @@
       var chk = null;
       try { chk = MC.runtime && MC.runtime.undoCheck ? MC.runtime.undoCheck(w, p.id) : null; } catch (e) { chk = null; }
       var can = !!(chk && chk.ok && Array.isArray(p.inverse) && p.inverse.length);
-      out.push({ id: p.id, text: cap(p.title, 160), agentId: p.agentId, tick: p.decidedTick || p.appliedTick || p.tick || 0, undo: can ? { type: 'proposal/undo', payload: { id: p.id } } : null, note: can ? '' : 'Permanent' });
+      out.push({ id: p.id, text: cap(pastTense(p.title), 160), agentId: p.agentId, tick: p.decidedTick || p.appliedTick || p.tick || 0, undo: can ? { type: 'proposal/undo', payload: { id: p.id } } : null, note: '' });
     });
     var open = out.filter(function (x) { return x.undo; });
     return (open.length ? open : out).slice(0, open.length ? (max || 5) : 3);
@@ -245,7 +248,7 @@
     var base = T().brief(w), r = base.result, parts = (r.parts || []).filter(function (p) { return p.type === 'chart' || p.type === 'link'; });
     var done = D.done(w, 5), decs = D.briefDecisions(w), steps = (r.steps || []).slice(0, 2);
     parts = parts.filter(function (p) { return p.type === 'chart'; });
-    if (done.length) parts.push({ type: 'done', title: done.some(function (x) { return x.undo; }) ? 'Done by the team, with Undo' : 'Done by the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
+    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : D.OLD_NOTE, title: done.some(function (x) { return x.undo; }) ? 'Done by the team, with Undo' : 'Done by the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
     decs.forEach(function (d) { parts.push(decisionPart(d)); });
     if (!decs.length && !done.length) parts.push({ type: 'link', label: 'See all goals', route: 'missions' });
     steps.push('Listed ' + plural(done.length, 'thing') + ' the team did', 'Picked the ' + (decs.length === 1 ? 'decision' : plural(decs.length, 'decision')) + ' worth your time');
@@ -281,7 +284,7 @@
     var parts = [];
     if (rev !== null) parts.push({ type: 'metric', label: 'revenue yesterday', value: money(rev) });
     var done = D.done(w, 3);
-    if (done.length) parts.push({ type: 'done', title: 'Latest from the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
+    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : D.OLD_NOTE, title: 'Latest from the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
     parts.push({ type: 'link', label: 'Open the inbox', route: 'approvals' });
     return { roleId: 'lead', why: 'A new day started.', result: { text: cap(sentence + ' ' + tomorrow + (goals.length ? ' ' + plural(goals.length, 'goal is', 'goals are') + ' behind pace.' : ''), 400), steps: ['Read yesterday’s results', 'Counted what the team changed', 'Looked at what is waiting for you'], parts: parts } };
   };
@@ -378,7 +381,7 @@
     function cleanAct(a) { return isObj(a) && typeof a.type === 'string' && a.type.length < 40 ? { type: a.type, payload: JSON.parse(JSON.stringify(isObj(a.payload) ? a.payload : {})) } : undefined; }
     TP.decision = function (p) {
       var pos = (Array.isArray(p.positions) ? p.positions : []).slice(0, 2).map(function (x) { return { proposalId: str(x.proposalId).slice(0, 60), agentId: str(x.agentId).slice(0, 20), roleId: str(x.roleId).slice(0, 20), name: cap(x.name, 60), stance: cap(x.stance, 80), text: cap(x.text, 240) }; });
-      var opts = (Array.isArray(p.options) ? p.options : []).slice(0, 4).map(function (o) { return { id: str(o.id).slice(0, 12), label: cap(o.label, 120), primary: !!o.primary, recommended: !!o.recommended, approve: (o.approve || []).slice(0, 2).map(function (x) { return str(x).slice(0, 60); }), dismiss: (o.dismiss || []).slice(0, 2).map(function (x) { return str(x).slice(0, 60); }) }; });
+      var opts = (Array.isArray(p.options) ? p.options : []).slice(0, 4).map(function (o) { return { id: str(o.id).slice(0, 12), label: cap(o.label, 120), primary: !!o.primary, recommended: !!o.recommended, detail: cap(o.detail, 260), approve: (o.approve || []).slice(0, 2).map(function (x) { return str(x).slice(0, 60); }), dismiss: (o.dismiss || []).slice(0, 2).map(function (x) { return str(x).slice(0, 60); }) }; });
       if (pos.length !== 2 || !opts.length || !str(p.key)) return null;
       return { type: 'decision', key: str(p.key).slice(0, 140), kind: str(p.kind).slice(0, 20), title: cap(p.title, 200), ids: (p.ids || []).slice(0, 2).map(function (x) { return str(x).slice(0, 60); }), positions: pos,
         evidence: (Array.isArray(p.evidence) ? p.evidence : []).slice(0, 6).map(function (e) { return { label: cap(e.label, 60), value: cap(e.value, 200) }; }),
@@ -387,7 +390,7 @@
     // the team's recent work, with Undo where the window is still open
     TP.done = function (p) {
       var items = (Array.isArray(p.items) ? p.items : []).slice(0, 5).map(function (x) { return { text: cap(x.text, 200), agentId: str(x.agentId).slice(0, 20), undo: cleanAct(x.undo), note: cap(x.note, 80) }; }).filter(function (x) { return x.text; });
-      return items.length ? { type: 'done', title: cap(p.title, 80), items: items } : null;
+      return items.length ? { type: 'done', title: cap(p.title, 80), quiet: cap(p.quiet, 120) || undefined, items: items } : null;
     };
     // a goal re-plan, drawn on the route before you accept it
     TP.replan = function (p) {

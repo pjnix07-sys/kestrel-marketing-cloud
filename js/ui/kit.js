@@ -1257,7 +1257,7 @@
       if (resume) {
         freezeClock = null;
         var x = [plural(sum.sends, 'send') + ' go out again', plural(sum.steps - sum.proposals, 'agent step') + ' carry on'];
-        MC.uiStore.addToast({ text: 'Resumed. ' + x.join(' and ') + (sum.proposals ? '; ' + plural(sum.proposals, 'held suggestion') + ' waiting for you in Approvals' : '') + '. Nothing from while it was stopped is replayed.', tone: 'good' });
+        MC.uiStore.addToast({ text: 'Resumed. ' + x.join(' and ') + (sum.proposals ? '; ' + plural(sum.proposals, 'held suggestion') + ' waiting for you in the inbox' : '') + '. Nothing from while it was stopped is replayed.', tone: 'good' });
       } else freezeClock = { since: MC.store.getState().meta.tick, ms: Date.now() };
       if (p.onDone) p.onDone();
     }

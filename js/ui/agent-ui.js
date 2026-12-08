@@ -734,7 +734,7 @@
   /* ================= AutonomyControl ================= */
   var AUTONOMY = [
     { value: 'off', label: 'Off', help: "Doesn't run." },
-    { value: 'suggest', label: 'Suggest', help: 'Proposals wait in Approvals.' },
+    { value: 'suggest', label: 'Suggest', help: 'Proposals wait in the inbox.' },
     { value: 'autopilot', label: 'Autopilot', help: 'Applies changes that pass every guardrail; anything else waits for you.' }
   ];
   function AutonomyControl(p) {

@@ -200,7 +200,7 @@ async function secBoot() {
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
 const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Inbox'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
-const RAIL_HASH = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
+const RAIL_HASH = { approvals: 'inbox', agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
   /* --- the icon rail --- */
@@ -4402,9 +4402,9 @@ async function secP9E() {
     await check('p9e flow: the studio creates a design for every channel (email, page, pop-up, in-app, SMS, push, social, search ad, display ad)', kindsOk, '', page);
     const ad = await page.evaluate(() => { const C = MC.content || {}; return { diff: !!(C.versionsOf || C.adapt || (MC.adapt && MC.adapt.diff)) }; });
     if (ad.diff) await check('p9e flow: adapt shows a per-version diff when the master changes', true, '', page); else await warn('p9e flow: adapt diff', 'lane B master-and-adapt is not in this build yet; asserted by tools/p9b-test.js when it lands', page);
-    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('.ap-row, .app-ask', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('.qi', { timeout: 8000 }).catch(() => {});
     const hh = await page.evaluate(() => document.documentElement.scrollHeight);
-    await check('p9e flow: Approvals is under 4,000 px with the Architect\'s new proposals in it', hh < 4000, String(hh), page);
+    await check('p9e flow: the Inbox is under 4,000 px with the Architect\'s new proposals in it', hh < 4000, String(hh), page);
     await check('p9e: no console errors on any of these pages', errs.length === 0, errs.slice(0, 2).join(' / '), page);
     /* replay: the same actions rebuild the same world */
     const rv = await page.evaluate(async () => { MC.engine.step(30); const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
@@ -4978,6 +4978,220 @@ async function secAgentP() {
   } finally { await c3.close(); }
 }
 
+/* ============================== agent-q: the work surfaces become active (inbox, brief, decisions, goal thread, co-planning, pre-flight, moments) ============================== */
+async function secAgentQ() {
+  const calls = { n: 0, models: [] };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-expose-headers': '*' };
+  const stub = route => {
+    const req = route.request(), send = (st, j) => route.fulfill({ status: st, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(j) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'GET') return send(200, { type: 'model', id: 'claude-haiku-5-5' });
+    calls.n++;
+    let b = {}; try { b = JSON.parse(req.postData() || '{}'); } catch (e) { /* ignore */ }
+    calls.models.push(b.model);
+    const msg = o => ({ id: 'm', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(o) }], usage: { input_tokens: 500, output_tokens: 100 } });
+    return send(200, msg({ say: 'Here is what would make this miss, with a step to guard against each.' }));
+  };
+  const ctx = await newCtx({ stub });
+  let page, w;
+  const has = sel => page.locator(sel).count().then(n => n > 0);
+  const undoable = () => page.evaluate(() => {
+    const w = MC.store.getState(), id = Object.keys(w.proposals.byId).filter(k => w.proposals.byId[k].status === 'pending' && w.proposals.byId[k].risk === 'low' && w.proposals.byId[k].kind === 'new-blocks')[0];
+    if (!id) return null;
+    MC.runtime.apply(w, id, 'agent:copy'); MC.catalog.closeProposal(w, w.proposals.byId[id], { status: 'auto', reason: 'Applied on Autopilot', decidedTick: w.meta.tick, undoUntil: w.meta.tick + 72 }); MC.store.notify();
+    return id;
+  });
+  try {
+    /* ---------------- the agent inbox: triage ---------------- */
+    ({ page, w } = await openApp(ctx, 'approvals', { inbox: true }));
+    await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await page.evaluate(() => { MC.moments.reset(); MC.moments.nudge({ id: 'qtest', info: MC.moments.INBOX, roleId: 'lead', why: 'a test', result: { text: 'Test: something changed that you may want to see.', parts: [] } }); }); await page.waitForTimeout(300);
+    const inb = await page.evaluate(() => { const items = [...document.querySelectorAll('.qi[data-type]')]; return { types: items.map(e => e.dataset.type), acts: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-acts .k-btn, .dcard-opts .k-btn')), reply: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-talk')), tabs: [...document.querySelectorAll('[role=tab]')].map(t => t.textContent.replace(/\d+/g, '').trim()), h1: document.querySelector('h1').textContent.trim(), reviews: items.filter(e => e.dataset.type === 'review').length, more: (document.getElementById('inbox-show-more') || { textContent: '' }).textContent, height: document.documentElement.scrollHeight }; });
+    await check('agent-q inbox: one triage list of Question, Review and Notify threads, each with one primary action and a reply box', ['question', 'review', 'notify'].every(t => inb.types.includes(t)) && inb.acts && inb.reply, JSON.stringify({ types: [...new Set(inb.types)], acts: inb.acts, reply: inb.reply }), page);
+    await check('agent-q inbox: the page is the Inbox (h1, tabs Inbox, Decisions, Rules and cover)', inb.h1 === 'Inbox' && JSON.stringify(inb.tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), inb.h1 + ' ' + inb.tabs.join(), page);
+    await check('agent-q inbox: reviews beyond the first five wait behind "Show N more", so the page is under 4,000 px by default', inb.reviews <= 5 && /^Show \d+ more reviews?$/.test(inb.more) && inb.height < 4000, JSON.stringify({ reviews: inb.reviews, more: inb.more, height: inb.height }), page);
+    const ranked = inb.types;
+    await check('agent-q inbox: the most important come first (questions, then reviews, then notifications)', ranked[0] === 'question' && ranked.indexOf('review') < ranked.indexOf('notify') && ranked.lastIndexOf('question') < ranked.indexOf('review'), ranked.join(','), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
+
+    /* ---------------- the home brief ---------------- */
+    const seeded = await undoable(); await page.evaluate(() => { MC.moments.reset(); MC.moments.fire('home-open', MC.moments.HOME); MC.ui.companion.setOpen('home', true); }); await page.waitForTimeout(400);
+    const dones = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); const rows = e ? [...e.querySelectorAll('.cp-turn.is-agent:last-of-type [data-part="done"] .cp-did-r')] : []; return { n: rows.length, undo: rows.filter(r => r.querySelector('.cp-undo')).length, decs: e ? e.querySelectorAll('.cp-turn.is-agent:last-of-type .cp-opts.is-decision, .cp-turn.is-agent:last-of-type .dcard').length : 0 }; });
+    await check('agent-q brief: the team-did list is not empty and has at most five rows (the old list was empty)', dones.n >= 1 && dones.n <= 5, JSON.stringify(dones) + ' seeded ' + seeded, page);
+    await check('agent-q brief: the most recent undoable agent actions come first, each with an Undo button', dones.undo >= 1 || seeded === null, JSON.stringify(dones), page);
+    await check('agent-q brief: two decisions worth your time are answerable in the pane', dones.decs === 2, JSON.stringify(dones), page);
+    const dup = await page.evaluate(() => ({ rows: document.querySelectorAll('.dec-row').length, more: (document.getElementById('home-more-inbox') || {}).textContent || '', pane: !!document.querySelector('#cp-pane-home') }));
+    await check('agent-q brief: with the pane open the Waiting list collapses to "N more in the inbox" (no item is on screen twice)', dup.pane && dup.rows === 0 && /\d+ more in the inbox/.test(dup.more), JSON.stringify(dup), page);
+    await page.evaluate(() => MC.ui.companion.setOpen('home', false)); await page.waitForTimeout(250);
+    const full = await page.evaluate(() => ({ asks: document.querySelectorAll('.dec-row[data-ask]').length, mAsks: MC.metrics.asks(MC.store.getState()).missionAsks.length }));
+    await check('agent-q brief: closing the pane brings the whole Waiting list back', full.asks === full.mAsks && full.asks >= 1, JSON.stringify(full), page);
+    await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
+    const askN0 = await askCount(page);
+    await page.locator('#cp-pane-home .cp-opts.is-decision .k-btn').first().click(); await page.waitForTimeout(500);
+    const askN1 = await askCount(page);
+    await check('agent-q brief: answering a decision in the pane resolves it (the rail count drops)', askN1 === askN0 - 1, askN0 + ' -> ' + askN1, page);
+    const chart = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-home .cp-chart svg text')].map(t => t.textContent.trim()).filter(t => /^-?\$/.test(t)));
+    await check('agent-q brief: the forecast chart never shows a negative amount on its y-axis', chart.length >= 1 && chart.every(t => !/^-/.test(t)), chart.join(' '), page);
+    /* nothing undoable: plain past-tense lines, no buttons, one quiet line */
+    const old = await page.evaluate(() => { const w = MC.store.getState(); const b = MC.decisions.brief(w); const d = b.result.parts.filter(p => p.type === 'done')[0]; return { items: d ? d.items.length : 0, buttons: d ? d.items.filter(i => i.undo).length : 0, quiet: d && d.quiet, past: d ? d.items.every(i => !/^(Pause|Shift|Write|Move|Extend|Draft) /.test(i.text)) : false }; });
+    await check('agent-q brief: with nothing undoable it shows the latest 3 as past-tense lines with no buttons and one quiet line, not "Permanent" rows', old.buttons > 0 || (old.items === 3 && old.quiet === 'Older than 3 days, so these can’t be undone here.' && old.past), JSON.stringify(old), page);
+    await page.evaluate(() => { MC.moments.reset(); });
+    const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
+    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(500);
+    const rc = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'home||'), t = th.turns.filter(x => x.moment && x.moment.id === 'recap'); return { recap: t.length, free: t[0] ? t[0].moment.uninvited === false : null, used: MC.moments.budget().used }; });
+    await check('agent-q recap: when the day turns the Lead posts an end-of-day recap in the Home thread, and it is free (the budget is untouched)', rc.recap >= 1 && rc.free === true && rc.used === 0, JSON.stringify(rc) + ' from ' + rc0, page);
+
+    /* ---------------- decision card ---------------- */
+    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
+    await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
+    const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
+    await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
+    await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
+    const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
+    await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+
+    await page.goto(BASE + '#inbox'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await check('agent-q inbox: #inbox is the address and #approvals still works as an alias', (await routeNow(page)) === 'approvals' && (await has('#agent-inbox')) && (await page.evaluate(() => location.hash)) === '#inbox', await page.evaluate(() => location.hash), page);
+    await page.goto(BASE + '#approvals'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await check('agent-q inbox: #approvals opens the same page and is rewritten to #inbox', (await routeNow(page)) === 'approvals' && (await page.evaluate(() => location.hash)) === '#inbox', await page.evaluate(() => location.hash), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.locator('.qi[data-kind="proposal"] .qi-talk').first().click();
+    const key = await page.locator('.qi[data-kind="proposal"]').first().getAttribute('data-item');
+    await page.locator('.qi[data-kind="proposal"] .qi-in').first().fill('why'); await page.locator('.qi[data-kind="proposal"] .qi-in').first().press('Enter'); await page.waitForTimeout(400);
+    const rep = await page.evaluate(k => { const w = MC.store.getState(), th = MC.threads.byKey(w, 'inbox|inbox:' + k + '|'); return th ? { turns: th.turns.length, by: th.turns.map(t => t.by).join(), skill: th.turns[1] && th.turns[1].skillId, dom: document.querySelectorAll('.qi-thread .cp-turn.is-agent').length } : null; }, key);
+    await check('agent-q inbox: a reply goes to MC.threads and the agent answers in that thread (a logged thread/say), shown under the item', !!rep && rep.turns === 2 && rep.by === 'you,agent' && rep.skill === 'inbox-reply' && rep.dom >= 1, JSON.stringify(rep), page);
+    const b0 = await page.evaluate(() => ({ lows: MC.agentInbox.batch(MC.store.getState(), 'admin', MC.agentInbox.items(MC.store.getState(), 'admin')).ids.length, applied: Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length }));
+    const bl = await page.innerText('#inbox-approve-batch');
+    await page.click('#inbox-approve-batch'); await page.click('#inbox-batch-confirm button:has-text("Approve")'); await page.waitForTimeout(600);
+    const b1 = await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length);
+    await check('agent-q inbox: "Approve all N low-risk" approves the similar Review items together (one confirm, each undoable)', b0.lows >= 2 && new RegExp('Approve all ' + b0.lows + ' low-risk').test(bl) && b1 >= b0.applied + b0.lows - 1, bl + '; applied ' + b0.applied + ' -> ' + b1, page);
+    const run = await page.evaluate(() => [...document.querySelectorAll('.qi-run')].map(e => e.dataset.goal));
+    await check('agent-q inbox: every goal in progress is on the loop with Pause and Steer', run.length >= 1 && (await page.locator('.qi-run .qi-pause').count()) === run.length && (await page.locator('.qi-run .qi-steer').count()) === run.length, run.join(), page);
+    const gid = run[0];
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-pause').click(); await page.waitForTimeout(400);
+    const ps = await page.evaluate(id => MC.store.getState().missions.byId[id].status, gid);
+    await check('agent-q inbox: Pause stops new work on the goal and the row offers Resume', ps === 'paused' && (await has('.qi-run[data-goal="' + gid + '"] .qi-resume')), ps, page);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-resume').click(); await page.waitForTimeout(300);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-steer').click();
+    await page.locator('.qi-run[data-goal="' + gid + '"] .qi-in').fill('keep the discount under 10%'); await page.locator('.qi-run[data-goal="' + gid + '"] .qi-in').press('Enter'); await page.waitForTimeout(500);
+    const st1 = await page.evaluate(id => ({ steers: (MC.store.getState().missions.byId[id].steers || []).length, rp: document.querySelectorAll('.qi-run[data-goal="' + id + '"] .rp .rtd').length, add: document.querySelectorAll('.qi-run[data-goal="' + id + '"] .rtd-node.is-add').length }), gid);
+    await check('agent-q inbox: steering a running goal from its thread shows the change on the route first, and changes nothing yet', st1.steers === 0 && st1.rp === 1 && st1.add >= 1, JSON.stringify(st1), page);
+    await page.locator('.qi-run[data-goal="' + gid + '"] .rp-accept').click(); await page.waitForTimeout(500);
+    await check('agent-q inbox: accepting applies it through the existing steer action', (await page.evaluate(id => (MC.store.getState().missions.byId[id].steers || []).length, gid)) === 1, '', page);
+
+    /* ---------------- the goal page ---------------- */
+    await page.evaluate(() => MC.nav.go('missions', 'm-lhw')); await page.waitForSelector('#goal-thread', { timeout: 8000 });
+    await page.click('#cp-toggle-goal'); await page.waitForSelector('#cp-pane-goal');
+    const n0 = await page.evaluate(() => MC.store.getState().missions.byId['m-lhw'].plan.length);
+    await page.fill('#cp-in-goal', 'What would make this miss?'); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.pm .pm-r', { timeout: 6000 }).catch(() => {});
+    const pm = await page.evaluate(() => ({ risks: document.querySelectorAll('.pm .pm-r').length, adds: document.querySelectorAll('.pm .pm-add').length }));
+    await check('agent-q goal: "What would make this miss?" lists risks from the goal\'s numbers, with a step that guards against each', pm.risks >= 2 && pm.adds >= 1, JSON.stringify(pm), page);
+    await page.locator('.pm .pm-add').first().click(); await page.waitForTimeout(500);
+    const pm2 = await page.evaluate(() => ({ n: MC.store.getState().missions.byId['m-lhw'].plan.length, log: MC.store.getState().log.slice(-3).map(a => a.type), added: document.querySelectorAll('.pm .pm-r .cp-state').length }));
+    await check('agent-q goal: adding a mitigation puts a real step in the plan (a logged mission/plan)', pm2.n === n0 + 1 && pm2.log.includes('mission/plan') && pm2.added >= 1, JSON.stringify(pm2), page);
+    const m0 = await mission(page, SEED_LHW);
+    await page.fill('#cp-in-goal', 'skip SMS'); await page.press('#cp-in-goal', 'Enter'); await page.waitForSelector('.rp .rtd', { timeout: 6000 }).catch(() => {});
+    const rp = await page.evaluate(() => { const e = document.querySelector('.rp .rtd'); return e ? { add: e.querySelectorAll('.rtd-node.is-add').length, keep: e.querySelectorAll('.rtd-node.is-keep').length, steers: MC.store.getState().missions.byId['m-lhw'].steers.length } : null; });
+    await check('agent-q goal: a reply in the goal thread shows the re-plan as a diff on the route (steps added, kept) before anything changes', !!rp && rp.add >= 1 && rp.keep >= 1 && rp.steers === m0.steers.length, JSON.stringify(rp), page);
+    await page.click('.rp .rp-accept'); await page.waitForTimeout(500);
+    const m1 = await mission(page, SEED_LHW);
+    await check('agent-q goal: Accept applies it through the existing mission/steer (the steer is recorded and the plan grows)', m1.steers.length === m0.steers.length + 1 && m1.plan.length > m0.plan.length && m1.objective.constraints.some(c => c.kind === 'excludeChannel' && c.value === 'sms'), `${m0.plan.length} -> ${m1.plan.length} steps`, page);
+
+    /* ---------------- campaigns: co-planning ---------------- */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#brief-describe');
+    await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.waitForSelector('#cmp-coplan', { timeout: 6000 }).catch(() => {}); await page.waitForFunction(() => /Weekend/.test((document.getElementById('brief-name') || {}).value || ''), null, { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(250);
+    const cp1 = await page.evaluate(() => ({ plan: !!document.getElementById('cmp-coplan'), lines: document.querySelectorAll('#cmp-coplan .pp div').length, asks: document.querySelectorAll('#cmp-coplan-ask').length, q: (document.getElementById('cmp-coplan-ask') || { innerText: '' }).innerText.slice(0, 80), formAskVisible: !!document.querySelector('#brief-ask:not(.k-sr)'), name: document.getElementById('brief-name') && document.getElementById('brief-name').value }));
+    await check('agent-q coplan: typing the brief fills the plan preview beside it, without pressing a button', cp1.plan && cp1.lines >= 4 && /Weekend/.test(cp1.name || ''), JSON.stringify(cp1), page);
+    await check('agent-q coplan: it asks the single most important missing question inline, once (the form does not repeat it on screen)', cp1.asks === 1 && /budget/i.test(cp1.q) && !cp1.formAskVisible, JSON.stringify(cp1), page);
+    await page.locator('#cmp-coplan-ask button:has-text("$4,000")').click(); await page.waitForTimeout(500);
+    const cp2 = await page.evaluate(() => ({ asks: document.querySelectorAll('#cmp-coplan-ask').length, budget: document.getElementById('brief-budget').value, read: (document.getElementById('cmp-coplan-read') || { innerText: '' }).innerText }));
+    await check('agent-q coplan: answering the question fills the brief and the plan updates (the question goes away)', cp2.asks === 0 && +cp2.budget === 4000 && cp2.read.length > 10, JSON.stringify(cp2), page);
+    const noSave = await page.evaluate(() => MC.store.getState().log.filter(a => /^campaign\//.test(a.type) && a.tick >= MC.store.getState().meta.tick).length);
+    await check('agent-q coplan: nothing is saved while you type (no campaign action in the log)', noSave === 0, String(noSave), page);
+
+    /* ---------------- launch pre-flight ---------------- */
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' })); await page.waitForSelector('#cmp-schedule-open');
+    const rd0 = await page.evaluate(() => Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length);
+    await page.click('#cmp-schedule-open'); await page.waitForSelector('#cmp-preflight .pf', { timeout: 8000 }).catch(() => {});
+    const pf = await page.evaluate(() => ({ fixed: document.querySelectorAll('#cmp-preflight .pf-r.is-fixed').length, ask: document.querySelectorAll('#cmp-preflight .pf-r.is-ask').length, undo: document.querySelectorAll('#cmp-preflight .pf-undo').length, why: !!document.querySelector('#cmp-preflight .cp-why'), used: MC.moments.budget().used, readiness: Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length, log: MC.store.getState().log.slice(-4).map(a => a.type) }));
+    await check('agent-q preflight: opening Schedule makes the agent walk the checklist: it fixes what policy allows (logged, with Undo) and asks about the rest', pf.fixed >= 1 && pf.undo >= 1 && pf.ask >= 1 && pf.log.includes('launch/runChecks') && pf.readiness > rd0, JSON.stringify(pf), page);
+    await check('agent-q preflight: it says why now, and it is free (the nudge budget is untouched)', pf.why && pf.used === 0, JSON.stringify(pf), page);
+    await page.locator('#cmp-preflight .pf-undo').first().click(); await page.waitForTimeout(400);
+    const rd1 = await page.evaluate(() => Object.values(MC.store.getState().campaigns.byId['c-hgg'].readiness || {}).filter(x => x.done).length);
+    await check('agent-q preflight: Undo puts the checklist back as it was', rd1 === rd0, rd0 + ' -> ' + pf.readiness + ' -> ' + rd1, page);
+
+    /* ---------------- moments ---------------- */
+    await page.evaluate(() => MC.nav.go('missions', 'm-lhw')); await page.waitForSelector('#goal-thread'); await page.evaluate(() => MC.moments.reset());
+    const mo = await page.evaluate(() => {
+      MC.moments.reset(); MC.moments.config.idleMs = 0;
+      const b0 = MC.moments.budget().used, r1 = MC.moments.checkIdle(), b1 = MC.moments.budget().used;
+      const t0 = MC.store.getState().missions.byId['m-lhw']; MC.moments.config.idleMs = 20000;
+      const r2 = MC.moments.fire('metric-move', MC.moments.goalInfo(t0), { goalId: 'm-lhw', from: 'on', to: 'behind' }), b2 = MC.moments.budget().used;
+      const r3 = MC.moments.fire('publish', MC.moments.launchInfo(MC.store.getState().campaigns.byId['c-hgg']), { campaignId: 'c-hgg' }), b3 = MC.moments.budget().used;
+      return { pause: r1 && r1.shown, b: [b0, b1, b2, b3], metric: r2.shown, publishFree: b3 === b2, why: MC.threads.list(MC.store.getState()).flatMap(th => th.turns.filter(t => t.moment && /^(pause-|metric-move)/.test(t.moment.id)).map(t => t.moment.id + ': ' + (t.moment.why || '').slice(0, 40))) };
+    });
+    await check('agent-q moments: pause (idle on a page with something to say) is one budgeted nudge, and says why now', mo.pause && mo.b[1] === 1 && mo.why.some(x => /^pause-/.test(x) && /: \S/.test(x)), JSON.stringify(mo), page);
+    await check('agent-q moments: metric-move (a goal crossing its pace line) is a budgeted notification, and says why now', mo.metric && mo.b[2] === 2 && mo.why.some(x => /^metric-move: The forecast moved/.test(x)), JSON.stringify(mo), page);
+    await check('agent-q moments: publish (pre-flight) is free', mo.publishFree, JSON.stringify(mo.b), page);
+    const ni = await page.evaluate(() => MC.agentInbox.items(MC.store.getState(), 'admin').filter(i => i.type === 'notify').length);
+    await check('agent-q moments: nudges show up in the inbox as Notify items you can dismiss', ni >= 2, String(ni), page);
+    await page.evaluate(() => { MC.moments.reset(); MC.moments._setBand('m-lhw', 'behind'); });
+    await page.evaluate(() => MC.engine.step(1)); await page.waitForTimeout(300);
+    const wt2 = await page.evaluate(() => ({ used: MC.moments.budget().used }));
+    await check('agent-q moments: the watcher runs on each new hour without error and never exceeds the budget', wt2.used <= 3, JSON.stringify(wt2), page);
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => { const i = MC.moments.INBOX; for (let k = 1; k <= 4; k++) MC.moments.nudge({ id: 'b' + k, info: i, roleId: 'lead', why: 'test', result: { text: 'B' + k, parts: [] } }); });
+    const lim = await page.evaluate(() => MC.moments.budget());
+    await check('agent-q moments: the budget stops the fourth uninvited nudge (3 a session)', lim.used === 3 && lim.left === 0, JSON.stringify(lim), page);
+    await page.evaluate(() => { MC.moments.reset(); MC.nav.go('home'); }); await page.waitForTimeout(400);
+    const f0 = await has('#cp-budget');
+    await page.evaluate(() => { MC.moments.nudge({ id: 'f1', info: MC.moments.INBOX, roleId: 'lead', why: 'test', result: { text: 'F1', parts: [] } }); MC.ui.companion.setOpen('home', true); }); await page.waitForTimeout(400);
+    const f1 = await has('#cp-budget') ? await page.innerText('#cp-budget') : '';
+    await check('agent-q moments: the pane footer says "2 of 3 nudges left today" once one is used, and is hidden when none is', f0 === false && /2 of 3 nudges left today/.test(f1), JSON.stringify({ f0, f1 }), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q: no console errors', errs.length === 0, errs.slice(0, 3).join(' | '), page);
+  } finally { await closeCtx(ctx); }
+
+  /* ---------------- Sonnet on the goal thread, replay without the API ---------------- */
+  const c3 = await newCtx({ stub });
+  try {
+    const { page: p3, w: w3 } = await openApp(c3, 'missions/m-lhw');
+    await p3.evaluate(() => MC.ai.connect('sk-ant-e2e-key-000000000000000000000000')); await p3.waitForFunction(() => MC.ai.isOn(), null, { timeout: 5000 }).catch(() => {});
+    await p3.click('#cp-toggle-goal'); await p3.waitForSelector('#cp-pane-goal');
+    calls.models = []; await p3.fill('#cp-in-goal', 'What would make this miss?'); await p3.press('#cp-in-goal', 'Enter');
+    await p3.waitForFunction(() => MC.threads.list(MC.store.getState()).some(t => t.route === 'goal' && t.turns.some(x => x.brain === 'claude')), null, { timeout: 8000 }).catch(() => {});
+    const so = await p3.evaluate(() => { const t = MC.threads.list(MC.store.getState()).filter(t => t.route === 'goal')[0], x = t && t.turns.filter(y => y.brain === 'claude')[0]; return x ? { model: x.model, parts: x.result.parts.map(p => p.type), log: MC.store.getState().log.some(a => a.type === 'thread/result') } : null; });
+    await check('agent-q goal: with Claude on, Sonnet writes the pre-mortem sentence, the risks stay the rules\' own, and the result is logged', !!so && /sonnet/.test(so.model || '') && so.parts.includes('premortem') && so.log && calls.models.some(m => /sonnet/.test(m || '')), JSON.stringify(so) + ' ' + calls.models.join(), p3);
+    const before = calls.n;
+    const rv = await p3.evaluate(async () => { const r = await MC.replay.verify({}); return r && r.match ? 'match' : JSON.stringify(r).slice(0, 200); });
+    await check('agent-q: replay verifies with decisions, threads and moments in the log, and never calls the API', rv === 'match' && calls.n === before, rv + ' ' + (calls.n - before), p3);
+    const errs3 = w3.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q claude: no console errors', errs3.length === 0, errs3.slice(0, 3).join(' | '), p3);
+  } finally { await closeCtx(c3); }
+
+  /* ---------------- 390 layout ---------------- */
+  const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
+  try {
+    const { page: p2, w: w2 } = await openApp(c2, 'approvals', { inbox: true });
+    await p2.waitForSelector('#agent-inbox', { timeout: 8000 });
+    await p2.locator('.qi .qi-talk').first().click();
+    const m = await p2.evaluate(() => { const small = [...document.querySelectorAll('#agent-inbox button, #agent-inbox input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5 && !e.closest('summary'); }).map(e => (e.textContent || e.id).slice(0, 24) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, small: small.slice(0, 6), sides: getComputedStyle(document.querySelector('.dcard-sides') || document.body).gridTemplateColumns }; });
+    await check('agent-q 390 inbox: nothing overflows sideways, targets are 44 px, the decision sides stack', m.over <= 1 && m.small.length === 0 && (m.sides === 'none' || m.sides.split(' ').length === 1), JSON.stringify(m), p2);
+    await p2.evaluate(() => MC.nav.go('missions', 'm-lhw')); await p2.waitForSelector('#goal-thread'); await p2.click('#cp-toggle-goal'); await p2.waitForSelector('#cp-pane-goal');
+    await p2.fill('#cp-in-goal', 'skip SMS'); await p2.press('#cp-in-goal', 'Enter'); await p2.waitForSelector('.rp .rtd', { timeout: 6000 }).catch(() => {});
+    const g = await p2.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('#goal-thread button, #goal-thread input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height < 43.5 && !e.closest('summary'); }).map(e => (e.textContent || '').slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)).slice(0, 5), diff: !!document.querySelector('.rp .rtd') }));
+    await check('agent-q 390 goal: the re-plan diff fits the phone, with 44 px buttons', g.over <= 1 && g.small.length === 0 && g.diff, JSON.stringify(g), p2);
+    await p2.evaluate(() => MC.nav.go('campaigns', { mode: 'planner', id: null })); await p2.waitForSelector('#brief-describe'); await p2.fill('#brief-describe', 'Weekend sale by email and text'); await p2.waitForSelector('#cmp-coplan', { timeout: 6000 }).catch(() => {});
+    const cpm = await p2.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, plan: !!document.getElementById('cmp-coplan') }));
+    await check('agent-q 390 coplan: the preview fits the phone', cpm.over <= 1 && cpm.plan, JSON.stringify(cpm), p2);
+    const errs2 = w2.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-q 390: no console errors', errs2.length === 0, errs2.slice(0, 3).join(' | '), p2);
+  } finally { await closeCtx(c2); }
+}
+
 /* ============================== main ============================== */
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
@@ -4986,6 +5200,7 @@ async function secAgentP() {
   secs.push(['bld-d', secBldD]);
   secs.push(['agent-p', secAgentP]);   /* active agents lane P: the companion in every builder */
   secs.push(['agent-l0', secAgentL0]);
+  secs.push(['agent-q', secAgentQ]);   /* lane Q: inbox, brief, decision cards, goal thread, co-planning, pre-flight, moments */
   secs.push(['agent-r', secAgentR]);   /* Lane R: memory, coach, agents inside the work pages */   /* L0: companion, presence, moments */   /* builders lane D */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');

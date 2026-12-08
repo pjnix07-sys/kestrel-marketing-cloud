@@ -449,6 +449,23 @@
     var object = { kind: o.kind, id: objId }, objectKey = T().objectKey(object), partLabel = o.selLabel || 'Message';
     var info = { route: 'studio', object: object, part: o.selId || 'text', label: 'your ' + (cfg && cfg.name || o.kind) + ': ' + partLabel, partLabel: partLabel, builder: o.kind, fields: o.fields, roleId: cfg && cfg.role || 'copy' };
     var fieldsRef = useRef(o.fields); fieldsRef.current = o.fields;
+    var keptRef = useRef({});   // field -> { kept, was, role }: what the user kept, until they change it
+    // Learning from edits: when someone changes words an agent wrote and they kept, the change (once they pause) goes to MC.learn.noteEdit, a logged pref/add. Undoing back to the old text learns nothing.
+    useEffect(function () {
+      var timers = [];
+      Object.keys(keptRef.current).forEach(function (f) {
+        var k = keptRef.current[f], cur = T().getPath(o.fields, f);
+        if (typeof cur !== 'string' || cur === k.kept) return;
+        if (cur === k.was) { delete keptRef.current[f]; return; }
+        timers.push(window.setTimeout(function () {
+          var now = T().getPath(fieldsRef.current, f), rec = keptRef.current[f];
+          if (!rec || typeof now !== 'string' || now === rec.kept) return;
+          delete keptRef.current[f];
+          try { if (MC.learn && MC.learn.noteEdit && now !== rec.was) MC.learn.noteEdit(rec.role, rec.kept, now); } catch (e) { report(e); }
+        }, 1500));
+      });
+      return function () { timers.forEach(function (t) { window.clearTimeout(t); }); };
+    }, [JSON.stringify(o.fields)]);
     var ctxRef = useRef(info); ctxRef.current = info;
     var oRef = useRef(o); oRef.current = o;
     function current(field) { return T().getPath(fieldsRef.current, field); }
@@ -464,6 +481,7 @@
       var list = items.filter(Boolean);
       if (!list.length) return;
       if (outcome === 'kept') o.commit(function (cur) { var x = cur; list.forEach(function (it) { x = T().setPath(x, it.field, it.value !== undefined ? it.value : it.after); }); return x; });
+      if (outcome === 'kept') list.forEach(function (it) { if (typeof (it.value !== undefined ? it.value : it.after) === 'string') keptRef.current[it.field] = { kept: it.value !== undefined ? it.value : it.after, was: it.before, role: roleOf() }; });
       var pend = T().pending(world(), objectKey);
       list.forEach(function (it) { var pd = pend.filter(function (q) { return q.item.field === it.field; })[0]; if (pd) T().resolve(pd.threadId, pd.turnId, pd.key, outcome); });
       if (outcome === 'kept' && o.announce) o.announce(list.length === 1 ? 'Kept the change. Undo brings your version back.' : 'Kept ' + list.length + ' changes. Undo brings your version back.');

@@ -169,7 +169,7 @@
     var needs = 0; roles.forEach(function (r) { if (TM.roleState(TM.duties(w, r.id)) === 'needs you') needs++; });
     var asks = 0, sugg = 0; try { var aq = MC.metrics.asks(w); asks = aq.decisions; sugg = aq.suggestions; } catch (e) { asks = 0; }   /* P8-A: decisions and suggestions, counted apart */
     return html`<div className="tb" id="team-board">
-      <p className="tb-lede">${asks ? plural(asks, 'decision') + ' ' + (asks === 1 ? 'needs' : 'need') + ' you' : 'Nothing is waiting on you'}${sugg ? ' and ' + plural(sugg, 'suggestion') + ' ' + (sugg === 1 ? 'is' : 'are') + ' open' : ''}. <${Jump} to=${'approvals'}>Open Approvals<//></p>
+      <p className="tb-lede">${asks ? plural(asks, 'decision') + ' ' + (asks === 1 ? 'needs' : 'need') + ' you' : 'Nothing is waiting on you'}${sugg ? ' and ' + plural(sugg, 'suggestion') + ' ' + (sugg === 1 ? 'is' : 'are') + ' open' : ''}. <${Jump} to=${'approvals'}>Open the inbox<//></p>
       ${revs.length ? html`<section className="tb-sec" aria-labelledby="tb-rev-h"><h3 id="tb-rev-h" className="tb-h">Decisions for you</h3>
         <ul className="tb-revs">${revs.map(function (x) { return html`<${ReversionCard} key=${x.agentId + x.key} x=${x} />`; })}</ul></section>` : null}
       ${MC.views.SessionHost ? html`<${MC.views.SessionHost} route="agents" />` : null}

@@ -428,7 +428,7 @@
       <${AgentNote} text="Suggested by Campaign Manager" />
       <p className="cm-suggest-title">${pr.title}</p>
       ${pr.rationale ? h`<p className="cm-suggest-why">${pr.rationale}</p>` : null}
-      <${Link} onClick=${openApprovals}>Review in Approvals<//>
+      <${Link} onClick=${openApprovals}>Review in the inbox<//>
     </li>`;
   }
 

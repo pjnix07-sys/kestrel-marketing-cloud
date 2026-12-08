@@ -627,7 +627,7 @@
           ? html`Agents expect <span className="num">${moneySigned(totals.expected)}</span> from ${rows.length === 1 ? 'this change' : 'these changes'}. Measuring against the control group; results appear once there is data.`
           : html`Agents added <strong className="num">${moneySigned(totals.realized)}</strong> realized
           (expected <span className="num">${moneySigned(totals.expected)}</span>) since ${since}.`}
-        </p>` : html`<${Empty} title="No agent changes applied yet." body="Agents on Autopilot apply low-risk changes as the clock runs; the rest wait in Approvals." />`}
+        </p>` : html`<${Empty} title="No agent changes applied yet." body="Agents on Autopilot apply low-risk changes as the clock runs; the rest wait in the inbox." />`}
       ${rows.length ? html`<${Table} id="analytics-impact-table" caption="Agent impact" columns=${cols} rows=${shown}
           rowKey=${function (r) { return r.proposalId; }} sortKey="applied" sortDir="desc" />` : null}
       ${sorted.length > 8 ? html`<div className="an-actions"><${Btn} kind="ghost" onClick=${function () { setShowAll(!showAll); }}>
