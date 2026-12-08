@@ -58,3 +58,5 @@
 .gl, .gl .gol-rows, .gl .gol-row { align-items: stretch; }
 .gl .gol-row-h { align-self: stretch; }
 .gl .gol-go { align-items: flex-start; }
+/* long button labels wrap inside the pane instead of running past its edge */
+.gol-go .k-btn { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 36px; }
