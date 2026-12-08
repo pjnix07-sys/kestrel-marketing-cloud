@@ -63,6 +63,14 @@
   .st-work.has-cp .st-left .st-pal { justify-content: center; padding: 8px 0; }
   .st-work.has-cp .st-left .st-tabs { flex-direction: column; }
   .st-work.has-cp .st-left .st-tab { padding: 6px 2px; font-size: 11px; text-align: center; }
-  .st-work.has-cp .st-left .st-left-body > *:not(.st-pal-wrap):not(.bld-add):not(.bld-struct) { display: none; }
+  .st-work.has-cp .st-left .st-left-body > *:not(.st-pal-wrap):not(.bld-add):not(.bld-struct):not(.st-layers) { display: none; }
+  .st-work.has-cp:not(.has-layers) .st-left .st-left-body > .st-layers { display: none; }
   .bld-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 64px minmax(0, 1fr) 340px var(--cp-w); }
 }
+
+/* the layers tree is not an icon, so with the pane open and Layers chosen the rail keeps its room and the tree stays on screen (and reachable by keyboard) */
+@media (min-width: 1400px) {
+  .st-work.has-cp.has-layers:not(.is-narrow):not(.is-flat) { grid-template-columns: 220px minmax(0, 1fr) 300px var(--cp-w); }
+  .st-work.has-cp.has-layers .st-left .st-left-body > .st-layers { display: block; }
+}
+@media (min-width: 1400px) and (max-width: 1599.98px) { .st-work.has-cp.has-layers:not(.is-narrow):not(.is-flat) { grid-template-columns: 200px minmax(0, 1fr) 280px var(--cp-w); } }

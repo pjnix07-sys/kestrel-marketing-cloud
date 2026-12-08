@@ -37,9 +37,9 @@
   // Add puts the link or the name where the caret was in the message (spaced so words do not run together); with no caret in it, at the end or the start as before
   function atCaret(x, c, tok, spaced) {
     var t = str(x.text), p = c && c.caretIn ? c.caretIn(t) : -1;
-    if (p < 0 || !t) return '';
+    if (p <= 0 || p >= t.length) return '';   // at the very start or end the usual place is better (a greeting first, a link last)
     var a = t.slice(0, p), b = t.slice(p);
-    return a + (a && !/\s$/.test(a) && (spaced || /^[A-Za-z0-9]/.test(tok)) ? ' ' : '') + tok + (b && !/^[\s.,!?;:]/.test(b) ? ' ' : '') + b;
+    return a + (!/\s$/.test(a) ? ' ' : '') + tok + (!/^[\s.,!?;:]/.test(b) ? ' ' : '') + b;
   }
   function palette(f, ctx) {
     var max = CH().LIMITS.sms.followUps, nF = arr(f.follow).length, optLock = lockedFor(ctx, 'optOut');

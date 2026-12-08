@@ -469,7 +469,7 @@
           <${Btn} size="sm" id="st-agent-discard" onClick=${function () { finishAgent(false); }}>${agent.result.steps.length ? 'Discard all' : 'Close'}<//></footer></section>` : null}
       ${narrow ? h`<div className="st-mtabs" role="tablist"><button role="tab" type="button" aria-selected=${mtab === 'canvas' ? 'true' : 'false'} className=${cx('st-mtab', mtab === 'canvas' && 'is-on')} onClick=${function () { setMtab('canvas'); }}>Preview</button>
         <button role="tab" type="button" aria-selected=${mtab === 'settings' ? 'true' : 'false'} className=${cx('st-mtab', mtab === 'settings' && 'is-on')} onClick=${function () { setMtab('settings'); }}>Settings</button></div>` : null}
-      <div className=${cx('st-work', narrow && 'is-narrow', cp && cp.open && 'has-cp')}>
+      <div className=${cx('st-work', narrow && 'is-narrow', cp && cp.open && 'has-cp', cp && cp.open && left === 'layers' && 'has-layers')}>
         ${narrow ? null : h`<aside className="st-left" aria-label="Blocks and layers"><div className="st-tabs" role="tablist"><button role="tab" type="button" id="st-tab-add" aria-selected=${left === 'add' ? 'true' : 'false'} className=${cx('st-tab', left === 'add' && 'is-on')} onClick=${function () { setLeft('add'); }}>Add</button>
 ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-selected=${left === 'layers' ? 'true' : 'false'} className=${cx('st-tab', left === 'layers' && 'is-on')} onClick=${function () { setLeft('layers'); }}>Layers</button>`}</div>
           <div className="st-left-body">${left === 'add' ? palette : layers}</div></aside>`}

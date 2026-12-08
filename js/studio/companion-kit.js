@@ -216,8 +216,11 @@
       for (var i = 0; i < all.length && n < 120; i++) {
         var e = all[i]; if (e.children.length && !/^(IMG|SVG|CANVAS)$/i.test(e.tagName)) continue;
         if (e.closest && e.closest('.cpl-layer')) continue;
-        var rr = e.getBoundingClientRect(); if (rr.width < 8 || rr.height < 8) continue;
-        if (!/^(IMG|SVG|CANVAS)$/i.test(e.tagName) && !(e.textContent || '').trim()) continue;
+        var rr = e.getBoundingClientRect(), isPic = /^(IMG|SVG|CANVAS)$/i.test(e.tagName); if (rr.width < 8 || rr.height < 8) continue;
+        if (!isPic) {   // words: the box of the text itself, not the whole row a block element spans
+          if (!(e.textContent || '').trim()) continue;
+          try { var rg = document.createRange(); rg.selectNodeContents(e); var tr = rg.getBoundingClientRect(); if (tr.width > 0 && tr.height > 0) rr = tr; } catch (e4) { /* keep the box */ }
+        }
         m.ob.push({ l: Math.round(rr.left - lr.left), t: Math.round(rr.top - lr.top), r: Math.round(rr.right - lr.left), b: Math.round(rr.bottom - lr.top) }); n++;
       }
       return m;

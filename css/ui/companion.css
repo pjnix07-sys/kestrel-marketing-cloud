@@ -195,4 +195,6 @@ body:has(#cp-variants) .cp-vars .cp-var-same { display: none; }
   .cp-edit.is-pending > .cp-acts .k-btn--ghost { display: none; }
   .cp-edit.is-pending > details, .cp-edit.is-pending > .k-details, .cp-edit.is-pending > .mc-details, .cp-edit.is-pending > .cp-edit-t { grid-column: 1 / -1; grid-row: 2; margin: 0; }
 }
-@media (max-width: 599.98px) { .cp--builder:has(.cp-edit.is-pending):not(.is-full), .st-work.has-cp .cp--builder:has(.cp-edit.is-pending):not(.is-full) { height: min(50vh, 420px); } }
+@media (max-width: 599.98px) {
+  .cp--builder:has(.cp-edit.is-pending) .cp-quick { display: none; }   /* the pending change has Keep and Drop; the quick asks come back once it is settled */
+}

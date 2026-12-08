@@ -85,13 +85,13 @@
     }
   }
 
-  function Chip(p) { return html`<span className=${cx('gl-chip', 'is-' + p.status)}>${p.children}</span>`; }
+  function Chip(p) { return html`<span className=${cx('gol-chip', 'is-' + p.status)}>${p.children}</span>`; }
 
   function Record(p) {
     var r = p.rec;
-    return html`<div className="gl-rec">
-      <p className="gl-rec-h"><span className="gl-rec-type">${r.type}</span> <span className="gl-rec-host">${r.host}</span></p>
-      <div className="gl-rec-v"><code className="gl-val">${r.value}</code>
+    return html`<div className="gol-rec">
+      <p className="gol-rec-h"><span className="gol-rec-type">${r.type}</span> <span className="gol-rec-host">${r.host}</span></p>
+      <div className="gol-rec-v"><code className="gol-val">${r.value}</code>
         <${Btn} kind="secondary" size="sm" onClick=${function () { copy(r.value, p.label + ' value'); }} aria-label=${'Copy the ' + p.label + ' value'}>Copy value<//>
         <${Btn} kind="ghost" size="sm" onClick=${function () { copy(r.host, p.label + ' name'); }} aria-label=${'Copy the ' + p.label + ' name'}>Copy name<//></div>
     </div>`;
@@ -160,59 +160,59 @@
     // ---- the rows (real) ----
     var rows = [];
     if (real) {
-      rows.push({ id: 'sender', ok: sendOk, label: sendOk ? rd.senders.filter(function (s) { return s.channel === 'email'; }).map(function (s) { return PNAME[s.provider]; }).join(' and ') + ' is connected' : 'Connect a sender', body: sendOk ? null : html`<p className="gl-sub">Connect Resend or SendGrid with an API key. It is stored encrypted and never shown again.</p>
-        <${Btn} kind="primary" size="sm" className="gl-connect" onClick=${function () { MC.nav.go('data', 'sources'); }}>Open Connections<//>` });
+      rows.push({ id: 'sender', ok: sendOk, label: sendOk ? rd.senders.filter(function (s) { return s.channel === 'email'; }).map(function (s) { return PNAME[s.provider]; }).join(' and ') + ' is connected' : 'Connect a sender', body: sendOk ? null : html`<p className="gol-sub">Connect Resend or SendGrid with an API key. It is stored encrypted and never shown again.</p>
+        <${Btn} kind="primary" size="sm" className="gol-connect" onClick=${function () { MC.nav.go('data', 'sources'); }}>Open Connections<//>` });
       rows.push({ id: 'domain', ok: domOk, label: !dom ? 'Prove your sending domain' : (domOk ? dom.name + ' is verified' : 'Verify ' + dom.name),
-        body: html`<div>${!dom ? html`<p className="gl-sub">${emailSender ? 'Add your domain at ' + (rd.senders.filter(function (s) { return s.channel === 'email'; }).map(function (s) { return PNAME[s.provider]; })[0] || 'your sender') + ', then check again.' : 'Connect a sender first; its domains show here.'}</p>` : null}
-          ${rd.groupErrors.map(function (g) { return html`<p key=${g.provider} className="gl-err" role="alert">${PNAME[g.provider] || g.provider}: ${g.error}</p>`; })}
-          ${auth.length ? html`<ul className="gl-auth">${auth.map(function (a) {
+        body: html`<div>${!dom ? html`<p className="gol-sub">${emailSender ? 'Add your domain at ' + (rd.senders.filter(function (s) { return s.channel === 'email'; }).map(function (s) { return PNAME[s.provider]; })[0] || 'your sender') + ', then check again.' : 'Connect a sender first; its domains show here.'}</p>` : null}
+          ${rd.groupErrors.map(function (g) { return html`<p key=${g.provider} className="gol-err" role="alert">${PNAME[g.provider] || g.provider}: ${g.error}</p>`; })}
+          ${auth.length ? html`<ul className="gol-auth">${auth.map(function (a) {
             var open = a.status !== 'verified' && a.recs.length;
-            return html`<li key=${a.id} className="gl-auth-r" data-check=${a.id} data-status=${a.status}>
-              <p className="gl-auth-h"><b>${a.label}</b> <${Chip} status=${a.status}>${WORD[a.status]}<//>${a.optional ? html` <span className="gl-opt">recommended</span>` : null}${a.policy && a.status === 'verified' ? html` <span className="gl-opt">policy ${a.policy}</span>` : null}</p>
-              ${open ? html`<div className="gl-recs">${a.recs.map(function (r, i) { return html`<${Record} key=${i} rec=${r} label=${a.label} />`; })}</div>` : null}
+            return html`<li key=${a.id} className="gol-auth-r" data-check=${a.id} data-status=${a.status}>
+              <p className="gol-auth-h"><b>${a.label}</b> <${Chip} status=${a.status}>${WORD[a.status]}<//>${a.optional ? html` <span className="gol-opt">recommended</span>` : null}${a.policy && a.status === 'verified' ? html` <span className="gol-opt">policy ${a.policy}</span>` : null}</p>
+              ${open ? html`<div className="gol-recs">${a.recs.map(function (r, i) { return html`<${Record} key=${i} rec=${r} label=${a.label} />`; })}</div>` : null}
             </li>`; })}</ul>` : null}
-          <div className="gl-acts"><${Btn} kind=${domOk ? 'secondary' : 'primary'} size="sm" className="gl-check" busy=${rd.checking} onClick=${function () { rd.check(); }}>Check again<//></div></div>` });
+          <div className="gol-acts"><${Btn} kind=${domOk ? 'secondary' : 'primary'} size="sm" className="gol-check" busy=${rd.checking} onClick=${function () { rd.check(); }}>Check again<//></div></div>` });
       rows.push({ id: 'seed', ok: seedOk, label: seedOk ? plural(seeds.length, 'test address', 'test addresses') + ' saved' : 'Add your test addresses',
-        body: html`<form className="gl-seed" onSubmit=${saveSeed} noValidate>
-          ${seedOk ? html`<p className="gl-sub">${seeds.slice(0, 3).join(', ')}${seeds.length > 3 ? ' and ' + (seeds.length - 3) + ' more' : ''}. Tests and test-mode sends go only here.</p>` : html`<p className="gl-sub">Tests go only to these addresses, never to a customer.</p>`}
-          <div className="gl-seed-r"><label className="gl-sr" htmlFor="gl-seed-in">Email address to add</label>
-            <input id="gl-seed-in" className="k-input gl-in" type="text" autoComplete="off" spellCheck="false" value=${seedText} placeholder="you@example.com" onChange=${function (e) { setSeedText(e.target.value); setSeedErr(''); }} />
+        body: html`<form className="gol-seed" onSubmit=${saveSeed} noValidate>
+          ${seedOk ? html`<p className="gol-sub">${seeds.slice(0, 3).join(', ')}${seeds.length > 3 ? ' and ' + (seeds.length - 3) + ' more' : ''}. Tests and test-mode sends go only here.</p>` : html`<p className="gol-sub">Tests go only to these addresses, never to a customer.</p>`}
+          <div className="gol-seed-r"><label className="gol-sr" htmlFor="gol-seed-in">Email address to add</label>
+            <input id="gol-seed-in" className="k-input gol-in" type="text" autoComplete="off" spellCheck="false" value=${seedText} placeholder="you@example.com" onChange=${function (e) { setSeedText(e.target.value); setSeedErr(''); }} />
             <${Btn} type="submit" kind="secondary" size="sm" busy=${seedBusy} disabled=${!seedText.trim()}>Add<//></div>
-          ${seedErr ? html`<p className="gl-err" role="alert">${seedErr}</p>` : null}</form>` });
+          ${seedErr ? html`<p className="gol-err" role="alert">${seedErr}</p>` : null}</form>` });
       rows.push({ id: 'test', ok: tested, label: tested ? 'Test sent' : 'Send yourself a test',
-        body: html`<div>${part.campaignId ? null : html`<div className="gl-pick"><label className="gl-lbl" htmlFor="gl-camp">Campaign</label>
-          <select id="gl-camp" className="k-select gl-sel" value=${campId} onChange=${function (e) { setCamp(e.target.value); }}>${camps.length ? camps.map(function (c) { return html`<option key=${c.id} value=${c.id}>${c.name}</option>`; }) : html`<option value="">No email campaign yet</option>`}</select></div>`}
-          <div className="gl-acts"><${Btn} kind=${sendOk && domOk && seedOk && !tested ? 'primary' : 'secondary'} size="sm" className="gl-test" busy=${testBusy} disabled=${!sendOk || !seedOk || !campId || rd.mode === 'live'} onClick=${sendTest}>${camp ? 'Send me a test of ' + (camp.name.length > 36 ? camp.name.slice(0, 35) + '…' : camp.name) : 'Send me a test'}<//></div>
-          ${rd.mode === 'live' ? html`<p className="gl-sub">Sending is live. Tests go out only while sending is in test mode.</p>` : (!sendOk || !seedOk ? html`<p className="gl-sub">Needs a sender and a test address first.</p>` : html`<p className="gl-sub">It goes to your ${plural(seeds.length, 'test address', 'test addresses')} only, marked “[Test]”.</p>`)}
-          ${testMsg ? html`<p className=${cx('gl-msg', /^Sent/.test(testMsg) ? 'is-good' : 'is-crit')} role="status">${testMsg}</p>` : null}</div>` });
+        body: html`<div>${part.campaignId ? null : html`<div className="gol-pick"><label className="gol-lbl" htmlFor="gol-camp">Campaign</label>
+          <select id="gol-camp" className="k-select gol-sel" value=${campId} onChange=${function (e) { setCamp(e.target.value); }}>${camps.length ? camps.map(function (c) { return html`<option key=${c.id} value=${c.id}>${c.name}</option>`; }) : html`<option value="">No email campaign yet</option>`}</select></div>`}
+          <div className="gol-acts"><${Btn} kind=${sendOk && domOk && seedOk && !tested ? 'primary' : 'secondary'} size="sm" className="gol-test" busy=${testBusy} disabled=${!sendOk || !seedOk || !campId || rd.mode === 'live'} onClick=${sendTest}>${camp ? 'Send me a test of ' + (camp.name.length > 36 ? camp.name.slice(0, 35) + '…' : camp.name) : 'Send me a test'}<//></div>
+          ${rd.mode === 'live' ? html`<p className="gol-sub">Sending is live. Tests go out only while sending is in test mode.</p>` : (!sendOk || !seedOk ? html`<p className="gol-sub">Needs a sender and a test address first.</p>` : html`<p className="gol-sub">It goes to your ${plural(seeds.length, 'test address', 'test addresses')} only, marked “[Test]”.</p>`)}
+          ${testMsg ? html`<p className=${cx('gol-msg', /^Sent/.test(testMsg) ? 'is-good' : 'is-crit')} role="status">${testMsg}</p>` : null}</div>` });
     } else {
       // ---- the walk-through (sample) ----
       var nx = G0.nextSend(w), nm = nx ? nx.name : 'your campaign';
-      rows.push({ id: 'sender', ok: null, label: 'Connect a sender', body: html`<p className="gl-sub">In your own workspace you connect Resend or SendGrid with an API key. It is stored encrypted and never shown again.</p>` });
-      rows.push({ id: 'domain', ok: null, label: 'Prove your sending domain', body: html`<div><p className="gl-sub">I read three records from your DNS. Each shows the exact value to copy, and I check again when you ask. These are examples.</p>
-        <ul className="gl-auth">${['spf', 'dkim', 'dmarc'].map(function (k) { return html`<li key=${k} className="gl-auth-r" data-check=${k}><p className="gl-auth-h"><b>${k.toUpperCase()}</b> <${Chip} status="unknown">Example<//>${k === 'dmarc' ? html` <span className="gl-opt">recommended</span>` : null}</p>
-          ${k === 'spf' ? html`<div className="gl-recs"><${Record} rec=${SAMPLE_REC[k][0]} label=${k.toUpperCase()} /></div>` : null}</li>`; })}</ul></div>` });
-      rows.push({ id: 'seed', ok: null, label: 'Add your test addresses', body: html`<p className="gl-sub">Up to 25 emails or phone numbers. Tests go only to these, never to a customer.</p>` });
-      rows.push({ id: 'test', ok: null, label: 'Send yourself a test', body: html`<p className="gl-sub">In your own workspace this sends “${nm}” to your test addresses, marked “[Test]”. Nothing is sent from the sample workspace.</p>` });
+      rows.push({ id: 'sender', ok: null, label: 'Connect a sender', body: html`<p className="gol-sub">In your own workspace you connect Resend or SendGrid with an API key. It is stored encrypted and never shown again.</p>` });
+      rows.push({ id: 'domain', ok: null, label: 'Prove your sending domain', body: html`<div><p className="gol-sub">I read three records from your DNS. Each shows the exact value to copy, and I check again when you ask. These are examples.</p>
+        <ul className="gol-auth">${['spf', 'dkim', 'dmarc'].map(function (k) { return html`<li key=${k} className="gol-auth-r" data-check=${k}><p className="gol-auth-h"><b>${k.toUpperCase()}</b> <${Chip} status="unknown">Example<//>${k === 'dmarc' ? html` <span className="gol-opt">recommended</span>` : null}</p>
+          ${k === 'spf' ? html`<div className="gol-recs"><${Record} rec=${SAMPLE_REC[k][0]} label=${k.toUpperCase()} /></div>` : null}</li>`; })}</ul></div>` });
+      rows.push({ id: 'seed', ok: null, label: 'Add your test addresses', body: html`<p className="gol-sub">Up to 25 emails or phone numbers. Tests go only to these, never to a customer.</p>` });
+      rows.push({ id: 'test', ok: null, label: 'Send yourself a test', body: html`<p className="gol-sub">In your own workspace this sends “${nm}” to your test addresses, marked “[Test]”. Nothing is sent from the sample workspace.</p>` });
     }
 
     var firstOpen = rows.findIndex(function (r) { return real && !r.ok; });
     return html`<div className="gl" data-part="golive" data-mode=${real ? 'real' : 'sample'} data-ready=${ready ? 'true' : 'false'}>
-      ${real ? null : html`<p className="gl-tag">Walk-through. Nothing is sent from the sample workspace.</p>`}
-      <ol className="gl-rows">${rows.map(function (r, i) {
+      ${real ? null : html`<p className="gol-tag">Walk-through. Nothing is sent from the sample workspace.</p>`}
+      <ol className="gol-rows">${rows.map(function (r, i) {
         var state = r.ok === null ? 'example' : (r.ok ? 'done' : 'todo');
         var openIt = !real || state === 'todo' && i === firstOpen || (r.id === 'test' && !!testMsg) || (r.id === 'seed' && !!seedErr);
         var Det = ui('Details');
-        return html`<li key=${r.id} className=${cx('gl-row', 'is-' + state)} data-row=${r.id} data-state=${state}>
-          <p className="gl-row-h"><span className=${cx('gl-mark', 'is-' + state)} aria-hidden="true">${state === 'done' ? '✓' : (i + 1)}</span><b>${r.label}</b>${real ? html`<span className="gl-sr">${state === 'done' ? ' (done)' : ' (to do)'}</span>` : null}</p>
+        return html`<li key=${r.id} className=${cx('gol-row', 'is-' + state)} data-row=${r.id} data-state=${state}>
+          <p className="gol-row-h"><span className=${cx('gol-mark', 'is-' + state)} aria-hidden="true">${state === 'done' ? '✓' : (i + 1)}</span><b>${r.label}</b>${real ? html`<span className="gol-sr">${state === 'done' ? ' (done)' : ' (to do)'}</span>` : null}</p>
           ${r.body ? (real && !openIt && Det ? html`<${Det} summary="Details" open=${false}>${r.body}<//>` : r.body) : null}
         </li>`; })}</ol>
-      ${real ? html`<div className="gl-go">
-        ${ready && !asked && rd.mode !== 'live' ? html`<${Btn} kind="primary" size="sm" className="gl-ask-live" onClick=${askLive}>Ask me to switch to live<//>`
-          : (rd.mode === 'live' ? html`<p className="gl-sub">Sending is live.</p>` : (asked ? html`<p className="cp-state">I asked for your decision below.</p>` : html`<p className="gl-sub">The last step appears here when the rest is done.</p>`))}</div>`
-        : html`<div className="gl-go"><${Btn} kind="primary" size="sm" className="gl-practice" onClick=${practice} disabled=${resolved(p, 'practice') === 'applied' && held.length > 0}>Show me what the team does if a send goes badly<//>
-          ${practiceMsg === 'done' || held.length ? html`<p className="gl-msg is-good" role="status" id="gl-practice-note">${held.length ? 'I paused “' + G0.sendName(w, G0.sends(w).filter(function (x) { return x.ref === held[0].ref; })[0]) + '”: ' + (held[0].reason || 'it crossed a limit') + '. It is in your inbox, with Undo.' : 'The practice send is fine, so nothing was paused.'}</p>
-            <${Btn} kind="ghost" size="sm" onClick=${function () { MC.nav.go('approvals'); }}>Open the inbox<//>` : html`<p className="gl-sub">A practice send of 400 emails with made-up results, to show the same watcher the real workspace has.</p>`}</div>`}
+      ${real ? html`<div className="gol-go">
+        ${ready && !asked && rd.mode !== 'live' ? html`<${Btn} kind="primary" size="sm" className="gol-ask-live" onClick=${askLive}>Ask me to switch to live<//>`
+          : (rd.mode === 'live' ? html`<p className="gol-sub">Sending is live.</p>` : (asked ? html`<p className="cp-state">I asked for your decision below.</p>` : html`<p className="gol-sub">The last step appears here when the rest is done.</p>`))}</div>`
+        : html`<div className="gol-go"><${Btn} kind="primary" size="sm" className="gol-practice" onClick=${practice} disabled=${resolved(p, 'practice') === 'applied' && held.length > 0}>Show me what the team does if a send goes badly<//>
+          ${practiceMsg === 'done' || held.length ? html`<p className="gol-msg is-good" role="status" id="gol-practice-note">${held.length ? 'I paused “' + G0.sendName(w, G0.sends(w).filter(function (x) { return x.ref === held[0].ref; })[0]) + '”: ' + (held[0].reason || 'it crossed a limit') + '. It is in your inbox, with Undo.' : 'The practice send is fine, so nothing was paused.'}</p>
+            <${Btn} kind="ghost" size="sm" onClick=${function () { MC.nav.go('approvals'); }}>Open the inbox<//>` : html`<p className="gol-sub">A practice send of 400 emails with made-up results, to show the same watcher the real workspace has.</p>`}</div>`}
     </div>`;
   }
 
@@ -233,21 +233,21 @@
         toast({ text: mode === 'live' ? 'Sending is live.' : 'Back to test sending.', tone: 'good', actions: mode === 'live' ? [{ label: 'Undo', kind: 'run', run: function () { setMode('test'); } }] : [] });
       });
     }
-    var table = nx && nx.rows.length ? html`<table className="cp-tbl gl-tbl"><caption className="cp-sr">Who the next send reaches</caption><thead className="cp-sr"><tr><th scope="col">Send</th><th scope="col">People</th></tr></thead>
+    var table = nx && nx.rows.length ? html`<table className="cp-tbl gol-tbl"><caption className="cp-sr">Who the next send reaches</caption><thead className="cp-sr"><tr><th scope="col">Send</th><th scope="col">People</th></tr></thead>
       <tbody>${nx.rows.map(function (r) { return html`<tr key=${r.channel}><th scope="row">${nx.name}, ${r.label}</th><td className="num">${num(r.sendable)} of ${num(r.audience)} in the audience</td></tr>`; })}</tbody></table>` : null;
-    if (!real) return html`<div className="gl gl-dec" data-part="golivedec" data-mode="sample">${table}
-      <p className="gl-sub">In your own workspace an owner approves this here. Until then it stays in test mode, and a test mode send reaches only the test addresses.</p></div>`;
-    return html`<div className="gl gl-dec" data-part="golivedec" data-mode="real">${table}
+    if (!real) return html`<div className="gl gol-dec" data-part="golivedec" data-mode="sample">${table}
+      <p className="gol-sub">In your own workspace an owner approves this here. Until then it stays in test mode, and a test mode send reaches only the test addresses.</p></div>`;
+    return html`<div className="gl gol-dec" data-part="golivedec" data-mode="real">${table}
       ${live || st === 'applied' ? html`<p className="cp-state" role="status">Sending is live. I watch every send and pause one that bounces or draws complaints.</p>
-          <div className="gl-acts"><${Btn} kind="secondary" size="sm" className="gl-back" busy=${busy === 'test'} onClick=${function () { setMode('test'); }}>Switch back to test sending<//></div>`
+          <div className="gol-acts"><${Btn} kind="secondary" size="sm" className="gol-back" busy=${busy === 'test'} onClick=${function () { setMode('test'); }}>Switch back to test sending<//></div>`
         : (!rd.loaded ? html`<p className="cp-state">Reading your role.</p>`
-          : (!isOwner ? html`<p className="gl-sub">Only a workspace owner can switch sending to live. Ask an owner to open this page.</p>`
-            : (confirm ? html`<${ui('InlineConfirm')} id="gl-confirm" tone="crit" confirmLabel="Switch to live" busy=${busy === 'live'} message=${'Switch to live? ' + (nx ? plural(nx.total, 'person', 'people') + ' may get the next send.' : 'Nothing is scheduled yet.')}
+          : (!isOwner ? html`<p className="gol-sub">Only a workspace owner can switch sending to live. Ask an owner to open this page.</p>`
+            : (confirm ? html`<${ui('InlineConfirm')} id="gol-confirm" tone="crit" confirmLabel="Switch to live" busy=${busy === 'live'} message=${'Switch to live? ' + (nx ? plural(nx.total, 'person', 'people') + ' may get the next send.' : 'Nothing is scheduled yet.')}
                 onConfirm=${function () { setMode('live'); }} onCancel=${function () { setConfirm(false); }} />`
-              : html`<div className="gl-acts"><${Btn} kind="primary" size="sm" className="gl-live" onClick=${function () { setConfirm(true); }}>Switch to live<//>
-                  <${Btn} kind="ghost" size="sm" className="gl-stay" onClick=${function () { resolve(p, 'live', 'dismissed'); }}>Stay in test<//></div>`)))}
+              : html`<div className="gol-acts"><${Btn} kind="primary" size="sm" className="gol-live" onClick=${function () { setConfirm(true); }}>Switch to live<//>
+                  <${Btn} kind="ghost" size="sm" className="gol-stay" onClick=${function () { resolve(p, 'live', 'dismissed'); }}>Stay in test<//></div>`)))}
       ${st === 'dismissed' && !live ? html`<p className="cp-state">Staying in test sending.</p>` : null}
-      ${err ? html`<p className="gl-err" role="alert">${err}</p>` : null}</div>`;
+      ${err ? html`<p className="gol-err" role="alert">${err}</p>` : null}</div>`;
   }
 
   function register() {
@@ -263,13 +263,13 @@
     if (!held.length && !sends.length) return null;
     var Det = ui('Details');
     function resume(h) { var r = MC.store.dispatch({ type: 'send/hold', payload: { ref: h.ref, held: false } }); if (!r || !r.ok) toast({ text: (r && r.error) || 'That did not go through.', tone: 'crit', actions: [] }); else toast({ text: 'Resumed.', tone: 'good', actions: [{ label: 'Undo', kind: 'run', run: function () { return MC.store.dispatch({ type: 'send/hold', payload: { ref: h.ref, campaignId: h.campaignId, channel: h.channel, held: true, reason: h.reason } }); } }] }); }
-    return html`<section className="gl-held" id="dl-sends" aria-labelledby="gl-held-h">
-      <h3 className="dl-h3" id="gl-held-h">Sends, and what came back</h3>
-      ${held.length ? html`<ul className="gl-held-l">${held.map(function (h) {
+    return html`<section className="gol-held" id="dl-sends" aria-labelledby="gol-held-h">
+      <h3 className="dl-h3" id="gol-held-h">Sends, and what came back</h3>
+      ${held.length ? html`<ul className="gol-held-l">${held.map(function (h) {
         var rec = w.golive && w.golive.sends[h.ref];
-        return html`<li key=${h.ref} className="gl-held-r" data-ref=${h.ref}><span className="gl-held-t"><b>${rec ? G0.sendName(w, rec) : 'A send'}</b> is paused. ${h.reason || ''}</span>
-          <${Btn} kind="secondary" size="sm" className="gl-resume" onClick=${function () { resume(h); }}>Resume<//></li>`; })}</ul>` : null}
-      ${sends.length ? html`<table className="dl-table gl-sends"><caption className="dl-muted">Delivery results, newest first</caption>
+        return html`<li key=${h.ref} className="gol-held-r" data-ref=${h.ref}><span className="gol-held-t"><b>${rec ? G0.sendName(w, rec) : 'A send'}</b> is paused. ${h.reason || ''}</span>
+          <${Btn} kind="secondary" size="sm" className="gol-resume" onClick=${function () { resume(h); }}>Resume<//></li>`; })}</ul>` : null}
+      ${sends.length ? html`<table className="dl-table gol-sends"><caption className="dl-muted">Delivery results, newest first</caption>
         <thead><tr><th scope="col">Send</th><th scope="col">Sent</th><th scope="col">Delivered</th><th scope="col">Opened</th><th scope="col">Clicked</th><th scope="col">Bounced</th><th scope="col">Complaints</th></tr></thead>
         <tbody>${sends.slice(0, 8).map(function (r) { return html`<tr key=${r.ref} data-ref=${r.ref}><th scope="row">${G0.sendName(w, r)}${r.practice ? ' (practice)' : ''}</th><td className="num">${num(r.sent)}</td><td className="num">${num(r.delivered)}</td><td className="num">${num(r.opened)}</td><td className="num">${num(r.clicked)}</td><td className="num">${num(r.bounced)}</td><td className="num">${num(r.complained)}</td></tr>`; })}</tbody></table>` : null}
     </section>`;
@@ -279,7 +279,7 @@
   UI.GoLiveEntry = function GoLiveEntry() {
     var PA = ui('PageAgent'); if (!PA || !G()) return null;
     var real = isReal();
-    return html`<${PA} id="golive" route="settings" object=${{ kind: 'sending', id: 'golive' }} part="sending" label="going live" roleId="steward" className="gl-entry"
+    return html`<${PA} id="golive" route="settings" object=${{ kind: 'sending', id: 'golive' }} part="sending" label="going live" roleId="steward" className="gol-entry"
       entry=${real ? 'Take me live' : 'Walk me through going live'} intro=${G().intro} />`;
   };
 })();

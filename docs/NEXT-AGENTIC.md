@@ -180,11 +180,11 @@ Rough size: 2–3 working sessions. L1 and L2 carry most of the felt change; shi
 > usual loop (PR, squash-merge, Pages and Render, live check, live screenshots).
 
 ## 12. Known loose ends from the builders round (fold into L2 where cheap)
-- Add inserts the link or first name at the start or end of the text, not at the caret.
+- Add inserts the link or first name at the start or end of the text, not at the caret. (Fixed in round 2, lane T: it goes where the caret was.)
 - Push pictures from the library use a mock URL in the payload.
-- Builder colour pickers are 23×30 px.
-- The layers tree in the web pop-up and in-app builders cannot be reached by keyboard.
-- The phone preview has two h1s.
+- Builder colour pickers are 23×30 px. (30×30 now; checked in e2e agent-t.)
+- The layers tree in the web pop-up and in-app builders cannot be reached by keyboard. (Fixed: it was hidden while the pane was open; roving tabindex, Home/End.)
+- The phone preview has two h1s. (Fixed: the preview hero is an h2.)
 - No live runtime reads the exported pop-up rules.
 - No video formats for social and ads; no LinkedIn documents or polls.
-- The search ad has no keyword field.
+- The search ad has no keyword field. (Added: Keywords in Structure, broad, "phrase" and [exact].)
