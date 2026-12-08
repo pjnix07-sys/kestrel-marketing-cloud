@@ -55,7 +55,8 @@
       if (!MC.moments) return undefined;
       return MC.moments.subscribe(function (m) {
         var th = T().get(world(), m.threadId);
-        if (th && th.key === T().key(info)) CP.setOpen(surface, true);
+        var phone = window.matchMedia && window.matchMedia('(max-width: 599.98px)').matches;
+        if (th && th.key === T().key(info) && !(phone && surface === 'home' && (m.uninvited || m.id === 'brief' || m.id === 'recap'))) CP.setOpen(surface, true);   // phones: a brief or a nudge waits as one line
       });
     }, [surface, T() && T().key(info)]);
   }
@@ -107,8 +108,9 @@
         <button type="button" className="cp-ct-tog" aria-pressed=${show ? 'true' : 'false'} onClick=${function (e) { e.stopPropagation(); setShow(!show); }}>${show ? 'Hide what changed' : 'Show what changed'}</button></span></span>`;
   }
   CP.ChangeText = ChangeText;
-  function sizeLine(before, after) {
+  function sizeLine(before, after, units) {
     if (typeof after !== 'string') return 'changes';
+    if (units && before) return units[0] + ' ' + String.fromCharCode(8594) + ' ' + units[1] + ' characters';
     var a = Array.from(String(before || '')).length, b = Array.from(after).length;
     return before ? a + ' ' + String.fromCharCode(8594) + ' ' + b + ' characters' : 'new, ' + b + ' characters';
   }
@@ -157,7 +159,7 @@
         var st = resolvedOf(turn, it.key), isOpen = !!mine[it.key], stale = isOpen && host && host.stale && host.stale(it), status = st === 'kept' ? 'Kept' : (st === 'dropped' ? 'Dropped' : (stale ? 'You changed this since. Ask again for a new one.' : (!isOpen ? 'Replaced by a newer suggestion.' : '')));
         var Det = ui('Details'), words = html`<p className="cp-edit-t"><${ChangeText} before=${it.before} after=${it.after} /></p>`;
         return html`<li key=${it.key} className=${cx('cp-edit', st && 'is-' + st, stale && 'is-stale', !isOpen && !st && 'is-old')} data-field=${it.field || ''}>
-          <p className="cp-edit-s"><b className="cp-edit-l">${it.label}</b> <span className="cp-edit-n">${sizeLine(it.before, it.after)}</span></p>
+          <p className="cp-edit-s"><b className="cp-edit-l">${it.label}</b> <span className="cp-edit-n">${sizeLine(it.before, it.after, it.units)}</span></p>
           ${status ? html`<p className="cp-state">${status}</p>` : null}
           ${isOpen && !stale && host ? html`<div className="cp-acts">
             <${Btn} kind="primary" size="sm" className="cp-keep" onClick=${function () { host.keep([it]); }} aria-label=${'Keep the change to ' + it.label.toLowerCase()}>Keep<//>
@@ -370,7 +372,7 @@
     var h = host;
     var steps = assign({}, h, { reply: send, redo: function (c, turn) { var prior = null; for (var i = 0; i < turns.length; i++) if (turns[i].id === turn.id && i > 0) prior = turns[i - 1]; host.send(prior ? prior.text : 'Help me with this', c); } });
     var title = T().shortRole(role) + ', looking at ' + (th ? th.label : info.label);
-    return html`<aside className=${cx('cp', 'cp--' + surface, p.className)} id=${'cp-pane-' + surface} aria-label=${'Companion. ' + title} data-surface=${surface} ref=${paneRef}>
+    return html`<aside className=${cx('cp', 'cp--' + surface, p.className)} id=${'cp-pane-' + surface} aria-label=${'Companion. ' + title} data-surface=${surface} ref=${paneRef} onKeyDown=${function (e) { if (e.key === 'Escape' && !e.defaultPrevented) { CP.setOpen(surface, false); var tb = document.getElementById('cp-toggle-' + surface); if (tb) tb.focus(); } }}>
       ${surface === 'builder' ? html`<${Grab} paneRef=${paneRef} />` : null}
       <header className="cp-head">
         <${Mark} id=${T().agentOf(role)} size=${16} />
@@ -416,7 +418,7 @@
     useEffect(function () {
       if (!on || !MC.moments) return;
       var r = MC.moments.fire('home-open', HOME);
-      if (r && r.shown) CP.setOpen('home', true);
+      if (r && r.shown && !(window.matchMedia && window.matchMedia('(max-width: 599.98px)').matches)) CP.setOpen('home', true);   // on a phone the brief waits as one line above the bar; it never covers the page unasked
     }, [on]);
     useEffect(function () {
       var b = document.body;

@@ -131,7 +131,7 @@
       <div className="lp-main">
         ${editing ? html`<label className="lp-edit"><span className="lp-sr">Edit what ${MC.threads.shortRole(x.roleId)} learned</span>
           <input className="k-input" type="text" value=${text} maxLength="160" onChange=${function (e) { setText(e.target.value); }} /></label>`
-          : html`<p className="lp-t">${x.text}</p>`}
+          : html`<p className="lp-text">${x.text}</p>`}
         <p className="lp-meta"><span className=${cx('lp-pill', 'is-' + x.status)}>${STATUS[x.status]}</span>
           <span>${MC.threads.shortRole(x.roleId)}</span>${x.source === 'edits' ? html`<span>${x.n} ${x.n === 1 ? 'time' : 'times'}: ${x.kept} kept, ${x.dropped} dropped</span>` : null}
           ${x.source === 'dismissals' ? html`<span>${x.n} dismissed</span>` : null}${told ? html`<span>You told ${MC.threads.shortRole(x.roleId)}</span>` : null}${x.edited ? html`<span>Reworded by you</span>` : null}

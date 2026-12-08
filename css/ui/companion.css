@@ -89,6 +89,9 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
   .cp--home { top: auto; left: 0; right: 0; width: auto; bottom: calc(var(--bbar-h, 56px) + env(safe-area-inset-bottom, 0px)); height: min(68vh, 560px); border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
   body.cp-strip-on .app-main { padding-bottom: calc(var(--space-7) + 56px); }
   body.cp-open .app-main { padding-bottom: calc(var(--space-7) + min(68vh, 560px)); }
+  /* focus scrolls into view above the open sheet (and above the one-line strip), not under it */
+  html:has(body.cp-open) { scroll-padding-bottom: calc(var(--bbar-h, 60px) + min(68vh, 560px) + 24px); }
+  html:has(body.cp-strip-on) { scroll-padding-bottom: calc(var(--bbar-h, 60px) + 80px); }
   .cp--builder, .st-work.has-cp .cp--builder { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(70vh, 560px); z-index: 60; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: 14px 14px 0 0; box-shadow: var(--shadow-pop); }
   .cp-x { width: 44px; height: 44px; }
   .cp .k-btn, .cp-in { min-height: 44px; }
@@ -180,3 +183,6 @@ body.cp-open .app-shell:not(.is-compact) { padding-right: var(--cp-w); }
 .cp-props { flex: none; max-height: 34%; overflow-y: auto; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .cp-prop-l { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .cp-prop p { margin: 0 0 4px; }
+
+/* the versions grid on the canvas already says when the versions are indistinguishable; the pane list does not repeat it */
+body:has(#cp-variants) .cp-vars .cp-var-same { display: none; }

@@ -4645,6 +4645,9 @@ async function secAgentL0() {
   const c2 = await newCtx({ viewport: { width: 390, height: 844 } });
   try {
     const { page, w } = await openApp(c2, 'home');
+    /* a phone never gets the brief opened over the page unasked: it waits as one line, and opens on tap */
+    await check('agent-l0 390 home: the brief waits as one line above the bar and does not cover the page', !(await page.locator('#cp-pane-home').count()) && (await page.locator('#cp-toggle-home').count()) === 1, '', page);
+    await page.click('#cp-toggle-home');
     await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
     const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-home'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-home button, #cp-pane-home input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.height < 43.5) && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight, small }; });
     await check('agent-l0 390 home: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
@@ -5028,7 +5031,8 @@ async function secAgentQ() {
     await check('agent-q brief: closing the pane brings the whole Waiting list back', full.asks === full.mAsks && full.asks >= 1, JSON.stringify(full), page);
     await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
     const askN0 = await askCount(page);
-    await page.locator('#cp-pane-home .cp-opts.is-decision .k-btn').first().click(); await page.waitForTimeout(500);
+    /* answer the last one (a goal question): the decision card, when the brief shows one, is first and is checked in the inbox below */
+    await page.locator('#cp-pane-home .cp-opts.is-decision').last().locator('.k-btn').first().click(); await page.waitForTimeout(500);
     const askN1 = await askCount(page);
     await check('agent-q brief: answering a decision in the pane resolves it (the rail count drops)', askN1 === askN0 - 1, askN0 + ' -> ' + askN1, page);
     const chart = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-home .cp-chart svg text')].map(t => t.textContent.trim()).filter(t => /^-?\$/.test(t)));
@@ -5036,11 +5040,6 @@ async function secAgentQ() {
     /* nothing undoable: plain past-tense lines, no buttons, one quiet line */
     const old = await page.evaluate(() => { const w = MC.store.getState(); const b = MC.decisions.brief(w); const d = b.result.parts.filter(p => p.type === 'done')[0]; return { items: d ? d.items.length : 0, buttons: d ? d.items.filter(i => i.undo).length : 0, quiet: d && d.quiet, past: d ? d.items.every(i => !/^(Pause|Shift|Write|Move|Extend|Draft) /.test(i.text)) : false }; });
     await check('agent-q brief: with nothing undoable it shows the latest 3 as past-tense lines with no buttons and one quiet line, not "Permanent" rows', old.buttons > 0 || (old.items === 3 && old.quiet === 'Older than 3 days, so these can’t be undone here.' && old.past), JSON.stringify(old), page);
-    await page.evaluate(() => { MC.moments.reset(); });
-    const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
-    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(500);
-    const rc = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'home||'), t = th.turns.filter(x => x.moment && x.moment.id === 'recap'); return { recap: t.length, free: t[0] ? t[0].moment.uninvited === false : null, used: MC.moments.budget().used }; });
-    await check('agent-q recap: when the day turns the Lead posts an end-of-day recap in the Home thread, and it is free (the budget is untouched)', rc.recap >= 1 && rc.free === true && rc.used === 0, JSON.stringify(rc) + ' from ' + rc0, page);
 
     /* ---------------- decision card ---------------- */
     await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
@@ -5051,6 +5050,12 @@ async function secAgentQ() {
     await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
     const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
     await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+    /* the recap steps the clock 30 minutes; it runs after the decision card, which the planner can withdraw when the day turns */
+    await page.evaluate(() => { MC.moments.reset(); });
+    const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
+    await page.evaluate(() => MC.engine.step(30)); await page.waitForTimeout(500);
+    const rc = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'home||'), t = th.turns.filter(x => x.moment && x.moment.id === 'recap'); return { recap: t.length, free: t[0] ? t[0].moment.uninvited === false : null, used: MC.moments.budget().used }; });
+    await check('agent-q recap: when the day turns the Lead posts an end-of-day recap in the Home thread, and it is free (the budget is untouched)', rc.recap >= 1 && rc.free === true && rc.used === 0, JSON.stringify(rc) + ' from ' + rc0, page);
 
     await page.goto(BASE + '#inbox'); await page.waitForFunction(READY, null, { timeout: 60000 }); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
     await check('agent-q inbox: #inbox is the address and #approvals still works as an alias', (await routeNow(page)) === 'approvals' && (await has('#agent-inbox')) && (await page.evaluate(() => location.hash)) === '#inbox', await page.evaluate(() => location.hash), page);

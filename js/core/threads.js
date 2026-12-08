@@ -78,6 +78,7 @@
       var items = (Array.isArray(p.items) ? p.items : []).slice(0, 8).map(function (it, i) {
         var o = { key: str(it.key).slice(0, 60) || ('d' + i), label: cap(it.label, 60), before: cap(str(it.before), 600), after: cap(str(it.after), 600) };
         if (typeof it.field === 'string') o.field = it.field.slice(0, 60);
+        if (Array.isArray(it.units) && it.units.length === 2 && it.units.every(function (n) { return typeof n === 'number' && isFinite(n); })) o.units = [it.units[0], it.units[1]];
         if (typeof it.part === 'string') o.part = it.part.slice(0, 40);
         if (it.value !== undefined) o.value = clone(it.value);
         return o;
@@ -325,7 +326,9 @@
   function followUps(reply) { return { type: 'options', options: reply.map(function (r) { return { label: r, reply: r }; }) }; }
   function ensureArr(x) { return Array.isArray(x) ? x : []; }
   function buildEdit(ctx, e, after) {
-    return { key: e.path, label: e.label, part: e.part, field: e.path, before: curOf(ctx, e), after: after, value: after };
+    var b0 = curOf(ctx, e), o = { key: e.path, label: e.label, part: e.part, field: e.path, before: b0, after: after, value: after };
+    if (ctx.builder === 'sms' && e.path === 'text') o.units = [unitsOf(ctx, e, b0), unitsOf(ctx, e, after)];   // the same count the length line uses (a link counts as its short form)
+    return o;
   }
   function lowLabel(e) { return low(e.label).replace(/\s*\d+$/, function (m) { return m; }); }
   // shorten until it fits the field's own limit (levels 1 to 3), else say so
