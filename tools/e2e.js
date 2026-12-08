@@ -5214,7 +5214,7 @@ async function secAgentS() {
     await page.screenshot({ path: SHOTS + 'sample-walkthrough-1440.png', scale: 'device' }).catch(() => {});
     const b0 = await page.evaluate(() => MC.moments.budget().used);
     await page.click('#cp-pane-page .gol-practice'); await page.waitForSelector('#gol-practice-note', { timeout: 5000 });
-    const pr = await page.evaluate(() => { const g = MC.golive, w = MC.store.getState(); return { held: g.held(w).length, log: w.log.filter(a => /^(golive\/practice|send\/hold)$/.test(a.type)).map(a => a.type).join(), note: document.getElementById('gl-practice-note').innerText, inbox: MC.threads.list(w).some(t => /send-health:/.test(t.key)), budget: MC.moments.budget().used }; });
+    const pr = await page.evaluate(() => { const g = MC.golive, w = MC.store.getState(); return { held: g.held(w).length, log: w.log.filter(a => /^(golive\/practice|send\/hold)$/.test(a.type)).map(a => a.type).join(), note: document.getElementById('gol-practice-note').innerText, inbox: MC.threads.list(w).some(t => /send-health:/.test(t.key)), budget: MC.moments.budget().used }; });
     await check('agent-s sample: a practice send that bounces 5% is paused by the same watcher (logged), and says so in plain words', pr.held === 1 && pr.log === 'golive/practice,send/hold' && /I paused/.test(pr.note) && /bounced|limit/.test(pr.note) && pr.inbox && pr.budget === b0, JSON.stringify(pr), page);
     await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
     const inb = await page.evaluate(() => { const el = document.querySelector('#agent-inbox'); return el.innerText.replace(/\s+/g, ' '); });
