@@ -317,8 +317,8 @@
     });
     return out;
   };
-  K.HASH_OF = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
-  var OLD_HASH = { team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
+  K.HASH_OF = { approvals: 'inbox', agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A (NAV-2): the address says what the screen says; old words still resolve below */
+  var OLD_HASH = { inbox: 'approvals', team: 'agents', goals: 'missions', results: 'analytics', plan: 'missions' };
   K.routeOfHash = function (seg) { return OLD_HASH[seg] || seg; };
   // Splits '#campaigns/x?mode=detail' -> {path:'campaigns/x', route:'campaigns', query:'mode=detail'}.
   K.splitHash = function (h) {
