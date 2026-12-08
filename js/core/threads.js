@@ -966,6 +966,7 @@
       }
       if (!out) { if (MC.ai.noteFallback) MC.ai.noteFallback(); liveEnd(threadId); return { ok: true, threadId: threadId, turnId: turnId, brain: 'rules' }; }
       if (builder && !wantVariants && !out.parts.some(function (p) { return p.type === 'diff'; }) && t2.result.parts.some(function (p) { return p.type === 'diff'; }) && !str(r.data && r.data.say).length) out = t2.result;
+      if (builder && MC.learn && MC.learn.decorate) { try { out = T.clean(MC.learn.decorate(w2, t2.roleId, out)); } catch (e3) { report(e3); } }   /* what you taught the team applies to Claude's drafts too, cited once */
       var rr = dispatch({ type: 'thread/result', payload: { id: threadId, turn: turnId, brain: 'claude', result: out, model: model } });
       if (MC.ai.noteRun) MC.ai.noteRun('task');
       liveEnd(threadId);

@@ -184,9 +184,14 @@
         <div><dt>Agent</dt><dd>${agentName(s.agentId)}</dd></div>
         <div><dt>Status</dt><dd>${STATUS_WORD[s.status] || s.status}</dd></div>
         ${needs.length ? html`<div><dt>Needs</dt><dd>${needs.join(', ')}</dd></div>` : null}
+        ${s.held ? html`<div><dt>Paused</dt><dd>You paused this step. It starts again when you resume it.</dd></div>` : null}
         ${s.note ? html`<div><dt>Result</dt><dd>${s.note}</dd></div>` : null}
         ${s.artifact ? html`<div><dt>Output</dt><dd>${payloadOf(w, m, s).full}</dd></div>` : null}
       </dl><//>` : null}
+      ${(s.held || s.status === 'queued' || s.status === 'blocked') && m.status !== 'done' && m.status !== 'stopped' ? html`<p><button type="button" className="mr-hold k-link" id="mr-hold-step" onClick=${function () {
+        var r = MC.store.dispatch({ type: 'mission/holdStep', payload: { id: m.id, stepId: s.id, held: !s.held } });
+        if (r && r.ok && MC.uiStore) MC.uiStore.addToast({ text: (s.held ? 'Resumed' : 'Paused') + ' “' + s.title + '”.', tone: 'good', actions: r.undo && r.undo.length && MC.commands && MC.commands.undo ? [{ label: 'Undo', kind: 'run', run: function () { return MC.commands.undo(r.undo, { toast: MC.uiStore.addToast }); } }] : [] });
+      }}>${s.held ? 'Resume this step' : 'Pause this step'}</button></p>` : null}
     </section>`;
   }
 

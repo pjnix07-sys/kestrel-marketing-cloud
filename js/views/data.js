@@ -175,6 +175,7 @@
         <div className="dm-head-act">
           <${Btn} kind="primary" id="dm-primary" onClick=${function () { setTab(primary.tab); }}>${primary.label}<//>
           ${ui('AskButton') ? h`<${ui('AskButton')} label="Ask the Data Architect" roleId="architect" text="" />` : null}
+          ${ui('PageMoment') ? h`<${ui('PageMoment')} id="page-data" />` : null}
           ${/* Lane R: a changed field or an import, asked about */ ui('PageAgent') && MC.pageAgents ? h`<${ui('PageAgent')} id="data" route="data" part="data" label="your data" roleId="steward" entry="Ask about this data" intro=${MC.pageAgents.intro.data} />` : null}
         </div>
       </header>

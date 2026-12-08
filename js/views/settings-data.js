@@ -808,6 +808,7 @@
     var sendLead = 'How messages go out: sending mode, your legal footer, sending domains, test sends and data requests. Consent and subscriptions live in Audiences.';
     return html`<div className="sd" data-section=${showC && !showS ? 'consent' : 'compliance'}>
       <${Head} id=${showC && !showS ? 'sd-consent-h' : 'sd-compliance-h'} title=${showC && !showS ? 'Consent and subscriptions' : 'Sending and domains'} lead=${showC && !showS ? lead : sendLead} />
+      ${showS && MC.ui && MC.ui.GoLiveEntry ? html`<div className="sd-golive"><${MC.ui.GoLiveEntry} /></div>` : null}
       ${sample ? html`<${SampleNote} />` : null}
       ${!sample && (cons.loading || sup.loading) ? html`<${Wake} api=${api} />` : null}
       <${Err} text=${cons.error || sup.error} />

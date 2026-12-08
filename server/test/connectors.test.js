@@ -220,6 +220,16 @@ test('delivery status webhooks record send status', async () => {
   assert.deepEqual(ctx.statuses, [['re1', 'delivered'], ['mid1.filter', 'opened'], ['SM1', 'delivered']]);
   assert.equal(ctx.profiles.length, 0); assert.equal(r.status, 200); // a status callback is not an inbound message
 });
+test('resend and sendgrid: verifyDomain asks the provider to look at the DNS records again', async () => {
+  const calls = [];
+  resend.fetchImpl = mockFetch([[route(/domains\/d1\/verify$/, 'POST'), { body: '{}' }]], calls);
+  assert.equal((await resend.verifyDomain({ apiKey: 're_abcdefgh' }, 'd1')).ok, true);
+  assert.equal(calls.at(-1).method, 'POST'); assert.match(calls.at(-1).url, /api\.resend\.com\/domains\/d1\/verify$/);
+  sendgrid.fetchImpl = mockFetch([[route(/whitelabel\/domains\/77\/validate$/, 'POST'), { body: '{"valid":false}' }]], calls);
+  assert.equal((await sendgrid.verifyDomain({ apiKey: 'SG.abcdefghij' }, '77')).ok, true);
+  assert.match(calls.at(-1).url, /whitelabel\/domains\/77\/validate$/);
+});
+
 test('every provider matches the contract', () => {
   for (const p of [shopify, twilio, resend, sendgrid, ga4, meta, googleads]) {
     for (const k of ['id', 'name', 'fields', 'verify', 'sync', 'webhook', 'verifyWebhook']) assert.ok(p[k], p.id + '.' + k);

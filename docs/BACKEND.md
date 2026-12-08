@@ -41,6 +41,17 @@ status, provider_id, at, meta jsonb) · audit_log(...) · jobs(id, workspace_id,
 - Compliance: `GET/POST /api/consent` · `GET/POST/DELETE /api/suppressions` · `POST /api/dsar` (export/erase a profile).
 - Sending: `POST /api/send/test` (email via Resend or SendGrid, SMS via Twilio) · `GET /api/sending/domains` (from the
   email provider: SPF/DKIM status).
+- Go live (agents-live-send round): `POST /api/sending/domains/check` (needs the `send` permission; nothing is sent) asks each
+  connected email provider to verify its sending domains again (Resend `POST /domains/:id/verify`, SendGrid `POST
+  /whitelabel/domains/:id/validate`), reads them back, and looks up each domain's DMARC record in DNS. Returns
+  `{providers: [{provider, domains: [{id, name, verified, records: [{record, type, name, value, status}]}], error?}], dmarc: [{domain,
+  status: verified|missing|unknown, found, policy?, suggested: {type, name, host, value} | null}]}`. The suggested record is a
+  monitoring DMARC (`p=none`, reports to `dmarc@<domain>`). Audited as `send.domains.check`. Connectors may implement
+  `verifyDomain(creds, id)`. The browser also uses `POST /api/send/test` (one call per seed address, test mode only), `PATCH
+  /api/workspace` (`seedList`, `sendMode`) and `GET /api/outcomes` `sendUpdates` (`delivered, opened, clicked, bounced,
+  complained`), which the client turns into per-send counts (world.golive, js/core/golive.js). A send whose bounces pass 2% or whose
+  complaints pass 0.1% is paused client-side by the steward (`send/hold`, logged, undoable): the outbox flusher then stops posting its
+  remaining batches (earlier batches replay idempotently by `batchId` when it is resumed).
 - **Real workspace (Phase 3; migration 003)**. Settings via `PATCH /api/workspace` `{settings:{sendMode, seedList}}`:
   `sendMode` is `test` (default) or `live`; `seedList` is up to 25 emails or phone numbers (normalised, de-duplicated).
   Switching to `live` needs an owner token and at least one connected email or SMS sender (409 otherwise) and is audited

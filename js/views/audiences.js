@@ -693,6 +693,12 @@
       return out;
     }, [ruleKey, segCounts]);
 
+    // the rule you are building matches few people: the Audience Strategist offers a wider cut (budgeted moment, once per rule)
+    var lowN = live.ev && !live.ev.error && !live.errors.length ? live.ev.count : -1;
+    React.useEffect(function () {
+      if (lowN > 0 && lowN < 100 && live.rule && live.rule.items && live.rule.items.length >= 2 && MC.moments && MC.moments.fire) MC.moments.fire('page-audiences', null, { rule: live.rule });
+    }, [ruleKey, lowN]);
+
     var editing = b.editingId && segments ? segments.byId[b.editingId] : null;
     var savedRule = editing ? JSON.stringify(editing.rule) : null;
     var dirty = !editing || savedRule !== JSON.stringify(b.rule) || editing.name !== b.name.trim();
@@ -1623,7 +1629,6 @@
           <h1 id="page-title" tabIndex="-1" className="aud-title">Audiences</h1>
           <p className="aud-sub" id="aud-sentence">${sentence}</p>
         </div>
-        ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}
         ${/* Lane R: build an audience by talking to the Audience Strategist */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="audiences" route="audiences" part="draft" label="your audiences" roleId="audience" entry="Ask about this audience"
           intro=${MC.pageAgents.intro.audiences} fieldsFrom=${MC.pageAgents.fieldsFrom.audiences} />` : null}
         ${pending ? h`<button type="button" className="aud-scout-flag" onClick=${function () { jumpTab('segments'); }}>

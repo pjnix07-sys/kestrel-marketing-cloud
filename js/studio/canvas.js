@@ -35,8 +35,29 @@
   }
   function alignOf(n) { return (n.style && n.style.align) || 'left'; }
 
+  var NoGhost = null;
+  // the caret sits after the last character (a suggestion only makes sense there)
+  function caretAtEnd(el) {
+    try { var s = window.getSelection(); if (!s || !s.rangeCount) return true; var r = s.getRangeAt(0); if (!r.collapsed || !el.contains(r.endContainer)) return false;
+      var pre = document.createRange(); pre.selectNodeContents(el); pre.setStart(r.endContainer, r.endOffset); return pre.toString().replace(/\n$/, '').length === 0; } catch (e) { return true; }
+  }
   function Editable(p) {
     var React = R(), ref = React.useRef(null), n = p.node, plain = p.plain, Tag = p.tag || 'div', done = React.useRef(false);
+    /* ghost text (the shared MC.threads path): after a pause, a few faint words that finish what you typed; Tab takes them, Escape drops them. Only with Claude on. */
+    var GC = S.builders && S.builders.GhostCtx; if (!NoGhost) NoGhost = React.createContext(null);
+    var g = React.useContext(GC || NoGhost), gs = React.useState(''), ghost = gs[0], setGhost = gs[1], tok = React.useRef(0), timer = React.useRef(0);
+    var gpath = g && g.on ? g.pathOf(n.id) : '';
+    React.useEffect(function () { return function () { tok.current++; window.clearTimeout(timer.current); }; }, []);
+    function typed() {
+      setGhost(''); tok.current++; window.clearTimeout(timer.current);
+      var el = ref.current; if (!gpath || !el) return;
+      var my = tok.current, val = el.textContent.replace(/\s+/g, ' ').trim();
+      if (Array.from(val).length < 12) return;
+      timer.current = window.setTimeout(function () {
+        var e2 = ref.current; if (!e2 || tok.current !== my || !caretAtEnd(e2)) return;
+        g.suggest(gpath, val).then(function (c) { if (tok.current === my && c) setGhost(c); });
+      }, 800);
+    }
     React.useEffect(function () {
       var el = ref.current; if (!el) return;
       if (plain) el.textContent = p.value; else el.innerHTML = Mo().sanitiseInline(p.value);
@@ -49,12 +70,16 @@
       p.onCommit(v);
     }
     return h`<${Tag} ref=${ref} className="st-editing" contentEditable="true" suppressContentEditableWarning=${true} role="textbox" aria-label=${p.label} aria-multiline=${plain ? 'false' : 'true'}
-      style=${p.style} data-st-edit=${n.id}
+      style=${p.style} data-st-edit=${n.id} data-ghost=${ghost || undefined}
+      aria-description=${ghost ? 'Suggestion: ' + ghost + '. Press Tab to accept, Escape to dismiss.' : undefined}
+      onInput=${typed}
       onBlur=${function (e) { if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('.st-fmt')) return; commit(); }}
       onClick=${function (e) { e.stopPropagation(); }}
       onPaste=${function (e) { e.preventDefault(); var t = (e.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, plain ? t.replace(/\s+/g, ' ') : t); }}
       onKeyDown=${function (e) {
         e.stopPropagation();
+        if (e.key === 'Tab' && !e.shiftKey && ghost) { e.preventDefault(); var t = ghost; setGhost(''); tok.current++; document.execCommand('insertText', false, t); if (g) g.accept(gpath, t); return; }
+        if (e.key === 'Escape' && ghost) { e.preventDefault(); setGhost(''); tok.current++; return; }
         if (e.key === 'Escape') { e.preventDefault(); done.current = true; p.onCancel(); }
         else if (e.key === 'Enter' && (plain || e.metaKey || e.ctrlKey)) { e.preventDefault(); ref.current.blur(); }
       }} />`;

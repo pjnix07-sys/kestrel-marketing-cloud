@@ -34,13 +34,20 @@
     arr(f.follow).forEach(function (x, i) { out.push({ id: 'follow-' + i, label: 'Follow-up ' + (i + 1), icon: 'sms', movable: true }); });
     return out;
   }
+  // Add puts the link or the name where the caret was in the message (spaced so words do not run together); with no caret in it, at the end or the start as before
+  function atCaret(x, c, tok, spaced) {
+    var t = str(x.text), p = c && c.caretIn ? c.caretIn(t) : -1;
+    if (p <= 0 || p >= t.length) return '';   // at the very start or end the usual place is better (a greeting first, a link last)
+    var a = t.slice(0, p), b = t.slice(p);
+    return a + (!/\s$/.test(a) ? ' ' : '') + tok + (!/^[\s.,!?;:]/.test(b) ? ' ' : '') + b;
+  }
   function palette(f, ctx) {
     var max = CH().LIMITS.sms.followUps, nF = arr(f.follow).length, optLock = lockedFor(ctx, 'optOut');
     return [
       { id: 'link', label: 'Link', icon: 'external', note: 'A short link, counted at ' + CH().LIMITS.sms.shortLinkLength + ' characters.', disabled: hasLink(f) ? 'Already in the message' : '',
-        add: function (x, c) { return assign(x, { text: (str(x.text) + ' {link}').trim(), link: str(x.link) || CH().linkFor(c.world) }); } },
+        add: function (x, c) { return assign(x, { text: atCaret(x, c, '{link}', true) || (str(x.text) + ' {link}').trim(), link: str(x.link) || CH().linkFor(c.world) }); } },
       { id: 'name', label: 'First name', icon: 'user', note: 'With a word to use when we do not know it.', disabled: hasName(f) ? 'Already in the message' : '',
-        add: function (x) { return assign(x, { text: 'Hi {first_name|there}, ' + str(x.text) }); } },
+        add: function (x, c) { return assign(x, { text: atCaret(x, c, '{first_name|there}', false) || 'Hi {first_name|there}, ' + str(x.text) }); } },
       { id: 'media', label: 'Picture', icon: 'image', note: 'Makes it a picture message (MMS).', disabled: f.mms ? 'Already on the message' : '',
         add: function (x, c) { return assign(x, { mms: true, mediaId: str(x.mediaId) || (c.images[0] ? c.images[0].id : '') }); } },
       { id: 'optOut', label: 'Opt-out line', icon: 'shield', note: 'Tells people how to stop.', disabled: str(f.optOut).trim() ? 'Already at the end' : (optLock ? 'Set by the brand kit' : ''),

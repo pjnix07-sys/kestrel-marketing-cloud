@@ -24,6 +24,8 @@
 /* ghost text: faint words after the caret; Tab takes them, Escape drops them */
 .bld-ed[data-ghost]::after { content: attr(data-ghost); opacity: 0.5; font-style: normal; pointer-events: none; }
 .bx-ghost { opacity: 0.5; }
+.st-editing[data-ghost]::after, .bf-lab-in[data-ghost]::after { content: attr(data-ghost); opacity: 0.5; font-style: normal; pointer-events: none; }
+.bf-ghost-hint { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-3); }
 
 /* the left rail steps aside when the pane is open, so the frame keeps its room (>= 560px at 1440) */
 @media (min-width: 1400px) {
@@ -47,10 +49,10 @@
 .cpv-i { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .cpv-t, .cpv-d, .cpv-p { margin: 0; font-size: 12.5px; }
 .cpv-d, .cpv-p { color: var(--ink-3); }
-.cpv-f { overflow: hidden; height: 360px; pointer-events: none; }
+.cpv-f { overflow: hidden; height: auto; max-height: 360px; pointer-events: none; }
 .cpv-f > * { zoom: 0.55; transform-origin: top left; }
 .cpv-use { align-self: stretch; }
-@media (max-width: 1100px) { .cpv-l { grid-template-columns: 1fr; } .cpv-f { height: 300px; } }
+@media (max-width: 1100px) { .cpv-l { grid-template-columns: 1fr; } .cpv-f { max-height: 300px; } }
 @media (max-width: 899.98px) { .cpv-x, .cpv-use { min-height: 44px; } }
 
 /* the same icon strip for the email studio and the form builder (their rails hold blocks and layers) */
@@ -61,6 +63,14 @@
   .st-work.has-cp .st-left .st-pal { justify-content: center; padding: 8px 0; }
   .st-work.has-cp .st-left .st-tabs { flex-direction: column; }
   .st-work.has-cp .st-left .st-tab { padding: 6px 2px; font-size: 11px; text-align: center; }
-  .st-work.has-cp .st-left .st-left-body > *:not(.st-pal-wrap):not(.bld-add):not(.bld-struct) { display: none; }
+  .st-work.has-cp .st-left .st-left-body > *:not(.st-pal-wrap):not(.bld-add):not(.bld-struct):not(.st-layers) { display: none; }
+  .st-work.has-cp:not(.has-layers) .st-left .st-left-body > .st-layers { display: none; }
   .bld-work.has-cp:not(.is-narrow):not(.is-flat) { grid-template-columns: 64px minmax(0, 1fr) 340px var(--cp-w); }
 }
+
+/* the layers tree is not an icon, so with the pane open and Layers chosen the rail keeps its room and the tree stays on screen (and reachable by keyboard) */
+@media (min-width: 1400px) {
+  .st-work.has-cp.has-layers:not(.is-narrow):not(.is-flat) { grid-template-columns: 220px minmax(0, 1fr) 300px var(--cp-w); }
+  .st-work.has-cp.has-layers .st-left .st-left-body > .st-layers { display: block; }
+}
+@media (min-width: 1400px) and (max-width: 1599.98px) { .st-work.has-cp.has-layers:not(.is-narrow):not(.is-flat) { grid-template-columns: 200px minmax(0, 1fr) 280px var(--cp-w); } }

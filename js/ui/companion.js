@@ -158,7 +158,7 @@
       <ul className="cp-edits">${part.items.map(function (it) {
         var st = resolvedOf(turn, it.key), isOpen = !!mine[it.key], stale = isOpen && host && host.stale && host.stale(it), status = st === 'kept' ? 'Kept' : (st === 'dropped' ? 'Dropped' : (stale ? 'You changed this since. Ask again for a new one.' : (!isOpen ? 'Replaced by a newer suggestion.' : '')));
         var Det = ui('Details'), words = html`<p className="cp-edit-t"><${ChangeText} before=${it.before} after=${it.after} /></p>`;
-        return html`<li key=${it.key} className=${cx('cp-edit', st && 'is-' + st, stale && 'is-stale', !isOpen && !st && 'is-old')} data-field=${it.field || ''}>
+        return html`<li key=${it.key} className=${cx('cp-edit', st && 'is-' + st, stale && 'is-stale', !isOpen && !st && 'is-old', isOpen && !stale && !st && 'is-pending')} data-field=${it.field || ''}>
           <p className="cp-edit-s"><b className="cp-edit-l">${it.label}</b> <span className="cp-edit-n">${sizeLine(it.before, it.after, it.units)}</span></p>
           ${status ? html`<p className="cp-state">${status}</p>` : null}
           ${isOpen && !stale && host ? html`<div className="cp-acts">
@@ -560,7 +560,7 @@
       fixPin: function (x) { host.fixFinding(x, { id: x.turnId }, { id: x.threadId }); }, dismissPin: function (x) { host.dismissFinding(x, { id: x.turnId }, { id: x.threadId }); }, pickVariant: function (v) { host.pickVariant(v, variants.turn, variants.thread); }, dismissVariants: function () { host.dismissVariants(variants.turn, variants.thread); } };
     var ghost = {
       on: T().claudeOn(),
-      pathOf: function (bid) { var es = T().entries({ builder: o.kind, fields: fieldsRef.current }); var e = es.filter(function (x) { return x.part === bid && /^(text|body|title|caption|headline|description|line|cta)$/.test(x.type || 'text'); })[0]; return e ? e.path : ''; },
+      pathOf: function (bid, type) { var es = T().entries({ builder: o.kind, fields: fieldsRef.current }); var e = es.filter(function (x) { return x.part === bid && (type ? x.type === type : /^(text|body|title|caption|headline|description|line|cta|question)$/.test(x.type || 'text')); })[0]; return e ? e.path : ''; },
       suggest: function (path, value) { return T().ghost(assign({}, ctxRef.current, { fields: T().setPath(fieldsRef.current, path, value) }), path, value); },
       accept: function (path, text) { T().ghostAccepted(assign({}, ctxRef.current, { fields: fieldsRef.current }), path, text); }
     };

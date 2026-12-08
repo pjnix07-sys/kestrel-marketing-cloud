@@ -173,7 +173,8 @@
       return out;
     },
     primary: function (d) { return arr(d.fields)[0] ? 'fields.0.label' : 'title'; },
-    source: null
+    // what the form promises: its title, the introduction and the thank-you message (the words an SMS, a push or a post can carry)
+    source: function (d) { return [d.title, d.intro, d.confirmation && d.confirmation.message].map(function (x) { return str(x).trim().replace(/[.!?]+$/, ''); }).filter(Boolean).join('. '); }
   });
 
   /* ======================= 2. the frame layer ======================= */
@@ -209,6 +210,19 @@
         m.a[part] = { l: Math.round(r.l - lr.left), t: Math.round(r.t - lr.top), r: Math.round(r.r - lr.left), b: Math.round(r.b - lr.top), w: Math.round(r.w), h: Math.round(r.h) };
       });
       Object.keys(cardRefs.current).forEach(function (f) { if (cardRefs.current[f]) m.hh[f] = cardRefs.current[f].offsetHeight; });
+      // what a suggested change must not cover: the words and pictures of the frame (leaf elements), each with the part it belongs to
+      m.ob = [];
+      var all = stage.querySelectorAll('*'), n = 0;
+      for (var i = 0; i < all.length && n < 120; i++) {
+        var e = all[i]; if (e.children.length && !/^(IMG|SVG|CANVAS)$/i.test(e.tagName)) continue;
+        if (e.closest && e.closest('.cpl-layer')) continue;
+        var rr = e.getBoundingClientRect(), isPic = /^(IMG|SVG|CANVAS)$/i.test(e.tagName); if (rr.width < 8 || rr.height < 8) continue;
+        if (!isPic) {   // words: the box of the text itself, not the whole row a block element spans
+          if (!(e.textContent || '').trim()) continue;
+          try { var rg = document.createRange(); rg.selectNodeContents(e); var tr = rg.getBoundingClientRect(); if (tr.width > 0 && tr.height > 0) rr = tr; } catch (e4) { /* keep the box */ }
+        }
+        m.ob.push({ l: Math.round(rr.left - lr.left), t: Math.round(rr.top - lr.top), r: Math.round(rr.right - lr.left), b: Math.round(rr.bottom - lr.top) }); n++;
+      }
       return m;
     }
     function sync() { var m = measure(), j = JSON.stringify(m); if (j !== last.current) { last.current = j; setMeas(m); } }
@@ -229,9 +243,18 @@
     var edge = -1e9;
     cards.forEach(function (c) {
       var width = Math.max(250, Math.min(360, c.a.w)), L0 = m.sl - m.ll + 8, R0 = m.sr - m.ll - 8, hh = m.hh[c.field] || 130, left, top;
-      if (R0 - c.a.r - 12 >= width) { left = c.a.r + 12; top = c.a.t; }                 // beside the element when there is room
-      else if (c.a.l - 12 - L0 >= width) { left = c.a.l - 12 - width; top = c.a.t; }
-      else { left = Math.max(L0, Math.min(c.a.l, R0 - width)); top = c.a.h >= 60 ? c.a.t : c.a.b + 8; }   // no room beside it: over the element's own words when it is tall enough (its words are what changes), else just below
+      var ob = (m.ob || []).filter(function (o) { return !(o.l >= c.a.l - 4 && o.r <= c.a.r + 4 && o.t >= c.a.t - 4 && o.b <= c.a.b + 4); });   // not the element's own words
+      function hit(x, y) { var n = 0; ob.forEach(function (o) { var w = Math.min(x + width, o.r) - Math.max(x, o.l), v = Math.min(y + hh, o.b) - Math.max(y, o.t); if (w > 2 && v > 2) n += w * v; }); return n; }
+      var T0 = m.st - m.lt + 4, B0 = m.sb - m.lt - hh - 8, cl = function (y) { return Math.max(T0, Math.min(y, B0)); }, midL = Math.max(L0, Math.min(c.a.l, R0 - width));
+      var cand = [];
+      if (R0 - c.a.r - 12 >= width) cand.push([c.a.r + 12, c.a.t]);                      // beside the element when there is room
+      if (c.a.l - 12 - L0 >= width) cand.push([c.a.l - 12 - width, c.a.t]);
+      var rightL = Math.max(L0, Math.min(c.a.r - width, R0 - width));
+      cand.push([midL, c.a.t - hh - 8], [rightL, c.a.t - hh - 8], [midL, c.a.b + 8], [rightL, c.a.b + 8]);   // above it (left- or right-aligned), then just below
+      if (c.a.h >= 60) cand.push([midL, c.a.t]);                                          // over its own words only when it is tall (its words are what changes)
+      var best = null;
+      cand.forEach(function (q) { var y = cl(q[1]), sc = hit(q[0], y) + (y !== q[1] ? 50 : 0); if (!best || sc < best.sc) best = { sc: sc, x: q[0], y: y }; });
+      left = best.x; top = best.y;
       if (top < edge + 8) top = edge + 8;
       top = Math.max(m.st - m.lt + 4, Math.min(top, m.sb - m.lt - hh - 8));
       c.pos = { left: left, top: top, width: width }; edge = top + hh;

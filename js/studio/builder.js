@@ -75,9 +75,9 @@
       return pre.toString().replace(/\n$/, '').length === 0;
     } catch (e) { return true; }
   }
-  function useGhost(bid, value, editing, getEl) {
+  function useGhost(bid, value, editing, getEl, type) {
     var g = React.useContext(GhostCtx), st = React.useState(''), text = st[0], setText = st[1], tok = React.useRef(0), skip = React.useRef(false);
-    var path = g && g.on && bid && editing ? g.pathOf(bid) : '';
+    var path = g && g.on && bid && editing ? g.pathOf(bid, type) : '';
     React.useEffect(function () {
       setText('');
       if (!path) return undefined;
@@ -213,7 +213,25 @@
     React.useEffect(function () { S.dirty = dirty; return function () { S.dirty = false; }; }, [dirty]);
     var res = React.useMemo(function () { return C.lint(doc, { world: world }); }, [doc, world]);
     var images = React.useMemo(function () { return imageOptions(world); }, [world.assets]);
-    var ctx = { world: world, platform: platform, role: role, images: images, lock: function (field) { return C.lockOf(world, kind, field); } };
+    // where the caret was in the text you were typing in when you pressed Add: remembered on focus-out, used only if the text is still the same
+    var caretRef = React.useRef(null);
+    React.useEffect(function () {
+      var el = root.current; if (!el) return undefined;
+      function note(e) {
+        var t = e.target, text = null, pos = -1;
+        if (!t || !t.tagName) return;
+        if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (!t.type || t.type === 'text'))) { text = t.value; pos = t.selectionStart; }
+        else if (t.isContentEditable) {
+          try { var s = window.getSelection(), r = s && s.rangeCount ? s.getRangeAt(0) : null;
+            if (r && t.contains(r.endContainer)) { var pre = document.createRange(); pre.selectNodeContents(t); pre.setEnd(r.endContainer, r.endOffset); pos = pre.toString().length; text = readText(t); } } catch (e2) { /* no selection API */ }
+        }
+        if (text !== null && pos >= 0) caretRef.current = { text: text, pos: pos };
+      }
+      el.addEventListener('focusout', note, true);
+      return function () { el.removeEventListener('focusout', note, true); };
+    }, []);
+    var ctx = { world: world, platform: platform, role: role, images: images, lock: function (field) { return C.lockOf(world, kind, field); },
+      caretIn: function (text) { var c = caretRef.current; return c && c.text === text && c.pos <= text.length ? c.pos : -1; } };
     var items = React.useMemo(function () { return spec.structure(f, ctx) || []; }, [doc, platform, world]);
     var selId = ids(items).indexOf(sel0) >= 0 ? sel0 : (spec.defaultSelected && ids(items).indexOf(spec.defaultSelected) >= 0 ? spec.defaultSelected : (items[0] ? items[0].id : null));
     var selItem = items.filter(function (x) { return x.id === selId; })[0] || null;

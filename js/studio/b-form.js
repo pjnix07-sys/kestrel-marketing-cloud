@@ -83,6 +83,17 @@
 
   /* ---------------- small inputs ---------------- */
   function Inp(p) { var X = P().Inp; return h`<${X} ...${p} />`; }
+  // the help-text box, with ghost text (shared path): faint words below the box that finish the sentence; Tab adds them, Escape drops them
+  function HelpInp(p) {
+    var fs = React.useState(false), focused = fs[0], setFocused = fs[1], UG = S.builders && S.builders.useGhost;
+    var gh = UG ? UG(p.bid, p.value, focused, null, 'line') : { text: '', accept: function () { return false; }, dismiss: function () { return false; } };
+    var q = Object.assign({}, p); delete q.bid;
+    return h`<div onFocus=${function () { setFocused(true); }} onBlur=${function () { setFocused(false); }}
+      onKeyDown=${function (e) {
+        if (e.key === 'Tab' && !e.shiftKey && gh.text) { e.preventDefault(); gh.accept(function (t) { p.onChange(p.max ? t.slice(0, p.max) : t); }); return; }
+        if (e.key === 'Escape' && gh.dismiss()) { e.preventDefault(); e.stopPropagation(); }
+      }}><${Inp} ...${q} />${gh.text ? h`<p className="bf-ghost-hint" role="status">Press Tab to add: “${gh.text}”. Escape drops it.</p>` : null}</div>`;
+  }
   function Sel(p) { var X = P().Sel; return h`<${X} ...${p} />`; }
   function Chk(p) { var X = P().Chk; return h`<${X} ...${p} />`; }
   function Sec(p) { return h`<section className="bf-sec" aria-label=${p.title}><h4 className="st-sec-h">${p.title}</h4>${p.children}</section>`; }
@@ -107,14 +118,20 @@
 
   /* An in-place text edit on the frame: a plain-text editable span (not an input, so it reads as the form itself). One commit per change; Enter or Escape leaves it. */
   function Ed(p) {
-    var ref = React.useRef(null);
+    var ref = React.useRef(null), fs = React.useState(false), focused = fs[0], setFocused = fs[1], B0 = S.builders, UG = B0 && B0.useGhost;
+    // ghost text (shared with the other builders): only the question and heading wording of a labelled row, only while it has focus, only with Claude on
+    var gh = UG ? UG(p.bid, p.value, focused && !p.noGhost, function () { return ref.current; }) : { text: '', accept: function () { return false; }, dismiss: function () { return false; } };
     React.useLayoutEffect(function () { var el = ref.current; if (el && el.textContent !== p.value && document.activeElement !== el) el.textContent = p.value; });
     function place(el) { try { var r = document.createRange(); r.selectNodeContents(el); r.collapse(false); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch (e) { /* ignore */ } }
-    return h`<span ref=${ref} role="textbox" aria-multiline=${p.multi ? 'true' : 'false'} aria-label=${p.label} contentEditable="true" suppressContentEditableWarning=${true} spellCheck="true" tabIndex="0" data-ph=${p.placeholder || ''} id=${p.id}
+    return h`<span ref=${ref} role="textbox" aria-multiline=${p.multi ? 'true' : 'false'} aria-label=${p.label} contentEditable="true" suppressContentEditableWarning=${true} spellCheck="true" tabIndex="0" data-ph=${p.placeholder || ''} id=${p.id} data-ghost=${gh.text || undefined}
+      aria-description=${gh.text ? 'Suggestion: ' + gh.text + '. Press Tab to accept, Escape to dismiss.' : undefined} onFocus=${function () { setFocused(true); }} onBlurCapture=${function () { setFocused(false); }}
       className=${cx('bf-lab-in', p.className)} onClick=${function (e) { if (p.onPick) p.onPick(e); }}
       onInput=${function (e) { var el = e.currentTarget, t = el.textContent; if (p.max && t.length > p.max) { t = t.slice(0, p.max); el.textContent = t; place(el); } p.onChange(t); }}
       onPaste=${function (e) { e.preventDefault(); var t = ''; try { t = (e.clipboardData || window.clipboardData).getData('text/plain'); } catch (z) { /* none */ } if (!p.multi) t = t.replace(/\s+/g, ' '); document.execCommand('insertText', false, t); }}
-      onKeyDown=${function (e) { if ((e.key === 'Enter' && !p.multi) || e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); if (p.rowId) { var r = document.getElementById(p.rowId); if (r) r.focus(); } } }}></span>`;
+      onKeyDown=${function (e) {
+        if (e.key === 'Tab' && !e.shiftKey && gh.text) { e.preventDefault(); var el = ref.current; gh.accept(function (t) { if (p.max) t = t.slice(0, p.max); if (el) { el.textContent = t; place(el); } p.onChange(t); }); return; }
+        if (e.key === 'Escape' && gh.dismiss()) { e.preventDefault(); e.stopPropagation(); return; }
+        if ((e.key === 'Enter' && !p.multi) || e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); if (p.rowId) { var r = document.getElementById(p.rowId); if (r) r.focus(); } } }}></span>`;
   }
 
   function Row(p) {
@@ -130,10 +147,10 @@
     }
     var inner;
     if (f.type === 'hidden') inner = h`<p className="fm-meta bf-hid">Hidden field “${f.name}”, filled from ${f.source}. Visitors do not see it.</p>`;
-    else if (f.type === 'heading') inner = h`<${Ed} className="bf-h" label="Heading text" value=${f.label} max=${120} placeholder="Heading" rowId=${'bf-q-' + f.id} onChange=${function (v) { p.onLabel(f.id, v); }} />`;
+    else if (f.type === 'heading') inner = h`<${Ed} className="bf-h" noGhost=${true} label="Heading text" value=${f.label} max=${120} placeholder="Heading" rowId=${'bf-q-' + f.id} onChange=${function (v) { p.onLabel(f.id, v); }} />`;
     else if (f.type === 'paragraph') inner = h`<${Ed} className="bf-p" multi=${true} label="Paragraph text" value=${f.label} max=${400} placeholder="Some text" rowId=${'bf-q-' + f.id} onChange=${function (v) { p.onLabel(f.id, v); }} />`;
     else if (f.type === 'checkbox') inner = h`<label className="fm-opt bf-chk"><span className="bf-box" aria-hidden="true"></span><${Ed} label="Checkbox wording" value=${f.label} max=${120} placeholder="Wording" rowId=${'bf-q-' + f.id} onPick=${function () {}} onChange=${function (v) { p.onLabel(f.id, v); }} /></label>`;
-    else inner = h`<${React.Fragment}><div className="bf-lab"><${Ed} label=${'Question: ' + L.TYPE_LABEL[f.type]} value=${f.label} max=${120} placeholder="Type the question" rowId=${'bf-q-' + f.id} onChange=${function (v) { p.onLabel(f.id, v); }} />${f.required ? null : h`<span className="fm-meta"> (optional)</span>`}</div>
+    else inner = h`<${React.Fragment}><div className="bf-lab"><${Ed} bid=${f.id} label=${'Question: ' + L.TYPE_LABEL[f.type]} value=${f.label} max=${120} placeholder="Type the question" rowId=${'bf-q-' + f.id} onChange=${function (v) { p.onLabel(f.id, v); }} />${f.required ? null : h`<span className="fm-meta"> (optional)</span>`}</div>
       <${FakeControl} f=${f} />${f.help ? h`<p className="fm-meta">${f.help}</p>` : null}<//>`;
     return h`<div id=${'bf-q-' + f.id} data-bid=${f.id} tabIndex="0" role="group" aria-label=${(on ? 'Selected. ' : '') + L.TYPE_LABEL[f.type] + ': ' + (f.label || 'no words yet') + '. Alt and arrow keys move it, Delete removes it.'}
       className=${cx('bf-q', 'w-' + f.width, on && 'is-sel', p.dropAt === f.id && 'is-drop', p.dragging === f.id && 'is-drag')} onClick=${function (e) { e.stopPropagation(); p.onSelect(f.id); }} onFocus=${function () { p.onSelect(f.id); }}
@@ -208,7 +225,7 @@
     return h`<div className="st-insp-body fm-insp" role="group" aria-label=${'Settings for ' + label(f)}>
       <h3 className="st-insp-h">${L.TYPE_LABEL[t]}</h3><p className="st-insp-sub">${t === 'pagebreak' ? 'Everything below starts a new page.' : 'Change the words here or right on the form.'}</p>
       <${Inp} label=${nameTitle} value=${f.label} max=${t === 'paragraph' ? 400 : 120} area=${t === 'paragraph'} onChange=${function (v) { set({ label: v }, key + 'label'); }} />
-      ${canMap && t !== 'hidden' && t !== 'checkbox' ? h`<${Inp} label="Help text (optional)" value=${f.help} max=${200} onChange=${function (v) { set({ help: v }, key + 'help'); }} />` : null}
+      ${canMap && t !== 'hidden' && t !== 'checkbox' ? h`<${HelpInp} bid=${f.id} label="Help text (optional)" value=${f.help} max=${200} onChange=${function (v) { set({ help: v }, key + 'help'); }} />` : null}
       ${['text', 'textarea', 'email', 'phone', 'number', 'select', 'date'].indexOf(t) >= 0 ? h`<${Inp} label="Placeholder (optional)" value=${f.placeholder} max=${80} onChange=${function (v) { set({ placeholder: v }, key + 'ph'); }} />` : null}
       ${L.CHOICE[t] ? h`<${Inp} label="Choices (one per line)" area=${true} rows=${4} value=${f.options.map(function (o) { return o.label; }).join('\n')} onChange=${function (v) { set({ options: v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 40).map(function (x) { return { value: x, label: x }; }) }, key + 'opts'); }} />` : null}
       ${canMap && t !== 'hidden' ? h`<${Chk} label="Required" value=${f.required} onChange=${function (v) { set({ required: v }); }} />` : null}
@@ -440,7 +457,8 @@
       commit: function (fn) { commit(fn); }, select: function (part) { select(part || null); }, announce: setAnn,
       lintIssues: function () { return problems.map(function (x, i) { return { id: 'form-' + i, severity: x.level === 'error' ? 'error' : 'warn', rule: 'form', title: String(x.text || '').slice(0, 100), detail: '', part: '' }; }); } }) : null;
     var Seg = MC.ui.Segmented;
-    return h`<div className="st-root bf-root fm-build" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Form builder" onKeyDown=${onKey}>
+    var GC = S.builders && S.builders.GhostCtx;
+    return h`<${GC ? GC.Provider : React.Fragment} ...${GC ? { value: cp ? cp.ghost : null } : {}}><div className="st-root bf-root fm-build" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Form builder" onKeyDown=${onKey}>
       <header className="st-top">
         <button type="button" className=${cx('st-close', dirty && 'is-dirty')} id="st-close" aria-label=${dirty ? 'Close the builder. You have unsaved changes' : 'Close the builder'} onClick=${function () { close(null); }}><${Icon} name="arrow-left" /></button>
         <input className="st-name" id="st-name" aria-label="Form name" value=${d.title} placeholder="Untitled form" maxLength="80" onChange=${function (e) { var v = e.target.value; commit(function (dd) { return Object.assign({}, dd, { title: v }); }, 'title'); }} />
@@ -481,7 +499,7 @@
         ${cp && cp.pane ? cp.pane : null}
       </div>
       ${cp && window.MC.studio.FrameLayer ? h`<${window.MC.studio.FrameLayer} agent=${cp.agent} rootRef=${root} />` : null}
-    </div>`;
+    </div><//>`;
   }
 
   class Boundary extends React.Component {

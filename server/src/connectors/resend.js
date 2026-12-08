@@ -49,6 +49,11 @@ const provider = {
     }
     return out;
   },
+  // Asks Resend to look at the DNS records again (a domain that is already verified is left alone).
+  async verifyDomain(creds, id) {
+    const r = await http(provider, 'https://api.resend.com/domains/' + encodeURIComponent(id) + '/verify', { method: 'POST', headers: H(creds), body: '{}' });
+    return { ok: r.ok };
+  },
   async sync() { return { counts: {} }; },
   async send(ctx, creds, config, m) { return provider.sendTest(ctx, creds, config, m); },
   async sendTest(ctx, creds, config, { to, subject, body, html, headers }) {

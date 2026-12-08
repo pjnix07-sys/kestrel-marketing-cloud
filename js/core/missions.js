@@ -503,7 +503,7 @@
       var st = m.plan[i];
       if (st.status !== 'done' && st.status !== 'skipped') open = true;
       if (st.status === 'working') return true;
-      if (st.status === 'queued' && depsDone(snap, st) && !held) return true;   /* P7B-W1: a goal waits for the goals it depends on */
+      if (st.status === 'queued' && !st.held && depsDone(snap, st) && !held) return true;   /* P7B-W1: a goal waits for the goals it depends on */
     }
     return !open && !held && m.phase !== 'monitoring';   // all steps finished but the hand-off to monitoring has not happened yet
   }
@@ -550,7 +550,7 @@
       var sid = m.plan[i].id, st = stepById(cur, sid);
       if (!st || snap[sid] !== st.status) continue;
       if (st.status === 'working') finishStep(world, t, cur, st);
-      else if (st.status === 'queued' && !M.blockedBy(world, cur).length && st.needs.every(function (n) { return snap[n] === undefined || snap[n] === 'done' || snap[n] === 'skipped'; })) {
+      else if (st.status === 'queued' && !st.held && !M.blockedBy(world, cur).length && st.needs.every(function (n) { return snap[n] === undefined || snap[n] === 'done' || snap[n] === 'skipped'; })) {
         startStep(world, t, cur, st);
         var cur2 = getM(world, id), st2 = cur2 && stepById(cur2, sid);
         if (st2 && st2.status === 'working' && cur2.status !== 'paused' && cur2.status !== 'stopped') finishStep(world, t, cur2, st2);

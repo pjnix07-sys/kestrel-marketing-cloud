@@ -187,7 +187,10 @@
   L.decorate = function (w, roleId, res) {
     if (!isObj(res) || !Array.isArray(res.parts)) return res;
     var prefs = active(w, roleId).filter(function (x) { return !!KINDS[x.kind]; });
-    if (!prefs.length) return res;
+    // what you taught a role by editing its draft (a logged pref/add with a rule that can be applied exactly): no exclamation marks
+    var told = [];
+    try { told = ((w && w.prefs && Array.isArray(w.prefs.items)) ? w.prefs.items : []).filter(function (x) { return x.roleId === roleId && x.rule && x.rule.kind === 'noExclaim' && !(stateOf(w)['pref:' + x.id] || {}).off; }); } catch (e0) { report(e0); told = []; }
+    if (!prefs.length && !told.length) return res;
     var hit = {}, parts = res.parts.map(function (p) {
       if (p.type !== 'diff') return p;
       var items = [];
@@ -199,6 +202,11 @@
           if (pr.polarity === 'wants' && pr.mode !== 'ask') { var nx = KINDS[pr.kind].apply(cur); if (nx !== cur) { hit[pr.key] = { p: pr, how: 'applied' }; cur = nx; if (val !== null) val = KINDS[pr.kind].apply(val); } }
           else hit[pr.key] = { p: pr, how: pr.polarity === 'not' ? 'kept' : 'ask' };
         });
+        told.forEach(function (tp) {
+          if (cur.indexOf('!') < 0) return;
+          var nx = tidy(cur.replace(/\s*!+/g, '.')), nv = val !== null ? tidy(val.replace(/\s*!+/g, '.')) : null;
+          if (nx !== cur) { hit['pref:' + tp.id] = { line: 'Applied what you taught me: ' + cap(String(tp.text).replace(/[.]$/, ''), 120).replace(/^Never/, 'never') + '.', noun: 'exclamation marks' }; cur = nx; if (nv !== null) val = nv; }
+        });
         if (cur === it.after) { items.push(it); return; }
         if (cur === it.before) return;   // the preference removed the whole change
         items.push(assign({}, it, { after: cur, value: val !== null ? val : it.value }));
@@ -207,8 +215,8 @@
     }).filter(Boolean);
     var keys = Object.keys(hit);
     if (!keys.length) return res;
-    parts.push({ type: 'learned', items: keys.map(function (k) { return { key: k, line: lineFor(hit[k].p, hit[k].how) }; }) });
-    return assign({}, res, { parts: parts, steps: (res.steps || []).concat(['Checked it against what you taught me: ' + keys.map(function (k) { return KINDS[hit[k].p.kind].noun; }).join(', ')]) });
+    parts.push({ type: 'learned', items: keys.map(function (k) { return { key: k, line: hit[k].line || lineFor(hit[k].p, hit[k].how) }; }) });
+    return assign({}, res, { parts: parts, steps: (res.steps || []).concat(['Checked it against what you taught me: ' + keys.map(function (k) { return hit[k].noun || KINDS[hit[k].p.kind].noun; }).join(', ')]) });
   };
   // the part's data side (validated like every other part)
   if (MC.threads && MC.threads.parts) {

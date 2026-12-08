@@ -34,6 +34,11 @@
   UI.pageAsk = function (id, text, extra) { var a = agents[id]; if (!a) return false; a.ask(text, extra); return true; };
   UI.pageOpen = function (id) { var a = agents[id]; if (!a) return false; a.open(); return true; };
 
+  // An agent that spoke here unasked (a moment) is shown on the quiet entry until you open the pane: UI-only, never logged
+  var seenTurns = {};
+  function markSeen(info) { var th = T().byKey(world(), T().key(info)); if (th) th.turns.forEach(function (t) { seenTurns[th.id + ':' + t.id] = 1; }); }
+  function freshOf(th) { return th ? th.turns.filter(function (t) { return t.moment && t.moment.uninvited && !seenTurns[th.id + ':' + t.id]; }) : []; }
+
   function PageAgent(p) {
     MC.hooks.useSelect(function (x) { return x && x.threads; });
     var st = useState(false), open = st[0], setOpen = st[1], cp = CP(), th0 = null;
@@ -54,7 +59,7 @@
     }
     var host = useRef(null);
     if (!host.current) host.current = { send: function (t, extra) { return T().send(withFields(extra), t, extra); }, keep: function () {}, drop: function () {}, stale: function () { return false; } };
-    function openIt() { seed(); setOpen(true); cp.setOpen('page', true); }
+    function openIt() { seed(); setOpen(true); cp.setOpen('page', true); markSeen(infoRef.current); }
     useEffect(function () {
       agents[p.id] = { open: openIt, ask: function (text, extra) { openIt(); return host.current.send(text, extra); } };
       return function () { if (agents[p.id]) delete agents[p.id]; };
@@ -67,8 +72,9 @@
     useEffect(function () { if (!open && MC.walkthrough) MC.walkthrough.clear(); }, [open]);
     function close() { setOpen(false); cp.setOpen('page', false); }
     var Pane = cp && cp.Pane;
+    var fresh = !open ? freshOf(th) : [], who = fresh.length ? T().shortRole(fresh[0].roleId || info.roleId) : '';
     return html`<span className=${cx('pa', p.className)}>
-      <button type="button" className="pa-entry" id="cp-toggle-page" data-page-agent=${p.id} aria-expanded=${open ? 'true' : 'false'} aria-controls="cp-pane-page" onClick=${function () { open ? close() : openIt(); }}>${p.entry}</button>
+      <button type="button" className=${cx('pa-entry', fresh.length && 'is-new')} id="cp-toggle-page" data-page-agent=${p.id} data-new=${fresh.length ? String(fresh.length) : undefined} aria-expanded=${open ? 'true' : 'false'} aria-controls="cp-pane-page" onClick=${function () { open ? close() : openIt(); }}>${fresh.length ? html`<span className="pa-new">${who} has something to say</span>` : p.entry}</button>
       ${open && Pane ? html`<${PagePane} Pane=${Pane} info=${info} host=${host.current} onClose=${close} />` : null}
     </span>`;
   }
@@ -82,6 +88,12 @@
     return html`<${Pane} surface="page" info=${p.info} host=${p.host} />`;
   }
   UI.PageAgent = PageAgent;
+  // <PageMoment id="page-results" args={...} />: when the page opens, ask MC.moments whether its agent has something worth saying unasked (budgeted, once per trigger)
+  UI.PageMoment = function (p) {
+    var key = p.id + '|' + JSON.stringify(p.args || {});
+    useEffect(function () { if (MC.moments && MC.moments.fire) { try { MC.moments.fire(p.id, null, p.args || {}); } catch (e) { report(e); } } }, [key]);
+    return null;
+  };
 
   /* ======================= coach and learned parts ======================= */
   function Coach(p) {

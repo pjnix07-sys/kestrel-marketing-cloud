@@ -94,7 +94,7 @@ function validateSettings(cur, b, err) {
   return out;
 }
 
-async function buildApp({ pool, secretKey, production = false, logger = false, siteOpts = null, webhookFetch = null } = {}) {
+async function buildApp({ pool, secretKey, production = false, logger = false, siteOpts = null, webhookFetch = null, resolveTxt = null } = {}) {
   const key = C.loadKey(secretKey, production);
   const box = key ? C.make(key) : null;
   const app = Fastify({ logger: logger ? { level: 'info', redact: ['req.headers.authorization'] } : false, bodyLimit: 10 * 1024 * 1024, trustProxy: true });
@@ -531,6 +531,7 @@ async function buildApp({ pool, secretKey, production = false, logger = false, s
       }
       return out;
     });
+    require('./sendready').mount(api, { pool, connectors, credsOf, err, A, needKey, shortErr, resolveTxt });   // go-live: re-check domains, DMARC lookup
     real.mount(api, { pool, connectors, credsOf, err, A, ctxFor, needKey, shortErr, unsubKey: key });
     require('./admin').mount(api, { pool, box, connectors, err, A, adm, makeCtxFor: ctxFor });   /* P7B-W6 */
     /* P8-D: data model, mappings, runs, quality, identity rules, governance, destinations */

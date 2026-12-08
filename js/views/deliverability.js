@@ -101,6 +101,7 @@
       <${Verdict} verdict=${v} onMsg=${setMsg} />
       ${msg ? h`<p className=${cx('dl-msg', msg.good ? 'is-good' : 'is-crit')} role="status">${msg.text}</p>` : null}
       <${Evidence} verdict=${v} />
+      ${/* Lane S: sends the steward paused, and what came back */ MC.ui && MC.ui.HeldSends ? h`<${MC.ui.HeldSends} />` : null}
       ${au.records.length ? h`<div id="dl-fixes"><h3 className="dl-h3">Records to add</h3><p className="dl-muted">Add these at your DNS provider, then check again.</p>
         <ul className="dl-records">${au.records.map(function (r, k) { return h`<li key=${k}><strong>${r.record}</strong> <code>${r.type} ${r.name}</code> <code className="dl-val">${r.value}</code></li>`; })}</ul></div>` : null}
       ${s.throttle ? h`<p className="dl-now" id="dl-throttle">Email is capped at <strong className="num">${num(s.throttle.dailyCap)}</strong> a day. ${s.throttle.reason}

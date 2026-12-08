@@ -446,6 +446,7 @@
     var vers = J().versions(w, c.id).length;
     if (MC.walkthrough) MC.walkthrough.setSteps(c.id, p.steps);
     return h`<div className="jd" id="jd">
+      ${MC.ui.PageMoment ? h`<${MC.ui.PageMoment} id="page-journey" args=${{ campaignId: c.id }} />` : null}
       ${/* Lane R: walk a real customer through it, flag dead ends and double sends before publishing */ MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the journey “' + c.name + '”'} roleId="lifecycle" entry="Walk me through a customer"
         intro=${function (w2) { return MC.pageAgents.intro.journey(w2, w2.campaigns.byId[c.id]); }} />` : null}
       <${D} id="jd-comments-d" summary=${sel ? 'Comments on “' + (sel.label || J().describe(sel)) + '”' : 'Comments on a step'}>

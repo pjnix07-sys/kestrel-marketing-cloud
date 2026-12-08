@@ -248,6 +248,7 @@
     var base = T().brief(w), r = base.result, parts = (r.parts || []).filter(function (p) { return p.type === 'chart' || p.type === 'link'; });
     var done = D.done(w, 5), decs = D.briefDecisions(w), steps = (r.steps || []).slice(0, 2);
     parts = parts.filter(function (p) { return p.type === 'chart'; });
+    try { var gl = MC.golive && MC.golive.briefPart ? MC.golive.briefPart(w) : null; if (gl) parts.push(gl); } catch (eg) { /* the brief goes on without it */ }   // Lane S: first real delivered, opened and clicked, one line
     if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : D.OLD_NOTE, title: done.some(function (x) { return x.undo; }) ? 'Done by the team, with Undo' : 'Done by the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
     decs.forEach(function (d) { parts.push(decisionPart(d)); });
     if (!decs.length && !done.length) parts.push({ type: 'link', label: 'See all goals', route: 'missions' });
