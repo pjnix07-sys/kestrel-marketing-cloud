@@ -1,7 +1,7 @@
 /* Marketing Cloud - the Goal page (#missions/<id>) and the Goals list (#missions): MC.views.missions.
    A status view of real work, rendered from the store (world.missions, the campaigns/segments/messages the goal made,
    MC.metrics). Header: the goal, the forecast verdict, one plain sentence of what is happening, one primary action.
-   Plan: the goal's real steps by dependency, grouped by agent. Right column: Steer (say what to change) and Activity
+   Plan: the goal's real steps by dependency, grouped by agent. Right column: Activity; steering is the goal thread under the route
    (plain past-tense facts). Reasoning options and step detail sit in MC.ui.Details (closed in Simple detail level).
    The id comes from the hash or the shell's missionFocus; with no id the page lists every goal. */
 (function () {
@@ -493,29 +493,7 @@
     </div>`;
   }
 
-  /* ======================= right column: Steer and Activity ======================= */
-  function Steer(p) {
-    var React = R(), st = React.useState(''), text = st[0], setText = st[1], taRef = React.useRef(null);
-    var chips = ['Keep the discount under 10%', 'Skip SMS', 'Pause until Monday'];
-    React.useEffect(function () { if (p.focusTick && taRef.current) taRef.current.focus(); }, [p.focusTick]);
-    function send() {
-      var t = text.trim();
-      if (!t) return;
-      p.onSend(t, function (ok) { if (ok) setText(''); });
-    }
-    return html`<section className="mr-steer" aria-labelledby="mr-steer-h" data-tour="lead">
-      <h2 id="mr-steer-h" className="mr-h">Steer</h2>
-      <p className="mr-steer-hint">Say what to change, in plain language. Limits, deadline, channels, pause or stop. This applies at once; to see the change on the route first, reply to the Lead above the plan.</p>
-      <label className="mr-sr" htmlFor="mr-steer-input">Steer this goal in plain language</label>
-      <textarea id="mr-steer-input" ref=${taRef} rows="3" value=${text} placeholder="Keep the discount under 10%, skip SMS…"
-        onChange=${function (e) { setText(e.target.value); }}
-        onKeyDown=${function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
-      <div className="mr-chips">${chips.map(function (c) { return html`<button key=${c} type="button" onClick=${function () { setText(c); if (taRef.current) taRef.current.focus(); }}>${c}</button>`; })}</div>
-      ${p.error ? html`<p className="mr-lead-err" role="alert">${p.error}</p>` : null}
-      <button type="button" className="mr-send" disabled=${!text.trim()} onClick=${send}>Steer</button>
-    </section>`;
-  }
-
+  /* ======================= right column: Activity (steering is the goal's thread, under the route) ======================= */
   function ActivityItem(p) {
     var f = p.fact, G = MC.goalUi, D = MC.ui && MC.ui.Details, diff = f.diff ? diffOf(f) : EMPTY;
     var dis = f.kind === 'disagree' && sidesOf(f.beat).length;
@@ -781,11 +759,6 @@
       var info = r && r.ok ? askUndoInfo(m, ask) : null;
       if (info) { try { MC.uiStore.addToast({ text: 'Answered: ' + option + '. ' + (info.level === 'final' ? info.after : info.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
-    function steer(text, done) {
-      setError(null);
-      var r = MC.missions.steer(m.id, text);
-      if (r && r.ok) done(true); else { setError((r && r.error) || 'That did not go through.'); done(false); }
-    }
     var tick = w.meta.tick, camp = campaignOf(w, m), seg = segmentOf(w, m), pr = progressOf(w, m);
     var tot = totalsFromMetrics(metricsOf(w, m)) || { sent: 0, deliv: 0, reached: null, rev: 0, cost: 0, conv: 0 };
     var whyStep = (m.plan || EMPTY).filter(function (x) { return x.id === selStep && x.decision; })[0] || null;
@@ -798,7 +771,7 @@
     var Btn = MC.ui && MC.ui.Button, G = MC.goalUi, flash = {};
     var primary = ask
       ? { label: 'Review decision', run: function () { var el = document.getElementById('mr-ask-q'); if (el) { el.scrollIntoView({ block: 'center' }); } } }
-      : (m.status === 'done' || m.status === 'stopped' ? null : { label: 'Steer this goal', run: function () { var el = document.getElementById('mr-steer-input'); if (el) el.focus(); } });
+      : (m.status === 'done' || m.status === 'stopped' ? null : { label: 'Steer this goal', run: function () { if (MC.ui.companion) MC.ui.companion.setOpen('goal', true); window.setTimeout(function () { var el = document.getElementById('cp-in-goal'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 60); } });
     var Route = MC.ui && MC.ui.Route, Pace = MC.ui && MC.ui.RoutePace;
     return html`<section className="v-missions" aria-label="Goal">
       <p className="mr-crumb"><a href="#missions" onClick=${function (e) { e.preventDefault(); MC.nav.go('missions'); }}>Goals</a><${PinButton} world=${w} m=${m} /></p>
@@ -835,8 +808,7 @@
             <${Counters} tot=${tot} camp=${camp} />
           </div><//>` : null}
         </div>
-        <aside className="mr-side" aria-label="Steer and activity">
-          <${Steer} onSend=${steer} error=${ask ? null : error} focusTick=${focusTick} />
+        <aside className="mr-side" aria-label="Activity">
           <${Activity} m=${m} now=${tick} />
         </aside>
       </div>
@@ -845,7 +817,7 @@
 
   /* ======================= lane Q: steer by replying in the goal's thread ======================= */
   /* The companion pane on the goal page. You reply in a sentence; the Lead answers with the change drawn on the route (steps added, dropped, moved) and
-     you accept it, which is the same mission/steer action the Steer box makes. "What would make this miss?" gives the pre-mortem with a step for each risk. */
+     you accept it, which is the same mission/steer action the old Steer box made. "What would make this miss?" gives the pre-mortem with a step for each risk. */
   function usePaneOpen(surface) {
     var React = R(), st = React.useState(0), CP = MC.ui && MC.ui.companion;
     React.useEffect(function () { if (!CP || !CP.subscribe) return undefined; return CP.subscribe(function () { st[1](function (n) { return n + 1; }); }); }, []);
@@ -863,7 +835,7 @@
     }, [info]);
     React.useEffect(function () { return function () { CP.setOpen('goal', false); }; }, [m.id]);
     if (!CP || !CP.Pane || !T) return null;
-    var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'Leave out SMS', 'Keep the discount under 10%'];
+    var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'Leave out SMS', 'Keep the discount under 10%', 'Pause until Monday'];
     return html`<section className="gq" id="goal-thread" aria-label="Talk to the Lead about this goal">
       ${open ? html`<${CP.Pane} surface="goal" info=${info} host=${host} className="cp--goal" />` : html`<${CP.Status} surface="goal" info=${info} />`}
       ${chips.length ? html`<div className="gq-chips" role="group" aria-label="Things to say">${chips.map(function (c) { return html`<button key=${c} type="button" className="gq-chip" onClick=${function () { host.send(c); }}>${c}</button>`; })}</div>` : null}

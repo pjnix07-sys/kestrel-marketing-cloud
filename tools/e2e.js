@@ -79,7 +79,7 @@ const API_ORIGIN = 'https://kestrel-marketing-cloud.onrender.com';   // MC.confi
 const externals = [];           // every non-localhost request that is not api.anthropic.com
 const FORBIDDEN = [/kestrel/i, /sim day/i, /simulat/i, /\bseeds?\b/i, /\bticks?\b/i, /\bmissions?\b/i, /teammate/i];
 /* [hash, ui route, h1 prefix (null = a goal sentence)] */
-const ROUTES = [['home', 'home', 'Home'], ['missions', 'missions', 'Goals'], ['missions/m-lhw', 'missions', null], ['approvals', 'approvals', 'Approvals'], ['team', 'agents', 'Agents'],
+const ROUTES = [['home', 'home', 'Home'], ['missions', 'missions', 'Goals'], ['missions/m-lhw', 'missions', null], ['approvals', 'approvals', 'Inbox'], ['team', 'agents', 'Agents'],
   ['campaigns', 'campaigns', 'Campaigns'], ['content', 'content', 'Content'], ['audiences', 'audiences', 'Audiences'], ['analytics', 'analytics', 'Results']];
 /* agent voice in Activity is impersonal past-tense facts: no first person, no chat acknowledgements */
 const FIRST_PERSON = /\b(I'll|I’ll|I'm|I’m|I've|I’ve|I will|I am)\b|\bGot it\b/;
@@ -198,7 +198,7 @@ async function secBoot() {
 }
 
 /* ============================== 2. Shell: rail, bottom bar, Settings, Home ============================== */
-const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Approvals'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
+const RAIL = [['home', 'Home'], ['missions', 'Goals'], ['approvals', 'Inbox'], ['campaigns', 'Campaigns'], ['audiences', 'Audiences'], ['data', 'Data'], ['content', 'Content'], ['analytics', 'Results'], ['agents', 'Agents'], ['settings', 'Settings']];
 const RAIL_HASH = { agents: 'agents', missions: 'goals', analytics: 'results' };   /* P8-A: one vocabulary */
 const tipState = (page, id) => page.evaluate(id => { const t = document.querySelector('#' + id + ' .rail-tip'); if (!t) return null; const cs = getComputedStyle(t); return { text: t.textContent.trim(), opacity: +cs.opacity, visibility: cs.visibility }; }, id);
 async function secShell() {
@@ -244,9 +244,9 @@ async function secShell() {
     /* approvals count */
     const lbl = await page.getAttribute('#rail-approvals', 'aria-label'), badge = (await page.locator('#rail-approvals .rail-badge').count()) ? (await page.innerText('#rail-approvals .rail-badge')).trim() : '';
     const exp = await expectedAsks(page);
-    await check('rail: the Approvals count (aria-label and badge) is MC.metrics.asks(w).count', exp >= 1 && lbl === `Approvals, ${exp} waiting` && badge === String(exp) && asks0 === exp, `label "${lbl}", badge "${badge}", metrics ${exp}`, page);
+    await check('rail: the Approvals count (aria-label and badge) is MC.metrics.asks(w).count', exp >= 1 && lbl === `Inbox, ${exp} waiting` && badge === String(exp) && asks0 === exp, `label "${lbl}", badge "${badge}", metrics ${exp}`, page);
     const tipApp = await tipState(page, 'rail-approvals');
-    await check('rail: the Approvals tooltip carries the count', new RegExp('^Approvals \\(' + exp + '\\)$').test(tipApp.text), tipApp.text, page);
+    await check('rail: the Approvals tooltip carries the count', new RegExp('^Inbox \\(' + exp + '\\)$').test(tipApp.text), tipApp.text, page);
     await page.evaluate(() => { const m = MC.missions.list(MC.store.getState()).find(m => m.asks.some(a => a.status === 'open')); const a = m.asks.find(a => a.status === 'open'); MC.missions.answer(m.id, a.id, a.default); });
     await page.waitForTimeout(300);
     await check('rail: the count follows an answer without a reload', (await askCount(page)) === exp - 1 && (await expectedAsks(page)) === exp - 1, `${exp} -> ${await askCount(page)}`, page);
@@ -355,7 +355,7 @@ async function secShell() {
     await check('phone 390: the bottom bar holds Home, Goals, Approvals, Results and More; the rail is gone', JSON.stringify(bar.map(b => b.id)) === JSON.stringify(['bbar-home', 'bbar-missions', 'bbar-approvals', 'bbar-analytics', 'app-menu-btn']) && bar.every(b => b.name && b.label) && !(await page.evaluate(() => { const r = document.querySelector('nav.rail'); return !!r && getComputedStyle(r).display !== 'none' && r.getBoundingClientRect().width > 0; })), bar.map(b => b.name).join(' | '), page);
     await check('phone 390: bottom bar targets are at least 44 px and the current page is marked', bar.every(b => b.h >= 44 && b.w >= 44) && bar.filter(b => b.cur === 'page').map(b => b.id).join() === 'bbar-home', bar.map(b => b.w + 'x' + b.h).join(' ') + ' current ' + bar.filter(b => b.cur === 'page').map(b => b.id), page);
     const n = await expectedAsks(page), lab = await page.getAttribute('#bbar-approvals', 'aria-label');
-    await check('phone 390: the Approvals item carries the same count', lab === `Approvals, ${n} waiting` && n === (await askCount0(page)), lab + ' vs ' + n, page);
+    await check('phone 390: the Approvals item carries the same count', lab === `Inbox, ${n} waiting` && n === (await askCount0(page)), lab + ' vs ' + n, page);
     for (const r of ['missions', 'approvals', 'analytics', 'home']) {
       await page.click('#bbar-' + r);
       await page.waitForFunction(x => MC.uiStore.getState().route === x, r, { timeout: 5000 }).catch(() => {});
@@ -589,7 +589,7 @@ async function secAsks() {
     await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     const h1 = (await page.innerText('h1#page-title')).trim(), lede = (await page.innerText('.app-page-lede')).replace(/\s+/g, ' ');
-    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Approvals' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
+    await check('approvals: the page opens (h1 Approvals) and its sentence states the waiting count', h1 === 'Inbox' && (n === 0 || lede.indexOf(n + (n === 1 ? ' decision needs' : ' decisions need')) === 0) && (await routeNow(page)) === 'approvals', lede.slice(0, 80), page);
     const pg = page.locator('.app-approvals-page');
     const cards = await pg.locator('.app-ask').count();
     await check('approvals: the page lists every open goal ask with Why and impact', cards === sel && cards >= 1 && (await pg.locator('.app-ask .app-ask-why').count()) === cards, `${cards} ask cards, ${sel} open`, page);
@@ -3027,7 +3027,7 @@ async function secP8A() {
     /* --- one Approvals --- */
     await go('approvals'); await page.waitForTimeout(500);
     const cnt = await page.evaluate(() => { const a = MC.metrics.asks(MC.store.getState()); return { d: a.decisions, s: a.suggestions, total: a.count, label: document.getElementById('rail-approvals').getAttribute('aria-label') }; });
-    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Approvals, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
+    await check('p8a approvals: the rail badge is the decisions; suggestions are counted apart and the total is both', cnt.d + cnt.s + 0 <= cnt.total + 0 && cnt.total === cnt.d + cnt.s && new RegExp('^Inbox, ' + cnt.d + ' waiting$').test(cnt.label || ''), JSON.stringify(cnt), page);
     const lede = await text('.app-page-lede');
     await check('p8a approvals: the page says decisions and suggestions separately', /decision/.test(lede) && (cnt.s === 0 || /suggestion/.test(lede)), lede, page);
     const tabs = await page.$$eval('#desk-tabs [role=tab]', els => els.map(e => e.innerText.replace(/\d+/g, '').trim()));
@@ -3122,7 +3122,7 @@ async function secP8A() {
     await page.click('#app-menu-btn'); await page.waitForSelector('#app-menu-new-goal', { timeout: 5000 });
     const sheet = await page.$$eval('#app-menu .app-new-item', els => els.map(e => e.innerText.replace(/\s+/g, ' ').split(' ')[0]));
     const nav = await page.$$eval('#app-menu a.app-menu-item', els => els.map(e => e.innerText.trim().replace(/\s*\(\d+\)$/, '')));
-    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 13 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Approvals', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
+    await check('p8a phone: the More sheet lists the New types and every area by name, Data included, no Plan', sheet.length === 13 && nav.includes('Data') && !nav.includes('Plan') && ['Home', 'Goals', 'Inbox', 'Campaigns', 'Audiences', 'Content', 'Results', 'Agents'].every(n => nav.includes(n)), sheet.join() + ' / ' + nav.join(), page);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await page.evaluate(() => MC.nav.go('analytics', { tab: 'overview' })); await page.waitForSelector('#analytics-tabs', { timeout: 15000 });
     await page.waitForTimeout(500);

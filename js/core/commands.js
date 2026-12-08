@@ -25,7 +25,7 @@
     { id: 'home', label: 'Home', route: 'home', key: 'h', words: 'home overview today' },
     { id: 'missions', label: 'Goals', route: 'missions', key: 'g', words: 'goals goal missions outcomes' },
     { id: 'plan', label: 'Goals: Budget and scenarios', route: 'plan', key: 'p', words: 'plan budget scenarios quarter envelope' },   /* P8-A: Plan is inside Goals */
-    { id: 'approvals', label: 'Approvals', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
+    { id: 'approvals', label: 'Inbox', route: 'approvals', key: 'a', words: 'approvals asks decisions waiting inbox' },
     { id: 'data', label: 'Data', route: 'data', key: 'd', words: 'data model sources connections identity quality destinations governance fields' },   /* P8-A */
     { id: 'campaigns', label: 'Campaigns', route: 'campaigns', key: 'c', words: 'campaigns sends journeys programs offers' },
     { id: 'audiences', label: 'Audiences', route: 'audiences', key: 'u', words: 'audiences segments customers people profiles' },
@@ -207,7 +207,7 @@
       jobs: [{ text: 'Start a goal: describe the outcome, a deadline and any limits', act: 'new-goal' }, { text: 'Answer a question an agent asked you', go: { route: 'approvals' } }, { text: 'Steer or stop a goal from its page', go: { route: 'missions' } }] },
     plan: { title: 'Plan', purpose: 'Budget and timing for the quarter: what each goal may spend, and when campaigns run.', terms: ['envelope', 'pacing', 'scenario'],
       jobs: [{ text: 'Set the quarter budget and each goal\u2019s share', go: { route: 'plan' } }, { text: 'Try a what-if with a scenario before changing the plan', go: { route: 'plan', scroll: 'pl-scenarios' } }, { text: 'Move a campaign by dragging it, or focus it and press Enter then the arrow keys', go: { route: 'plan' } }] },
-    approvals: { title: 'Approvals', purpose: 'Everything an agent wants to do that needs a person: what changes, for how many people, what it costs and whether it can be undone.', terms: ['reversible', 'autonomy', 'guardrail'],
+    approvals: { title: 'Inbox', purpose: 'Everything an agent wants to do that needs a person: what changes, for how many people, what it costs and whether it can be undone.', terms: ['reversible', 'autonomy', 'guardrail'],
       jobs: [{ text: 'Approve, edit or say not now to each request', go: { route: 'approvals' } }, { text: 'Undo something an agent already did', go: { route: 'agents', focus: { tab: 'history' } } }, { text: 'Choose what agents may do without asking', go: { route: 'settings', focus: { section: 'agents' } } }] },
     campaigns: { title: 'Campaigns', purpose: 'Every campaign the agents or you made: status, audience, messages, budget and results.', terms: ['journey', 'variant', 'cap', 'quiet-hours'],
       jobs: [{ text: 'Pause or resume a campaign: type \u201cpause\u201d and its name in the palette', act: 'palette:pause ' }, { text: 'Open a campaign to change its audience, messages or budget', go: { route: 'campaigns' } }, { text: 'Check that it is ready before it sends', go: { route: 'campaigns' } }] },

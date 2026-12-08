@@ -296,7 +296,17 @@
 
   /* ======================= register the skills ======================= */
   function inCtx(ctx, route, part) { return !!ctx && ctx.route === route && ctx.part === part; }
-  function reg(roleId, def) { if (A && A.skill) A.skill(roleId, def); }
+  // The MC.ask skill contract: run() answers { kind: 'answer'|'draft'|'question', text, ... }; these also carry steps and parts, which MC.threads draws.
+  function reg(roleId, def) {
+    var run = def.run;
+    def.run = function (w, ctx) {
+      var r = run(w, ctx || {});
+      if (!isObj(r)) return { kind: 'answer', text: 'I could not work that out.' };
+      var hasQ = (r.parts || []).some(function (p) { return p.type === 'options' && p.options && p.options.every(function (o) { return o.reply; }); });
+      return assign({ kind: hasQ ? 'question' : 'answer' }, r, { text: str(r.text).length > 5 ? r.text : (str(r.text) + ' Ask me again with more detail.') });
+    };
+    if (A && A.skill) A.skill(roleId, def);
+  }
   reg('audience', { id: 'seg-converse', label: 'Build an audience by talking', match: function (t, ctx) { return inCtx(ctx, 'audiences', 'draft') ? 1 : 0; }, run: function (w, ctx) { return segConverse(w, ctx); } });
   reg('lifecycle', { id: 'journey-walk', label: 'Walk a customer through this journey', match: function (t, ctx) { return inCtx(ctx, 'campaigns', 'journey') ? 1 : 0; }, run: function (w, ctx) { return journeyWalk(w, ctx); } });
   reg('analyst', { id: 'chart-why', label: 'Why did this move?', match: function (t, ctx) { return inCtx(ctx, 'analytics', 'chart') ? (has(t, /\b(week|next|change|do|should|improve|fix)\b/) && !has(t, /\bwhy\b/) ? 0.9 : 1) : 0; },
