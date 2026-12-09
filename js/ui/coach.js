@@ -53,9 +53,12 @@
     }
     function seed() {
       var ww = world(), cur = T().byKey(ww, T().key(infoRef.current));
-      if (cur && cur.turns.length) return;
+      if (cur && cur.turns.some(function (t) { return !t.moment; })) return;   // the first thing you open already has a conversation
       var res = introRef.current ? introRef.current(ww) : null;
-      if (res) { try { T().speak(infoRef.current, infoRef.current.roleId, T().clean(res)); } catch (e) { report(e); } }
+      // an agent already spoke up here unasked (a moment): only add the starters, so the one line it said is not said again
+      if (res && cur && cur.turns.length) res = { text: 'Anything else? Pick one, or ask in your own words.', steps: [], parts: (res.parts || []).filter(function (x) { return x.type === 'options'; }) };
+      if (res && res.parts && !res.parts.length && cur && cur.turns.length) res = null;
+      if (res) { try { var sp = T().speak(infoRef.current, infoRef.current.roleId, T().clean(res)); if (sp && sp.ok && MC.pageAgents && MC.pageAgents.polish && T().claudeOn()) MC.pageAgents.polish(sp.threadId, sp.turnId, {}); /* Claude-first wording; the rules line stays if it fails */ } catch (e) { report(e); } }
     }
     var host = useRef(null);
     if (!host.current) host.current = { send: function (t, extra) { return T().send(withFields(extra), t, extra); }, keep: function () {}, drop: function () {}, stale: function () { return false; } };
@@ -88,6 +91,10 @@
     return html`<${Pane} surface="page" info=${p.info} host=${p.host} />`;
   }
   UI.PageAgent = PageAgent;
+  // <PageAsk id="data" text="connect this file x.csv">Ask the team to model this</PageAsk>: a quiet button that asks the page's agent something, in its own pane (one agent channel).
+  UI.PageAsk = function (p) {
+    return html`<${Btn} kind=${p.kind || 'ghost'} size="sm" data-page-ask=${p.id} onClick=${function () { if (!UI.pageAsk(p.id, p.text)) toast({ text: 'Open the page agent first.', tone: 'neutral', actions: [] }); }}>${p.children}<//>`;
+  };
   // <PageMoment id="page-results" args={...} />: when the page opens, ask MC.moments whether its agent has something worth saying unasked (budgeted, once per trigger)
   UI.PageMoment = function (p) {
     var key = p.id + '|' + JSON.stringify(p.args || {});

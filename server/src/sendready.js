@@ -59,6 +59,19 @@ function mount(api, { pool, connectors, credsOf, err, A, needKey, shortErr, reso
     await A(req, 'send.domains.check', null, `Checked sending domains: ${[...names].join(', ') || 'none'}`);
     return { providers, dmarc };
   });
+  // Text messages: which sender is connected, what kind of number it is, and whether carriers have approved it. Read from the provider; nothing is sent.
+  api.post('/api/sending/sms/check', async (req) => {
+    needKey();
+    const conns = (await pool.query("SELECT * FROM connections WHERE workspace_id=$1 AND status='connected'", [req.ws])).rows;
+    const out = [];
+    for (const c of conns) {
+      const p = connectors.get(c.provider); if (!p || !p.senderStatus) continue;
+      try { out.push({ provider: c.provider, ...(await p.senderStatus(credsOf(c), c.config || {})) }); }
+      catch (e) { out.push({ provider: c.provider, error: shortErr(e) }); }
+    }
+    await A(req, 'send.sms.check', null, `Checked text message senders: ${out.map((x) => x.provider).join(', ') || 'none'}`);
+    return { senders: out };
+  });
 }
 
 module.exports = { mount, parseDmarc, suggestDmarc, dmarcFor };

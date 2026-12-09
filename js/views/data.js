@@ -174,7 +174,6 @@
         </div>
         <div className="dm-head-act">
           <${Btn} kind="primary" id="dm-primary" onClick=${function () { setTab(primary.tab); }}>${primary.label}<//>
-          ${ui('AskButton') ? h`<${ui('AskButton')} label="Ask the Data Architect" roleId="architect" text="" />` : null}
           ${ui('PageMoment') ? h`<${ui('PageMoment')} id="page-data" />` : null}
           ${/* Lane R: a changed field or an import, asked about */ ui('PageAgent') && MC.pageAgents ? h`<${ui('PageAgent')} id="data" route="data" part="data" label="your data" roleId="steward" entry="Ask about this data" intro=${MC.pageAgents.intro.data} />` : null}
         </div>
@@ -245,7 +244,6 @@
       <p className="dm-lead" id="dm-model-sentence">${sentence}</p>
       <div className="dm-actions">
         <${Btn} kind=${df.empty ? 'secondary' : 'ghost'} id="dm-add-object" onClick=${function () { setAdding(!adding); }} aria-expanded=${adding ? 'true' : 'false'}>Add something to track<//>
-        ${ui('AskButton') ? h`<${ui('AskButton')} label="Describe it to the Architect" roleId="architect" text="add returns to the model" />` : null}
       </div>
       <${Msg} text=${msg.text} tone=${msg.tone} />
       ${adding ? h`<${AddObject} world=${w} onDone=${function (k) { setAdding(false); if (k) setObj(k); setMsg({ text: 'Added as a draft. Publish it when you are ready.', tone: '' }); }} />` : null}
@@ -626,7 +624,7 @@
         <p className="dm-lead" id="dm-file-sum">${plural(res.total, 'row')} read; ${plural(res.total - res.rejects.length, 'row')} would import and ${plural(res.rejects.length, 'row')} would be rejected.</p>
         <${Table} id="dm-file-cols" label="Columns found" columns=${cols} rows=${res.inf.fields.map(function (f) { return Object.assign({ id: f.key }, f); })} rowKey="id" pageSize=${10} />
         ${res.rejects.length ? h`<${Details} summary=${'Rejected rows (' + res.rejects.length + ')'}><ul className="dm-plain">${res.rejects.slice(0, 20).map(function (r) { return h`<li key=${r.index}>Row ${r.index}: ${r.reasons.join('; ')}</li>`; })}</ul><${Btn} size="sm" onClick=${download}>Download the list<//><//>` : null}
-        <div className="dm-actions">${ui('AskButton') ? h`<${ui('AskButton')} label="Ask the Architect to model this" roleId="architect" text=${'connect this file ' + res.name} />` : null}
+        <div className="dm-actions">${ui('PageAsk') ? h`<${ui('PageAsk')} id="data" text=${'connect this file ' + res.name}>Ask the team to model this<//>` : null}
           <p className="dm-note">To import people from this file, use “Customer search, events and attributes” below: it keeps the consent step.</p></div>
       </div>` : null}
     </div>`;

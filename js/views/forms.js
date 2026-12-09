@@ -342,7 +342,7 @@
     var tone = f.status === 'live' ? (FM().changedSincePublish(f) ? 'warn' : 'good') : 'neutral';
     return h`<section className="fm-form" aria-label=${'Form ' + f.name}>
       ${MC.ui && MC.ui.PageMoment ? h`<${MC.ui.PageMoment} id="page-forms" args=${{ formId: f.id }} />` : null}
-      <header className="fm-head"><div><h3 className="fm-h3">${f.name}</h3>${MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} object=${{ kind: 'form', id: f.id }} label="Ask" />` : null}${/* Lane R: where people leave this form, and a test of the fix */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="forms" route="content" part="form" object=${{ kind: 'form', id: f.id }} label=${'the form “' + f.name + '”'} roleId="designer" entry="Ask about this form"
+      <header className="fm-head"><div><h3 className="fm-h3">${f.name}</h3>${/* Lane R: where people leave this form, and a test of the fix */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="forms" route="content" part="form" object=${{ kind: 'form', id: f.id }} label=${'the form “' + f.name + '”'} roleId="designer" entry="Ask about this form"
           intro=${function (w2) { return MC.pageAgents.intro.forms(w2, f.id); }} />` : null}
         <p className="fm-meta">${f.status === 'live' ? 'Live' : (f.status === 'closed' ? 'Closed' : 'Draft')}${f.author && String(f.author).indexOf('agent:') === 0 ? ' ' + DOT + ' drafted by the Designer' : ''}${c.fresh ? ' ' + DOT + ' ' + c.fresh + ' new' : ''}</p></div>
         <${Pill} tone=${tone}>${f.status === 'live' ? (FM().changedSincePublish(f) ? 'Live, with unpublished changes' : 'Live') : (f.status === 'closed' ? 'Closed' : 'Draft')}<//></header>

@@ -870,5 +870,125 @@
         "error": "schema"
       }
     }
+  ],
+  "wording": [
+    {
+      "id": "golive-intro-reworded",
+      "prompt": "go-live checklist intro",
+      "role": "steward",
+      "rules": "Nothing has gone to a customer yet. Here is what is left before the first real email.",
+      "say": "Nothing has reached a customer yet, so here is what is left before your first real email.",
+      "expect": "accept"
+    },
+    {
+      "id": "golive-intro-exclamation-kept-as-rules",
+      "prompt": "go-live checklist intro",
+      "role": "steward",
+      "rules": "Nothing has gone to a customer yet. Here is what is left before the first real email.",
+      "say": "Great news! Nothing has gone out yet, and here is what is left.",
+      "expect": "keep",
+      "why": "style"
+    },
+    {
+      "id": "golive-decision-keeps-the-count",
+      "prompt": "go-live decision",
+      "role": "steward",
+      "rules": "Ready to go live? The next send is “Winter Layering Launch” to Lapsed hikers: 677 people by email, everyone who agreed to hear from you and is not suppressed. Nobody else.",
+      "say": "If you switch to live, “Winter Layering Launch” goes to 677 people by email, only those who agreed to hear from you. Nobody else gets it.",
+      "expect": "accept"
+    },
+    {
+      "id": "golive-decision-invented-number",
+      "prompt": "go-live decision",
+      "role": "steward",
+      "rules": "Ready to go live? The next send is “Winter Layering Launch” to Lapsed hikers: 677 people by email, everyone who agreed to hear from you and is not suppressed. Nobody else.",
+      "say": "“Winter Layering Launch” goes to 677 people by email, and about 120 more could join them later.",
+      "expect": "keep",
+      "why": "invented"
+    },
+    {
+      "id": "golive-decision-drops-the-count",
+      "prompt": "go-live decision",
+      "role": "steward",
+      "rules": "Ready to go live? The next send is “Winter Layering Launch” to Lapsed hikers: 677 people by email, everyone who agreed to hear from you and is not suppressed. Nobody else.",
+      "say": "If you switch to live, the next send goes to everyone who agreed to hear from you. Nobody else gets it.",
+      "expect": "keep",
+      "why": "dropped"
+    },
+    {
+      "id": "golive-launch-reworded",
+      "prompt": "launch pane go-live turn",
+      "role": "steward",
+      "rules": "“Winter Layering Launch” is set up, but this workspace is still in test sending: it would reach only your test addresses. Here is what is left.",
+      "say": "“Winter Layering Launch” is ready, but you are still in test sending, so it would reach only your test addresses. Here is what is left.",
+      "expect": "accept"
+    },
+    {
+      "id": "send-health-reworded",
+      "prompt": "send-health pause",
+      "role": "steward",
+      "rules": "I paused “Winter Layering Launch” (email): 21 of 400 bounced (5.3%, over the 2% limit). The rest of it stays held until you decide.",
+      "say": "I stopped the rest of “Winter Layering Launch”: 21 of 400 emails bounced (5.3%), over the 2% limit. It stays held until you decide.",
+      "expect": "accept"
+    },
+    {
+      "id": "send-health-rounded-rate-is-not-the-fact",
+      "prompt": "send-health pause",
+      "role": "steward",
+      "rules": "I paused “Winter Layering Launch” (email): 21 of 400 bounced (5.3%, over the 2% limit). The rest of it stays held until you decide.",
+      "say": "I stopped the rest of “Winter Layering Launch”: 21 of 400 emails bounced (5.25%), over the 2% limit. It stays held until you decide.",
+      "expect": "keep",
+      "why": "invented"
+    },
+    {
+      "id": "page-audiences-reworded",
+      "prompt": "page moment: audiences",
+      "role": "audience",
+      "rules": "Only 42 people match this rule today. I checked what could widen it.",
+      "say": "This rule reaches only 42 people today, so I looked for ways to widen it.",
+      "expect": "accept"
+    },
+    {
+      "id": "page-journey-reworded",
+      "prompt": "page moment: journeys",
+      "role": "lifecycle",
+      "rules": "Sam would get 2 messages on Mon. One click fixes it.",
+      "say": "Sam would get 2 messages on Mon. One click fixes it.",
+      "expect": "accept"
+    },
+    {
+      "id": "page-results-invented",
+      "prompt": "page moment: results",
+      "role": "analyst",
+      "rules": "Revenue on Tue was $4,210, above the usual range.",
+      "say": "Revenue on Tue was $4,210, about 31% above the usual range.",
+      "expect": "keep",
+      "why": "invented"
+    },
+    {
+      "id": "page-data-reworded",
+      "prompt": "page moment: data",
+      "role": "steward",
+      "rules": "“order_total” is now called “total_price” in your Shopify store. Reports read it, so they would stop updating until you map it.",
+      "say": "Your Shopify store renamed “order_total” to “total_price”. Reports read it and would stop updating until you map it.",
+      "expect": "accept"
+    },
+    {
+      "id": "page-forms-reworded",
+      "prompt": "page moment: forms",
+      "role": "designer",
+      "rules": "38% of the 120 people who reach “Phone” leave there; no other question loses as many.",
+      "say": "38% of the 120 people who reach “Phone” leave there, more than at any other question.",
+      "expect": "accept"
+    },
+    {
+      "id": "page-forms-markdown",
+      "prompt": "page moment: forms",
+      "role": "designer",
+      "rules": "38% of the 120 people who reach “Phone” leave there; no other question loses as many.",
+      "say": "**38%** of the 120 people who reach “Phone” leave there.",
+      "expect": "keep",
+      "why": "style"
+    }
   ]
 }

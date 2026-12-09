@@ -35,19 +35,33 @@
   var SENDERS = { resend: 'email', sendgrid: 'email', twilio: 'sms' }, PNAME = { resend: 'Resend', sendgrid: 'SendGrid', twilio: 'Twilio' };
   // -> { loading, error, senders: [{provider, channel}], seeds: [..], mode, role, domains: [{provider, id, name, verified, records: [...]}], dmarc: [...], reload(), check(), checking }
   function useReady(real) {
-    var st = useState({ loading: real, error: '', conns: null, ws: null, groups: null, dmarc: null, checking: false }), s = st[0], setS = st[1];
+    var st = useState({ loading: real, error: '', conns: null, ws: null, groups: null, dmarc: null, checking: false, sms: null, smsErr: '', smsBusy: false }), s = st[0], setS = st[1];
     var alive = useRef(true); useEffect(function () { alive.current = true; return function () { alive.current = false; }; }, []);
+    var connsRef = useRef([]);
     function patch(o) { if (alive.current) setS(function (x) { return assign({}, x, o); }); }
     function load() {
-      var id = wsId(); if (!real || !id) return Promise.resolve();
+      var id = wsId(); if (!real || !id) return Promise.resolve([]);
       return Promise.all([api().request('GET', '/api/connections', { workspace: id }), api().request('GET', '/api/workspace', { workspace: id })]).then(function (r) {
-        patch({ loading: false, conns: r[0].ok ? (r[0].data || []) : [], ws: r[1].ok ? r[1].data : null, error: !r[0].ok ? r[0].error : (!r[1].ok ? r[1].error : '') });
+        var list = r[0].ok ? (r[0].data || []) : []; connsRef.current = list;
+        patch({ loading: false, conns: list, ws: r[1].ok ? r[1].data : null, error: !r[0].ok ? r[0].error : (!r[1].ok ? r[1].error : '') });
+        return list;
+      });
+    }
+    // Text messages: what kind of number Twilio is sending from and whether carriers approved it (read from the server, which asks Twilio). Nothing is sent.
+    function smsCheck(list) {
+      var id = wsId(); if (!real || !id) return Promise.resolve();
+      if (!(list || connsRef.current).some(function (c) { return c.status === 'connected' && c.provider === 'twilio'; })) { patch({ sms: null, smsErr: '' }); return Promise.resolve(); }
+      patch({ smsBusy: true });
+      return api().request('POST', '/api/sending/sms/check', { workspace: id, body: {} }).then(function (r) {
+        var row = r.ok && r.data && Array.isArray(r.data.senders) ? r.data.senders.filter(function (x) { return x.provider === 'twilio'; })[0] || null : null;
+        patch({ smsBusy: false, sms: row && !row.error ? row : null, smsErr: row ? (row.error || '') : (r.ok ? '' : (r.error || 'Could not read the text sender just now.')) });
       });
     }
     function check() {
       var id = wsId(); if (!real || !id) return Promise.resolve();
       patch({ checking: true });
-      return api().request('POST', '/api/sending/domains/check', { workspace: id, body: {} }).then(function (r) {
+      return Promise.all([api().request('POST', '/api/sending/domains/check', { workspace: id, body: {} }), smsCheck()]).then(function (rs) {
+        var r = rs[0];
         if (r.ok && r.data) patch({ checking: false, groups: r.data.providers || [], dmarc: r.data.dmarc || [] });
         else patch({ checking: false, error: r.error || 'Could not check the domain just now.' });
       });
@@ -58,7 +72,8 @@
     var domains = [];
     (s.groups || []).forEach(function (g) { (g.domains || []).forEach(function (d) { domains.push(assign({ provider: g.provider }, d)); }); });
     return { loading: s.loading, error: s.error, senders: senders, seeds: settings.seedList || [], mode: settings.sendMode === 'live' ? 'live' : 'test', role: s.ws ? s.ws.role : null,
-      domains: domains, groupErrors: (s.groups || []).filter(function (g) { return g.error; }), dmarc: s.dmarc || [], checking: s.checking, loaded: !!s.ws, reload: load, check: check };
+      domains: domains, groupErrors: (s.groups || []).filter(function (g) { return g.error; }), dmarc: s.dmarc || [], checking: s.checking, loaded: !!s.ws, reload: load, check: check,
+      sms: s.sms, smsErr: s.smsErr, smsBusy: s.smsBusy, smsConnected: senders.some(function (x) { return x.channel === 'sms'; }) };
   }
   // SPF, DKIM, DMARC for one domain: [{id, label, status: 'verified'|'pending'|'missing'|'unknown', recs: [{type, host, value}]}]
   function authRows(d, dm) {
@@ -103,6 +118,11 @@
     dkim: [{ type: 'TXT', host: 'resend._domainkey', value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GN…' }],
     dmarc: [{ type: 'TXT', host: '_dmarc', value: 'v=DMARC1; p=none; rua=mailto:dmarc@fernway.example; fo=1' }]
   };
+  function smsCampaigns(w) {
+    return (w.campaigns.order || []).map(function (id) { return w.campaigns.byId[id]; }).filter(function (c) { return c && !c.program && (c.channels || []).indexOf('sms') >= 0 && c.status !== 'completed'; });
+  }
+  var REGCHIP = { approved: 'verified', pending: 'pending', rejected: 'missing', not_registered: 'missing', unknown: 'unknown' };
+  function isPhone(x) { return String(x).indexOf('@') < 0 && /\d{6,}/.test(String(x)); }
   function emailCampaigns(w) {
     return (w.campaigns.order || []).map(function (id) { return w.campaigns.byId[id]; }).filter(function (c) { return c && !c.program && (c.channels || []).indexOf('email') >= 0 && c.status !== 'completed'; });
   }
@@ -115,14 +135,23 @@
     var ts = useState(''), testMsg = ts[0], setTestMsg = ts[1], tb = useState(false), testBusy = tb[0], setTestBusy = tb[1];
     var ss = useState(''), seedText = ss[0], setSeedText = ss[1], sb = useState(false), seedBusy = sb[0], setSeedBusy = sb[1], se = useState(''), seedErr = se[0], setSeedErr = se[1];
     var ps = useState(''), practiceMsg = ps[0], setPracticeMsg = ps[1];
-    var testedKey = 'tested', tested = resolved(p, testedKey) === 'applied';
+    var launchCamp = part.mode === 'launch' && part.campaignId ? w.campaigns.byId[part.campaignId] : null, launchSms = !launchCamp || (launchCamp.channels || []).indexOf('sms') >= 0;   // a launch pane for an email-only campaign has no text steps
+    var smsCamps = real ? smsCampaigns(w).filter(function (c) { return !launchCamp || c.id === launchCamp.id; }) : [];
+    var sc0 = useState((smsCamps[0] && smsCamps[0].id) || ''), smsCampId = sc0[0], setSmsCamp = sc0[1];
+    var st0 = useState(''), smsMsg = st0[0], setSmsMsg = st0[1], sb0 = useState(false), smsBusy = sb0[0], setSmsBusy = sb0[1];
+    var testedKey = 'tested', tested = resolved(p, testedKey) === 'applied', smsTested = resolved(p, 'tested-sms') === 'applied';
     var camp = w.campaigns.byId[campId] || null;
     var emailSender = rd.senders.some(function (s) { return s.channel === 'email'; });
     var dom = rd.domains[0] || null, auth = dom ? authRows(dom, rd.dmarc.filter(function (m) { return m.domain === String(dom.name).toLowerCase(); })[0]) : [];
     var spfOk = auth.length && auth[0].status === 'verified', dkimOk = auth.length && auth[1].status === 'verified';
     var seeds = rd.seeds.filter(function (x) { return String(x).indexOf('@') >= 0; });
     var sendOk = emailSender, domOk = !!(dom && spfOk && dkimOk), seedOk = seeds.length > 0;
-    var ready = real ? (sendOk && domOk && seedOk && tested) : false;
+    // text messages: the rows show when Twilio is connected (or a campaign wants to send texts); they gate going live only once Twilio is connected
+    var smsIn = real && launchSms && (rd.smsConnected || smsCamps.length > 0), reg = rd.sms && rd.sms.registration ? G().smsRegistration(rd.sms.registration, rd.sms.sender && rd.sms.sender.kind) : null;
+    var phones = rd.seeds.filter(isPhone), smsPeople = G().smsConsent(w), stopHelp = rd.sms && rd.sms.stopHelp;
+    var smsSenderOk = rd.smsConnected && !(reg && reg.blocks), smsRulesOk = rd.smsConnected && !(stopHelp && stopHelp.wired === false), smsConsentOk = smsPeople.people > 0;
+    var smsOk = !smsIn || !rd.smsConnected || (smsSenderOk && smsRulesOk && smsConsentOk && smsTested);
+    var ready = real ? (sendOk && domOk && seedOk && tested && smsOk) : false;
 
     function sendTest() {
       if (!campId) { setTestMsg('Pick a campaign first.'); return; }
@@ -132,6 +161,15 @@
         if (r.ok) { setTestMsg('Sent to ' + plural(r.sent, 'test address', 'test addresses') + '. Check the inbox' + (r.failed ? '; ' + r.failed + ' did not go: ' + r.note : '') + '.'); resolve(p, testedKey, 'applied'); }
         else setTestMsg(r.error || 'The test did not go.');
       }, function () { setTestBusy(false); setTestMsg('The test did not go.'); });
+    }
+    function sendSmsTest() {
+      if (!smsCampId) { setSmsMsg('Pick a campaign first.'); return; }
+      setSmsBusy(true); setSmsMsg('');
+      MC.real.sendTest(smsCampId, 'sms').then(function (r) {
+        setSmsBusy(false);
+        if (r.ok) { setSmsMsg('Sent to ' + plural(r.sent, 'test number', 'test numbers') + '. Check the phone' + (r.failed ? '; ' + r.failed + ' did not go: ' + r.note : '') + '.'); resolve(p, 'tested-sms', 'applied'); }
+        else setSmsMsg(r.error || 'The test text did not go.');
+      }, function () { setSmsBusy(false); setSmsMsg('The test text did not go.'); });
     }
     function saveSeed(ev) {
       ev.preventDefault();
@@ -175,8 +213,8 @@
       rows.push({ id: 'seed', ok: seedOk, label: seedOk ? plural(seeds.length, 'test address', 'test addresses') + ' saved' : 'Add your test addresses',
         body: html`<form className="gol-seed" onSubmit=${saveSeed} noValidate>
           ${seedOk ? html`<p className="gol-sub">${seeds.slice(0, 3).join(', ')}${seeds.length > 3 ? ' and ' + (seeds.length - 3) + ' more' : ''}. Tests and test-mode sends go only here.</p>` : html`<p className="gol-sub">Tests go only to these addresses, never to a customer.</p>`}
-          <div className="gol-seed-r"><label className="gol-sr" htmlFor="gol-seed-in">Email address to add</label>
-            <input id="gol-seed-in" className="k-input gol-in" type="text" autoComplete="off" spellCheck="false" value=${seedText} placeholder="you@example.com" onChange=${function (e) { setSeedText(e.target.value); setSeedErr(''); }} />
+          <div className="gol-seed-r"><label className="gol-sr" htmlFor="gol-seed-in">${smsIn ? 'Email address or phone number to add' : 'Email address to add'}</label>
+            <input id="gol-seed-in" className="k-input gol-in" type="text" autoComplete="off" spellCheck="false" value=${seedText} placeholder=${smsIn ? 'you@example.com or +15551234567' : 'you@example.com'} onChange=${function (e) { setSeedText(e.target.value); setSeedErr(''); }} />
             <${Btn} type="submit" kind="secondary" size="sm" busy=${seedBusy} disabled=${!seedText.trim()}>Add<//></div>
           ${seedErr ? html`<p className="gol-err" role="alert">${seedErr}</p>` : null}</form>` });
       rows.push({ id: 'test', ok: tested, label: tested ? 'Test sent' : 'Send yourself a test',
@@ -185,6 +223,34 @@
           <div className="gol-acts"><${Btn} kind=${sendOk && domOk && seedOk && !tested ? 'primary' : 'secondary'} size="sm" className="gol-test" busy=${testBusy} disabled=${!sendOk || !seedOk || !campId || rd.mode === 'live'} onClick=${sendTest}>${camp ? 'Send me a test of ' + (camp.name.length > 36 ? camp.name.slice(0, 35) + '…' : camp.name) : 'Send me a test'}<//></div>
           ${rd.mode === 'live' ? html`<p className="gol-sub">Sending is live. Tests go out only while sending is in test mode.</p>` : (!sendOk || !seedOk ? html`<p className="gol-sub">Needs a sender and a test address first.</p>` : html`<p className="gol-sub">It goes to your ${plural(seeds.length, 'test address', 'test addresses')} only, marked “[Test]”.</p>`)}
           ${testMsg ? html`<p className=${cx('gol-msg', /^Sent/.test(testMsg) ? 'is-good' : 'is-crit')} role="status">${testMsg}</p>` : null}</div>` });
+      if (smsIn) {
+        // ---- text messages: the same walk, for SMS ----
+        var snd = rd.sms && rd.sms.sender || {}, inUrl = rd.sms && rd.sms.inbound && rd.sms.inbound.url;
+        rows.push({ id: 'sms-sender', ok: rd.smsConnected ? smsSenderOk : false, opt: !rd.smsConnected,
+          label: !rd.smsConnected ? 'Connect Twilio to send texts' : (reg ? reg.label : (rd.smsBusy ? 'Reading your text sender from Twilio' : 'Twilio is connected for texts')),
+          body: !rd.smsConnected ? html`<div><p className="gol-sub">Texts go out through Twilio, with a from number or a messaging service. The auth token is stored encrypted and never shown again.</p>
+              <${Btn} kind="secondary" size="sm" className="gol-connect" onClick=${function () { MC.nav.go('data', 'sources'); }}>Open Connections<//></div>`
+            : html`<div>${rd.sms ? html`<p className="gol-sub">Sending from <b>${snd.number || 'your messaging service'}</b>, ${G().smsKindWords(snd.kind)}.</p>` : null}
+              ${reg ? html`<p className="gol-sub" data-reg=${reg.status}><${Chip} status=${REGCHIP[reg.status]}>${reg.chip}<//> ${reg.text}${rd.sms.registration.detail && reg.status !== 'rejected' ? ' ' + rd.sms.registration.detail : ''}</p>` : null}
+              ${rd.smsErr ? html`<p className="gol-err" role="alert">${rd.smsErr}</p>` : null}
+              <div className="gol-acts"><${Btn} kind=${smsSenderOk ? 'secondary' : 'primary'} size="sm" className="gol-sms-check" busy=${rd.smsBusy || rd.checking} onClick=${function () { rd.check(); }}>Check again<//></div></div>` });
+        if (rd.smsConnected) {
+          rows.push({ id: 'sms-rules', ok: smsRulesOk, label: smsRulesOk ? 'STOP and HELP are handled' : 'Point Twilio at this app so STOP works',
+            body: html`<div><p className="gol-sub">A reply of ${G().STOP_WORDS.join(', ')} turns texts off for that person at once, and I log it as consent. HELP gets a reply that says how to stop.</p>
+              ${stopHelp && stopHelp.wired === true ? html`<p className="gol-sub">Twilio sends replies to this app. Confirmed.</p>` : null}
+              ${stopHelp && stopHelp.wired === false && inUrl ? html`<div className="gol-rec"><p className="gol-rec-h">Twilio is not sending replies here yet. In Twilio, set the incoming message webhook of your number or messaging service to this address.</p>
+                <div className="gol-rec-v"><code className="gol-val">${inUrl}</code><${Btn} kind="secondary" size="sm" onClick=${function () { copy(inUrl, 'the webhook address'); }} aria-label="Copy the webhook address">Copy address<//></div></div>` : null}
+              ${!stopHelp || stopHelp.wired === null ? html`<p className="gol-sub">I could not read where Twilio sends replies. The handling above is built in.</p>` : null}</div>` });
+          rows.push({ id: 'sms-consent', ok: smsConsentOk, label: smsConsentOk ? plural(smsPeople.people, 'person', 'people') + ' agreed to texts' : 'Nobody has agreed to texts yet',
+            body: html`<p className="gol-sub">${smsConsentOk ? 'Only they get a text, out of ' + num(smsPeople.total) + ' people, and never anyone who replied STOP.' : 'Collect text consent on a form, or import it with proof of consent, before the first text.'}</p>` });
+          rows.push({ id: 'sms-test', ok: smsTested, label: smsTested ? 'Test text sent' : 'Send yourself a test text',
+            body: html`<div>${part.campaignId ? null : html`<div className="gol-pick"><label className="gol-lbl" htmlFor="gol-sms-camp">Campaign</label>
+              <select id="gol-sms-camp" className="k-select gol-sel" value=${smsCampId} onChange=${function (e) { setSmsCamp(e.target.value); }}>${smsCamps.length ? smsCamps.map(function (c) { return html`<option key=${c.id} value=${c.id}>${c.name}</option>`; }) : html`<option value="">No text campaign yet</option>`}</select></div>`}
+              <div className="gol-acts"><${Btn} kind=${smsSenderOk && smsRulesOk && smsConsentOk && !smsTested ? 'primary' : 'secondary'} size="sm" className="gol-sms-test" busy=${smsBusy} disabled=${!phones.length || !smsCampId || rd.mode === 'live'} onClick=${sendSmsTest}>${smsCampId && w.campaigns.byId[smsCampId] ? 'Send me a test text of ' + (w.campaigns.byId[smsCampId].name.length > 30 ? w.campaigns.byId[smsCampId].name.slice(0, 29) + '…' : w.campaigns.byId[smsCampId].name) : 'Send me a test text'}<//></div>
+              ${rd.mode === 'live' ? html`<p className="gol-sub">Sending is live. Tests go out only while sending is in test mode.</p>` : (!phones.length ? html`<p className="gol-sub">Add a phone number to your test list above first. It takes numbers like +15551234567.</p>` : html`<p className="gol-sub">It goes to your ${plural(phones.length, 'test number', 'test numbers')} only, marked “[Test]”.</p>`)}
+              ${smsMsg ? html`<p className=${cx('gol-msg', /^Sent/.test(smsMsg) ? 'is-good' : 'is-crit')} role="status">${smsMsg}</p>` : null}</div>` });
+        }
+      }
     } else {
       // ---- the walk-through (sample) ----
       var nx = G0.nextSend(w), nm = nx ? nx.name : 'your campaign';
@@ -194,14 +260,21 @@
           ${k === 'spf' ? html`<div className="gol-recs"><${Record} rec=${SAMPLE_REC[k][0]} label=${k.toUpperCase()} /></div>` : null}</li>`; })}</ul></div>` });
       rows.push({ id: 'seed', ok: null, label: 'Add your test addresses', body: html`<p className="gol-sub">Up to 25 emails or phone numbers. Tests go only to these, never to a customer.</p>` });
       rows.push({ id: 'test', ok: null, label: 'Send yourself a test', body: html`<p className="gol-sub">In your own workspace this sends “${nm}” to your test addresses, marked “[Test]”. Nothing is sent from the sample workspace.</p>` });
+      var sp0 = G0.smsConsent(w);
+      if (launchSms) {
+      rows.push({ id: 'sms-sender', ok: null, label: 'Connect Twilio and a sender number', body: html`<p className="gol-sub">For texts you connect Twilio with a from number or a messaging service. I then read what kind of number it is, a toll-free number or a local 10DLC one, and whether carriers approved it. US carriers block texts from a number that is not registered.</p>` });
+      rows.push({ id: 'sms-rules', ok: null, label: 'Confirm STOP and HELP', body: html`<p className="gol-sub">A reply of ${G0.STOP_WORDS.join(', ')} turns texts off for that person at once. HELP gets a reply that says how to stop. I check that Twilio sends those replies to this app.</p>` });
+      rows.push({ id: 'sms-consent', ok: null, label: 'See who agreed to texts', body: html`<p className="gol-sub">${sp0.people ? 'In this sample workspace ' + plural(sp0.people, 'person', 'people') + ' agreed to texts. Only they would get one, and never anyone who replied STOP.' : 'Nobody in this sample workspace has agreed to texts.'}</p>` });
+      rows.push({ id: 'sms-test', ok: null, label: 'Send yourself a test text', body: html`<p className="gol-sub">In your own workspace this sends the text to the phone numbers on your test list, marked “[Test]”. Nothing is sent from the sample workspace.</p>` });
+      }
     }
 
-    var firstOpen = rows.findIndex(function (r) { return real && !r.ok; });
+    var firstOpen = rows.findIndex(function (r) { return real && !r.ok && !r.opt; });
     return html`<div className="gl" data-part="golive" data-mode=${real ? 'real' : 'sample'} data-ready=${ready ? 'true' : 'false'}>
       ${real ? null : html`<p className="gol-tag">Walk-through. Nothing is sent from the sample workspace.</p>`}
       <ol className="gol-rows">${rows.map(function (r, i) {
         var state = r.ok === null ? 'example' : (r.ok ? 'done' : 'todo');
-        var openIt = !real || state === 'todo' && i === firstOpen || (r.id === 'test' && !!testMsg) || (r.id === 'seed' && !!seedErr);
+        var openIt = !real || state === 'todo' && i === firstOpen || (r.id === 'test' && !!testMsg) || (r.id === 'seed' && !!seedErr) || (r.id === 'sms-test' && !!smsMsg) || (state === 'todo' && /^sms-/.test(r.id) && !r.opt);
         var Det = ui('Details');
         return html`<li key=${r.id} className=${cx('gol-row', 'is-' + state)} data-row=${r.id} data-state=${state}>
           <p className="gol-row-h"><span className=${cx('gol-mark', 'is-' + state)} aria-hidden="true">${state === 'done' ? '✓' : (i + 1)}</span><b>${r.label}</b>${real ? html`<span className="gol-sr">${state === 'done' ? ' (done)' : ' (to do)'}</span>` : null}</p>
