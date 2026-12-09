@@ -300,6 +300,22 @@
         mm.asks = (mm.asks || []).concat([made]);
         if (made.stepId && made.blocking) mm.plan = patchStep(mm.plan, made.stepId, { status: 'blocked', note: 'Waiting for your answer.' });
       });
+      if (Array.isArray(res.added) && res.added.length) {   // steps an answer adds (a re-plan's raise budget / deeper offer), run like steered steps
+        var used2 = {}, prevId = null;
+        mm.plan.forEach(function (s) { used2[s.id] = true; });
+        res.added.forEach(function (s) {
+          if (!isObj(s) || L().KINDS.indexOf(s.kind) < 0) return;
+          var sid = 's' + (mm.plan.length + 1);
+          while (used2[sid]) sid = sid + 'x';
+          used2[sid] = true;
+          var o = L().step(sid, s.kind, String(s.title || L().KIND_TITLE[s.kind]).slice(0, 120), (s.afterPrev && prevId ? [prevId] : []));
+          prevId = sid;
+          ['limit', 'channel', 'raise', 'to'].forEach(function (k2) { if (s[k2] !== undefined) o[k2] = s[k2]; });
+          o.steered = true;
+          mm.plan = mm.plan.concat([o]);
+        });
+        if (m.phase === 'monitoring') mm.phase = 'executing';
+      }
       if (res.status) mm.status = res.status;
       mm.log = addBeats(m.log, [{ agentId: 'lead', kind: 'did', text: 'You answered: ' + p.answer.trim().slice(0, 80) + '.', ref: a.id }].concat(res.beats), tick);
       if (!res.status) {
@@ -532,6 +548,15 @@
         missionPatch(world, t, id, { progress: verdictFrom(world, m, pr), lastCheckDay: dayOf(t) });
       }
     }
+    try { ensureReplanAsk(world, t, id); } catch (e) { report(e); }
+  }
+  // The goal talks back: when a decision or a re-forecast leaves the forecast's upper end under half the target, the Planner raises ONE
+  // card with priced ways out (MC.replan: more budget, a deeper offer, a lower target), all from the forecast model Home reads.
+  function ensureReplanAsk(world, t, id) {
+    var R = MC.replan, m = getM(world, id);
+    if (!R || !m || !R.due(world, m)) return;
+    var ask = R.ask(world, m);
+    if (ask) act(world, t, 'mission/ask', { id: id, ask: ask });
   }
 
   // Event-driven, one dependency level per work pulse: every step whose needs were already done at the start of the pulse is
@@ -867,6 +892,13 @@
   EXEC.campaign = function (world, t, m, st) {
     var d = m.data || {};
     if (d.campaignId && world.campaigns.byId[d.campaignId]) return { skip: true, note: 'Already drafted.', beats: [] };
+    var rc = d.reuseCampaignId && world.campaigns.byId[d.reuseCampaignId];
+    if (rc && rc.status === 'draft') {   /* round 5: the goal named a draft you already have; build on it instead of starting a second one */
+      var rb = L().brief(world, m), rp = null; try { rp = MC.planner.plan(world, rb); } catch (e) { rp = null; }
+      var rfc = rp && rp.sections && rp.sections.forecast && rp.sections.forecast.goal, rtext = 'Used your “' + rc.name + '” draft instead of starting a new campaign. It stays a draft until you schedule it.';
+      return { beats: [{ agentId: 'planner', kind: 'did', text: rtext }], artifact: { kind: 'campaign', id: rc.id }, note: rtext, actions: [],
+        data: { campaignId: rc.id, channels: rc.channels.slice(), planForecast: rfc ? { mean: rfc.mean, lo: rfc.lo, hi: rfc.hi, target: rfc.target || null } : undefined, optimalSplit: rp && rp.sections && rp.sections.budget ? clone(rp.sections.budget.byChannel) : undefined } };
+    }
     var brief = L().brief(world, m);
     var plan = MC.planner.plan(world, brief);
     var items = plan.sections.preflight.items || [];
@@ -1275,7 +1307,15 @@
   };
   EXEC.offer = function (world, t, m, st) {
     var c = campaignOf(world, m), cap = offerCap(m);
-    if (!c || cap === null) return { skip: true, note: 'Nothing to change.', beats: [] };
+    if (!c || (cap === null && !(st.raise && st.to))) return { skip: true, note: 'Nothing to change.', beats: [] };
+    if (st.raise && st.to) {   // a re-plan you approved: a deeper offer, which lifts the goal's limit (done when the answer was applied)
+      if (c.offer === st.to) return { skip: true, note: 'Already ' + L().offerLabel(st.to) + '.', beats: [] };
+      var r1 = doAction(world, t, 'planner', { type: 'campaign/update', payload: { id: c.id, patch: { offer: st.to } } });
+      if (!r1.ok) return { error: r1.error };
+      var tx1 = 'Moved the offer on “' + c.name + '” from ' + L().offerLabel(c.offer) + ' to ' + L().offerLabel(st.to) + '.';
+      return { beats: [{ agentId: 'planner', kind: 'did', text: tx1, stepId: st.id }], actions: [{ type: 'campaign/update', id: c.id }],
+        data: { overrides: assign({}, (m.data || {}).overrides || {}, { offer: st.to }) }, note: tx1 };
+    }
     var pctNow = L().OFFER_PCT[c.offer] || 0;
     var to = L().offerFor((m.data || {}).template, m.objective.constraints);
     var data = { overrides: assign({}, (m.data || {}).overrides || {}, { offer: to }) };
@@ -1342,6 +1382,18 @@
   EXEC.budget = function (world, t, m, st) {
     var c = campaignOf(world, m), lim = st.limit;
     if (!c || !(lim > 0)) return { skip: true, note: 'Nothing to change.', beats: [] };
+    if (st.raise) {   // a re-plan you approved: raise the total, split the way the budget already is
+      if (c.budget.total >= lim) return { skip: true, note: 'Already at ' + money(c.budget.total) + '.', beats: [] };
+      var before0 = c.budget.total, by0 = {}, used0 = 0, big0 = c.channels[0];
+      c.channels.forEach(function (ch) { var b0 = c.budget.byChannel[ch] || 0; by0[ch] = Math.floor(b0 * lim / before0); used0 += by0[ch]; if (b0 > (c.budget.byChannel[big0] || 0)) big0 = ch; });
+      by0[big0] += Math.floor(lim) - used0;
+      var r0 = doAction(world, t, 'planner', { type: 'campaign/setBudget', payload: { id: c.id, byChannel: by0 } });
+      if (!r0.ok) return { error: r0.error };
+      var tx0 = 'Raised the budget on “' + c.name + '” from ' + money(before0) + ' to ' + money(lim) + ', split the way it was.';
+      return { beats: [{ agentId: 'planner', kind: 'did', text: tx0, stepId: st.id, diff: [{ what: 'Budget', from: money(before0), to: money(lim) }] }], actions: [{ type: 'campaign/setBudget', id: c.id }],
+        data: { overrides: assign({}, (m.data || {}).overrides || {}, { budget: lim }) }, note: tx0,
+        decision: { options: [opt('Keep ' + money(before0), 'about what the forecast says now', 'The goal stays out of reach'), opt('Raise to ' + money(lim), 'the forecast in your answer', 'What you chose')], chose: 'Raise to ' + money(lim), why: 'You chose this in the re-plan, so it goes ahead without asking again.' } };
+    }
     if (c.budget.total <= lim) return { skip: true, note: 'Already within the limit.', beats: [{ agentId: 'planner', kind: 'did', text: 'The campaign budget (' + money(c.budget.total) + ') is already within ' + money(lim) + '.' }] };
     var roc = returnOnCut(world, m, c, lim), sp = splitFor(world, m, c, lim), by = {}, used = 0;
     if (sp) c.channels.forEach(function (ch) { by[ch] = sp.active.indexOf(ch) >= 0 ? sp.byChannel[ch] : 0; });
@@ -1441,6 +1493,10 @@
           var pf = (m.data || {}).planForecast;
           f = pf && (m.data || {}).campaignId === cid && c.goal.type === ((L().GOAL_TYPE || {})[o.metric]) ? Math.max(v, pf.mean) : v;
         }
+        if (MC.replan && MC.replan.leverFactor) {   // changes you approved (more budget, a deeper offer) lift the rest of the projection until measured days replace them
+          var kk = MC.replan.leverFactor(m, cid, today);
+          if (kk !== 1) f = f + (kk - 1) * Math.max(f - v, goalMatch && c.goal.target > 0 ? c.goal.target * Math.min(1, left / Math.max(1, ce - cs + 1)) : 0);
+        }
         forecast += f;
       });
     }
@@ -1491,6 +1547,28 @@
     if (!m || !m.objective) return null;
     return verdictFrom(world, m, computeProgress(world, m, t === undefined ? world.meta.tick : t));
   };
+  // One open decision per object and kind. When another agent drafts the same kind of change on a campaign that a goal is already asking
+  // about (an "extend" suggestion while the goal's "extend" question is open), the draft is folded into that question as supporting
+  // evidence and no second card is made. Returns the question it joined, or null. Called while a run's drafts are committed (logged).
+  var SAME_KIND = { 'extend-campaign': 'extend' };
+  M.foldInto = function (world, draft, agentId) {
+    var askKind = SAME_KIND[draft && draft.kind], tg = draft && draft.target, s = world.missions;
+    if (!askKind || !tg || tg.kind !== 'campaign' || !s || !s.order) return null;
+    if (MC.guardrails && MC.guardrails.frozen && MC.guardrails.frozen(world)) return null;   // stopped: goals do not move, so nothing is folded into them
+    for (var i = 0; i < s.order.length; i++) {
+      var m = s.byId[s.order[i]];
+      if (!m || m.status === 'done' || m.status === 'stopped' || !m.data || m.data.campaignId !== tg.id) continue;
+      var ask = (m.asks || []).filter(function (a) { return a.status === 'open' && a.kind === askKind; })[0];
+      if (!ask) continue;
+      var who = L().agentName ? L().agentName(agentId) : agentId;
+      if ((ask.support || []).some(function (x) { return x.agentId === agentId; })) return { missionId: m.id, askId: ask.id, already: true };
+      var note = who + ' reached the same conclusion: ' + String(draft.title || '').replace(/[.]+$/, '') + '.';
+      var asks = (m.asks || []).map(function (a) { return a.id === ask.id ? assign({}, a, { support: (a.support || []).concat([{ agentId: agentId, title: String(draft.title || '').slice(0, 120), tick: world.meta.tick }]), why: String(a.why || '').slice(0, 300) + ' ' + note }) : a; });
+      putM(world, assign({}, m, { asks: asks }));
+      return { missionId: m.id, askId: ask.id };
+    }
+    return null;
+  };
   // Open asks across the team: the one count every surface shows (MC.metrics.asks when it exists).
   M.openAskCount = function (world) {
     var X = MC.metrics;
@@ -1535,7 +1613,7 @@
     // drift: re-plan when behind (at most every few days, a few times)
     var canReplan = pr.band === 'behind' && pr.daysLeft >= 2 && pr.live && (m.replans || 0) < M.MAX_REPLANS &&
       (m.lastReplanDay === null || m.lastReplanDay === undefined || day - m.lastReplanDay >= M.REPLAN_GAP_DAYS) &&
-      m.plan.every(function (s) { return s.status === 'done' || s.status === 'skipped'; }) && !openAsks(m, false).some(function (a) { return a.kind === 'behind'; });
+      m.plan.every(function (s) { return s.status === 'done' || s.status === 'skipped'; }) && !openAsks(m, false).some(function (a) { return a.kind === 'behind' || a.kind === 'replan'; });
     var addSteps = null, asks = [];
     if (canReplan) {
       var cp = pr.campaignId && world.campaigns.byId[pr.campaignId], pacer = null;
@@ -1545,6 +1623,10 @@
         beats = beats.concat(rm.beats);
         if (rm.added.length) { addSteps = rm.added; mission.phase = 'executing'; }
         asks = rm.asks || [];
+        if (asks.some(function (a) { return a.kind === 'behind'; }) && MC.replan && MC.replan.hopeless(world, m)) {   // one card, priced: the budget-only question gives way to it
+          var priced = MC.replan.ask(world, m);
+          if (priced) asks = asks.filter(function (a) { return a.kind !== 'behind'; }).concat([priced]);
+        }
         mission.replans = (m.replans || 0) + 1; mission.lastReplanDay = day;
       }
     }

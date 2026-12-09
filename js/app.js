@@ -1083,7 +1083,7 @@
     if (s.sendMode === 'live') return s.error ? html`<div className="app-realbar app-realbar--warn" role="status" id="app-realbar"><span>${s.error}</span></div>` : null;
     var n = s.seedCount | 0;
     return html`<div className="app-realbar" role="status" id="app-realbar"><span>Test sending: messages go only to your test addresses (${n === 0 ? 'no addresses yet' : n + (n === 1 ? ' address' : ' addresses')}). Switch to live sending in${' '}
-      <a href="#settings/compliance" onClick=${function (e) { e.preventDefault(); go('settings', 'compliance'); }}>Settings → Sending and domains</a>.</span></div>`;
+      <a href="#settings/sending" onClick=${function (e) { e.preventDefault(); go('settings', 'sending'); }}>Settings → Sending and domains</a>.</span></div>`;
   }
 
   /* P8-A: the Data rail item always opens somewhere real. This stands in only while js/views/data.js (P8D) is not in the build. */

@@ -1326,6 +1326,7 @@
   U.audienceReach = function (w, segId) {
     var S = MC.segments, B = MC.CH && MC.CH.BIT, P = w && w.profiles, seg = w && w.segments && w.segments.byId[segId];
     if (!S || !S.members || !B || !P || !seg) return null;
+    if (MC.metrics && MC.metrics.audience) { var au = MC.metrics.audience(w, segId, { channel: 'any' }); return au ? { total: au.size, reach: au.reachable } : null; }   // round 5: the one definition (MC.metrics.audience)
     var key = seg.ver + '|' + P.n + '|' + (w.meta ? w.meta.tick : 0) + '|' + (w.rev ? w.rev.segCounts : 0), e = reachMemo[segId];
     if (e && e.key === key) return e.v;
     var bits = S.members(w, segId); if (!bits) return null;

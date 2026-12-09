@@ -13,7 +13,7 @@
 .jc-node.is-ab rect:first-child { stroke-dasharray: 5 3; }
 .jc-port:hover circle:last-child, .jc-port.is-active circle:last-child { stroke-width: 3; }
 .jc-port.is-open circle:last-child { stroke-dasharray: 2 2; }
-.jc-mini-wrap { position: absolute; right: 8px; bottom: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.jc-mini-wrap { margin-left: auto; width: max-content; max-width: 100%; margin-top: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }  /* round 5: below the stage, never over a node */
 .jc-mini { display: block; cursor: pointer; }
 .jc-help, .jc-note { font-size: 12px; color: var(--ink-2); margin: 6px 0 0; }
 .jc-note { min-height: 18px; color: var(--ink); }

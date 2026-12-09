@@ -497,7 +497,7 @@
       var plan; try { plan = PL.plan(w, brief, {}, {}); } catch (e) { return { kind: 'answer', text: 'I couldn’t plan that: ' + str(e && e.message).slice(0, 100) }; }
       var aud = plan.sections && plan.sections.audience && plan.sections.audience.options[plan.sections.audience.chosen], fc = plan.sections && plan.sections.forecast;
       var money = function (n) { return MC.fmt.money(n, { compact: Math.abs(n) >= 10000 }); };
-      return { kind: 'draft', text: name + ' lands ' + MC.time.dayLabel(day, { style: 'short' }) + ', for ' + (aud ? aud.name + ' (' + MC.fmt.num(aud.size) + ' people)' : 'your audience') + (fc ? ', expected revenue ' + money(fc.lo) + ' to ' + money(fc.hi) : '') + '. It arrives as a draft. Nothing sends until you schedule it.',
+      return { kind: 'draft', text: name + ' lands ' + MC.time.dayLabel(day, { style: 'short' }) + ', for ' + (aud ? aud.name + ' (' + MC.fmt.num(aud.size) + (aud.size === 1 ? ' person)' : ' people)') : 'your audience') + (fc ? ', expected revenue ' + money(fc.lo) + ' to ' + money(fc.hi) : '') + '. It arrives as a draft. Nothing sends until you schedule it.',
         diff: [{ label: 'Campaign', before: 'Nothing', after: name + ' (draft)' }, { label: 'Audience', before: 'Nothing', after: aud ? aud.name : 'To choose' }, { label: 'Budget', before: 'Nothing', after: money(brief.budget) }],
         apply: { type: 'campaign/create', payload: plan.payload }, then: { route: 'campaigns', focus: {} }, evidence: [{ label: 'Open the Plan', route: 'plan', focus: {} }] };
     }

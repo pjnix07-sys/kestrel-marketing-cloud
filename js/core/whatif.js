@@ -524,6 +524,7 @@
     var pr = revenue ? (1 - DISC[b]) / (1 - DISC[a]) : 1;
     return { lo: fx.mult[b].lo / fx.mult[a].lo * pr, mid: fx.mult[b].mid / fx.mult[a].mid * pr, hi: fx.mult[b].hi / fx.mult[a].hi * pr };
   }
+  W.offerEffect = offerEffect;   // used by MC.replan: the same offer multipliers, for counts (revenue=false) or revenue (true)
 
   /* ======================= D5: forecasts that move with the sliders ======================= */
   var GOAL_NOUN = { revenue: 'in revenue', orders: 'orders', reactivations: 'win-backs', signups: 'sign-ups' };

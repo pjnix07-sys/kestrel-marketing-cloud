@@ -74,3 +74,6 @@
   .st-work.has-cp.has-layers .st-left .st-left-body > .st-layers { display: block; }
 }
 @media (min-width: 1400px) and (max-width: 1599.98px) { .st-work.has-cp.has-layers:not(.is-narrow):not(.is-flat) { grid-template-columns: 200px minmax(0, 1fr) 280px var(--cp-w); } }
+
+/* round 5 lane B: with two or more waiting changes the frame outlines and numbers each one; the words live in the pane's ledger */
+.cpl-badge { position: absolute; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: var(--ag, var(--lake)); color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; pointer-events: none; z-index: 2; }

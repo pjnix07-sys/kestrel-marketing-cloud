@@ -566,6 +566,19 @@
     var r = takeDeadline(low, todayOf(world));
     return r.day === null ? null : { day: r.day, text: r.text };
   };
+  /* Round 5 (finding 13): a goal that names work you already have (a draft called "Holiday Gift Guide") builds on it and says so. Drafts only: a live campaign is never reshaped by a new goal. */
+  var REUSE_STOP = { a: 1, an: 1, the: 1, our: 1, my: 1, for: 1, to: 1, of: 1, and: 1, new: 1, campaign: 1, draft: 1, send: 1, plan: 1, launch: 1, sale: 1 };
+  function reuseWords(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (x) { return x.length > 2 && !REUSE_STOP[x]; }); }
+  L.findExisting = function (world, text) {
+    var sent = reuseWords(text), best = null, byId = world && world.campaigns && world.campaigns.byId, order = (world && world.campaigns && world.campaigns.order) || [];
+    if (!byId || sent.length < 2) return null;
+    order.forEach(function (id) {
+      var c = byId[id]; if (!c || c.status !== 'draft' || c.program || c.archived) return;
+      var nw = reuseWords(c.name), hit = nw.filter(function (x) { return sent.indexOf(x) >= 0; }).length;
+      if (nw.length >= 2 && hit >= 2 && hit / nw.length >= 0.6 && (!best || hit > best.hit)) best = { id: c.id, name: c.name, hit: hit };
+    });
+    return best ? { id: best.id, name: best.name } : null;
+  };
   L.briefBack = function (world, text, o) {
     o = o || {};
     var ed = o.edit || {}, p = L.parse(text, world), low = ' ' + String(text || '').toLowerCase().replace(/[’]/g, '\'') + ' ';
@@ -614,7 +627,7 @@
     var segs = world && world.segments ? world.segments.order.map(function (id) { return world.segments.byId[id]; }).filter(Boolean) : [];
     var aword = seg ? seg.name : (p.audience.label || audienceWord({ audience: { label: '' }, template: template }));
     var realPick = isReal(world) && !seg && !p.audience.label && segs.length;
-    field({ key: 'audience', label: 'Audience', value: seg ? segId : '', text: seg ? seg.name + (seg.count ? ' (' + num(seg.count) + ' people)' : '')
+    field({ key: 'audience', label: 'Audience', value: seg ? segId : '', text: seg ? seg.name + (seg.count ? ' (' + num(seg.count) + (seg.count === 1 ? ' person)' : ' people)') : '')
         : realPick ? 'Which audience? Your groups include ' + segs.slice(0, 3).map(function (s) { return s.name; }).join(', ') + ' (or the Planner chooses)'
         : cap1(aword) + ' (the Planner finds and sizes them)',
       editor: 'segment', choices: [{ value: '', label: 'Let the Planner choose' }].concat(segs.map(function (s) { return { value: s.id, label: s.name }; })) });
@@ -667,7 +680,7 @@
     MC.CH.ALL.forEach(function (c) { if (enabled.indexOf(c) < 0) cons.push({ kind: 'excludeChannel', value: c }); });
     p.constraints.forEach(function (c) { if (c.kind === 'maxSendsPerWeek') cons.push({ kind: c.kind, value: c.value }); });
     var out = { fields: fields, questions: questions, canStart: canStart, template: template, metric: metric, needsSpend: needsSpend, maxSpend: ceilingOk ? ms : null,
-      unbounded: unbounded, use: use, skip: skip, enabled: enabled, worstCase: worst, constraints: cons, audienceId: seg ? segId : null, parsed: p, objective: null };
+      unbounded: unbounded, use: use, skip: skip, enabled: enabled, worstCase: worst, constraints: cons, audienceId: seg ? segId : null, parsed: p, objective: null, reuse: L.findExisting(world, text) };
     if (canStart) out.objective = { metric: metric, target: target, by: by, deadlineText: dtext || 'by ' + dayShort(by), constraints: clone(cons), direction: metric === 'unsubs' ? 'atMost' : 'atLeast' };
     return out;
   };
@@ -680,6 +693,7 @@
     p.audience = seg ? { hints: [seg.name], segmentId: seg.id, label: seg.name } : { hints: [], segmentId: null, label: '' };
     var plan = L.plan(world, text, { parsed: p });
     plan.objective.constraints = clone(b.constraints);
+    if (b.reuse && b.reuse.id) plan.data.reuseCampaignId = b.reuse.id;   // round 5: build on the draft the sentence named
     return plan;
   };
 
@@ -820,6 +834,40 @@
       } else {
         res.steps[ask.stepId] = { status: 'queued', note: '' };
         say('planner', 'did', 'Extending the campaign now.');
+      }
+      return res;
+    }
+    if (ask.kind === 'replan') {
+      // The goal talked back: each option is one lever. Money and offer levers change the campaign through ordinary steps (logged, undoable
+      // in the campaign) and are recorded on the goal so its forecast moves now; the target lever moves the goal itself.
+      var lv = idx >= 0 && ask.values ? ask.values[idx] : null;
+      if (!lv) { say('lead', 'thought', 'Pick one of the options and I will re-plan around it.'); res.reask = true; return res; }
+      // the card may have waited: price the chosen lever again on today's numbers, so what you are told and what Home shows agree
+      var fr = null; try { fr = MC.replan && world ? MC.replan.options(world, m) : null; } catch (er) { fr = null; }
+      var fo = fr && fr.ok ? fr.options.filter(function (x) { return x.id === lv.id; })[0] : null;
+      if (fo) lv = Object.assign({}, lv, fo.lever, { from: fo.from, mid: Math.round(fo.outcome.mid * 10) / 10 });
+      var mk = objective.metric, nowDay = todayOf(world);
+      if (lv.kind === 'target') {
+        objective.target = lv.to; res.objective = objective;
+        say('lead', 'replan', 'Target changed from ' + L.fmtMetric(mk, m.objective.target) + ' to ' + L.fmtMetric(mk, lv.to) + ' ' + L.metricNoun(mk) + '. Everything else in the plan stays as it is.',
+          [{ what: 'Target', from: L.fmtMetric(mk, m.objective.target), to: L.fmtMetric(mk, lv.to) }]);
+      } else {
+        data.levers = (data.levers || []).concat([{ kind: lv.kind, k: lv.k, day: nowDay, campaignId: lv.campaignId }]);
+        data.replanned = (data.replanned || 0) + 1;
+        res.data = data;
+        if (lv.kind === 'budget') {
+          var ms0 = L.constraintOf(objective.constraints, 'maxSpend');
+          if (ms0 && ms0.value < lv.to) { objective.constraints = L.mergeConstraints(objective.constraints, [{ kind: 'maxSpend', value: lv.to }]); res.objective = objective; }
+          res.added = [{ kind: 'budget', title: 'Raise the budget to ' + money(lv.to), limit: lv.to, raise: true }];
+          say('planner', 'replan', 'Raising the budget from ' + money(lv.from) + ' to ' + money(lv.to) + '. The forecast now reads about ' + L.fmtMetric(mk, lv.mid) + ' ' + L.metricNoun(mk) + '.',
+            [{ what: 'Budget', from: money(lv.from), to: money(lv.to) }]);
+        } else {
+          var pctTo = L.OFFER_PCT[lv.to] || 0, cd0 = L.constraintOf(objective.constraints, 'maxDiscountPct');
+          if (cd0 && cd0.value < pctTo) { objective.constraints = L.mergeConstraints(objective.constraints, [{ kind: 'maxDiscountPct', value: pctTo }]); res.objective = objective; }
+          res.added = [{ kind: 'offer', title: 'Move the offer to ' + pctTo + '% off', limit: pctTo, raise: true, to: lv.to }, { kind: 'rewrite', title: 'Rewrite messages for the new offer', afterPrev: true }];
+          say('planner', 'replan', 'Moving the offer to ' + L.offerLabel(lv.to) + (cd0 && cd0.value < pctTo ? ', lifting your ' + cd0.value + '% limit for this goal' : '') + '. The forecast now reads about ' + L.fmtMetric(mk, lv.mid) + ' ' + L.metricNoun(mk) + '.',
+            [{ what: 'Offer', from: L.offerLabel(lv.from === 15 ? 'pct15' : (lv.from === 25 ? 'pct25' : 'none')), to: L.offerLabel(lv.to) }]);
+        }
       }
       return res;
     }

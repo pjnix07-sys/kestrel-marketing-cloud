@@ -304,7 +304,42 @@
     void CB;
     return { ids: ids, drafts: ids.length > 0 && Object.keys(kinds).every(function (k) { return k === 'campaign-draft'; }) };
   }
-  MC.agentInbox = { items: inboxItems, batch: batchOf, TYPE_NAME: TYPE_NAME };
+  /* Round 5 (C): the Inbox is a briefing. goalOf puts an item under the goal it is about; digestOf is the lead's one paragraph. */
+  var OLD_AFTER = 14 * 24;   // ticks are hours: a review older than 14 days moves to "Old"
+  function isLiveGoal(m) { return !!m && m.status !== 'done' && m.status !== 'stopped'; }
+  function goalOf(w, it) {
+    var ms = w.missions, X = MC.xref, o = it.d && it.d.obj, id = it.d && it.d.missionId, x, t;
+    if (!ms) return null;
+    if (id && ms.byId[id]) return isLiveGoal(ms.byId[id]) ? ms.byId[id] : null;
+    if (it.card && it.card.ids) { for (var i = 0; i < it.card.ids.length; i++) { x = w.proposals && w.proposals.byId[it.card.ids[i]]; if (x && x.missionId && ms.byId[x.missionId]) return isLiveGoal(ms.byId[x.missionId]) ? ms.byId[x.missionId] : null; if (x && x.target && !o) o = x.target; } }
+    if (it.d && it.d.id && it.kind === 'proposal') { x = w.proposals && w.proposals.byId[it.d.id]; if (x && x.missionId && ms.byId[x.missionId]) return isLiveGoal(ms.byId[x.missionId]) ? ms.byId[x.missionId] : null; }
+    if (o && o.kind && o.id && X && X.missionsOf) { t = X.missionsOf(w, o.kind, o.id).filter(isLiveGoal); return t[0] || null; }
+    return null;
+  }
+  function isOld(w, it) { return it.type === 'review' && typeof it.tick === 'number' && it.tick < w.meta.tick - OLD_AFTER; }
+  // One paragraph in the lead's voice: what the team did since you were last here, then the one or two things only you can decide. Pure.
+  function digestOf(w, items) {
+    var since = 0, t = w.meta.tick, did = [], made = 0, own = 0, steps = 0, live = 0, P = w.proposals || { order: [], byId: {} };
+    try { var v = MC.home.visit(w); since = v && typeof v.baseline === 'number' ? v.baseline : Math.max(0, t - 72); } catch (e) { since = Math.max(0, t - 72); }
+    P.order.forEach(function (id) {
+      var p = P.byId[id], at = p && (typeof p.appliedTick === 'number' ? p.appliedTick : p.decidedTick);
+      if (p && (p.status === 'auto' || p.status === 'applied') && typeof at === 'number' && at > since) { made++; if (p.status === 'auto') own++; }
+    });
+    ((w.missions && w.missions.order) || []).forEach(function (id) {
+      ((w.missions.byId[id].log) || []).forEach(function (l) { if (l.kind === 'did' && l.tick > since && l.agentId && l.agentId !== 'lead') steps++; });
+    });
+    ((w.campaigns && w.campaigns.order) || []).forEach(function (id) { var c = w.campaigns.byId[id]; if (c && c.status === 'live' && c.startTick > since && c.startTick <= t) live++; });
+    if (made) did.push(plural(made, 'change') + (own ? ' (' + own + ' on their own, each with Undo)' : ''));
+    if (steps) did.push(plural(steps, 'step') + ' on your goals');
+    if (live) did.push(plural(live, 'campaign') + ' went live');
+    var total = made + steps + live, need = items.filter(function (i) { return (i.type === 'question' || (i.type === 'review' && i.risk === 'high')) && !isOld(w, i); }).slice(0, 2);
+    var rest = items.filter(function (i) { return need.indexOf(i) < 0 && i.type !== 'notify' && !isOld(w, i); }).length;
+    var s1 = total ? 'While you were away the team did ' + (did.length === 1 ? did[0] : plural(total, 'thing') + ': ' + did.join(', ').replace(/, ([^,]*)$/, ' and $1')) + '.' : 'Nothing new has happened since you were last here.';
+    var s2 = need.length ? ' ' + (need.length === 1 ? 'One thing needs you' : 'Two things need you') + ': ' + need.map(function (i) { return '\u201c' + cap(i.title, 140).replace(/[.?!]$/, '') + '\u201d'; }).join(' and ') + '.' : ' Nothing is blocked on you.';
+    var s3 = rest ? ' ' + (rest === 1 ? 'The other suggestion can wait.' : 'The other ' + rest + ' suggestions can wait.') : '';
+    return { text: s1 + s2 + s3, did: total, need: need.map(function (i) { return i.key; }), rest: rest, since: since };
+  }
+  MC.agentInbox = { items: inboxItems, batch: batchOf, TYPE_NAME: TYPE_NAME, goalOf: goalOf, digest: digestOf, isOld: isOld, OLD_AFTER: OLD_AFTER };
 
   /* ---- a thread under an item: your replies and the agent's answers, as the same components the companion pane uses ---- */
   function threadHost(info, extra) {
@@ -441,17 +476,43 @@
     </li>`;
   }
 
+  // "Approve all N low-risk": the sheet lists exactly what will change before anything does.
+  function BatchSheet(p) {
+    var w = p.w, Btn = ui('Button'), rows = p.ids.map(function (id) {
+      var x = w.proposals.byId[id]; if (!x) return null;
+      var im = ui('impactText') && x.impact && typeof x.impact.delta === 'number' ? ui('impactText')(x.impact).replace(/ over [\d.]+ days?$/, '') : '';
+      return { id: id, title: x.title, agent: agentLabel(x.agentId), what: firstSentence(x.rationale || ''), impact: im };
+    }).filter(Boolean);
+    return h`<section className="qi-sheet" id="inbox-batch-confirm" role="region" aria-labelledby="qi-sheet-h">
+      <h2 id="qi-sheet-h" className="qi-sheet-h">${'What approving ' + plural(rows.length, 'low-risk ' + p.noun, 'low-risk ' + p.noun + 's') + ' changes'}</h2>
+      <ol className="qi-sheet-l">${rows.map(function (r) { return h`<li key=${r.id}><b>${r.title}</b><span className="qi-sheet-w">${r.agent}${r.what ? ' ' + DOT + ' ' + r.what : ''}${r.impact ? ' ' + DOT + ' ' + r.impact : ''}</span></li>`; })}</ol>
+      <p className="qi-hint">Each one can be undone from History.</p>
+      <div className="qi-acts"><${Btn} kind="primary" size="sm" id="inbox-batch-go" onClick=${p.onApprove}>${'Approve ' + rows.length}<//><${Btn} kind="ghost" size="sm" onClick=${p.onCancel}>Cancel<//></div>
+    </section>`;
+  }
+
   function AgentInbox() {
     var who = persona(), Btn = ui('Button'), IC = ui('InlineConfirm');
     useWorld(); useThreads();
     var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1], rs = R().useState(false), allRev = rs[0], setAllRev = rs[1];
     if (!w || !MC.collab) return null;
     var items = inboxItems(w, who), batch = batchOf(w, who, items), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
-    /* the first five reviews are listed; the rest wait behind "Show N more" so the page stays short at its default */
-    var REVIEW_MAX = 5, nRev = 0, hiddenRev = 0;
-    if (!allRev) shown = shown.filter(function (i) { if (i.type !== 'review') return true; nRev++; if (nRev > REVIEW_MAX) { hiddenRev++; return false; } return true; });
+    var dg = digestOf(w, items);
+    /* reviews older than 14 days wait under "Old"; the first five of the rest are listed and the others sit behind "Show N more" */
+    var old = shown.filter(function (i) { return isOld(w, i); });
+    shown = shown.filter(function (i) { return !isOld(w, i); });
+    var REVIEW_MAX = 5, nRev = 0, hiddenRev = 0;   /* a goal's own items are always listed; the cap is for reviews that belong to no goal */
+    if (!allRev) shown = shown.filter(function (i) { if (i.type !== 'review' || goalOf(w, i)) return true; nRev++; if (nRev > REVIEW_MAX) { hiddenRev++; return false; } return true; });
     var n = { all: items.length, question: 0, review: 0, notify: 0 }; items.forEach(function (i) { n[i.type]++; });
     var live = []; try { live = MC.missions.list(w).filter(function (m) { return m.status !== 'stopped' && m.status !== 'done'; }); } catch (e) { live = []; }
+    // by goal: a goal's items keep their order; goals are ordered by their most important item; the rest are "Everything else"
+    var byGoal = {}, gOrder = [], other = [], shownKeys = shown.slice(0, 40);
+    shownKeys.forEach(function (i) {
+      var g = goalOf(w, i);
+      if (!g) { other.push(i); return; }
+      if (!byGoal[g.id]) { byGoal[g.id] = { m: g, items: [] }; gOrder.push(g.id); }
+      byGoal[g.id].items.push(i);
+    });
     function approveBatch() {
       var ids = batch.ids.slice(), r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids } });
       setConfirm(false);
@@ -459,17 +520,25 @@
       else setMsg({ tone: 'crit', text: (r && r.error) || 'Those did not go through.' });
     }
     var noun = batch.drafts ? 'draft' : 'suggestion';
+    function list(arr, label) { return h`<ol className="qi-list" aria-label=${label}>${arr.map(function (it) { return h`<${InboxItem} key=${it.key} it=${it} w=${w} />`; })}</ol>`; }
     return h`<div className="qinbox" id="agent-inbox">
-      <p className="qi-lede" id="agent-inbox-lede">${items.length ? plural(n.question, 'question') + ', ' + plural(n.review, 'review') + ' and ' + plural(n.notify, 'notification') + ' from the team. The important ones come first.' : 'Nothing is waiting. The team will bring you questions, reviews and notifications here.'}</p>
+      ${items.length ? h`<section className="qi-digest" id="inbox-digest" aria-label="While you were away"><span className="qi-digest-by"><${Mark} id="lead" size=${14} /><b>Lead</b></span><p className="qi-digest-t">${dg.text}</p></section>`
+        : h`<p className="qi-lede" id="agent-inbox-lede">Nothing is waiting. The team will bring you questions, reviews and notifications here.</p>`}
       ${items.length ? h`<div className="qi-filter" role="group" aria-label="Show">${['all', 'question', 'review', 'notify'].map(function (f) {
         return h`<button key=${f} type="button" className=${cx('qi-chip', filter === f && 'is-on')} aria-pressed=${filter === f ? 'true' : 'false'} onClick=${function () { setFilter(f); }}>${f === 'all' ? 'All' : (f === 'notify' ? 'Notifications' : TYPE_NAME[f] + 's')} <span className="num">${n[f]}</span></button>`; })}</div>` : null}
       ${batch.ids.length > 1 && Btn ? h`<div className="qi-batch" id="inbox-batch">
-        ${confirm && IC ? h`<${IC} id="inbox-batch-confirm" message=${'Approve ' + plural(batch.ids.length, 'low-risk ' + noun, 'low-risk ' + noun + 's') + '? Each can be undone.'} confirmLabel="Approve" cancelLabel="Cancel" onConfirm=${approveBatch} onCancel=${function () { setConfirm(false); }} />`
+        ${confirm ? h`<${BatchSheet} w=${w} ids=${batch.ids} noun=${noun} onApprove=${approveBatch} onCancel=${function () { setConfirm(false); }} />`
           : h`<${Btn} kind="secondary" size="sm" id="inbox-approve-batch" onClick=${function () { setConfirm(true); setMsg(null); }}>${'Approve all ' + batch.ids.length + ' low-risk ' + noun + 's'}<//>`}</div>` : null}
       ${msg ? h`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
-      ${shown.length ? h`<ol className="qi-list" aria-label="Inbox">${shown.slice(0, 40).map(function (it) { return h`<${InboxItem} key=${it.key} it=${it} w=${w} />`; })}</ol>` : (items.length ? h`<p className="rv-hint">Nothing of that type right now.</p>` : null)}
+      ${gOrder.map(function (id) {
+        var g = byGoal[id];
+        return h`<section key=${id} className="qi-goal" data-goal-group=${id} aria-labelledby=${'qi-g-' + id}><h2 id=${'qi-g-' + id} className="qi-goal-h">${'For ' + cap(g.m.goalText || g.m.title, 80)} <span className="qi-goal-n num">${'(' + g.items.length + ')'}</span></h2>${list(g.items, 'Inbox, ' + cap(g.m.goalText || g.m.title, 40))}</section>`;
+      })}
+      ${other.length ? h`<section className="qi-goal" data-goal-group="other" aria-labelledby="qi-g-other">${gOrder.length ? h`<h2 id="qi-g-other" className="qi-goal-h">Everything else <span className="qi-goal-n num">${'(' + other.length + ')'}</span></h2>` : null}${list(other, 'Inbox')}</section>` : null}
+      ${!shown.length && items.length && !old.length ? h`<p className="rv-hint">Nothing of that type right now.</p>` : null}
       ${hiddenRev ? h`<div className="qi-more"><${Btn} kind="secondary" size="sm" id="inbox-show-more" onClick=${function () { setAllRev(true); }}>${'Show ' + hiddenRev + ' more ' + (hiddenRev === 1 ? 'review' : 'reviews')}<//></div>` : null}
       ${shown.length > 40 ? h`<p className="rv-hint">${plural(shown.length - 40, 'older item')} are in the Decisions tab.</p>` : null}
+      ${old.length ? h`<${ui('Details')} id="inbox-old" summary=${'Old (' + old.length + ')'}><p className="rv-hint">Reviews waiting more than 14 days. Open one to decide, or leave it.</p>${list(old.slice(0, 20), 'Old reviews')}<//>` : null}
       ${live.length ? h`<section className="qi-loop" aria-labelledby="qi-loop-h"><h2 id="qi-loop-h" className="app-asks-sub">On the loop</h2>
         <p className="rv-hint">Goals the agents are working on. Pause one, or reply to steer it; you see the change on its route before it applies.</p>
         <ol className="qi-list">${live.map(function (m) { return h`<${RunningRow} key=${m.id} m=${m} w=${w} />`; })}</ol></section>` : null}

@@ -438,7 +438,7 @@
     if (!(total > 0)) item('budget', 'Budget', 'fail', 'Set a budget above $0.');
     else if (daily > cap + 0.5) item('budget', 'Budget', 'fail', fmtMoney(daily) + ' a day is over the ' + fmtMoney(cap) + ' daily cap.');
     else if (zero.length) item('budget', 'Budget', 'warn', zero.join(', ') + (zero.length > 1 ? ' have' : ' has') + ' no budget, so ' + (zero.length > 1 ? 'they' : 'it') + ' won’t send.');
-    else item('budget', 'Budget', 'pass', fmtMoney(total) + ' total, about ' + fmtMoney(daily) + ' a day (cap ' + fmtMoney(cap) + ').');
+    else item('budget', 'Budget', 'pass', fmtMoney(total) + ' total, about ' + fmtMoney(daily) + ' a day (daily cap ' + fmtMoney(cap) + ').');
 
     // 7. frequency-cap collisions with live and scheduled campaigns (warn only)
     var clash = null;

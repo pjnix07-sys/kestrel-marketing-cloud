@@ -2590,6 +2590,7 @@
     if (kind === 'extend') {
       return rvAssemble('undo', 'Undo restores the previous end date in the campaign. Messages sent on the extra days stay sent.', 0);
     }
+    if (kind === 'replan') return rvAssemble('undo', 'Each choice is logged. A new budget or offer is an ordinary edit on the campaign that Undo restores, and a new target is changed again by steering the goal. Messages already sent stay sent.', 0);
     if (kind === 'behind') return rvAssemble('undo', 'Nothing changes by itself; raising the budget is a separate edit you can set back in the campaign.', 0);
     if (kind === 'goal-template') return rvAssemble('undo', 'It rebuilds the plan only. Nothing sends; steer the goal to change the type again.', 0);
     if (kind === 'goal-field') return rvAssemble('undo', 'It sets the ' + (ask.field === 'deadline' ? 'deadline' : 'target') + ' on the goal only. Nothing sends; steer the goal to change it.', 0);

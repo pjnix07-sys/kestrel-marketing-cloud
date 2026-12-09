@@ -86,7 +86,7 @@
     var tOpts = PR.TRIGGER_ORDER.map(function (k) { return { value: k, label: PR.TRIGGERS[k].label }; });
     var hr = def.unit === 'hours';
     return h`<div className="pg-editor">
-      ${/* Lane R: walk a real customer through the program before it goes live */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the program “' + c.name + '”'} roleId="lifecycle" entry="Walk me through a customer"
+      ${/* Lane R: walk a real customer through the program before it goes live */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the program “' + c.name + '”'} roleId="lifecycle" entry="Walk me through Sam"
         intro=${function (w) { return MC.pageAgents.intro.journey(w, w.campaigns.byId[c.id]); }} />` : null}
       ${/* Phase 7 N5 (F13): entry, re-entry, exit and goal in one plain panel, with a labelled estimate of recent matches */ MC.views.EntryPanel ? h`<${MC.views.EntryPanel} campaign=${c} />` : null}
       <div className="pg-grid">

@@ -369,11 +369,11 @@
     var share = top && delta !== 0 ? top.delta / delta : 0;
     out.topShare = share;
     var dir = delta > 0 ? 'rose' : 'fell', lab = m.label.toLowerCase(), amt = ratio ? X.formatValue(m.id, Math.abs(delta)) : X.formatValue(m.id, Math.abs(delta));
-    var move = lab.charAt(0).toUpperCase() + lab.slice(1) + ' ' + dir + (rel !== null && fin(rel) && !ratio ? ' ' + Math.round(Math.abs(rel) * 100) + '%' : '') + ' (' + out.baseText + ' to ' + out.curText + ') on ' + per.label;
+    var move = lab.charAt(0).toUpperCase() + lab.slice(1) + ' ' + dir + (rel !== null && fin(rel) && !ratio ? ' ' + Math.round(Math.abs(rel) * 100) + '%' : '') + ' (' + out.baseText + ' to ' + out.curText + ') ' + (/ to /.test(str0(per.label)) ? 'from ' : 'on ') + per.label;
     if (within) {
       out.verdict = 'cant';
       out.headline = move + '. That is within the usual ups and downs, so there is nothing to explain.';
-      out.reason = 'The ' + (per.mode === 'day' ? 'day' : 'period') + ' sits inside the normal range for ' + lab + ' (' + out.baseLabel + ').';
+      out.reason = 'The ' + (per.mode === 'day' ? 'day' : 'period') + ' sits inside the normal range for ' + lab + ', judged against ' + String(out.baseLabel).replace(/^\((.*)\)$/, '$1') + '.';
     } else if (top && share >= 0.6) {
       out.verdict = 'clear';
       out.headline = move + '. Mostly ' + driverPhrase(top, m, delta) + '.';
@@ -391,6 +391,7 @@
     out.top = top || null;
     return out;
   };
+  function str0(x) { return typeof x === 'string' ? x : ''; }
   function driverPhrase(r, m, delta) {
     if (r.rest) return 'people buying or engaging without a campaign touch (' + fmtDelta(m.id, r.delta) + ')';
     return r.label + ' (' + fmtDelta(m.id, r.delta) + ')';

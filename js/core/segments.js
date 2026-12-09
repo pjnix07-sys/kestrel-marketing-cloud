@@ -472,7 +472,7 @@
       return short ? cap1(t2) : t2;
     }
     if (a.type === 'list') {
-      var t3 = 'is on the saved list “' + ((v && v.label) || 'list') + '”' + (v && v.ids ? ' (' + fmtInt(v.ids.length) + ' people)' : '');
+      var t3 = 'is on the saved list “' + ((v && v.label) || 'list') + '”' + (v && v.ids ? ' (' + fmtInt(v.ids.length) + (v.ids.length === 1 ? ' person)' : ' people)') : '');
       return short ? cap1(t3) : t3;
     }
     if (a.type === 'bool' && a.angle) {

@@ -531,8 +531,9 @@
     if (rc && rc.ready) {
       out.ready = true; out.incremental = { mid: rc.incremental, lo: rc.incrementalLo, hi: rc.incrementalHi };
       out.profit = { mid: rc.incremental * b.margin - m.cost, lo: rc.incrementalLo * b.margin - m.cost, hi: rc.incrementalHi * b.margin - m.cost };
-      out.text = 'Spent ' + money(m.cost) + ' and was credited ' + money(m.revenue) + '. Against the held-out group about ' + money(rc.incremental) + ' of that was added (range ' + money(rc.incrementalLo) + ' to ' + money(rc.incrementalHi) + '), which is ' +
+      if (rc.incrementalLo > 0) out.text = 'Spent ' + money(m.cost) + ' and was credited ' + money(m.revenue) + '. Against the held-out group about ' + money(rc.incremental) + ' of that was added (range ' + money(rc.incrementalLo) + ' to ' + money(rc.incrementalHi) + '), which is ' +
         (out.profit.mid >= 0 ? 'a profit of about ' : 'a loss of about ') + money(Math.abs(out.profit.mid)) + ' after ' + Math.round(b.margin * 100) + '% margin.';
+      else out.text = 'Spent ' + money(m.cost) + ' and was credited ' + money(m.revenue) + '. How much of that the campaign added is not proven yet: the held-out group needs more days of results.';   // a range that starts below zero is not a result
     } else out.text = 'Spent ' + money(m.cost) + ' and was credited ' + money(m.revenue) + (m.roas ? ' (' + MC.fmt.ratio(m.roas) + ' on spend)' : '') + '. Not enough held-out people yet to say how much of that the campaign added.';
     return out;
   };

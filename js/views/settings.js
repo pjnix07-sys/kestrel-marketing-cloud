@@ -139,7 +139,10 @@
     return Object.keys(reg).map(function (k) { return reg[k]; }).sort(function (a, b) { return (a.order - b.order) || (a.label < b.label ? -1 : 1); });
   };
   S.subscribe = function (fn) { regSubs.push(fn); return function () { var i = regSubs.indexOf(fn); if (i >= 0) regSubs.splice(i, 1); }; };
-  S.go = function (id) { go('settings', id); };
+  /* round 5: the Sending and domains tab is #settings/sending; #settings/compliance stays as an alias that opens (and is rewritten to) the same tab */
+  S.ALIAS = { sending: 'compliance' };
+  S.slug = function (id) { return id === 'compliance' ? 'sending' : id; };
+  S.go = function (id) { go('settings', S.slug(id)); };
   /* P8-A: Settings is workspace administration only: Workspace, Appearance and detail, People and access, Sending and domains,
      Notifications, Developers, Audit log, Usage (then Reset). Other sections still exist but sit inside one of these (GROUPS),
      moved to the area that owns them (MOVED: a link opens that area), or are hidden once the Data area exists. */
@@ -1161,14 +1164,17 @@
     useEffect(function () { loadDataSections(); }, []);
     useEffect(function () { return function () { if (MC.real && MC.real.refreshSettings && MC.real.isReal()) MC.real.refreshSettings(); }; }, []);   // sending mode / seed list may have changed
     var ws = currentWorkspace(), list = S.visible();
-    var wantId = String(want || '').split('?')[0];   // Phase 7 N3: a section link may carry filters after a ? (audit?actor=agent); they are read where they are used
+    var wantId = String(want || '').split('?')[0];
+    var rawWant = wantId;
+    useEffect(function () { if (rawWant === 'compliance') { try { MC.uiStore.set({ settingsSection: 'sending' }); window.history.replaceState(null, '', '#settings/sending'); } catch (e) { /* no history */ } } }, [rawWant]);
+    wantId = S.ALIAS[wantId] || wantId;   // Phase 7 N3: a section link may carry filters after a ? (audit?actor=agent); they are read where they are used
     var parentOf = {}; Object.keys(S.GROUPS).forEach(function (k) { S.GROUPS[k].forEach(function (c) { parentOf[c] = k; }); });
     var moved = S.MOVED[wantId] || (S.MOVED_TO_DATA[wantId] && S.dataAreaReady() ? { route: 'data', focus: { tab: S.MOVED_TO_DATA[wantId] }, label: 'Data' } : null);
     useEffect(function () { if (moved) go(moved.route, moved.focus); }, [wantId, !!moved]);   // old links open the area that owns it now
     if (parentOf[wantId]) wantId = parentOf[wantId];
     var cur = list.filter(function (x) { return x.id === wantId; })[0] || list[0];
     var kids = cur && S.GROUPS[cur.id] ? S.list().filter(function (x) { return S.GROUPS[cur.id].indexOf(x.id) >= 0; }) : [];
-    function pick(id) { go('settings', id); }
+    function pick(id) { go('settings', S.slug(id)); }
     // A deep link to a section that isn't registered yet (its file is still loading) waits; once everything is in, fall back.
     var Comp = cur ? cur.Component : null;
     return html`<section className="st" aria-labelledby="page-title">
@@ -1181,7 +1187,7 @@
         <nav className="st-nav" aria-label="Settings sections">
           <ul className="st-nav-list">${list.map(function (x) {
             var on = cur && x.id === cur.id;
-            return html`<li key=${x.id}><a href=${'#settings/' + x.id} id=${'st-nav-' + x.id} className=${cx('st-nav-link', on && 'is-on')} aria-current=${on ? 'page' : null}
+            return html`<li key=${x.id}><a href=${'#settings/' + S.slug(x.id)} id=${'st-nav-' + x.id} className=${cx('st-nav-link', on && 'is-on')} aria-current=${on ? 'page' : null}
               onClick=${function (e) { e.preventDefault(); pick(x.id); }}>${x.label}</a></li>`;
           })}
           <li className="st-nav-out"><a href="#agents" id="st-nav-agents-out" className="st-nav-link" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'guardrails' }); }}>What agents may do alone: Agents, Guardrails</a></li></ul>
