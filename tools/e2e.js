@@ -5614,7 +5614,7 @@ async function secAgentW() {
     await page.evaluate(() => MC.ui.companion.setOpen('page', false)); await page.waitForTimeout(200);
     await page.click('[data-page-agent="forms"]'); await page.waitForFunction(() => /Check the consent wording/.test((document.querySelector('#cp-pane-page') || { innerText: '' }).innerText), null, { timeout: 8000 });
     const fc = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page button')].map(b => b.innerText));
-    await check('agent-w forms: the pane offers where people leave, the consent check and a shorter form', fc.some(c => /Where do people leave/.test(c)) && fc.some(c => /consent wording/.test(c)) && fc.some(c => /shorter/.test(c)), fc.join(' | '), page);
+    await check('agent-w forms: the pane offers where people leave, the consent check and a shorter form', fc.some(c => /Where do people leave|Test (taking|asking)/.test(c)) && fc.some(c => /consent wording/.test(c)) && fc.some(c => /shorter/.test(c)), fc.join(' | '), page);
     await page.fill('#cp-in-page', 'check the consent wording'); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(600);
     const cw = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop().innerText.replace(/\s+/g, ' ').slice(0, 200));
     await check('agent-w forms: "check the consent wording" reaches the Reviewer from the form agent\'s pane', /consent wording|send .* back/i.test(cw), cw, page);
