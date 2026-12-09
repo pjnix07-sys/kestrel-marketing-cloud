@@ -167,6 +167,40 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   for (let i = 0; i < 4 && w.real.outbox.length; i++) { await tick(2300); MC.real.flushOutbox(); await tick(50); }
   check('golive: after resume the waiting sends go out', queued === 0 || S.sends.length > nSends, [S.sends.length, nSends]);
   check('golive: it does not pause the same send again after you resumed', G.check().length === 0 && G.held(w).length === heldBefore);
+  // a send of several batches: held between batches it stops there, and resuming sends only the batches that had not gone (batchId replay)
+  {
+    S.mode = 'live'; await MC.real.refreshSettings();
+    for (let i = 0; i < 6 && (w.real.outbox.length || MC.real.state.outbox); i++) { await tick(2300); MC.real.flushOutbox(); await tick(50); }   // nothing else is waiting
+    const vid = MC.catalog.variantsOf(w, campId, 'email').filter(v => v.status !== 'retired')[0], BIG = 'multi-batch-1';
+    check('multi-batch: there is an email variant to send', !!vid, campId);
+    const recips = []; for (let i = 0; i < 4800; i++) recips.push(i % N);   // 4800 people: three batches of at most 2000
+    w.real.outbox.push({ id: BIG, campaignId: campId, channel: 'email', variantId: vid.id, recipients: recips, tick: w.meta.tick });
+    const seen = [], reqBefore = MC.api.request;
+    let heldOnce = false;
+    MC.api.request = async (m, p, o) => {
+      const r = await reqBefore(m, p, o);
+      if (m === 'POST' && p === '/api/send' && o.body.messageRef === BIG) {
+        seen.push(o.body.batchId);
+        if (!heldOnce) { heldOnce = true; MC.store.dispatch({ type: 'send/hold', payload: { ref: BIG, campaignId: campId, channel: 'email', held: true, reason: 'test hold between batches' } }); }
+      }
+      return r;
+    };
+    await tick(2300); MC.real.flushOutbox(); await tick(100);
+    await tick(2300); MC.real.flushOutbox(); await tick(100);
+    const gone1 = S.sends.filter(b => b.messageRef === BIG).map(b => b.batchId);
+    check('multi-batch: held after the first batch, only that batch went', gone1.join() === BIG + ':0' && G.isHeld(w, { id: BIG, campaignId: campId, channel: 'email' }), gone1.join());
+    check('multi-batch: the held send waits in the outbox and has not been recorded as sent', w.real.outbox.some(o => o.id === BIG) && !S.actions.some(a => a.type === 'real/sent' && a.payload.ref === BIG));
+    const rs0 = MC.store.dispatch({ type: 'send/hold', payload: { ref: BIG, held: false } });
+    check('multi-batch: resume is one logged action', rs0.ok && S.actions.some(a => a.type === 'send/hold' && a.payload.ref === BIG && a.payload.held === false));
+    for (let i = 0; i < 4 && w.real.outbox.some(o => o.id === BIG); i++) { await tick(2300); MC.real.flushOutbox(); await tick(100); }
+    const all = S.sends.filter(b => b.messageRef === BIG).map(b => b.batchId), requested = seen.length;
+    check('multi-batch: after resume each batch reached the provider exactly once (the first was not sent again)', all.join() === [BIG + ':0', BIG + ':1', BIG + ':2'].join(), all.join());
+    check('multi-batch: the first batch was asked for again on resume and answered from its batchId, not re-sent', seen.filter(x => x === BIG + ':0').length === 2 && requested === 4, seen.join());
+    const sentRec = S.actions.filter(a => a.type === 'real/sent' && a.payload.ref === BIG);
+    check('multi-batch: one real/sent for the whole send, counting every person once', sentRec.length === 1 && sentRec[0].payload.counts.sent === 4800 && !w.real.outbox.some(o => o.id === BIG), JSON.stringify(sentRec.map(a => a.payload.counts)));
+    MC.api.request = reqBefore;
+    MC.store.dispatch({ type: 'send/hold', payload: { ref: BIG, held: false } });
+  }
   // a complaint: 1 on a send of 300+ is over 0.1%
   const ref2 = G.sends(w).filter(r => !r.test && r.ref !== ref && !G.state(w).handled[r.ref])[0];
   if (ref2) { S.outcomes.push({ sendId: 'c1', profileId: S.sends.filter(b => b.messageRef === ref2.ref).flatMap(b => b.recipients)[0] || ids[0], messageRef: ref2.ref, channel: 'email', status: 'complained', at: new Date(clockAt(w.meta.tick)).toISOString() }); await MC.real.poll(); await tick(50);
@@ -177,6 +211,19 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   check('golive: the brief part survives MC.decisions.brief', MC.decisions.brief(w).result.parts.some(p => p.type === 'metric' && /delivered/.test(p.value)));
   // thresholds are pure
   check('golive: limits', G.assess({ sent: 1000, bounced: 19, complained: 0 }).kind === null && G.assess({ sent: 1000, bounced: 21, complained: 0 }).kind === 'bounce' && G.assess({ sent: 1000, bounced: 0, complained: 2 }).kind === 'complaint' && G.assess({ sent: 1000, bounced: 0, complained: 1 }).kind === null && G.assess({ sent: 10, bounced: 5, complained: 0 }).kind === null && G.assess({ sent: 500, bounced: 50, complained: 0, test: true }).kind === null);
+  // text messages: who agreed to texts is the same consent the funnel uses; registration is said in plain words and blocks only when carriers would
+  { const sc = G.smsConsent(w), bit = MC.CH.BIT.sms; let n = 0; for (let i = 0; i < w.profiles.n; i++) if ((w.profiles.consent[i] & bit) && !(w.profiles.unsub[i] & bit)) n++;
+    check('sms: consent count is who opted in and has not stopped', sc.people === n && sc.total === w.profiles.n, JSON.stringify(sc));
+    const rg = (st, kind) => G.smsRegistration({ status: st, detail: 'Opt-in proof missing' }, kind);
+    check('sms: approved does not block; pending, rejected and not registered do; unknown says so and does not block', !rg('approved', 'tollfree').blocks && rg('pending', 'tollfree').blocks && rg('rejected', 'tollfree').blocks && rg('not_registered', 'longcode').blocks && !rg('unknown', 'longcode').blocks && /could not read/.test(rg('unknown').text));
+    check('sms: the words name the number type and the registration plainly', /toll-free/i.test(rg('pending', 'tollfree').label) && /waiting for carrier approval/.test(rg('pending', 'tollfree').label) && /10DLC/.test(rg('pending', 'longcode').text) && /Toll-free verification/.test(rg('approved', 'tollfree').text) && /Opt-in proof missing/.test(rg('rejected', 'tollfree').text)); }
+  // Claude-first wording: a rewrite is accepted only when every number of the rules text is kept and none is invented
+  { const PA = MC.pageAgents, rules = 'I paused “Winter Layering” (email): 21 of 400 bounced (5.25%, over the 2% limit). The rest of it stays held until you decide.';
+    check('wording: the same numbers in new words are accepted', PA.wordingOk(rules, 'I held “Winter Layering”: 21 of 400 emails bounced, 5.25%, which is over the 2% limit. Nothing else goes until you decide.').ok);
+    check('wording: an invented number is refused', !PA.wordingOk(rules, 'I held “Winter Layering”: 21 of 400 bounced (5.25%, over the 2% limit) and 30 more are likely.').ok);
+    check('wording: a dropped number is refused', /dropped/.test(PA.wordingOk(rules, 'I held “Winter Layering” because too many emails bounced, over the limit.').reason));
+    check('wording: exclamation marks, markdown, emoji and long text are refused', !PA.wordingOk('21 of 400 bounced.', 'Paused! 21 of 400 bounced.').ok && !PA.wordingOk('21 of 400 bounced.', '**Paused** 21 of 400 bounced.').ok && !PA.wordingOk('21 of 400 bounced.', 'I paused it, 21 of 400 bounced \u2705 so wait.').ok && !PA.wordingOk('21 of 400 bounced.', ('21 of 400 bounced and so on. ').repeat(20)).ok);
+    check('wording: thousands separators do not matter', PA.wordingOk('Sent to 1,200 people.', 'It went to 1200 people today.').ok); }
   // sendTest posts to /api/send/test, test mode only
   S.testPosts = []; const o0 = MC.api.request;
   MC.api.request = async (m, p, o) => { if (m === 'POST' && p === '/api/send/test') { S.testPosts.push(o.body); return { ok: true, status: 200, data: { ok: true, provider: 'demo' } }; } return o0(m, p, o); };
@@ -207,6 +254,25 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
     check('sample: resume works and the pause is not repeated', rs.ok && M3.golive.held(w3).length === 0 && M3.golive.check().length === 0);
     const bad = M3.store.dispatch({ type: 'golive/practice', payload: { ref: 'x', counts: {} } }); check('sample: a second practice send is accepted but a real world refuses it', bad.ok && !(() => { const t = M3.catalog.get('golive/practice').validate({ meta: { real: {} } }, { ref: 'x', counts: {} }); return !t; })());
     M3.engine.setSpeed('pause');
+  }
+  // Claude-first wording on a send-health turn: Haiku words it, the answer is logged (thread/result), and replay never calls the API
+  { const M4 = load(); await M4.engine.boot({ seed: 'fernway', speed: 'pause', catchUp: false }); const w4 = M4.store.getState();
+    let calls = 0, mode = 'good';
+    M4.ai.isOn = () => true;
+    M4.ai.call = async (o) => { calls++; if (mode === 'good') return { ok: true, data: { say: 'I stopped the rest of this send: 21 of 400 emails bounced (5.3%), over the 2% limit. It stays held until you decide.' } };
+      if (mode === 'invent') return { ok: true, data: { say: 'I stopped the rest of this send: 21 of 400 emails bounced (5.3%), over the 2% limit, and 90 more would follow.' } }; return { ok: false }; };
+    const r = M4.golive.practice(); await tick(80);
+    const th = M4.threads.list(w4).filter(t => /send-health:/.test(t.key))[0], turn = th && th.turns[th.turns.length - 1];
+    check('wording (Claude on): the send-health turn is worded by Claude from the same facts and logged as thread/result', r.ok && calls === 1 && turn.brain === 'claude' && /stopped the rest/.test(turn.text) && /400/.test(turn.text) && w4.log.filter(a => a.type === 'thread/result').length === 1 && turn.result.parts.some(p => p.type === 'did'), turn && turn.text);
+    const live4 = M4.replay.digestWorld(w4), before = calls;
+    const rep = await M4.replay.verify({});
+    check('wording: replay reproduces the worded turn without calling the API', rep && rep.match && calls === before, JSON.stringify(rep).slice(0, 160) + ' calls ' + calls + '/' + before);
+    // a rewrite that invents a number keeps the rules text; no result is logged
+    mode = 'invent'; M4.store.dispatch({ type: 'send/hold', payload: { ref: 'practice-1', held: false } });
+    const g = M4.golive; M4.store.dispatch({ type: 'golive/practice', payload: { ref: 'practice-2', campaignId: g.sends(w4)[0].c, channel: 'email', counts: { sent: 400, delivered: 379, opened: 131, clicked: 24, bounced: 21, complained: 0 } } }); await tick(80);
+    const th2 = M4.threads.list(w4).filter(t => /send-health:practice-2/.test(t.key))[0], t2 = th2 && th2.turns[th2.turns.length - 1];
+    check('wording: a rewrite with an invented number is refused and the rules text stays', !!t2 && t2.brain === 'rules' && /^I paused/.test(t2.text) && w4.log.filter(a => a.type === 'thread/result').length === 1, t2 && t2.text);
+    void live4; M4.engine.setSpeed('pause');
   }
   MC.real.stop(); MC2.real.stop(); MC.engine.setSpeed('pause'); MC2.engine.setSpeed('pause');
   console.log(fails ? 'golive-test: ' + fails + ' FAILED, ' + passes + ' passed' : 'golive-test: all ' + passes + ' checks passed');

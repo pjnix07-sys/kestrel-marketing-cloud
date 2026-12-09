@@ -276,13 +276,13 @@
     audiences: function () { return { text: 'Tell me who you want, one condition at a time. I count them as we go and show how they overlap with the audiences you have.', steps: ['Looked at your customers and audiences'], parts: [replies(['Customers who ordered in the last 30 days', 'Who haven’t ordered in 90 days', 'Hiking fans in OR'])] }; },
     journey: function (w, c) {
       var idx = c ? personFor(w, c, 'Sam') : 0, p = MC.whatif && MC.whatif.personFrom ? MC.whatif.personFrom(w, idx) : null, nm = p && p.name ? p.name : 'Sam';
-      return { text: 'I can walk a real customer through ' + (c ? '“' + c.name + '”' : 'this journey') + ' and flag dead ends, double sends and too many messages before you publish.', steps: ['Read the journey and its audience'], parts: [replies(['Walk me through ' + nm])] };
+      return { text: 'I can walk a real customer through ' + (c ? '“' + c.name + '”' : 'this journey') + ' and flag dead ends, double sends and too many messages before you publish.', steps: ['Read the journey and its audience'], parts: [replies(['Walk me through ' + nm, 'Three subject lines for this'])] };
     },
     analytics: function () { return { text: 'Ask me why a number moved, or what to change this week. I answer with the charts behind it.', steps: ['Looked at the last 30 days'], parts: [replies(['Why did revenue move?', 'What should I change this week?'])] }; },
-    data: function (w) { var n = PA.driftOpen(w).length; return { text: n ? plural(n, 'field has', 'fields have') + ' changed at a source. Ask me what that means.' : 'Ask me whether anything changed at your sources, or what a field is used by.', steps: ['Compared each source with its accepted fields'], parts: [replies([n ? 'What changed at my sources?' : 'Has anything changed at my sources?'])] }; },
+    data: function (w) { var n = PA.driftOpen(w).length; return { text: n ? plural(n, 'field has', 'fields have') + ' changed at a source. Ask me what that means.' : 'Ask me whether anything changed at your sources, or what a field is used by.', steps: ['Compared each source with its accepted fields'], parts: [replies([n ? 'What changed at my sources?' : 'Has anything changed at my sources?', 'Add returns to the model', 'Where does lifetime spend come from?'])] }; },
     forms: function (w, formId) {
       var lead = PA.formLead(w, formId);
-      return { text: lead && lead.top ? Math.round((lead.top.leaveRate || 0) * 100) + '% of the people who reach “' + lead.top.label + '” leave there.' : 'I watch where people leave this form and say when a question is costing you submissions.', steps: ['Read per-question drop-off'], parts: [replies(['Where do people leave this form?'])] };
+      return { text: lead && lead.top ? Math.round((lead.top.leaveRate || 0) * 100) + '% of the people who reach “' + lead.top.label + '” leave there.' : 'I watch where people leave this form and say when a question is costing you submissions.', steps: ['Read per-question drop-off'], parts: [replies(['Where do people leave this form?', 'Check the consent wording', 'Make this form shorter'])] };
     }
   };
   // The audience's working rule travels with each message as JSON, taken from the newest segment answer in the thread.
@@ -308,11 +308,12 @@
     if (A && A.skill) A.skill(roleId, def);
   }
   reg('audience', { id: 'seg-converse', label: 'Build an audience by talking', match: function (t, ctx) { return inCtx(ctx, 'audiences', 'draft') ? 1 : 0; }, run: function (w, ctx) { return segConverse(w, ctx); } });
-  reg('lifecycle', { id: 'journey-walk', label: 'Walk a customer through this journey', match: function (t, ctx) { return inCtx(ctx, 'campaigns', 'journey') ? 1 : 0; }, run: function (w, ctx) { return journeyWalk(w, ctx); } });
+  // One agent channel: these page agents answer their own topic first and step aside for the older on-request skills (copy, architect, forms) when the ask is about something else.
+  reg('lifecycle', { id: 'journey-walk', label: 'Walk a customer through this journey', match: function (t, ctx) { return inCtx(ctx, 'campaigns', 'journey') ? (has(t, /\b(walk|through|dead end|collision|double|too many|journey|flag|publish|path)\b/) ? 1 : 0.35) : 0; }, run: function (w, ctx) { return journeyWalk(w, ctx); } });
   reg('analyst', { id: 'chart-why', label: 'Why did this move?', match: function (t, ctx) { return inCtx(ctx, 'analytics', 'chart') ? (has(t, /\b(week|next|change|do|should|improve|fix)\b/) && !has(t, /\bwhy\b/) ? 0.9 : 1) : 0; },
     run: function (w, ctx) { return has(ctx.text, /\b(this week|next week|what should|what change|one change|improve)\b/) ? weeklyChange(w) : chartWhy(w, ctx); } });
-  reg('steward', { id: 'data-help', label: 'Explain a changed field', match: function (t, ctx) { return inCtx(ctx, 'data', 'data') ? 1 : 0; }, run: function (w) { return dataHelp(w); } });
-  reg('designer', { id: 'form-dropoff', label: 'Where people leave this form', match: function (t, ctx) { return inCtx(ctx, 'content', 'form') ? 1 : 0; }, run: function (w, ctx) { return formDropoff(w, ctx); } });
+  reg('steward', { id: 'data-help', label: 'Explain a changed field', match: function (t, ctx) { return inCtx(ctx, 'data', 'data') ? (has(t, /\b(add|track|tracking|we also sell|connect|import|load|computed|calculated|trait|lineage|where does|where do|what breaks|break|remove|delete)\b/) ? 0.35 : 1) : 0; }, run: function (w) { return dataHelp(w); } });
+  reg('designer', { id: 'form-dropoff', label: 'Where people leave this form', match: function (t, ctx) { return inCtx(ctx, 'content', 'form') ? (has(t, /\b(leave|leaving|left|drop|where|lose|losing|abandon|question)\b/) ? 1 : 0.35) : 0; }, run: function (w, ctx) { return formDropoff(w, ctx); } });
 
   /* ======================= forms: the test (logged) ======================= */
   function fsl(w) { return w.formTests && Array.isArray(w.formTests.items) ? w.formTests : { seq: 0, items: [] }; }
@@ -446,7 +447,7 @@
       var blocks = fin.guard.filter(function (g) { return g.severity === 'block'; }), coll = fin.collisions;
       if (!blocks.length && !fin.dead && !coll.length) return nothing;
       var line = coll.length ? nm + ' would get ' + coll[0].count + ' messages on ' + coll[0].label + '.' : (blocks.length ? plural(blocks.length, 'step leads', 'steps lead') + ' nowhere.' : 'A path in this journey leads nowhere.');
-      var parts = [replies(['Walk me through ' + nm])];
+      var parts = [replies(['Walk me through ' + nm, 'Three subject lines for this'])];
       if (fin.fixes.length) parts.push({ type: 'options', title: 'Fix it before you publish', why: coll.length ? 'Too many in a day is the quickest way to lose someone.' : '', undo: 'Each fix can be undone from the toast.', options: fin.fixes.slice(0, 3).map(function (fx, i) { return { label: fx.label, primary: i === 0, act: fx.act }; }) });
       return say('page-journey', PA.info.journey(c), 'jny:' + c.id + ':' + (coll[0] ? coll[0].day + ':' + coll[0].count : 'dead') + ':' + blocks.length, 'You opened “' + cap(c.name, 50) + '” and I walked ' + nm + ' through it first.',
         { text: line + (coll.length ? ' ' + (fin.fixes.length ? 'One click fixes it.' : '') : ''), steps: ['Picked ' + nm + ' from the audience', 'Walked the journey with the real send rules', 'Checked every path for dead ends', 'Checked the next 14 days for collisions'], parts: parts });
@@ -478,10 +479,58 @@
       if (!lead || !lead.top || !lead.kind) return nothing;
       var t = lead.top, leave = Math.round((t.leaveRate || 0) * 100);
       return say('page-forms', PA.info.form(lead.form), 'form:' + lead.form.id + ':' + t.field, 'This form has been live for a while, and one question is costing you submissions.',
-        { text: leave + '% of the ' + num(t.reached) + ' people who reach “' + t.label + '” leave there; no other question loses as many.', steps: ['Read per-question drop-off for the last 30 days', 'Found the question people leave most'], parts: [{ type: 'options', options: [{ label: lead.kind === 'cut' ? 'Test taking it out' : 'Test asking it last', primary: true, reply: 'Where do people leave this form?' }] }] });
+        { text: leave + '% of the ' + num(t.reached) + ' people who reach “' + t.label + '” leave there; no other question loses as many.', steps: ['Read per-question drop-off for the last 30 days', 'Found the question people leave most'], parts: [{ type: 'options', options: [{ label: lead.kind === 'cut' ? 'Test taking it out' : 'Test asking it last', primary: true, reply: 'Where do people leave this form?' }, { label: 'Check the consent wording', reply: 'Check the consent wording' }, { label: 'Make this form shorter', reply: 'Make this form shorter' }] }] });
     });
   }
   function world0() { try { return MC.store.getState(); } catch (e) { return null; } }
+
+  /* ======================= Claude-first wording (Haiku writes the turn text from the same facts) =======================
+     The rules turn is spoken first (logged, shown at once). When Claude is connected, PA.polish asks Haiku to say it in the agent's own voice from the
+     same facts, and the answer replaces the text only if every number matches (PA.wordingOk): nothing invented, nothing dropped, no banned word, no
+     exclamation mark. Accepted text is logged as thread/result {brain:'claude'}; a request is never logged, so replay never calls the API. A turn
+     you have already acted on (a button pressed) is left alone, and so is a turn that Claude or you already changed. */
+  PA.numbersIn = function (s) { return (str(s).match(/\d[\d,]*(?:\.\d+)?/g) || []).map(function (x) { return x.replace(/,/g, '').replace(/\.0+$/, ''); }); };
+  PA.WORDING_MAX = 360;
+  // -> { ok, reason }. rules: the rules text; say: what Claude wrote; facts: extra sentences the numbers may come from.
+  PA.wordingOk = function (rules, say, facts) {
+    var t = str(say).trim();
+    if (t.length < 12) return { ok: false, reason: 'empty' };
+    if (t.length > PA.WORDING_MAX) return { ok: false, reason: 'long' };
+    if (/[\r\n*#`]/.test(t) || /!/.test(t) || /[\u2600-\u27BF\uD83C-\uDBFF]/.test(t)) return { ok: false, reason: 'style' };
+    var allowed = {}, want = PA.numbersIn(rules), got = PA.numbersIn(t);
+    PA.numbersIn(str(rules) + ' ' + (Array.isArray(facts) ? facts.join(' ') : str(facts))).forEach(function (n) { allowed[n] = 1; });
+    for (var i = 0; i < got.length; i++) if (!allowed[got[i]]) return { ok: false, reason: 'invented ' + got[i] };
+    for (var j = 0; j < want.length; j++) if (got.indexOf(want[j]) < 0) return { ok: false, reason: 'dropped ' + want[j] };
+    return { ok: true, reason: '' };
+  };
+  var polishing = {};
+  var SAY = { type: 'object', additionalProperties: false, required: ['say'], properties: { say: { type: 'string' } } };
+  // polish(threadId, turnId, {facts?: [sentence], model?}) -> Promise<{ok, reason?}>. Never rejects.
+  PA.polish = function (threadId, turnId, opt) {
+    opt = opt || {};
+    var w = world0(), th = T && w ? T.get(w, threadId) : null, turn = th && th.turns.filter(function (x) { return x.id === turnId; })[0], key = threadId + ':' + turnId;
+    if (!turn || turn.by !== 'agent' || turn.brain !== 'rules' || polishing[key] || !T.claudeOn() || !MC.ai.context || !MC.ai.context.forTask) return Promise.resolve({ ok: false, reason: 'rules' });
+    var facts = (opt.facts || []).filter(Boolean), role = A && A.roleName ? A.roleName(turn.roleId) : T.shortRole(turn.roleId), built;
+    try {
+      built = MC.ai.context.forTask(w, 'You are the ' + role + ' on a marketing team, speaking to the marketer in a conversation about their work. Say the line below again in your own plain words, in at most two short sentences, in the first person. Keep every number, name and date exactly as given and add none. Say only what the facts say; promise nothing else. No exclamation marks, no emoji, no markdown. Line: ' + turn.text + (facts.length ? ' More facts you may use: ' + facts.join(' ') : ''),
+        { facts: { body: turn.text + (facts.length ? ' ' + facts.join(' ') : '') } }, turn.text);
+    } catch (e) { report(e); return Promise.resolve({ ok: false, reason: 'context' }); }
+    polishing[key] = true;
+    var model = opt.model || (MC.ai.MODEL || 'claude-haiku-5-5');
+    return Promise.resolve(MC.ai.call({ system: built.system, user: built.user, schema: SAY, kind: 'task', name: 'thread:wording', model: model, maxTokens: 300, timeoutMs: 20000 })).then(function (r) {
+      delete polishing[key];
+      var w2 = world0(), t2 = w2 && T.get(w2, threadId), x = t2 && t2.turns.filter(function (y) { return y.id === turnId; })[0], say = r && r.ok && isObj(r.data) ? str(r.data.say).trim() : '';
+      var chk = say ? PA.wordingOk(turn.text, say, facts) : { ok: false, reason: 'no answer' };
+      if (chk.ok && A && A._guard && !A._guard(w2, { text: say }, built.ground, x && x.roleId)) chk = { ok: false, reason: 'guard' };
+      if (!chk.ok || !x || x.brain !== 'rules' || Object.keys(x.resolved || {}).length) { if (MC.ai.noteFallback) MC.ai.noteFallback(); return { ok: false, reason: chk.reason || 'changed' }; }
+      var rr = MC.store.dispatch({ type: 'thread/result', payload: { id: threadId, turn: turnId, brain: 'claude', model: model, result: assign({}, x.result, { text: say, steps: (x.result.steps || []).concat(['Wrote it with Claude and checked every number against the facts']) }) } });
+      if (MC.ai.noteRun) MC.ai.noteRun('task');
+      return { ok: !!(rr && rr.ok), reason: rr && rr.ok ? '' : 'refused' };
+    }, function () { delete polishing[key]; if (MC.ai.noteFallback) MC.ai.noteFallback(); return { ok: false, reason: 'failed' }; });
+  };
+  // The five page moments are spoken by MC.moments; each one's text is worded by Claude when it can be (the moments are free of the API otherwise).
+  var WORDED = { 'page-audiences': 1, 'page-journey': 1, 'page-results': 1, 'page-data': 1, 'page-forms': 1 };
+  if (MM && MM.subscribe) MM.subscribe(function (m) { try { if (m && WORDED[m.id] && T && T.claudeOn()) PA.polish(m.threadId, m.turnId, {}); } catch (e) { report(e); } });
 
   /* ======================= pause one step, or one channel's send, from the goal's thread (logged, undoable) =======================
      mission/holdStep marks one queued step as held: the engine skips it (and so everything that waits on it) until you resume it. It is not a new step

@@ -59,5 +59,35 @@ module.exports = async function sendReadyTests({ t, pool, assert }) {
       const a = (await pool.query("SELECT summary FROM audit_log WHERE workspace_id=$1 AND action='send.domains.check'", [ws])).rows;
       assert.ok(a.length >= 1);
     });
+    await t('sendready: text messages: number type, registration, and where STOP and HELP land, read from Twilio', async () => {
+      const twilio = connectors.get('twilio'), keepF = twilio.fetchImpl, SID = 'AC' + 'a'.repeat(32), PN = 'PN' + 'b'.repeat(32);
+      let tfv = [{ status: 'PENDING_REVIEW' }], smsUrl = null;
+      twilio.fetchImpl = async (url) => {
+        const j = (o, st) => ({ status: st || 200, text: async () => JSON.stringify(o), headers: { get: () => null } });
+        if (/Accounts\/AC\w+\.json$/.test(url)) return j({ friendly_name: 'Acme', type: 'Full' });
+        if (/IncomingPhoneNumbers\.json/.test(url)) return j({ incoming_phone_numbers: [{ sid: PN, phone_number: '+18885550100', sms_url: smsUrl }] });
+        if (/Tollfree\/Verifications/.test(url)) return j({ verifications: tfv });
+        throw new Error('Unrecorded call: ' + url);
+      };
+      try {
+        const empty = await call('POST', '/api/sending/sms/check', {});
+        assert.equal(empty.status, 200); assert.deepEqual(empty.json, { senders: [] });
+        const c = await call('POST', '/api/connections/twilio', { credentials: { accountSid: SID, authToken: 'tok', fromNumber: '+18885550100' } });
+        assert.equal(c.json.status, 'connected', JSON.stringify(c.json));
+        let r = await call('POST', '/api/sending/sms/check', {});
+        assert.equal(r.status, 200, JSON.stringify(r.json));
+        const s = r.json.senders[0]; assert.equal(s.provider, 'twilio'); assert.equal(s.sender.kind, 'tollfree'); assert.equal(s.registration.status, 'pending'); assert.match(s.registration.detail, /waiting to be reviewed|being reviewed/);
+        assert.equal(s.stopHelp.handled, true); assert.equal(s.stopHelp.wired, false);
+        tfv = [{ status: 'TWILIO_APPROVED' }]; smsUrl = s.inbound.url;
+        r = await call('POST', '/api/sending/sms/check', {}); assert.equal(r.json.senders[0].registration.status, 'approved'); assert.equal(r.json.senders[0].stopHelp.wired, true);
+        tfv = [{ status: 'TWILIO_REJECTED', rejection_reason: 'Opt-in proof missing' }];
+        r = await call('POST', '/api/sending/sms/check', {}); assert.equal(r.json.senders[0].registration.status, 'rejected'); assert.match(r.json.senders[0].registration.detail, /Opt-in proof/);
+        tfv = [];
+        r = await call('POST', '/api/sending/sms/check', {}); assert.equal(r.json.senders[0].registration.status, 'not_registered');
+        const vt = (await call('POST', '/api/tokens', { label: 'v2', role: 'viewer' })).json.token;
+        assert.equal((await call('POST', '/api/sending/sms/check', {}, vt)).status, 403);
+        assert.ok((await pool.query("SELECT 1 FROM audit_log WHERE workspace_id=$1 AND action='send.sms.check'", [ws])).rows.length >= 1);
+      } finally { twilio.fetchImpl = keepF; }
+    });
   } finally { demo.domains = keep.domains; demo.verifyDomain = keep.verifyDomain; await app.close(); }
 };

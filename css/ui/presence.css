@@ -1,0 +1,29 @@
+/* Lane U (pz- prefix): the "Right now" strip on Home, the hand-off turn and the delegated task in the companion pane. Flat; route tokens only. */
+.pz-now { display: grid; gap: 6px; min-width: 0; max-width: 100%; margin: 4px 0 2px; }
+.pz-h { font-size: 13px; font-weight: 650; color: var(--ink-3); margin: 0; }
+.pz-quiet { margin: 0; font-size: 14px; color: var(--ink-3); }
+.pz-chips { display: flex; gap: 8px; margin: 0; padding: 2px 0 6px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0; scrollbar-width: thin; }
+.pz-chips:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pz-chip { flex: 0 0 auto; max-width: min(420px, 82vw); }
+.pz-chip a, .pz-chip-in { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; max-width: 100%; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--panel); color: var(--ink); font-size: 13.5px; text-decoration: none; }
+.pz-chip a:hover { border-color: var(--ink-3); background: var(--surface-2); }
+.pz-chip a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pz-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-chip svg { flex: none; }
+.pz-step a, .pz-live a { border-color: var(--lake); }
+
+/* a hand-off turn in a thread */
+.pz-from { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.pz-handoff .cp-say { font-weight: 500; }
+
+/* "Do it for me" and the delegated task in the pane */
+.pz-do-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px 0; flex: none; }
+.pz-do-h, .pz-task-h { font-size: 12.5px; color: var(--ink-3); min-width: 0; flex: 1 1 160px; }
+.pz-task { display: grid; gap: 8px; }
+.pz-task-l { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pz-task-i { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.pz-task-i:first-child { border-top: 0; }
+.pz-task-s { font-size: 12.5px; color: var(--ink-3); }
+.pz-task-i.is-done .pz-task-s { color: var(--accent-text); font-weight: 600; }
+.pz-task-i.is-working .pz-task-n { font-weight: 650; }
+.pz-task-i.is-skipped .pz-task-n { color: var(--ink-3); }

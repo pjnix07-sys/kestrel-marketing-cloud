@@ -486,6 +486,7 @@
         <div className="hm-head-actions">${arrBtn}${newBtn}</div>
       </header>
       ${/* P8-A (HOME-5): the one-line getting-started note sits below the title, and goes once three steps are done (Help keeps the list) */ MC.help && MC.help.HomeChecklist ? html`<${MC.help.HomeChecklist} />` : null}
+      ${MC.ui && MC.ui.PresenceStrip ? html`<${MC.ui.PresenceStrip} />` : null}
       ${arranging ? html`<${Arrange} world=${w} onClose=${function () { setArranging(false); }} />` : null}
       ${goals.length && vis.indexOf('goals') >= 0 ? html`<${LeadGoal} world=${w} m=${goals[0]} />` : null}
       ${vis.indexOf('waiting') >= 0 ? html`<aside className="hm-side" data-section="waiting"><${Decisions} world=${w} /></aside>` : null}

@@ -379,12 +379,16 @@
       if (!r || r.ok === false) { setErr((r && r.error) || 'That did not go through.'); return; }
       setErr(null); toastUndo(label, undoIds ? undoActs(undoIds) : []);
     }
-    var btns = [];
+    var btns = [], hint = null;
     if (it.kind === 'ask') {
       var d = it.d; (d.options || []).forEach(function (o) { btns.push({ label: o, primary: o === d.defaultOption, onClick: function () { run({ type: 'mission/answer', payload: { id: d.missionId, askId: d.id, answer: o } }, 'Answered: ' + o + '.'); }, disabled: !it.can }); });
     } else if (it.kind === 'proposal') {
       var low = it.risk === 'low';
-      btns.push({ label: 'Approve', primary: low, disabled: !it.can, onClick: function () { run({ type: 'proposal/approve', payload: { id: it.d.id } }, 'Approved: ' + cap(it.title, 60), [it.d.id]); } });
+      // high-risk changes need two different people: the first press is a sign-off, and the item says so
+      var high = it.risk === 'high', so = (it.d && it.d.signoffs) || [];
+      btns.push({ label: high ? 'Sign off' : 'Approve', primary: low, disabled: !it.can, onClick: function () { run({ type: 'proposal/approve', payload: { id: it.d.id } }, high && !so.length ? 'Signed off: ' + cap(it.title, 60) + '. It needs a second approver.' : 'Approved: ' + cap(it.title, 60), high && !so.length ? null : [it.d.id]); } });
+      if (high && so.length) hint = 'Signed off by ' + so.map(function (x) { return MC.catalog.personaName(x.by); }).join(', ') + '. It needs a second approver.';
+      else if (high) hint = 'High risk: two people approve it. Your sign-off is the first.';
       if (!low) btns.push({ label: 'Review', primary: true, onClick: function () { p.onOpen(); } });
     } else if (it.kind === 'review') {
       btns.push({ label: 'Open to review', primary: true, onClick: function () { var t = MC.collab.target(w, it.d.obj); nav(t[0], t[1]); } });
@@ -394,7 +398,7 @@
     } else if (it.kind === 'moment') {
       btns.push({ label: 'Got it', primary: true, onClick: function () { T_().resolve(it.thread.id, it.turn.id, 'seen', 'dismissed'); } });
     }
-    return h`<div className="qi-acts" role="group" aria-label="What you can do">${btns.map(function (b, i) { return Btn ? h`<${Btn} key=${i} kind=${b.primary ? 'primary' : (i === 0 ? 'secondary' : 'ghost')} size="sm" disabled=${b.disabled} onClick=${b.onClick}>${b.label}<//>` : null; })}${err ? h`<span className="rv-msg is-crit" role="alert">${err}</span>` : null}</div>`;
+    return h`<div className="qi-acts" role="group" aria-label="What you can do">${btns.map(function (b, i) { return Btn ? h`<${Btn} key=${i} kind=${b.primary ? 'primary' : (i === 0 ? 'secondary' : 'ghost')} size="sm" disabled=${b.disabled} onClick=${b.onClick}>${b.label}<//>` : null; })}${err ? h`<span className="rv-msg is-crit" role="alert">${err}</span>` : null}${hint ? h`<p className="qi-hint">${hint}</p>` : null}</div>`;
   }
   function InboxItem(p) {
     var it = p.it, w = p.w, es = R().useState(false), talk = es[0], setTalk = es[1], os = R().useState(false), more = os[0], setMore = os[1];

@@ -194,10 +194,43 @@
     return 'The next send is “' + n.name + '”' + (n.audienceName ? ' to ' + n.audienceName : '') + ': ' + who + ', everyone who agreed to hear from you and is not suppressed. Nobody else.';
   };
 
+  /* ======================= text messages: the same walk, for SMS ======================= */
+  // How many people agreed to get texts and have not stopped them (the same consent and unsubscribe bits the funnel uses). Pure, from the world.
+  G.smsConsent = function (w) {
+    var P = w && w.profiles, bit = MC.CH && MC.CH.BIT && MC.CH.BIT.sms, n = 0;
+    if (!P || !bit) return { people: 0, total: 0 };
+    for (var i = 0; i < P.n; i++) if ((P.consent[i] & bit) && !(P.unsub[i] & bit)) n++;
+    return { people: n, total: P.n };
+  };
+  var KIND_WORDS = { tollfree: 'a toll-free number', longcode: 'a local number (10DLC)', shortcode: 'a short code', service: 'a Twilio messaging service', unknown: 'a sender number' };
+  G.smsKindWords = function (kind) { return KIND_WORDS[kind] || KIND_WORDS.unknown; };
+  // registration: { status: approved|pending|rejected|not_registered|unknown, detail } as the server read it from Twilio. Plain words, and whether it blocks going live.
+  G.smsRegistration = function (reg, kind) {
+    var st = reg && reg.status || 'unknown', what = kind === 'tollfree' ? 'Toll-free verification' : (kind === 'longcode' || kind === 'service' ? '10DLC registration' : 'Registration');
+    var blocks = st === 'pending' || st === 'rejected' || st === 'not_registered';
+    var word = st === 'approved' ? what + ' is approved. Carriers will deliver your texts.'
+      : st === 'pending' ? what + ' is not finished yet. Until carriers approve it, they may block your texts.'
+      : st === 'rejected' ? what + ' was rejected' + (reg && reg.detail ? ': ' + reg.detail : '.') + ' Fix it in Twilio before sending.'
+      : st === 'not_registered' ? what + ' has not been submitted. US carriers block texts from an unregistered number.'
+      : 'I could not read the registration from Twilio. Check it in the Twilio console before you go live.';
+    var who = kind === 'tollfree' ? 'Your toll-free number' : kind === 'longcode' ? 'Your local number' : kind === 'shortcode' ? 'Your short code' : kind === 'service' ? 'Your messaging service' : 'Your number';
+    var label = st === 'approved' ? who + ' is approved by carriers' : st === 'pending' ? who + ' is waiting for carrier approval' : st === 'rejected' ? 'Carriers rejected ' + who.charAt(0).toLowerCase() + who.slice(1)
+      : st === 'not_registered' ? who + ' is not registered with carriers' : 'Twilio is connected, but I could not read the registration';
+    return { status: st, blocks: blocks, text: word, label: label, chip: ({ approved: 'Approved', pending: 'In review', rejected: 'Rejected', not_registered: 'Not registered' })[st] || 'Not checked' };
+  };
+  G.STOP_WORDS = ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'];
+
   /* ======================= the moments ======================= */
   function M() { return MC.moments; }
   function T() { return MC.threads; }
   var sayKey = {};
+  // Claude-first wording (Haiku): the rules turn is logged and shown at once; when Claude is connected it rewrites the sentence from the same facts and the result is logged
+  // (thread/result). Numbers must match the facts or the rules text stays. Never called on replay: only right after the turn was spoken.
+  function worded(sp, facts) {
+    try { if (sp && sp.ok && MC.pageAgents && MC.pageAgents.polish && T().claudeOn()) MC.pageAgents.polish(sp.threadId, sp.turnId, { facts: facts }); } catch (e) { report(e); }
+    return sp;
+  }
+  G.worded = worded;
   // The inbox thread for one send's safety stop.
   G.sendInfo = function (rec, w) { return M().itemInfo('send-health:' + rec.ref, 'a paused send: ' + nameOf(w || world(), rec), 'steward'); };
   function reasonOf(w, rec, a) {
@@ -229,6 +262,7 @@
           { type: 'options', title: 'Resume it, or leave it held?', options: [{ label: 'Resume sending', act: { type: 'send/hold', payload: { ref: rec.ref, held: false } } }, { label: 'Why did you stop it?', reply: 'Why did you stop it?' }], undo: 'Nothing already delivered can be recalled.' },
           { type: 'link', label: 'Open deliverability', route: 'settings', focus: 'deliverability' }] });
       var i = G.sendInfo(rec, world()), sp = T().speak(i, 'steward', res, { id: 'send-health', why: 'Bounces or complaints on this send crossed the limit, and more mail would hurt your sender reputation.', uninvited: true });
+      worded(sp, ['The send is paused and nothing already delivered can be recalled.']);
       return sp.ok ? { ok: true, shown: true, threadId: sp.threadId, turnId: sp.turnId } : { ok: false, shown: false, reason: sp.error };
     });
   }
@@ -268,7 +302,7 @@
   };
   G.speakDecision = function (info) {
     var w = world(), res = T().clean(G.decisionResult(w));
-    return T().speak(info || G.settingsInfo(), 'steward', res, { id: 'go-live', why: 'Everything on the checklist is done.', uninvited: false });
+    return worded(T().speak(info || G.settingsInfo(), 'steward', res, { id: 'go-live', why: 'Everything on the checklist is done.', uninvited: false }), ['Only an owner can switch sending to live.']);
   };
   // The launch pane: after the pre-flight turn, the steward says what is left before this campaign can reach people.
   G.launchTurn = function (campaignId) {
@@ -280,7 +314,7 @@
     var text = real ? '“' + cap(c.name, 50) + '” is set up, but this workspace is still in test sending: it would reach only your test addresses. Here is what is left.'
       : 'In your own workspace I would also walk you through going live for “' + cap(c.name, 50) + '”. This is how.';
     var res = T().clean({ text: text, steps: ['Read the sender, the domain and the test addresses'], parts: [{ type: 'golive', mode: 'launch', campaignId: c.id }] });
-    return T().speak(info, 'steward', res, { id: 'go-live', why: 'You are about to schedule a campaign.', uninvited: false });
+    return worded(T().speak(info, 'steward', res, { id: 'go-live', why: 'You are about to schedule a campaign.', uninvited: false }), ['The checklist below lists what is left.']);
   };
 
   /* ======================= data side of the parts ======================= */

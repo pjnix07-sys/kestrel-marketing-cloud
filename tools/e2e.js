@@ -904,7 +904,8 @@ async function secNoTheatre() {
     await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     s = await scan();
-    bad = s.names.filter(x => PLAYBACK.test(x.n));
+    /* "Pause email on Welcome series" is an agent's proposal to stop a channel, not a playback control */
+    bad = s.names.filter(x => PLAYBACK.test(x.n) && !/\bpause (email|sms|texts?|push|social|ads|sends?|the send)\b/i.test(x.n));
     await check('no-theatre: nothing on the Approvals page is a playback control or countdown', !bad.length && !COUNTDOWN.test(s.text), bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : 'clean', page);
     await page.evaluate(() => { location.hash = '#home'; });
     await page.waitForSelector('.v-home');
@@ -4576,7 +4577,7 @@ async function secAgentL0() {
     await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
     const brief = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); return e ? { t: e.innerText, why: !!e.querySelector('.cp-why'), moment: !!e.querySelector('.cp-turn.is-moment'), btns: [...e.querySelectorAll('.cp-opts button')].length, label: e.getAttribute('aria-label') } : null; });
     await check('agent-l0 home: opening Home puts a brief in the pane, with a decision you can answer there and why now', !!brief && brief.moment && brief.why && /Why now/.test(brief.t) && /Lead/.test(brief.label || ''), brief ? brief.t.slice(0, 120) : 'no pane', page);
-    const thr = await page.evaluate(() => MC.threads.list(MC.store.getState()).map(t => t.key + ':' + t.turns.length));
+    const thr = await page.evaluate(() => MC.threads.list(MC.store.getState()).filter(t => t.turns.some(x => !x.handoff)).map(t => t.key + ':' + t.turns.filter(x => !x.handoff).length));   /* Lane U: hand-off turns live in their own threads and do not count here */
     await check('agent-l0 home: the brief is a logged thread turn (thread/say), one for Home', thr.length === 1 && /^home\|\|:1$/.test(thr[0]), thr.join());
     await page.evaluate(() => { MC.ui.companion.setOpen('home', false); });
     await check('agent-l0 home: collapsed it is one status line', (await has('#cp-toggle-home')) && !(await has('#cp-pane-home')) && /Lead/.test(await page.innerText('#cp-toggle-home')), await page.innerText('#cp-toggle-home').catch(() => ''), page);
@@ -5031,8 +5032,8 @@ async function secAgentQ() {
     await check('agent-q brief: closing the pane brings the whole Waiting list back', full.asks === full.mAsks && full.asks >= 1, JSON.stringify(full), page);
     await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
     const askN0 = await askCount(page);
-    /* answer the last one (a goal question): the decision card, when the brief shows one, is first and is checked in the inbox below */
-    await page.locator('#cp-pane-home .cp-opts.is-decision').last().locator('.k-btn').first().click(); await page.waitForTimeout(500);
+    /* answer a goal question (it ends in a question mark); low-risk suggestions in the brief do not count as asks */
+    await page.locator('#cp-pane-home .cp-opts.is-decision', { hasText: '?' }).first().locator('.k-btn').first().click(); await page.waitForTimeout(500);
     const askN1 = await askCount(page);
     await check('agent-q brief: answering a decision in the pane resolves it (the rail count drops)', askN1 === askN0 - 1, askN0 + ' -> ' + askN1, page);
     const chart = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-home .cp-chart svg text')].map(t => t.textContent.trim()).filter(t => /^-?\$/.test(t)));
@@ -5042,14 +5043,19 @@ async function secAgentQ() {
     await check('agent-q brief: with nothing undoable it shows the latest 3 as past-tense lines with no buttons and one quiet line, not "Permanent" rows', old.buttons > 0 || (old.items === 3 && old.quiet === 'Older than 3 days, so these can’t be undone here.' && old.past), JSON.stringify(old), page);
 
     /* ---------------- decision card ---------------- */
-    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
-    const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
-    await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
-    const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
-    await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
-    await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
-    const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
-    await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+    /* the sample world only holds two conflicting drafts on some days (the planner withdraws its shipping-cutoff draft as the
+       cutoff nears), so the card is checked in a world pinned to Nov 30, where the conflict always exists */
+    { const dctx = await newCtx({ stub, date: new Date('2026-11-30T10:00:00') });
+      try { const page = (await openApp(dctx, 'home')).page;
+        await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+        const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
+        await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
+        const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
+        await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
+        await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
+        const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
+        await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+      } finally { await closeCtx(dctx); } }
     /* the recap steps the clock 30 minutes; it runs after the decision card, which the planner can withdraw when the day turns */
     await page.evaluate(() => { MC.moments.reset(); });
     const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
@@ -5209,7 +5215,7 @@ async function secAgentS() {
     await page.waitForSelector('#cp-toggle-page', { timeout: 8000 });
     await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page [data-part=golive]');
     const wt = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'); return { t: p.innerText.replace(/\s+/g, ' '), rows: [...p.querySelectorAll('[data-row]')].map(r => r.dataset.row).join(), copy: [...p.querySelectorAll('button')].some(b => /Copy value/.test(b.innerText)), send: [...p.querySelectorAll('button')].some(b => /Send me a test|Check again|Switch to live/.test(b.innerText)), role: (document.querySelector('#cp-title-page') || {}).innerText }; });
-    await check('agent-s sample: the steward leads a four-step walk-through (sender, domain, test addresses, test) and says nothing is sent', wt.rows === 'sender,domain,seed,test' && /Nothing here is sent from the sample workspace/.test(wt.t) && /In your own workspace this sends/.test(wt.t) && /^Data/.test(wt.role || ''), JSON.stringify(wt).slice(0, 300), page);
+    await check('agent-s sample: the steward leads a walk-through (sender, domain, test addresses, test, then the text steps) and says nothing is sent', wt.rows === 'sender,domain,seed,test,sms-sender,sms-rules,sms-consent,sms-test' && /Nothing here is sent from the sample workspace/.test(wt.t) && /In your own workspace this sends/.test(wt.t) && /^Data/.test(wt.role || ''), JSON.stringify(wt).slice(0, 300), page);
     await check('agent-s sample: it shows a copyable record but never a button that pretends to send, check or switch', wt.copy && !wt.send, JSON.stringify({ copy: wt.copy, send: wt.send }), page);
     await page.screenshot({ path: SHOTS + 'sample-walkthrough-1440.png', scale: 'device' }).catch(() => {});
     const b0 = await page.evaluate(() => MC.moments.budget().used);
@@ -5586,7 +5592,283 @@ async function secAgentT() {
   } finally { await c5.close(); }
 }
 
+/* ============================== Lane W: Claude-first wording, SMS go-live, launch pane, one agent channel (agent-w) ============================== */
+async function secAgentW() {
+  const DSF = 2, SHOTS = '/tmp/claude-0/r3-w/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  /* ---- 5. one agent channel: the old Ask buttons are gone from Data, Forms and Programs; every capability is a chip or a question in the pane ---- */
+  const ctx = await newCtx({ dsf: DSF });
+  try {
+    const { page, w } = await openApp(ctx, 'data');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    for (const tab of ['model', 'sources']) { await page.evaluate(t => MC.nav.go('data', { tab: t, n: Date.now() }), tab); await page.waitForTimeout(400); }
+    await check('agent-w data: no old Ask button on any Data tab; the page agent entry stays', (await page.locator('[data-ask-button]').count()) === 0 && (await has('[data-page-agent="data"]')), '', page);
+    await page.evaluate(() => MC.nav.go('data', { tab: 'model', n: Date.now() })); await page.waitForTimeout(300);
+    await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page .cp-opts');
+    const chips = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-opts button')].map(b => b.innerText));
+    await check('agent-w data: the old prompts are chips in the pane (add returns, where a number comes from)', chips.some(c => /Add returns to the model/.test(c)) && chips.some(c => /Where does lifetime spend come from/.test(c)), chips.join(' | '), page);
+    await page.click('#cp-pane-page .cp-opts button:has-text("Add returns")'); await page.waitForSelector('#cp-pane-page .cp-turn.is-agent:last-of-type', { timeout: 5000 });
+    await page.waitForTimeout(500);
+    const ar = await page.evaluate(() => { const t = [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop(); return { t: t.innerText.replace(/\s+/g, ' ').slice(0, 200), apply: [...t.querySelectorAll('button')].some(b => /^Apply$/.test(b.innerText.trim())) }; });
+    await check('agent-w data: "Add returns to the model" in the pane gets the Architect\'s draft with Apply (not the drift answer)', /I would add Returns/.test(ar.t) && ar.apply, JSON.stringify(ar), page);
+    await page.fill('#cp-in-page', 'where does lifetime spend come from?'); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(600);
+    const ln = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop().innerText.replace(/\s+/g, ' ').slice(0, 160));
+    await check('agent-w data: typing an Architect question is answered by the Architect; a drift question still gets the Steward', !/changed at the source/.test(ln) && ln.length > 20, ln, page);
+    await page.screenshot({ path: SHOTS + 'data-pane-1440.png', scale: 'device' }).catch(() => {});
+    /* forms */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'forms', formId: 'fm-1', n: Date.now() })); await page.waitForSelector('.fm-form');
+    await check('agent-w forms: no old Ask button in the form header; the page agent entry stays', (await page.locator('.fm-head [data-ask-button]').count()) === 0 && (await has('[data-page-agent="forms"]')), '', page);
+    await page.evaluate(() => MC.ui.companion.setOpen('page', false)); await page.waitForTimeout(200);
+    await page.click('[data-page-agent="forms"]'); await page.waitForFunction(() => /Check the consent wording/.test((document.querySelector('#cp-pane-page') || { innerText: '' }).innerText), null, { timeout: 8000 });
+    const fc = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page button')].map(b => b.innerText));
+    await check('agent-w forms: the pane offers where people leave, the consent check and a shorter form', fc.some(c => /Where do people leave|Test (taking|asking)/.test(c)) && fc.some(c => /consent wording/.test(c)) && fc.some(c => /shorter/.test(c)), fc.join(' | '), page);
+    await page.fill('#cp-in-page', 'check the consent wording'); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(600);
+    const cw = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop().innerText.replace(/\s+/g, ' ').slice(0, 200));
+    await check('agent-w forms: "check the consent wording" reaches the Reviewer from the form agent\'s pane', /consent wording|send .* back/i.test(cw), cw, page);
+    /* programs */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'always', n: Date.now() })); await page.waitForTimeout(1500);
+    const prog = await page.evaluate(() => { const id = MC.store.getState().campaigns.order.filter(i => MC.store.getState().campaigns.byId[i].program)[0]; return id || null; });
+    if (prog) {
+      await page.waitForSelector('.pg-row .pg-link', { timeout: 6000 }).catch(() => {}); await page.locator('.pg-row .pg-link').first().click().catch(() => {}); await page.waitForTimeout(600);
+      if (await has('.pg-editor')) await check('agent-w programs: no old Ask button in the program editor; the journey agent entry stays', (await page.locator('[data-ask-button]').count()) === 0 && (await has('[data-page-agent="journey"]')), '', page);
+      else await warn('agent-w programs: could not open a program editor', String(prog));
+    } else await warn('agent-w programs: no program in the sample', '');
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-w one channel: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await closeCtx(ctx); }
+
+  /* ---- 1. Claude-first wording (Claude stubbed on): the go-live turns, the send-health pause, the page moments ---- */
+  const c2 = await newCtx({ dsf: DSF });
+  try {
+    const { page, w } = await openApp(c2, 'settings/compliance');
+    await page.evaluate(() => {
+      window.__calls = []; MC.ai.isOn = () => true;
+      MC.ai.call = async o => {
+        window.__calls.push(o.name); const m = /Line: (.*?)(?: More facts you may use:|$)/s.exec(o.user); const rules = m ? m[1].trim() : '';
+        return { ok: true, data: { say: window.__say ? window.__say(rules) : rules } };
+      };
+      window.__say = r => 'In my words: ' + r;
+    });
+    const logN = () => page.evaluate(() => MC.store.getState().log.filter(a => a.type === 'thread/result').length);
+    const n0 = await logN();
+    await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page [data-part=golive]'); await page.waitForTimeout(600);
+    const intro = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), MC.threads.key({ route: 'settings', object: { kind: 'sending', id: 'golive' }, part: 'sending' })); const t = th.turns[0]; return { brain: t.brain, text: t.text, model: t.model }; });
+    await check('agent-w wording: with Claude on, the go-live checklist intro is worded by Haiku and logged (thread/result), the checklist is unchanged', intro.brain === 'claude' && /^In my words:/.test(intro.text) && /Haiku|haiku/.test(intro.model || '') && (await logN()) === n0 + 1 && (await page.locator('#cp-pane-page [data-part=golive]').count()) === 1, JSON.stringify(intro), page);
+    await page.evaluate(() => { window.__say = r => r.replace(/\d+/, '999'); });
+    const hs = await page.evaluate(async () => { const r = MC.golive.practice(); await new Promise(x => setTimeout(x, 300)); const th = MC.threads.list(MC.store.getState()).filter(t => /send-health:/.test(t.key))[0], t = th.turns[th.turns.length - 1]; return { brain: t.brain, text: t.text }; });
+    await check('agent-w wording: a rewrite whose numbers do not match the facts is thrown away; the send-health pause keeps its rules text', hs.brain === 'rules' && /^I paused/.test(hs.text) && /21 of 400/.test(hs.text), JSON.stringify(hs), page);
+    await page.evaluate(() => { MC.store.dispatch({ type: 'send/hold', payload: { ref: 'practice-1', held: false } }); window.__say = r => 'Stopped. ' + r.replace(/^I paused /, ''); MC.store.dispatch({ type: 'golive/practice', payload: { ref: 'practice-2', campaignId: MC.golive.sends(MC.store.getState())[0].c, channel: 'email', counts: { sent: 400, delivered: 379, opened: 131, clicked: 24, bounced: 21, complained: 0 } } }); });
+    await page.waitForTimeout(500);
+    const hs2 = await page.evaluate(() => { const th = MC.threads.list(MC.store.getState()).filter(t => /send-health:practice-2/.test(t.key))[0], t = th.turns[th.turns.length - 1]; return { brain: t.brain, text: t.text, did: t.result.parts.some(p => p.type === 'did') }; });
+    await check('agent-w wording: when the numbers match, the pause turn is worded by Claude and keeps its Undo and Resume parts', hs2.brain === 'claude' && /^Stopped\./.test(hs2.text) && hs2.did, JSON.stringify(hs2), page);
+    const calls = await page.evaluate(() => window.__calls.length);
+    const rep = await page.evaluate(async () => { const r = await MC.replay.verify({}); return { match: !!(r && r.match), calls: window.__calls.length }; });
+    await check('agent-w wording: replay verifies with thread/result in the log and calls the API zero times', rep.match && rep.calls === calls, JSON.stringify(rep), page);
+    /* a page moment (data drift) is worded too */
+    await page.evaluate(() => { window.__say = r => 'Heads up: ' + r; MC.moments.reset(); MC.nav.go('data', { tab: 'model', n: Date.now() }); }); await page.waitForTimeout(1500);
+    const dm = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'data||data'); const t = th && th.turns.filter(x => x.moment)[0]; return t ? { brain: t.brain, text: t.text.slice(0, 80), id: t.moment.id } : null; });
+    await check('agent-w wording: a page moment (data) is worded by Claude from its facts', !!dm && dm.id === 'page-data' && dm.brain === 'claude' && /^Heads up:/.test(dm.text), JSON.stringify(dm), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-w wording: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await closeCtx(c2); }
+
+  /* ---- 3. the campaign launch pane's go-live turn ---- */
+  const c3 = await newCtx({ dsf: DSF });
+  try {
+    const { page, w } = await openApp(c3, 'home');
+    await page.evaluate(() => MC.moments.reset());
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' })); await page.waitForSelector('#cmp-schedule-open');
+    const b0 = await page.evaluate(() => MC.moments.budget().used);
+    await page.click('#cmp-schedule-open'); await page.waitForSelector('#cmp-preflight .pf', { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    const gl = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'campaigns|campaign:c-hgg|launch'); const ts = th ? th.turns.filter(t => t.moment && t.moment.id === 'go-live') : []; return { n: ts.length, text: ts[0] && ts[0].text, part: ts[0] && ts[0].result.parts.map(p => p.type + ':' + p.mode + ':' + p.campaignId).join(), why: ts[0] && ts[0].moment.why, used: MC.moments.budget().used, dom: !!document.querySelector('#cmp-preflight [data-part=golive]'), noSms: !document.querySelector('#cmp-preflight [data-row^=sms-]') }; });
+    await check('agent-w launch pane: after the pre-flight the steward adds one go-live turn for this campaign, saying what is left (sample: an honest walk-through)', gl.n === 1 && /In your own workspace I would also walk you through going live/.test(gl.text || '') && /golive:launch:c-hgg/.test(gl.part) && /about to schedule/.test(gl.why || ''), JSON.stringify(gl), page);
+    await check('agent-w launch pane: the go-live checklist is drawn in the launch pane (no text steps for an email-only campaign), and the turn is free (no nudge used)', gl.dom && gl.used === b0, JSON.stringify(gl), page);
+    await page.screenshot({ path: SHOTS + 'launch-pane-1440.png', scale: 'device' }).catch(() => {});
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(200);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' })); await page.waitForSelector('#cmp-schedule-open');
+    await page.evaluate(() => MC.golive.launchTurn('c-hgg'));
+    const again = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), 'campaigns|campaign:c-hgg|launch'); return th.turns.filter(t => t.moment && t.moment.id === 'go-live').length; });
+    await check('agent-w launch pane: asking again does not repeat the go-live turn', again === 1, String(again), page);
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-w launch pane: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
+  } finally { await closeCtx(c3); }
+
+  /* ---- 2. SMS go-live: sample walk-through (390 and dark) ---- */
+  const c4 = await newCtx({ viewport: { width: 390, height: 844 }, dsf: DSF });
+  try {
+    const { page, w } = await openApp(c4, 'settings/compliance');
+    await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page [data-part=golive]');
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page [data-row]')].map(r => r.dataset.row).join());
+    const t = await page.evaluate(() => document.querySelector('#cp-pane-page').innerText.replace(/\s+/g, ' '));
+    await check('agent-w sms sample: the walk-through adds the text steps (sender and registration, STOP and HELP, consent, test text) and says nothing is sent', rows === 'sender,domain,seed,test,sms-sender,sms-rules,sms-consent,sms-test' && /toll-free number or a local 10DLC/.test(t) && /STOP, STOPALL/.test(t) && /agreed to texts/.test(t) && /Nothing is sent from the sample workspace/.test(t), rows + ' | ' + t.slice(0, 120), page);
+    const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('#cp-pane-page button, #cp-pane-page input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.height < 43.5; }).map(e => e.innerText.slice(0, 20)) }));
+    await check('agent-w sms sample 390: it fits the phone and every control is 44 px', m.over <= 1 && m.small.length === 0, JSON.stringify(m), page);
+    await page.screenshot({ path: SHOTS + 'sms-sample-390.png', scale: 'device' }).catch(() => {});
+    await page.evaluate(() => { MC.uiStore.set({ theme: 'dark' }); }); await page.waitForTimeout(300);
+    await page.screenshot({ path: SHOTS + 'sms-sample-390-dark.png', scale: 'device' }).catch(() => {});
+    await page.close();
+  } finally { await closeCtx(c4); }
+
+  /* ---- 2. SMS go-live in a real workspace (backend stubbed): Twilio connected, number type, registration, STOP/HELP, consent, test text, owner-only switch ---- */
+  const be = makeBackend(); const tw = { reg: 'pending', wired: false, checks: 0 }, posts = { test: [] }, dom = { verified: true };
+  be.state.workspace.settings = { sendMode: 'test', seedList: ['me@acme.example', '+15551230000'] };
+  const handle = async route => {
+    const req = route.request(), u = new URL(req.url()), m = req.method(), p = u.pathname;
+    const reply = (status, body) => route.fulfill({ status, headers: Object.assign({ 'content-type': 'application/json' }, CORS), body: JSON.stringify(body) });
+    let body = null; try { body = req.postDataJSON(); } catch (e) { body = null; }
+    if (m === 'GET' && p === '/api/connections') return reply(200, [{ id: 'c1', provider: 'resend', status: 'connected', hint: 're_…' }, { id: 'c2', provider: 'twilio', status: 'connected', hint: 'Acme (ACaa…aaaa)' }]);
+    if (m === 'POST' && p === '/api/sending/domains/check') return reply(200, { providers: [{ provider: 'resend', domains: [{ id: 'd1', name: 'mail.acme.example', status: 'verified', verified: true, records: [{ record: 'SPF', type: 'TXT', name: 'send', value: 'v=spf1 include:amazonses.com ~all', status: 'verified' }, { record: 'DKIM', type: 'TXT', name: 'resend._domainkey', value: 'p=MIG', status: 'verified' }] }] }], dmarc: [{ domain: 'mail.acme.example', status: 'verified', found: 'v=DMARC1; p=none', policy: 'none', suggested: null }] });
+    if (m === 'POST' && p === '/api/sending/sms/check') { tw.checks++; return reply(200, { senders: [{ provider: 'twilio', sender: { kind: 'tollfree', number: '+18885550100', service: null }, registration: { status: tw.reg, detail: tw.reg === 'pending' ? 'Toll-free verification is waiting to be reviewed.' : '' }, inbound: { url: 'https://mc.example/hooks/twilio/ws', wired: tw.wired }, stopHelp: { handled: true, keywords: ['STOP'], help: true, wired: tw.wired } }] }); }
+    if (m === 'GET' && (p === '/api/consent' || p === '/api/suppressions' || p === '/api/sending/domains')) return reply(200, []);
+    if (m === 'POST' && p === '/api/send/test') { posts.test.push(body); return reply(200, { ok: true, provider: body && body.channel === 'sms' ? 'twilio' : 'resend' }); }
+    return be.handle(route);
+  };
+  const rctx = await newCtx({ api: handle, dsf: DSF });
+  try {
+    await rctx.addInitScript(([id, tok]) => { localStorage.setItem('mc.workspaces.v1', JSON.stringify([{ id, name: 'Acme Outfitters', created: '2026-11-26T10:00:00Z' }])); localStorage.setItem('mc.ws.' + id + '.token', tok); localStorage.setItem('mc.ws.active', id); }, [WS_ID, WS_TOKEN]);
+    const { page, w } = await openApp(rctx, 'settings/compliance', { pause: false });
+    await page.evaluate(() => MC.engine.setSpeed('pause'));
+    // an email and a text campaign to test: the goal route the other real tests use
+    await page.evaluate(() => {
+      const w = MC.store.getState(); ['send', 'copy', 'audiences', 'budgets'].forEach(k => MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: k, value: true } })); MC.store.dispatch({ type: 'policy/set', payload: { scope: 'workspace', key: 'spend', value: 100000 } });
+      const text = 'Win back 100 lapsed customers in 2 weeks', bb = MC.missions.briefBack(text, { edit: { segmentId: 's-lapsed', maxSpend: 2000, by: Math.floor(w.meta.tick / 24) + 14 } }, w); MC.missions.startSync(text, bb, w);
+      const run = n => { for (let i = 0; i < n; i++) { MC.engine.advance(w); for (let k = 0; k < 20 && MC.missions.hasWork(w); k++) MC.engine.pulse(); } };
+      run(60);
+      for (let r = 0; r < 6 && !w.campaigns.order.some(id => w.campaigns.byId[id].status === 'live'); r++) {
+        (w.proposals.open || []).slice().forEach(id => MC.store.dispatch({ type: 'proposal/approve', payload: { id }, by: null }));
+        w.missions.order.forEach(mid => w.missions.byId[mid].asks.filter(a => a.status === 'open').forEach(a => MC.missions.answer(mid, a.id, (a.options && (a.options[0].id || a.options[0])) || 'yes')));
+        w.campaigns.order.forEach(id => { const c = w.campaigns.byId[id]; if (c.status !== 'draft') return; MC.catalog.READY_ITEMS.forEach(item => MC.store.dispatch({ type: 'campaign/setReadiness', payload: { id, item, done: true } })); MC.store.dispatch({ type: 'campaign/setStatus', payload: { id, status: 'scheduled' } }); });
+        run(24);
+      }
+    });
+    const hasSms = await page.evaluate(() => { const g = MC.store.getState(); return g.campaigns.order.some(id => MC.catalog.variantsOf(g, id, 'sms').length > 0); });
+    const hasEmail = await page.evaluate(() => { const g = MC.store.getState(); return g.campaigns.order.some(id => MC.catalog.variantsOf(g, id, 'email').length > 0); });
+    await page.waitForSelector('#cp-toggle-page', { timeout: 8000 }); await page.click('#cp-toggle-page');
+    await page.waitForSelector('#cp-pane-page [data-part=golive][data-mode=real] [data-row=sms-sender]', { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector('#cp-pane-page [data-row=sms-sender] [data-reg]'), null, { timeout: 8000 }).catch(() => {});
+    const r1 = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), row = k => (p.querySelector('[data-row=' + k + ']') || {}).dataset || {}; return { rows: [...p.querySelectorAll('[data-row]')].map(r => r.dataset.row + ':' + r.dataset.state).join(), sender: (p.querySelector('[data-row=sms-sender]') || { innerText: '' }).innerText.replace(/\s+/g, ' '), reg: ((p.querySelector('[data-reg]') || {}).dataset || {}).reg, ready: p.querySelector('[data-part=golive]').dataset.ready }; });
+    await check('agent-w sms real: Twilio is read from the server: a toll-free number whose verification is still pending is plainly not ready, and blocks going live', /sms-sender:todo/.test(r1.rows) && r1.reg === 'pending' && /toll-free/i.test(r1.sender) && /waiting for carrier approval/.test(r1.sender) && /\+18885550100/.test(r1.sender) && r1.ready === 'false', JSON.stringify(r1), page);
+    await page.screenshot({ path: SHOTS + 'sms-real-pending-1440.png', scale: 'device' }).catch(() => {});
+    tw.reg = 'approved'; tw.wired = true;
+    await page.click('#cp-pane-page .gol-sms-check'); await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-row=sms-sender]'); return e && e.dataset.state === 'done'; }, null, { timeout: 6000 }).catch(() => {});
+    const r2 = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), st = k => (p.querySelector('[data-row=' + k + ']') || {}).dataset; return { sender: st('sms-sender').state, rules: st('sms-rules').state, consent: st('sms-consent').state, test: st('sms-test').state, label: p.querySelector('[data-row=sms-sender]').innerText.slice(0, 80) }; });
+    await check('agent-w sms real: after Check again the registration is approved, STOP and HELP are confirmed wired, and the consent count is shown', r2.sender === 'done' && r2.rules === 'done' && /approved by carriers/.test(r2.label) && ['done', 'todo'].includes(r2.consent), JSON.stringify(r2), page);
+    const cons = await page.evaluate(() => ({ n: MC.golive.smsConsent(MC.store.getState()).people, text: document.querySelector('#cp-pane-page [data-row=sms-consent]').innerText.replace(/\s+/g, ' ') }));
+    await check('agent-w sms real: the consent line states how many people agreed to texts (same count as the funnel)', cons.n === 0 ? /Nobody has agreed to texts yet/.test(cons.text) : new RegExp(String(cons.n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')).test(cons.text), JSON.stringify(cons), page);
+    if (hasSms) {
+      await page.click('#cp-pane-page .gol-sms-test'); await page.waitForSelector('#cp-pane-page [data-row=sms-test] .gol-msg', { timeout: 6000 });
+      const tm = await page.innerText('#cp-pane-page [data-row=sms-test] .gol-msg');
+      await check('agent-w sms real: "Send me a test text" posts once per phone number on the test list, marked [Test], through the same test route', posts.test.filter(b => b.channel === 'sms').length === 1 && posts.test.find(b => b.channel === 'sms').to === '+15551230000' && /Sent to 1 test number/.test(tm), JSON.stringify(posts.test.map(b => [b.channel, b.to])) + ' | ' + tm, page);
+    } else await warn('agent-w sms real: no text campaign came out of the goal; the test text was skipped', '');
+    if (hasEmail) {
+      await page.click('#cp-pane-page .gol-test'); await page.waitForSelector('#cp-pane-page [data-row=test] .gol-msg', { timeout: 6000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const ready = await page.evaluate(() => document.querySelector('#cp-pane-page [data-part=golive]').dataset.ready);
+      await check('agent-w sms real: with email and text steps done the same single switch is offered (Ask me to switch to live)', hasSms && cons.n > 0 ? (ready === 'true' && (await page.locator('#cp-pane-page .gol-ask-live').count()) === 1) : true, 'ready=' + ready + ' consent=' + cons.n, page);
+      if (ready === 'true') {
+        await page.click('#cp-pane-page .gol-ask-live'); await page.waitForSelector('#cp-pane-page [data-part=golivedec]', { timeout: 5000 });
+        await page.click('#cp-pane-page .gol-live'); await page.waitForSelector('#gol-confirm'); await page.click('#gol-confirm button:has-text("Switch to live")'); await page.waitForTimeout(500);
+        await check('agent-w sms real: the owner-only switch sets sendMode live once, for both channels', be.state.workspace.settings.sendMode === 'live', JSON.stringify(be.state.workspace.settings), page);
+      }
+    }
+    await page.screenshot({ path: SHOTS + 'sms-real-approved-1440.png', scale: 'device' }).catch(() => {});
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-w sms real: no console errors', errs.length === 0, errs.slice(0, 3).join(' | '), page);
+  } finally { await closeCtx(rctx); }
+}
+
 /* ============================== main ============================== */
+/* ============================== Lane U: the team at work, and delegation you can stop (agent-u) ============================== */
+async function secAgentU() {
+  const ctx = await newCtx();
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* 1. Right now on Home: real engine state, plain verbs, links, one quiet line when nothing is going on */
+    await check('agent-u home: a "Right now" strip shows what the agents are really doing (a live send and the steward watching it), each chip a link', await page.evaluate(() => { const c = [...document.querySelectorAll('.pz-now .pz-chip')]; return c.length >= 2 && c.every(x => x.querySelector('a[href]')) && c.some(x => /is sending/.test(x.innerText)) && c.some(x => /is watching/.test(x.innerText)); }), await page.locator('.pz-now').innerText().catch(() => ''), page);
+    await check('agent-u home: no KPI tiles in the strip, and it sits above the lead goal', await page.evaluate(() => { const n = document.querySelector('.pz-now'), g = document.querySelector('.hm-head'); return !!n && !n.querySelector('.hm-kpi,.kpi') && g.compareDocumentPosition(n) & 4; }), '', page);
+    const st = await page.evaluate(() => {
+      const w0 = JSON.parse(JSON.stringify(MC.store.getState())), m = w0.missions.byId['m-lhw']; m.status = 'running';
+      m.plan.forEach(x => { if (x.id === 's4') x.status = 'done'; });
+      const base = MC.presence.now(w0).filter(c => c.kind === 'step').length;   // s5, s6 are claimable now
+      const w1 = JSON.parse(JSON.stringify(w0)); w1.campaigns.byId = {}; w1.missions.byId['m-lhw'].status = 'paused';
+      return { base, steps: MC.presence.now(w0).filter(c => c.kind === 'step').map(c => c.text), empty: MC.presence.now(w1).length };
+    });
+    await check('agent-u home: goal steps that are claimable or working become chips with a plain verb phrase and the goal title', st.base >= 2 && st.steps.every(t => /^(Budget|Send times|Planner|Campaigns|\S+).* is /.test(t) && /Win back 400/.test(t)), JSON.stringify(st), page);
+    await check('agent-u home: with nothing going on the strip is one quiet line (no chips)', st.empty === 0, JSON.stringify(st), page);
+    /* 2. hand-offs */
+    const ho = await page.evaluate(() => {
+      const w0 = MC.store.getState(), th = MC.threads.byKey(w0, 'goal|goal:m-bfe|'), t = th ? th.turns.filter(x => x.handoff) : [];
+      const n0 = w0.log.filter(a => a.type === 'thread/handoff').length, again = MC.presence.sync(), n1 = MC.store.getState().log.filter(a => a.type === 'thread/handoff').length;
+      return { texts: t.map(x => x.text), link: t.some(x => x.result.parts.some(p => p.type === 'link' && p.route)), n0, again, n1, roles: t.map(x => x.roleId) };
+    });
+    await check('agent-u hand-offs: the receiving thread gets a hand-off turn ("Audiences handed me ..., 874 people") with a link back', ho.texts.some(t => /^Audiences handed me “Summit & Peak members, 874 people”/.test(t)) && ho.link && ho.roles.includes('planner'), JSON.stringify(ho), page);
+    await check('agent-u hand-offs: derived from the plan and logged once each (running the sync again adds nothing)', ho.n0 >= 3 && ho.again === 0 && ho.n1 === ho.n0, JSON.stringify(ho), page);
+    await check('agent-u hand-offs: the analyst\'s finding that made the lead re-plan is a hand-off too', ho.texts.some(t => /^Analyst handed me a finding, and I re-planned/.test(t)), JSON.stringify(ho.texts), page);
+    /* 3. 390: Home has no horizontal overflow and the strip scrolls inside itself */
+    const c3 = await newCtx({ viewport: { width: 390, height: 844 } });
+    try {
+      const o = await openApp(c3, 'home');
+      const ov = await o.page.evaluate(() => { const ul = document.querySelector('.pz-chips'); return { doc: document.documentElement.scrollWidth - window.innerWidth, ul: ul ? ul.scrollWidth > ul.clientWidth : null, h: ul ? ul.getBoundingClientRect().height : 0 }; });
+      await check('agent-u home (390): no horizontal overflow; the strip is one line that scrolls inside itself', ov.doc <= 0 && ov.ul === true && ov.h < 60, JSON.stringify(ov), o.page);
+      await o.page.close();
+    } finally { await closeCtx(c3); }
+    await page.close();
+    /* 4. do it for me, no key: the rules do every part at once and say so */
+    const c4 = await newCtx();
+    try {
+      const o = await openApp(c4, 'home'), p = o.page;
+      await p.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = ''; d.fields.sender = ''; d.fields.optOut = ''; const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind: 'sms' }); });
+      if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+      await p.waitForSelector('#cp-delegate');
+      await p.fill('#cp-in-builder', 'write the whole text for the weekend jacket sale, 20% off, ends Sunday');
+      await p.click('#cp-delegate'); await p.waitForTimeout(500);
+      const r4 = await p.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), trail: document.querySelector('#cp-pane-builder .cp-trail') ? document.querySelector('#cp-pane-builder .cp-trail').innerText : '', say: document.querySelector('#cp-pane-builder .cp-turn.is-agent:last-of-type .cp-say, #cp-pane-builder .cp-say') ? [...document.querySelectorAll('#cp-pane-builder .cp-say')].pop().innerText : '' }));
+      await check('agent-u delegate (SMS, no key): every part lands at once as a pending edit (message, sender, opt-out) with Keep and Drop', ['text', 'sender', 'optOut'].every(f => r4.pend.includes(f)), JSON.stringify(r4), p);
+      await check('agent-u delegate (SMS, no key): the trail says what was done', /Planned 3 parts/.test(r4.trail) && /Wrote the message/.test(r4.trail), r4.trail, p);
+      await p.click('#cp-pane-builder .cp-keep-all'); await p.waitForTimeout(300);
+      const kept = await p.evaluate(() => document.querySelector('#st-unsaved') !== null);
+      await check('agent-u delegate (SMS): Keep all goes through the builder\'s own undoable set', kept && (await p.locator('#cp-pane-builder .cp-edit.is-pending').count()) === 0, '', p);
+      await p.close();
+    } finally { await closeCtx(c4); }
+    /* 5. with Claude: part by part, Stop keeps what landed; typing in a part the agent has not reached takes it over */
+    for (const mode of ['stop', 'takeover']) {
+      const c5 = await newCtx(), o = await openApp(c5, 'home'), p = o.page;
+      try {
+        await p.evaluate(() => {
+          const d = MC.channels.fromTemplate('push', 'offer', MC.store.getState()); d.fields.title = ''; d.fields.body = '';
+          const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind: 'push' });
+          window.__calls = 0; MC.ai.isOn = () => true; MC.ai.noteRun = () => {}; MC.ai.noteFallback = () => {};
+          MC.ai.context = MC.ai.context || {}; MC.ai.context.forTask = () => ({ system: 's', user: 'u', ground: {} });
+          MC.ai.call = (o2) => new Promise(res => { const f = window.__nextField || 'title'; window.__calls++; setTimeout(() => res({ ok: true, data: { say: 'ok', followups: [], edits: [{ field: f, after: 'Jackets 20% off, ends Sunday' + (f === 'body' ? ' now' : '') }] } }), 600); });
+        });
+        if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+        await p.waitForSelector('#cp-delegate');
+        await p.fill('#cp-in-builder', 'write the whole push for the weekend jacket sale, 20% off, ends Sunday');
+        await p.click('#cp-delegate'); await p.waitForTimeout(200);
+        const live = await p.evaluate(() => ({ stop: !!document.querySelector('#cp-stop'), parts: document.querySelectorAll('#cp-pane-builder .pz-task-i').length, pend: document.querySelectorAll('[data-pending]').length }));
+        await check(`agent-u delegate (${mode}): while Claude works there is a Stop button and the pane lists the parts still to do`, live.stop && live.parts === 2, JSON.stringify(live), p);
+        await p.evaluate(() => { window.__nextField = 'body'; });
+        if (mode === 'takeover') { await p.fill('#ch-push-title', 'My own title'); await p.waitForTimeout(1500); } else { await p.waitForTimeout(850); }
+        const mid = await p.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), calls: window.__calls }));
+        if (mode === 'stop') {
+          await check('agent-u delegate (stop): the first part landed as a pending edit while the second was still being written', mid.pend.join() === 'title', JSON.stringify(mid), p);
+          await p.click('#cp-stop'); await p.waitForTimeout(1200);
+          const fin = await p.evaluate(() => ({ stop: !!document.querySelector('#cp-stop'), pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), say: [...document.querySelectorAll('#cp-pane-builder .cp-say')].pop().innerText, calls: window.__calls, res: MC.store.getState().log.filter(a => a.type === 'thread/result').length }));
+          await check('agent-u delegate (stop): Stop keeps what landed, ends the task and says so; no later part arrives', !fin.stop && fin.pend.join() === 'title' && /^Stopped after 1 of 2 parts/.test(fin.say) && fin.calls === 2, JSON.stringify(fin), p);
+          await check('agent-u delegate: each landed part is a logged thread/result (the result, not the request)', fin.res >= 2, JSON.stringify(fin), p);
+        } else {
+          await p.waitForTimeout(1200);
+          const fin = await p.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), trail: document.querySelector('#cp-pane-builder .cp-trail').innerText, title: document.querySelector('#ch-push-title').value }));
+          await check('agent-u delegate (take over): typing in a part the agent had not reached is yours; the agent skips it, says so, and finishes the rest', fin.pend.join() === 'body' && /you started it while I was writing|you were already writing it/.test(fin.trail) && fin.title === 'My own title', JSON.stringify(fin), p);
+        }
+        await p.close();
+      } finally { await closeCtx(c5); }
+    }
+    await check('agent-u: no console errors', w.take().length === 0, w.take().slice(0, 2).join(' | '));
+  } finally { await closeCtx(ctx); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -5598,6 +5880,8 @@ async function secAgentT() {
   secs.push(['agent-r', secAgentR]);   /* Lane R: memory, coach, agents inside the work pages */   /* L0: companion, presence, moments */   /* builders lane D */
   secs.push(['agent-s', secAgentS]);   /* Lane S: go live with the steward, and reacting to bounces */
   secs.push(['agent-t', secAgentT]);   /* Lane T: what the active-agents round left: moments for page agents, ghost text, pause one step, learn from edits, builder loose ends */
+  secs.push(['agent-u', secAgentU]);   /* Lane U: Right now on Home, hand-offs, do it for me with Stop and take over */
+  secs.push(['agent-w', secAgentW]);   /* Lane W: Claude-first wording, SMS go-live, launch pane go-live, one agent channel */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

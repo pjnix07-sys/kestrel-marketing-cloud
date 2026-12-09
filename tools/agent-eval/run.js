@@ -197,6 +197,23 @@ function contextChecks() {
   record('cleanText-cuts-at-a-word-boundary', long.length <= 80 && !/\s$/.test(long) && long.split(' ').every(wd => /^(Shift|more|email|traffic|to|the|winning|subject|line|on|Winter|Layering|Launch|this|week|for|better|results)$/.test(wd)) ? 'PASS' : 'FAIL', JSON.stringify(long));
 }
 
+// ---- Claude-first wording (go-live turns and the page moments): Haiku rewrites a rules turn from the same facts; kept only when every number matches ----
+async function wording() {
+  const PA = MC.pageAgents, T = MC.threads, saved = { isOn: AI.isOn, call: AI.call };
+  for (const c of spec.wording || []) {
+    let calls = 0; AI.isOn = () => true; AI.call = async () => { calls++; return { ok: true, data: { say: c.say } }; };
+    const info = { route: 'eval', object: null, part: 'wording-' + c.id, label: 'eval ' + c.prompt, roleId: c.role, builder: null };
+    const sp = T.speak(info, c.role, T.clean({ text: c.rules, steps: ['Read the facts'], parts: [] }), { id: 'eval', why: c.prompt, uninvited: false });
+    const r = await PA.polish(sp.threadId, sp.turnId, {});
+    const turn = T.get(W(), sp.threadId).turns.filter(t => t.id === sp.turnId)[0];
+    const logged = W().log.filter(a => a.type === 'thread/result' && a.payload.turn === sp.turnId && a.payload.id === sp.threadId).length;
+    const ok = c.expect === 'accept' ? (r.ok && turn.brain === 'claude' && turn.text === c.say && logged === 1 && calls === 1)
+      : (!r.ok && turn.brain === 'rules' && turn.text === c.rules && logged === 0 && calls === 1 && (!c.why || new RegExp(c.why).test(r.reason || '') || (c.why === 'style' && r.reason === 'style')));
+    record('wording-' + c.id, ok ? 'PASS' : 'FAIL', ok ? c.prompt + ': ' + c.expect + (c.why ? ' (' + r.reason + ')' : '') : JSON.stringify({ r, brain: turn.brain, calls, logged }));
+  }
+  AI.isOn = saved.isOn; AI.call = saved.call;
+}
+
 (async () => {
   AI.MODEL_TEST = true;
   await capture();
@@ -207,6 +224,7 @@ function contextChecks() {
   const order = spec.cases.slice().sort((a, b) => (b.land ? 1 : 0) - (a.land ? 1 : 0));
   for (const c of order) await runCase(c);
   contextChecks();
+  await wording();
   await transport();
   const n = s => results.filter(r => r.status === s).length;
   console.log('\n' + n('PASS') + ' pass, ' + n('FAIL') + ' fail, ' + n('GAP') + ' known gap · ' + spec.cases.length + ' stub cases (' + spec.cases.filter(c => c.kind === 'normal').length + ' normal / ' + spec.cases.filter(c => c.kind === 'adversarial').length + ' adversarial)');

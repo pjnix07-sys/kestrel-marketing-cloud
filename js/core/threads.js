@@ -63,12 +63,13 @@
 
   /* ======================= parts: the registry's data side (the renderers are in js/ui/companion.js) ======================= */
   function cleanAct(a) { return isObj(a) && typeof a.type === 'string' && a.type.length < 40 ? { type: a.type, payload: clone(isObj(a.payload) ? a.payload : {}) } : undefined; }
-  function cleanFocus(f) { return isObj(f) ? clone(f) : undefined; }
+  function cleanFocus(f) { return isObj(f) ? clone(f) : (typeof f === 'string' && f ? f.slice(0, 80) : undefined); }
   function cleanCtxPick(c) {
     var o = {};
     if (!isObj(c)) return o;
     ['tone', 'channel', 'pick'].forEach(function (k) { if (typeof c[k] === 'string') o[k] = c[k].slice(0, 40); });
     if (typeof c.roleId === 'string' && ROLE_SHORT[c.roleId]) o.roleId = c.roleId;
+    if (c.delegate === '1' || c.delegate === 'live') o.delegate = c.delegate;   /* Lane U: a delegated task (live = the steps land one at a time) */
     if (isObj(c.spec)) o.spec = clone(c.spec);
     return o;
   }
@@ -664,6 +665,105 @@
     });
   }
 
+  /* ======================= Lane U: do it for me (G4). The plan is pure rules; Claude (when on) writes each part, one at a time, in the browser. ======================= */
+  var DELEG_RE = /\b(do it for me|do (?:all of it|the rest|it all|everything)|(?:the )?whole (?:thing|message|text|sms|push|email|notification)|(?:the )?entire|everything|all of it|fill (?:in |out )?(?:the |this |it)|from this campaign|(?:write|make|draft) (?:me )?(?:the )?(?:full|complete|whole))\b/i;
+  var DELEG_NOT = /\b(shorter|shorten|trim|warm|warmer|plain|plainer|check|variants?|versions?|adapt|alt text|keep the)\b/i;
+  T.isDelegation = function (text) { return DELEG_RE.test(str(text)) && !DELEG_NOT.test(str(text)); };
+  function campaignFor(w, ctx) {
+    var cs = Object.keys((w.campaigns && w.campaigns.byId) || {}).map(function (k) { return w.campaigns.byId[k]; }), t = low(ctx.text);
+    var named = cs.filter(function (c) { return t.indexOf(low(c.name)) >= 0; })[0];
+    if (named) return named;
+    if (!/\bcampaign\b/.test(t)) return null;
+    var ch = { sms: 'sms', push: 'push', email: 'email', web: 'web', inapp: 'inapp' }[ctx.builder];
+    return cs.filter(function (c) { return c.status === 'draft' && str(c.brief) && (!ch || (c.channels || []).indexOf(ch) >= 0); }).sort(function (a, b) { return a.id < b.id ? -1 : 1; })[0] || null;
+  }
+  // the words the draft comes from: a campaign's own brief, else what you said
+  function briefFor(w, ctx) {
+    var c = campaignFor(w, ctx);
+    if (c) return { text: str(c.brief) ? c.name + ': ' + c.brief : c.name, campaign: c };
+    var t = str(ctx.text).replace(/\b(please|do it for me|do the rest|fill (?:in |out )?(?:the |this |it)|(?:write|make|draft) (?:me )?(?:the )?(?:whole|full|complete|entire))\b/ig, ' ').replace(/\s+/g, ' ').trim();
+    t = t.replace(/\b(?:the )?(?:push notification|push|sms|text message|text|email|notification|message)\b\s*(?:for|about|on)?\s*/ig, ' ').replace(/\s+/g, ' ').trim();
+    if (!T.isDelegation(ctx.text) && ctx.delegate !== '1' && ctx.delegate !== 'live') t = str(ctx.text);
+    if (Array.from(t).length < 12) { var b = BCFG[ctx.builder], src = b && b.source ? b.source(ctx.fields || {}) : ''; if (src) t = src; }
+    return { text: t, campaign: null };
+  }
+  // proposed words for the whole builder as the builder's own flat view; null when it cannot be drafted yet (question in .question)
+  function proposedFields(w, ctx, brief) {
+    var CHn = MC.channels, S = MC.studio;
+    if (CHn && CHn.isChannelKind && CHn.isChannelKind(ctx.builder)) {
+      var d = null; try { d = CHn.draftFromBrief(w, ctx.builder, brief); } catch (e) { d = null; }
+      if (!d) { var q = CHn.lastQuestion; return { question: (q && (q.text || q)) || 'Say what it is about and the offer, if there is one.' }; }
+      return { fields: d.fields || {} };
+    }
+    if (S && S.draft && S.agentView && /^(email|web|inapp)$/.test(ctx.builder)) {
+      var r = null; try { r = S.draft(w, ctx.builder, brief, {}); } catch (e2) { r = null; }
+      if (!r || !r.design) return { question: (r && r.question) || 'Say what it is about and the offer, if there is one.' };
+      var nv = S.agentView.toFields(r.design), out = { nodes: {} }, cur = ctx.fields || {}, kinds = {};
+      if (nv.subject !== undefined && cur.subject !== undefined) out.subject = nv.subject;
+      if (nv.preheader !== undefined && cur.preheader !== undefined) out.preheader = nv.preheader;
+      Object.keys(nv.nodes || {}).forEach(function (id) { var n = nv.nodes[id]; (kinds[n.k] = kinds[n.k] || []).push(n); });
+      var seen = {};
+      Object.keys(cur.nodes || {}).forEach(function (id) { var n = cur.nodes[id]; seen[n.k] = (seen[n.k] || 0); var m = (kinds[n.k] || [])[seen[n.k]++]; if (m && m.text !== undefined && n.text !== undefined) out.nodes[id] = { text: m.text }; });
+      return { fields: out };
+    }
+    return { question: 'Delegating is not set up for this builder yet.' };
+  }
+  function mergeInto(a, b) { var o = assign({}, a); Object.keys(b || {}).forEach(function (k) { o[k] = isObj(b[k]) && isObj(a && a[k]) ? mergeInto(a[k], b[k]) : b[k]; }); return o; }
+  // T.delegatePlan(w, ctx) -> { parts: [{ field, label, part, before, after }], brief, campaign?, question? }. Pure: the same words give the same plan.
+  T.delegatePlan = function (w, ctx) {
+    var b = briefFor(w, ctx), pf = proposedFields(w, ctx, b.text);
+    if (pf.question) return { parts: [], brief: b.text, question: ctx.text && !b.campaign && /\bcampaign\b/i.test(ctx.text) ? 'Which campaign? Say its name and I will write it from that brief.' : pf.question };
+    var merged = mergeInto(ctx.fields || {}, pf.fields), parts = [];
+    entriesOf(ctx).forEach(function (e) {
+      var af = T.getPath(merged, e.path), bf = T.getPath(ctx.fields, e.path);
+      if (typeof af !== 'string' || !af || typeof bf !== 'string' || af === bf) return;
+      if (e.max && Array.from(af).length > e.max) af = Array.from(af).slice(0, e.max).join('').replace(/\s+\S*$/, '');
+      parts.push({ field: e.path, label: e.label, part: e.part, before: bf, after: af });
+    });
+    if (ctx.builder === 'sms' && typeof (ctx.fields || {}).optOut === 'string' && !ctx.fields.optOut.trim() && !/\b(stop|opt.?out|unsubscribe)\b/i.test(T.getPath(merged, 'text') || '')) parts.push({ field: 'optOut', label: 'Opt-out line', part: 'optOut', before: '', after: 'Reply STOP to opt out.' });   /* a text must say how to stop it */
+    return { parts: parts, brief: b.text, campaign: b.campaign ? { id: b.campaign.id, name: b.campaign.name } : null };
+  };
+  T.parts.task = function (p) {
+    var items = (Array.isArray(p.items) ? p.items : []).slice(0, 12).map(function (x) { return { label: cap(x.label, 60), state: ['queued', 'working', 'done', 'skipped'].indexOf(x.state) >= 0 ? x.state : 'queued', note: cap(x.note, 140) }; }).filter(function (x) { return x.label; });
+    return items.length ? { type: 'task', state: ['running', 'done', 'stopped'].indexOf(p.state) >= 0 ? p.state : 'done', total: items.length, done: items.filter(function (x) { return x.state === 'done'; }).length, items: items } : null;
+  };
+  function nounOf(ctx) { var c = BCFG[ctx.builder]; return c && c.noun ? c.noun : 'message'; }
+  T.taskResult = function (ctx, plan, states, trail, state) {
+    var noun = nounOf(ctx), items = [], done = 0, skipped = 0;
+    plan.parts.forEach(function (p, i) { var s = states[i] || { state: 'queued' }; if (s.state === 'done') { done++; items.push({ key: p.field, label: p.label, part: p.part, field: p.field, before: p.before, after: s.after, value: s.after }); } if (s.state === 'skipped') skipped++; });
+    var total = plan.parts.length, text = state === 'running' ? 'Writing the ' + noun + ': ' + done + ' of ' + total + ' parts are on the frame.'
+      : state === 'stopped' ? 'Stopped after ' + done + ' of ' + total + ' parts. What landed is yours to keep or drop.'
+      : (done === total ? 'Wrote all ' + total + ' parts of the ' + noun + '.' : 'Wrote ' + done + ' of ' + total + ' parts of the ' + noun + (skipped ? '; ' + skipped + ' you had already written.' : '.')) + ' Keep or drop each one.';
+    var parts = [{ type: 'task', state: state, items: plan.parts.map(function (p, i) { var s = states[i] || { state: 'queued' }; return { label: p.label, state: s.state, note: s.note || '' }; }) }];
+    if (items.length) parts.push({ type: 'diff', items: items });
+    if (state !== 'running') parts.push(followUps(['Shorter', 'Warmer']));
+    return T.clean({ text: text, steps: trail, parts: parts });
+  };
+  (function () {
+    if (!A || !A.skill) return;
+    A.skill('copy', {
+      id: 'b-delegate', label: 'Do the whole thing',
+      match: function (t, ctx) { return inB(ctx) && (ctx.delegate || T.isDelegation(t)) ? 0.99 : 0; },
+      run: function (w, ctx) {
+        if (!inB(ctx)) return { kind: 'question', text: 'Open a design in a builder and ask again.' };
+        var plan = T.delegatePlan(w, ctx);
+        if (plan.question) return { kind: 'question', text: plan.question, steps: ['Read your request'] };
+        if (!plan.parts.length) return { kind: 'answer', text: 'Every part already says something. Tell me what to change, or clear a part and ask again.', steps: ['Compared what is there with what the brief gives'] };
+        var noun = nounOf(ctx), labels = plan.parts.map(function (p) { return low(p.label); }), live = ctx.delegate === 'live';
+        var trail = ['Read ' + (plan.campaign ? 'the campaign “' + plan.campaign.name + '”' : 'your request'), 'Planned ' + plural(plan.parts.length, 'part') + ': ' + joinWords(labels)];
+        var intent = { delegate: { n: plan.parts.length, campaign: plan.campaign ? plan.campaign.id : '' } };
+        if (live) return { kind: 'draft', text: 'Writing the ' + noun + ' part by part: ' + plural(plan.parts.length, 'part') + '.', steps: trail, intent: intent, parts: [{ type: 'task', state: 'running', items: plan.parts.map(function (p) { return { label: p.label, state: 'queued' }; }) }] };
+        plan.parts.forEach(function (p) { trail.push('Wrote the ' + low(p.label)); });
+        var te = entryByPath(ctx, 'text') || entriesOf(ctx)[0];
+        trail.push('Checked it against your brand rules, the length and the required lines');
+        var states = plan.parts.map(function (p) { return { state: 'done', after: p.after }; }), res = T.taskResult(ctx, plan, states, trail, 'done');
+        if (te && plan.parts.some(function (p) { return p.field === te.path; })) { var mm = lengthMetric(ctx, te, plan.parts.filter(function (p) { return p.field === te.path; })[0].after); if (mm) res.parts.splice(res.parts.length - 1, 0, mm); }
+        return { kind: 'draft', text: res.text, steps: trail, intent: intent, parts: res.parts };
+      },
+      claude: false
+    });
+  })();
+
   /* ======================= the reply: route to a skill (the existing routing) ======================= */
   var EXAMPLES_HOME = ['Why did revenue move this week?', 'Plan a gift guide for Dec 20', 'Find people likely to buy boots'];
   // reply(world, thread, text, ctx) -> {roleId, skillId, intent, result}
@@ -799,7 +899,7 @@
       },
       reduce: function (world, p) {
         var th = T.get(world, p.id), res = T.clean(p.result);
-        setThread(world, assign({}, th, { turns: th.turns.map(function (t) { return t.id === p.turn ? assign({}, t, { brain: 'claude', text: res.text, result: res, resolved: {}, model: str(p.model).slice(0, 40) || undefined }) : t; }) }));
+        setThread(world, assign({}, th, { turns: th.turns.map(function (t) { return t.id === p.turn ? assign({}, t, { brain: 'claude', text: res.text, result: res, resolved: p.keepResolved ? (t.resolved || {}) : {}, model: str(p.model).slice(0, 40) || undefined }) : t; }) }));
       },
       inverse: function () { return []; },
       describe: function () { return 'An agent wrote the answer with Claude'; }
@@ -820,6 +920,31 @@
       inverse: function () { return []; },
       describe: function (w, p) { return 'You ' + (p && p.outcome === 'dropped' ? 'dropped' : 'kept') + ' what an agent showed'; }
     });
+    C.define('thread/handoff', {
+      by: ['user'], label: 'One agent handed work to another', entity: function () { return undefined; },
+      validate: function (w, p) {
+        if (!isObj(p) || !str(p.key) || p.key.length > 160) return 'A hand-off needs a thread.';
+        if (!str(p.ref) || p.ref.length > 120) return 'A hand-off needs a reference.';
+        if (!ROLE_SHORT[p.from] || !ROLE_SHORT[p.to] || p.from === p.to) return 'Unknown agents.';
+        if (!str(p.text)) return 'Say what was handed over.';
+        return null;
+      },
+      reduce: function (world, p, ctx) {
+        var th = T.byKey(world, p.key);
+        if (!th) {
+          var seq = slice(world).seq + 1, obj = isObj(p.object) && p.object.kind ? { kind: str(p.object.kind).slice(0, 30), id: str(p.object.id).slice(0, 60) } : null;
+          th = { id: 'th-' + seq, key: p.key, route: str(p.route).slice(0, 20), object: obj, objectKey: T.objectKey(obj), part: str(p.part).slice(0, 40), label: cap(p.label, 80), roleId: ROLE_SHORT[p.roleId] ? p.roleId : 'lead', tick: ctx.tick, turns: [] };
+          put(world, slice(world).items.concat([th]), seq); ctx.created.push(th.id);
+        }
+        if (th.turns.some(function (t) { return t.handoff && t.handoff.ref === p.ref; })) return;
+        var n = th.turns.length, parts = isObj(p.link) && str(p.link.route) ? [{ type: 'link', label: str(p.linkLabel) || 'Open it', route: p.link.route, focus: p.link.focus }] : [];
+        var res = T.clean({ text: p.text, steps: Array.isArray(p.steps) ? p.steps : [], parts: parts });
+        setThread(world, assign({}, th, { turns: th.turns.concat([{ id: 't' + (n + 1), by: 'agent', roleId: p.to, text: res.text, result: res, brain: 'rules', handoff: { ref: str(p.ref).slice(0, 120), from: p.from }, tick: ctx.tick, resolved: {} }]).slice(-40) }));
+        ctx.created.push('t' + (n + 1));
+      },
+      inverse: function () { return []; },
+      describe: function (w, p) { return cap(p && p.text, 100) || 'An agent handed work over'; }
+    });
     C.define('thread/ghost', {
       by: ['user'], label: 'Accept the words an agent suggested as you typed', entity: function () { return undefined; },
       validate: function (w, p) { if (!isObj(p) || !T.get(w, p.id)) return 'That thread is gone.'; if (!str(p.text) || p.text.length > 300 || !str(p.field)) return 'Nothing to record.'; return null; },
@@ -838,6 +963,7 @@
       C.UNDO_TABLE['thread/say'] = ['setting', 'only adds to the conversation'];
       C.UNDO_TABLE['thread/result'] = ['setting', 'only rewrites an answer'];
       C.UNDO_TABLE['thread/resolve'] = ['setting', 'only records your choice'];
+      C.UNDO_TABLE['thread/handoff'] = ['setting', 'only records who handed what to whom'];
     }
   }
 
@@ -851,6 +977,7 @@
   T.live = function (threadId) { return threadId ? (live[threadId] || null) : live; };
   function liveStart(id, info) { live[id] = assign({ steps: [], since: Date.now() }, info); emit(); }
   function liveStep(id, text) { if (live[id]) { live[id] = assign({}, live[id], { steps: live[id].steps.concat([text]) }); emit(); } }
+  function liveSet(id, patch) { if (live[id]) { live[id] = assign({}, live[id], patch); emit(); } }
   function liveEnd(id) { if (live[id]) { delete live[id]; emit(); } }
   T.workingOn = function (w, objectKey) {
     return Object.keys(live).map(function (id) { var th = T.get(w, id); return th && th.objectKey === objectKey ? assign({ threadId: id, field: null }, live[id]) : null; }).filter(Boolean);
@@ -868,6 +995,7 @@
   T.send = function (info, text, extra) {
     var th = T.ensure(info);
     if (!th) return Promise.resolve({ ok: false, error: 'No thread.' });
+    if (info.builder && !(extra && extra.delegate) && T.claudeOn() && T.isDelegation(text)) return T.delegate(info, text);   /* Lane U: a multi-part ask is a task */
     var ctx = assign({}, info.ctx || {}, extra || {}, { route: info.route, object: info.object, part: info.part, builder: info.builder, fields: info.fields, label: info.label, issues: info.issues });
     var r = dispatch({ type: 'thread/say', payload: { id: th.id, by: 'you', text: text, ctx: ctx } });
     if (!r || !r.ok) return Promise.resolve({ ok: false, error: (r && r.error) || 'That did not go through.' });
@@ -972,6 +1100,77 @@
       liveEnd(threadId);
       return { ok: true, threadId: threadId, turnId: turnId, brain: rr && rr.ok ? 'claude' : 'rules' };
     }, function () { liveEnd(threadId); return { ok: true, threadId: threadId, turnId: turnId, brain: 'rules' }; });
+  };
+  /* ---- Lane U: delegation (G4). "Do it for me" in a builder. No key: the rules brain does every part at once (one logged thread/say, instant). With Claude: the plan is
+     logged first (a running task, nothing on the frame), then each part is written in turn and lands as its own pending edit through thread/result (the result is logged,
+     the request never is). Stop keeps what landed. Typing in a part the agent has not reached yet takes that part over: it is skipped and the trail says so. ---- */
+  T.taskLive = function (threadId) { var lv = live[threadId]; return lv && lv.task ? lv : null; };
+  T.stopTask = function (threadId) { var lv = live[threadId]; if (lv && lv.task && lv.task.finish) lv.task.finish('stopped'); };
+  // info.getFields() gives the builder's fields as they are right now (for taking over a part)
+  T.delegate = function (info, text) {
+    if (!info.builder) return T.send(info, text);
+    if (!T.claudeOn()) return T.send(info, text, { delegate: '1' });
+    var th = T.ensure(info);
+    if (!th) return Promise.resolve({ ok: false, error: 'No thread.' });
+    var ctx0 = assign({}, info.ctx || {}, { route: info.route, object: info.object, part: info.part, builder: info.builder, fields: info.fields, label: info.label, delegate: 'live' });
+    var r = dispatch({ type: 'thread/say', payload: { id: th.id, by: 'you', text: text, ctx: ctx0 } });
+    if (!r || !r.ok) return Promise.resolve({ ok: false, error: (r && r.error) || 'That did not go through.' });
+    var turnId = (r.created || [])[0], w = world(), t1 = T.get(w, th.id), turn = t1 && t1.turns.filter(function (x) { return x.id === turnId; })[0];
+    var plan = null;
+    if (turn && turn.intent && turn.intent.delegate) { try { plan = T.delegatePlan(w, assign({}, T.cleanCtx(ctx0), { text: text })); } catch (e) { report(e); plan = null; } }
+    if (!plan || !plan.parts.length || !turn.result.parts.some(function (p) { return p.type === 'task'; })) return Promise.resolve({ ok: true, threadId: th.id, turnId: turnId, brain: 'rules' });
+    var role = turn.roleId, total = plan.parts.length, states = plan.parts.map(function () { return { state: 'queued' }; }), trail = turn.result.steps.slice(), finished = false;
+    var task = { now: 'writing the ' + low(plan.parts[0].label), total: total, i: 0, stopped: false };
+    liveStart(th.id, { turnId: turnId, roleId: role, part: plan.parts[0].part, field: plan.parts[0].field, text: text, steps: trail.slice(), task: task });
+    function push(state) { return dispatch({ type: 'thread/result', payload: { id: th.id, turn: turnId, brain: 'claude', model: str(info.model) || (MC.ai && MC.ai.MODEL) || 'claude-haiku-5-5', keepResolved: true, result: T.taskResult(ctx0, plan, states, trail, state) } }); }
+    function finish(state) {
+      if (finished) return; finished = true; task.stopped = state === 'stopped';
+      if (state === 'stopped') states.forEach(function (s) { if (s.state === 'queued' || s.state === 'working') { s.state = 'skipped'; s.note = 'Stopped before this one'; } });
+      trail.push(state === 'stopped' ? 'Stopped at your request; what landed stays' : 'Checked the parts against your brand rules and your numbers');
+      push(state === 'stopped' ? 'stopped' : 'done'); liveEnd(th.id);
+      if (MC.ai && MC.ai.noteRun) MC.ai.noteRun('task');
+    }
+    task.finish = finish;
+    var cur = function () { return typeof info.getFields === 'function' ? info.getFields() : info.fields; };
+    function taken(part) { var now = T.getPath(cur(), part.field); return typeof now === 'string' && now !== part.before; }
+    function claudePart(part, i) {
+      var w2 = world(), c2 = assign({}, T.cleanCtx(ctx0), { fields: cur(), text: text, base: '' }), e = entryByPath(c2, part.field), done = {};
+      plan.parts.forEach(function (p, k) { if (states[k].state === 'done') done[p.field] = states[k].after; });
+      var built;
+      try {
+        var fieldList = entriesOf(c2).map(function (x) { return x.path + ' (' + x.label + (x.max ? ', at most ' + x.max + ' characters' : '') + ')'; }).join('; ');
+        var ins = 'You are ' + T.shortRole(role) + ' on a marketing team. The marketer delegated a whole ' + nounOf(c2) + ' to you: "' + text + '". Brief: "' + plan.brief + '". You write it one part at a time; now write only the ' + low(part.label) + ' (field "' + part.field + '"). Parts already written: ' + JSON.stringify(done) +
+          '. The rules wording for this part was: "' + part.after + '" (improve it, or keep it). Fields you may change: ' + fieldList + '. Return only that field in edits. Keep every {token} the rules wording has. Respect the character limit. Do not invent numbers, claims or prices. Follow the brand voice and banned words. One short plain sentence in say, followups empty.';
+        built = MC.ai.context.forTask(w2, ins, { message: { before: part.before, body: part.after, fields: c2.fields }, brief: { body: plan.brief } }, text);
+      } catch (x) { report(x); return Promise.resolve(null); }
+      return Promise.resolve(MC.ai.call({ system: built.system, user: built.user, schema: BUILDER_SCHEMA, kind: 'task', name: 'thread:delegate', model: info.model || MC.ai.MODEL || 'claude-haiku-5-5', maxTokens: 600, timeoutMs: 30000 })).then(function (res) {
+        if (!res || !res.ok) return null;
+        var out = null; try { out = shapeBuilder(world(), res.data, c2, text + ' ' + plan.brief, T.get(world(), th.id)); } catch (x2) { report(x2); }
+        var it = out && out.parts.filter(function (p) { return p.type === 'diff'; })[0], item = it && it.items.filter(function (z) { return z.field === part.field; })[0];
+        if (!item || (e && e.max && Array.from(item.after).length > e.max)) return null;
+        if (tokensIn(part.after).some(function (tk) { return item.after.indexOf(tk) < 0; })) return null;
+        return item.after;
+      }, function () { return null; });
+    }
+    function step(i) {
+      if (finished) return Promise.resolve();
+      if (i >= total) { finish('done'); return Promise.resolve(); }
+      var part = plan.parts[i], lab = low(part.label);
+      task.i = i; liveSet(th.id, { field: part.field, part: part.part, task: assign(task, { now: 'writing the ' + lab }) });
+      if (taken(part)) { states[i] = { state: 'skipped', note: 'You were already writing it' }; trail.push('Left the ' + lab + ' alone: you were already writing it'); liveStep(th.id, 'Left the ' + lab + ' to you'); push('running'); return step(i + 1); }
+      states[i] = { state: 'working' }; liveStep(th.id, 'Writing the ' + lab);
+      return claudePart(part, i).then(function (val) {
+        if (finished) return;
+        if (taken(part)) { states[i] = { state: 'skipped', note: 'You started it while I was writing' }; trail.push('Dropped my ' + lab + ': you started it while I was writing'); liveStep(th.id, 'Left the ' + lab + ' to you'); push('running'); return step(i + 1); }
+        var used = val || part.after;
+        states[i] = { state: 'done', after: used };
+        trail.push((val ? 'Wrote the ' : 'Used the rules wording for the ') + lab); liveStep(th.id, (val ? 'Wrote the ' : 'Used the rules wording for the ') + lab);
+        push('running');
+        return step(i + 1);
+      });
+    }
+    var run = step(0).then(function () { return { ok: true, threadId: th.id, turnId: turnId, brain: 'claude' }; }, function (e) { report(e); finish('done'); return { ok: true, threadId: th.id, turnId: turnId, brain: 'rules' }; });
+    return run;
   };
   /* ---- ghost text: a few words that finish what you are typing. Not logged until you accept it (Tab). One call at a time; Haiku; the rules have no ghost. ---- */
   var ghostBusy = false;

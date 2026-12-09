@@ -213,6 +213,15 @@
     </div>`;
   });
 
+  /* Lane U: a delegated task: each part, in order, with where it stands. Stop ends it and keeps what landed. */
+  CP.register('task', function TaskPart(p) {
+    var part = p.part, th = p.thread, lv = th && T().taskLive(th.id), running = part.state === 'running' && !!lv && lv.turnId === p.turn.id;
+    var WORD = { queued: 'Waiting', working: 'Writing', done: 'On the frame', skipped: 'Left to you' };
+    var plain = part.state === 'done' && !part.items.some(function (x) { return x.state === 'skipped'; });   /* all landed: the cards below say it all */
+    return html`<div className=${cx('cp-task', 'pz-task', 'is-' + (running ? 'running' : part.state))} data-task=${part.state}>
+      ${plain ? null : html`<ol className="cp-task-l pz-task-l" aria-label=${'Parts of the task: ' + part.done + ' of ' + part.total + ' done'}>${part.items.map(function (it, i) { return html`<li key=${i} className=${cx('pz-task-i', 'is-' + it.state)}><span className="pz-task-n">${it.label}</span> <span className="pz-task-s">${it.note || WORD[it.state]}</span></li>`; })}</ol>`}
+      ${running ? html`<div className="cp-acts"><${Btn} kind="secondary" size="sm" className="pz-stop" id="cp-stop" onClick=${function () { T().stopTask(th.id); }}>Stop<//><span className="pz-task-h">Stop keeps what is already on the frame.</span></div>` : null}</div>`;
+  });
   CP.register('did', function DidPart(p) {
     var part = p.part, turn = p.turn, th = p.thread;
     return html`<div className="cp-did"><p className="cp-q">${part.title || 'Done by the team'}</p>
@@ -287,7 +296,7 @@
   }
   function AgentTurn(p) {
     var th = p.thread, turn = p.turn, live = T().live(th.id), working = live && live.turnId === turn.id, role = T().shortRole(turn.roleId);
-    if (working) {
+    if (working && !live.task) {
       var field = live.field ? { text: 'Message' }[live.field] || '' : '';
       return html`<li className="cp-turn is-agent is-working" data-turn=${turn.id}>
         <p className="cp-who"><${Mark} id=${T().agentOf(turn.roleId)} size=${14} /> <b>${role}</b></p>
@@ -295,8 +304,8 @@
         ${live.steps.length ? html`<ol className="cp-steps cp-live" aria-label="What is happening now">${live.steps.map(function (s, i) { return html`<li key=${i}>${s}</li>`; })}</ol>` : null}</li>`;
     }
     var res = turn.result || { parts: [] };
-    return html`<li className=${cx('cp-turn', 'is-agent', turn.moment && 'is-moment')} data-turn=${turn.id} data-role=${turn.roleId}>
-      <p className="cp-who"><${Mark} id=${T().agentOf(turn.roleId)} size=${14} /> <b>${role}</b></p>
+    return html`<li className=${cx('cp-turn', 'is-agent', turn.moment && 'is-moment', turn.handoff && 'pz-handoff', working && 'is-working')} data-turn=${turn.id} data-role=${turn.roleId} data-handoff=${turn.handoff ? turn.handoff.ref : undefined}>
+      <p className="cp-who"><${Mark} id=${T().agentOf(turn.roleId)} size=${14} /> <b>${role}</b>${turn.handoff ? html` <span className="pz-from">handed over by ${T().shortRole(turn.handoff.from)}</span>` : null}</p>
       <p className="cp-say">${turn.text}</p>
       ${res.parts.map(function (part, i) {
         var R = registry[part.type];
@@ -311,6 +320,7 @@
   /* ======================= status line, header and pane ======================= */
   function statusOf(w, info, th) {
     var live = th && T().live(th.id), role = T().shortRole(th ? th.roleId : (info.builder ? 'copy' : 'lead'));
+    if (live && live.task) return role + ' is ' + live.task.now + ': ' + (live.task.i + 1) + ' of ' + live.task.total + '. Stop keeps what landed.';
     if (live) return role + ' is ' + (live.field ? 'editing your ' + (info.partLabel || 'message').toLowerCase() : 'working') + '.';
     var last = th ? T().latestAgentTurn(th) : null;
     if (last) {
@@ -387,6 +397,7 @@
         ${turns.length ? turns.map(function (t) { return t.by === 'you' ? html`<${YouTurn} key=${t.id} turn=${t} />` : html`<${AgentTurn} key=${t.id} thread=${th} turn=${t} host=${steps} latest=${lastAgent && lastAgent.id === t.id} />`; })
           : html`<li className="cp-empty">${info.builder ? 'Ask for a change to the ' + (info.partLabel || 'message').toLowerCase() + ', for example “make it shorter”. I will show it on the phone and you decide.' : 'Ask the team something, or wait: I will tell you when something needs you.'}</li>`}
       </ol>
+      ${info.builder && host.delegate ? html`<div className="pz-do-row"><${Btn} kind="primary" size="sm" className="pz-do" id="cp-delegate" disabled=${!!(th && T().taskLive(th.id))} onClick=${function () { var t = text.trim(); setText(''); host.delegate(t.length >= 2 ? t : ''); }}>Do it for me<//><span className="pz-do-h">${text.trim().length >= 2 ? 'Does every part of what you typed.' : 'Writes every part, one at a time. Type what it is about first, or leave it.'}</span></div>` : null}
       ${info.builder ? html`<div className="cp-quick" role="group" aria-label="Quick asks">${QUICK.concat(host.canAdapt ? ['Adapt to SMS, push and social'] : []).map(function (q) { return html`<button key=${q} type="button" className="cp-chip" onClick=${function () { send(q); }}>${q}</button>`; })}</div>` : null}
       <form className="cp-reply" onSubmit=${function (e) { e.preventDefault(); send(text); }}>
         <label className="cp-sr" htmlFor=${'cp-in-' + surface}>${'Reply to ' + T().shortRole(role)}</label>
@@ -451,6 +462,7 @@
     var object = { kind: o.kind, id: objId }, objectKey = T().objectKey(object), partLabel = o.selLabel || 'Message';
     var info = { route: 'studio', object: object, part: o.selId || 'text', label: 'your ' + (cfg && cfg.name || o.kind) + ': ' + partLabel, partLabel: partLabel, builder: o.kind, fields: o.fields, roleId: cfg && cfg.role || 'copy' };
     var fieldsRef = useRef(o.fields); fieldsRef.current = o.fields;
+    info.getFields = function () { return fieldsRef.current; };   /* Lane U: the fields as they are now, so a delegated task can see you took a part over */
     var keptRef = useRef({});   // field -> { kept, was, role }: what the user kept, until they change it
     // Learning from edits: when someone changes words an agent wrote and they kept, the change (once they pause) goes to MC.learn.noteEdit, a logged pref/add. Undoing back to the old text learns nothing.
     useEffect(function () {
@@ -497,6 +509,7 @@
     function threadOf(turn, thread) { return thread && thread.id ? thread : (turn && turn.threadId ? T().get(world(), turn.threadId) : T().byKey(world(), T().key(ctxRef.current))); }
     var host = {
       send: function (t, extra) { CP.setOpen('builder', true); return T().send(assign({}, ctxRef.current, { fields: fieldsRef.current, issues: /\b(check|review|proofread|wrong|problems?)\b/i.test(t) ? issuesNow() : undefined }), t, extra); },
+      delegate: function (t) { CP.setOpen('builder', true); return T().delegate(assign({}, ctxRef.current, { fields: fieldsRef.current }), t || 'Do it for me'); },
       keep: function (items) { applyItems(items, 'kept'); }, drop: function (items) { applyItems(items, 'dropped'); },
       stale: function (it) { return !!it.field && !sameBefore(current(it.field), it.before); },
       select: function (part) { if (o.select) o.select(part); scrollTo(part); }, canAdapt: !!bcfg.source,
@@ -536,7 +549,7 @@
       }
     };
     var pend = {}, pending = T().pending(w, objectKey);
-    pending.forEach(function (x) { var lv = T().live(x.threadId); if (lv && lv.turnId === x.turnId) return; if (x.item.field && sameBefore(current(x.item.field), x.item.before)) pend[x.item.field] = x; });
+    pending.forEach(function (x) { var lv = T().live(x.threadId); if (lv && lv.turnId === x.turnId && !lv.task) return; if (x.item.field && sameBefore(current(x.item.field), x.item.before)) pend[x.item.field] = x; });
     var seenRef = useRef({}), fresh = Object.keys(pend).filter(function (f) { return !seenRef.current[f + '|' + pend[f].turnId]; });
     useEffect(function () { if (fresh.length) { fresh.forEach(function (f) { seenRef.current[f + '|' + pend[f].turnId] = 1; }); scrollTo(pend[fresh[0]].item.part, fresh[0]); } });
     // the studio's own proposals live in the pane while it is open (never the same one twice: a shortening the agent already shows as a pending change is dropped)
