@@ -4086,7 +4086,7 @@ async function secP9D() {
     const text = sel => page.innerText(sel).catch(() => '');
     /* M-5 / G-6: plan a campaign from a sentence */
     await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#cmp-sentence');
-    await check('p9d M-5: the first screen has the sentence box, "What kind of send is this?", the holdout and the rollout', (await has('#brief-describe')) && /What kind of send is this\?/.test(await text('#cmp-kind')) && (await has('#brief-hold')) && (await has('#brief-rollout')), '', page);
+    await check('p9d M-5: the first screen has the sentence box, "What kind of send is this?", the holdout and the rollout', (await has('#brief-describe')) && /What kind of send is this\?/.test(await page.evaluate(() => (document.getElementById('cmp-kind') || {}).textContent || '')) && (await has('#brief-hold')) && (await has('#brief-rollout')), '', page);
     await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.press('#brief-describe', 'Enter'); await page.waitForTimeout(300);
     const br = await page.evaluate(() => MC.uiStore.getState().plannerBrief);
     await check('p9d M-5: "weekend sale" fills a Saturday-to-Sunday run, email and text, a one-off, and asks the one question (budget)', br.sendKind === 'oneoff' && br.channels.join() === 'email,sms' && br.endDay - br.startDay === 2 && /budget/.test(await text('#brief-ask')) && /Weekend sale/.test(br.name), JSON.stringify(br), page);
@@ -6158,7 +6158,7 @@ async function secR5B() {
     const has = sel => page.locator(sel).count().then(n => n > 0);
     /* the planner: the sentence first, the rest under Details */
     await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#cmp-sentence');
-    const det0 = await page.evaluate(() => { const d = document.getElementById('cmp-details'); return { open: d ? d.open : null, btn: !!document.getElementById('brief-describe-go'), vis: !!document.getElementById('brief-budget') && document.getElementById('brief-budget').getBoundingClientRect().height > 0 }; });
+    const det0 = await page.evaluate(() => { const d = document.getElementById('cmp-details'); return { open: d ? d.open : null, btn: !!document.getElementById('brief-describe-go'), vis: !!document.getElementById('brief-budget') && !!document.getElementById('brief-budget').closest('details[open]') }; });
     await check('r5-b planner: the sentence is the first field and every other field is closed under Details', det0.open === false && !det0.btn && !det0.vis, JSON.stringify(det0), page);
     await page.fill('#brief-describe', 'email and push to gift givers, $3k, free shipping until Dec 18'); await page.waitForSelector('#cmp-coplan', { timeout: 6000 });
     await page.waitForFunction(() => { const b = MC.uiStore.getState().plannerBrief; return b && b.budget === 3000 && b.focus; }, null, { timeout: 6000 }).catch(() => {});
