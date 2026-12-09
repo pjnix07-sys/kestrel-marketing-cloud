@@ -904,7 +904,8 @@ async function secNoTheatre() {
     await page.click('#rail-approvals'); await toDecisions(page);
     await page.waitForSelector('.app-approvals-page .app-asks');
     s = await scan();
-    bad = s.names.filter(x => PLAYBACK.test(x.n));
+    /* "Pause email on Welcome series" is an agent's proposal to stop a channel, not a playback control */
+    bad = s.names.filter(x => PLAYBACK.test(x.n) && !/\bpause (email|sms|texts?|push|social|ads|sends?|the send)\b/i.test(x.n));
     await check('no-theatre: nothing on the Approvals page is a playback control or countdown', !bad.length && !COUNTDOWN.test(s.text), bad.length ? bad.slice(0, 3).map(x => '"' + x.n.slice(0, 40) + '"').join(', ') : 'clean', page);
     await page.evaluate(() => { location.hash = '#home'; });
     await page.waitForSelector('.v-home');
@@ -5031,8 +5032,8 @@ async function secAgentQ() {
     await check('agent-q brief: closing the pane brings the whole Waiting list back', full.asks === full.mAsks && full.asks >= 1, JSON.stringify(full), page);
     await page.click('#cp-toggle-home'); await page.waitForSelector('#cp-pane-home');
     const askN0 = await askCount(page);
-    /* answer the last one (a goal question): the decision card, when the brief shows one, is first and is checked in the inbox below */
-    await page.locator('#cp-pane-home .cp-opts.is-decision').last().locator('.k-btn').first().click(); await page.waitForTimeout(500);
+    /* answer a goal question (it ends in a question mark); low-risk suggestions in the brief do not count as asks */
+    await page.locator('#cp-pane-home .cp-opts.is-decision', { hasText: '?' }).first().locator('.k-btn').first().click(); await page.waitForTimeout(500);
     const askN1 = await askCount(page);
     await check('agent-q brief: answering a decision in the pane resolves it (the rail count drops)', askN1 === askN0 - 1, askN0 + ' -> ' + askN1, page);
     const chart = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-home .cp-chart svg text')].map(t => t.textContent.trim()).filter(t => /^-?\$/.test(t)));
@@ -5042,14 +5043,19 @@ async function secAgentQ() {
     await check('agent-q brief: with nothing undoable it shows the latest 3 as past-tense lines with no buttons and one quiet line, not "Permanent" rows', old.buttons > 0 || (old.items === 3 && old.quiet === 'Older than 3 days, so these can’t be undone here.' && old.past), JSON.stringify(old), page);
 
     /* ---------------- decision card ---------------- */
-    await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
-    const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
-    await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
-    const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
-    await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
-    await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
-    const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
-    await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+    /* the sample world only holds two conflicting drafts on some days (the planner withdraws its shipping-cutoff draft as the
+       cutoff nears), so the card is checked in a world pinned to Nov 30, where the conflict always exists */
+    { const dctx = await newCtx({ stub, date: new Date('2026-11-30T10:00:00') });
+      try { const page = (await openApp(dctx, 'home')).page;
+        await page.evaluate(() => MC.nav.go('approvals')); await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+        const card = await page.evaluate(() => { const c = document.querySelector('.dcard'); return c ? { sides: c.querySelectorAll('.dcard-side').length, ev: c.querySelectorAll('.dcard-ev li').length, reco: !!c.querySelector('.dcard-reco'), opts: c.querySelectorAll('.dcard-opt').length, primary: c.querySelectorAll('.dcard-opt.is-reco').length, ids: MC.decisions.find(MC.store.getState())[0].ids } : null; });
+        await check('agent-q decision: a card shows both positions, the evidence, a recommendation and the options (one is recommended)', !!card && card.sides === 2 && card.ev >= 2 && card.reco && card.opts >= 3 && card.primary === 1, JSON.stringify(card), page);
+        const wording = await page.evaluate(() => { const c = document.querySelector('.dcard'); return { labels: [...c.querySelectorAll('.dcard-opt')].map(b => b.textContent.replace(/Recommended/, '').trim()), badge: c.querySelectorAll('.dcard-opt.is-reco .dcard-badge').length, det: !!c.querySelector('.dcard-det'), paren: /\(a shipping cutoff\)/.test(c.innerText) }; });
+        await check('agent-q decision: options are short verbs ("Send shipping cutoff first", "Both", "Hold both"), the badge is on the primary, the consequences are in Details, and the name is not repeated', wording.labels.every(l => l.length <= 36) && wording.labels.includes('Both') && wording.labels.includes('Hold both') && wording.labels.some(l => /first$/.test(l)) && wording.badge === 1 && wording.det && !wording.paren, JSON.stringify(wording), page);
+        await page.locator('.dcard .dcard-opt.is-reco').first().click(); await page.waitForTimeout(500);
+        const after = await page.evaluate(ids => { const w = MC.store.getState(), P = w.proposals.byId; return { st: ids.map(i => P[i].status), decisions: w.log.slice(-6).filter(a => a.type === 'decision/resolve').length, cards: MC.decisions.find(w).length }; }, card.ids);
+        await check('agent-q decision: choosing resolves both proposals with one logged action (one approved, one held) and the card is gone', after.st.sort().join() === 'applied,rejected' && after.decisions === 1 && after.cards === 0, JSON.stringify(after), page);
+      } finally { await closeCtx(dctx); } }
     /* the recap steps the clock 30 minutes; it runs after the decision card, which the planner can withdraw when the day turns */
     await page.evaluate(() => { MC.moments.reset(); });
     const rc0 = await page.evaluate(() => MC.threads.byKey(MC.store.getState(), 'home||').turns.length);
