@@ -4588,6 +4588,8 @@ async function secAgentL0() {
   try {
     const { page, w } = await openApp(ctx, 'home');
     const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* round 5: the pane starts closed on Home (the page already speaks); the brief is one tap away */
+    if (!(await page.locator('#cp-pane-home').count())) await page.click('#cp-toggle-home').catch(() => {});
     await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
     const brief = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); return e ? { t: e.innerText, why: !!e.querySelector('.cp-why'), moment: !!e.querySelector('.cp-turn.is-moment'), btns: [...e.querySelectorAll('.cp-opts button')].length, label: e.getAttribute('aria-label') } : null; });
     await check('agent-l0 home: opening Home puts a brief in the pane, with a decision you can answer there and why now', !!brief && brief.moment && brief.why && /Why now/.test(brief.t) && /Lead/.test(brief.label || ''), brief ? brief.t.slice(0, 120) : 'no pane', page);
@@ -5028,8 +5030,10 @@ async function secAgentQ() {
     await check('agent-q inbox: one triage list of Question, Review and Notify threads, each with one primary action and a reply box', ['question', 'review', 'notify'].every(t => inb.types.includes(t)) && inb.acts && inb.reply, JSON.stringify({ types: [...new Set(inb.types)], acts: inb.acts, reply: inb.reply }), page);
     await check('agent-q inbox: the page is the Inbox (h1, tabs Inbox, Decisions, Rules and cover)', inb.h1 === 'Inbox' && JSON.stringify(inb.tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), inb.h1 + ' ' + inb.tabs.join(), page);
     await check('agent-q inbox: reviews outside a goal group beyond the first five wait behind "Show N more", so the page is under 4,000 px by default', inb.reviews <= 5 && /^Show \d+ more reviews?$/.test(inb.more) && inb.height < 4000, JSON.stringify({ reviews: inb.reviews, more: inb.more, height: inb.height }), page);
-    const ranked = inb.types;
-    await check('agent-q inbox: the most important come first (questions, then reviews, then notifications)', ranked[0] === 'question' && ranked.indexOf('review') < ranked.indexOf('notify') && ranked.lastIndexOf('question') < ranked.indexOf('review'), ranked.join(','), page);
+    /* round 5: items are grouped by goal; inside each group the most important come first */
+    const groups = await page.evaluate(() => [...document.querySelectorAll('[data-goal-group]')].map(g => [...g.querySelectorAll('.qi[data-type]')].map(e => e.dataset.type)));
+    const rankOk = t => { const r = { question: 0, review: 1, notify: 2 }; for (let i = 1; i < t.length; i++) if ((r[t[i]] ?? 1) < (r[t[i - 1]] ?? 1)) return false; return true; };
+    await check('agent-q inbox: the most important come first inside each goal group (questions, then reviews, then notifications)', groups.length >= 1 && groups.every(rankOk) && inb.types[0] === 'question', JSON.stringify(groups), page);
     await page.evaluate(() => MC.moments.reset());
     await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
 
