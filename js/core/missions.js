@@ -1559,7 +1559,12 @@
       var m = s.byId[s.order[i]];
       if (!m || m.status === 'done' || m.status === 'stopped' || !m.data || m.data.campaignId !== tg.id) continue;
       var ask = (m.asks || []).filter(function (a) { return a.status === 'open' && a.kind === askKind; })[0];
-      if (!ask) continue;
+      if (!ask) {
+        // the person answered this same question on the goal in the last week: that answer stands, no second card asks it again
+        var done = (m.asks || []).filter(function (a) { return a.status === 'answered' && a.kind === askKind && isNum(a.answeredTick) && world.meta.tick - a.answeredTick <= 7 * 24; })[0];
+        if (done) return { missionId: m.id, askId: done.id, decided: true };
+        continue;
+      }
       var who = L().agentName ? L().agentName(agentId) : agentId;
       if ((ask.support || []).some(function (x) { return x.agentId === agentId; })) return { missionId: m.id, askId: ask.id, already: true };
       var note = who + ' reached the same conclusion: ' + String(draft.title || '').replace(/[.]+$/, '') + '.';
