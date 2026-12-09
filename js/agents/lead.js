@@ -1110,7 +1110,7 @@
   // "On pace for 312 of 400 (260 to 365) by Dec 15": the forecast verdict beside the goal.
   V.verdict = function (m, v) {
     var o = m.objective, n = L.metricNoun(o.metric), f = function (x) { return L.fmtMetric(o.metric, x); };
-    var by = isNum(o.by) ? ' by ' + dayShort(o.by) : '', range = ' (' + f(v.lo) + ' to ' + f(v.hi) + ')';
+    var by = isNum(o.by) ? ' by ' + dayShort(o.by) : '', range = f(v.lo) === f(v.hi) ? '' : ' (' + f(v.lo) + ' to ' + f(v.hi) + ')';   // no "(66 to 66)"
     if (v.verdict === 'too early') return 'Too early to call: ' + f(v.value) + ' of ' + f(v.target) + ' ' + n + ' so far' + by + '.';
     if (o.metric === 'unsubs') return (v.verdict === 'behind' ? 'Over the limit: heading for ' : 'Under the limit: heading for ') + f(v.forecast) + ' against ' + f(v.target) + range + by + '.';
     return (v.verdict === 'behind' ? 'Behind: heading for ' : (v.verdict === 'ahead' ? 'Ahead: heading for ' : 'On pace for ')) + f(v.forecast) + ' of ' + f(v.target) + range + by + '.';

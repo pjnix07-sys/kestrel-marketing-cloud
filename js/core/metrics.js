@@ -313,7 +313,7 @@
       var text = (band === 'met' || band === 'missed') ? ('Ended' + (byTxt ? ' ' + byTxt : '') + ': ' + fm(value) + ' of ' + fm(target) + (band === 'met' ? ', goal met.' : ', ' + fm(Math.abs(target - value)) + (o.direction === 'atMost' ? ' over the limit.' : ' short.')))
         : (band === 'early' || !(forecast > 0)) ? '' :
         ({ ahead: 'Ahead of pace: heading for ', on: 'On pace for ', behind: 'Behind pace: heading for ' }[band] || 'Heading for ') +
-        fm(forecast) + ' of ' + fm(target) + ' (' + fm(lo) + ' to ' + fm(hi) + ')' + (byTxt ? ' by ' + byTxt : '') + '.';
+        fm(forecast) + ' of ' + fm(target) + (fm(lo) === fm(hi) ? '' : ' (' + fm(lo) + ' to ' + fm(hi) + ')') + (byTxt ? ' by ' + byTxt : '') + '.';
       var verdict = { early: 'too early', on: 'on pace', behind: 'behind', ahead: 'ahead', met: 'met', missed: 'missed' }[band] || 'too early';
       return {
         id: id, metric: o.metric, direction: o.direction || 'atLeast', value: value, target: target, by: o.by, forecast: { value: forecast, lo: lo, hi: hi }, lo: lo, hi: hi, band: band,
@@ -493,6 +493,14 @@
   // An extend question carries the number the forecast gives today (MC.replan.extendImpact: the goal's own forecast run with the longer end),
   // so "+18 to 33" is never a stored guess that the forecast then contradicts. Every surface reads asks through here.
   M.askLive = function (w, m, a) {
+    // a re-plan card is priced on today's forecast, so its "you reach about N" always matches the number Home shows;
+    // the options (labels and levers) stay as they were raised, so an answer means what the person read
+    if (a.kind === 'replan' && MC.replan && MC.replan.ask) {
+      var fresh = null;
+      try { fresh = MC.replan.ask(w, m); } catch (e) { fresh = null; }
+      if (fresh && JSON.stringify(fresh.options) === JSON.stringify(a.options)) return Object.assign({}, a, { question: fresh.question, why: fresh.why, impact: fresh.impact });
+      return a;
+    }
     if (a.kind !== 'extend' || !MC.replan || !MC.replan.extendImpact) return a;
     var x = null;
     try { x = MC.replan.extendImpact(w, m); } catch (e) { x = null; }
