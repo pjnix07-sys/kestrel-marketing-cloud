@@ -892,7 +892,7 @@
       <header className="ct-header">
         <div><h1 id="page-title" tabIndex="-1" className="ct-title">Content</h1>
         <p className="ct-sub" id="ct-sentence">${sentence}</p></div>
-        <div className="ct-actions">${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? h`<${MC.ui.AskButton} label="Ask" />` : null}<${Btn} kind="primary" id="ct-new" aria-expanded=${picker ? 'true' : 'false'} onClick=${function () { setPicker(picker ? null : {}); }}>New<//></div>
+        <div className="ct-actions">${/* one agent channel: forms, sites and landing pages open their own page agent below */ MC.ui && MC.ui.PageAgent && MC.pageAgents && !(tab === 'library' && (sub === 'form' || sub === 'site' || sub === 'page')) ? h`<${MC.ui.PageAgent} id="content" route="content" part="library" label="your library" roleId="copy" entry="Ask about your content" intro=${MC.pageAgents.intro.content} />` : null}<${Btn} kind="primary" id="ct-new" aria-expanded=${picker ? 'true' : 'false'} onClick=${function () { setPicker(picker ? null : {}); }}>New<//></div>
         <div className="ct-tabs" role="tablist" aria-label="Content sections">${TABS.map(function (t, i) {
           return h`<button key=${t[0]} id=${'ct-tab-' + t[0]} type="button" role="tab" aria-selected=${tab === t[0] ? 'true' : 'false'} aria-controls="ct-panel" tabIndex=${tab === t[0] ? 0 : -1}
             className=${cx('ct-tab', tab === t[0] && 'is-on')} onKeyDown=${function (e) { onKey(e, i); }} onClick=${function () { setTab(t[0]); }}>${t[1]}</button>`;

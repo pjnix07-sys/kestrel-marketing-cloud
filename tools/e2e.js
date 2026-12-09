@@ -5869,6 +5869,168 @@ async function secAgentU() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== Lane X: one agent channel everywhere, and "Do it for me" on an email (agent-x) ============================== */
+async function secAgentX() {
+  const SHOTS = '/tmp/claude-0/r4-x/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    const lastAgent = () => page.evaluate(() => { const t = [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop(); return t ? t.innerText.replace(/\s+/g, ' ') : ''; });
+    const chipsOf = () => page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-opts button')].map(b => b.innerText.trim()));
+    const closePane = () => page.evaluate(() => MC.ui.companion.setOpen('page', false)).then(() => page.waitForTimeout(200));
+    const ask = async text => { await page.fill('#cp-in-page', text); await page.press('#cp-in-page', 'Enter'); await page.waitForTimeout(700); return lastAgent(); };
+    const shot = async name => { await page.waitForTimeout(250); await page.screenshot({ path: SHOTS + name, scale: 'device' }).catch(() => {}); };
+    const openEntry = async id => { await page.waitForSelector('[data-page-agent="' + id + '"]'); if (!(await has('#cp-pane-page'))) await page.click('[data-page-agent="' + id + '"]'); await page.waitForSelector('#cp-pane-page .cp-opts button'); };
+
+    /* 1. Campaign: one entry; the old prompts are chips; its own question is answered by the page; the older skills still answer */
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview', n: Date.now() })); await page.waitForSelector('.cm-detail-head');
+    await check('agent-x campaign: the old Ask button is gone; one page agent entry is there', (await page.locator('[data-ask-button]').count()) === 0 && (await page.locator('#cp-toggle-page').count()) === 1 && (await has('[data-page-agent="campaign"]')), '', page);
+    await openEntry('campaign');
+    const cc = await chipsOf();
+    await check('agent-x campaign: the old prompts are chips (how is it doing, subject lines, why did Tuesday drop)', cc.some(c => /How is this campaign doing/.test(c)) && cc.some(c => /Three subject lines/.test(c)) && cc.some(c => /Why did Tuesday drop/.test(c)), cc.join(' | '), page);
+    await shot('campaign-pane-1440.png');
+    let a = await ask('how is this campaign doing?');
+    await check('agent-x campaign: its own topic is answered by the page agent (status, sends, revenue) with a link', /Winter|“/.test(a) && /(sent|draft|scheduled)/.test(a), a.slice(0, 200), page);
+    a = await ask('three subject lines for this');
+    await check('agent-x campaign: "three subject lines for this" steps aside to the Copy Drafter (options to pick)', /subject lines/i.test(a) && /Use|Pick/i.test(a), a.slice(0, 200), page);
+    a = await ask('why did Tuesday drop?');
+    await check('agent-x campaign: "why did Tuesday drop?" reaches the Analyst', !/is a draft|has no sends|is live:|is paused:|is finished:/.test(a) && a.length > 20, a.slice(0, 200), page);
+    await closePane();
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-hgg', tab: 'journey', n: Date.now() })); await page.waitForSelector('[data-page-agent="journey"]');
+    await check('agent-x campaign journey tab: still exactly one entry (Walk me through a customer), no second agent', (await page.locator('#cp-toggle-page').count()) === 1 && (await page.locator('[data-ask-button]').count()) === 0, '', page);
+    await page.click('[data-page-agent="journey"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+    const jc = await chipsOf();
+    await check('agent-x journey: "Walk me through Sam" and the subject-line chip are still there', jc.some(c => /Walk me through/.test(c)) && jc.some(c => /Three subject lines/.test(c)), jc.join(' | '), page);
+    await closePane();
+
+    /* 2. Content (Library) */
+    await page.evaluate(() => MC.nav.go('content', { n: Date.now() })); await page.waitForSelector('.v-content');
+    await page.waitForSelector('[data-page-agent="content"]');
+    await check('agent-x content: the old Ask button is gone; one page agent entry (Ask about your content)', (await page.locator('[data-ask-button]').count()) === 0 && (await page.locator('#cp-toggle-page').count()) === 1, '', page);
+    await page.click('[data-page-agent="content"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+    const ct = await chipsOf();
+    await check('agent-x content: chips carry the old prompts (subject lines, plan a campaign, find an audience)', ct.some(c => /subject lines/i.test(c)) && ct.some(c => /Plan a gift guide/.test(c)) && ct.some(c => /trail runners/.test(c)), ct.join(' | '), page);
+    await shot('content-pane-1440.png');
+    a = await ask('what is in my library?');
+    await check('agent-x content: its own topic is answered by the page agent (messages and in review)', /messages? in your library|library is empty/.test(a), a.slice(0, 200), page);
+    a = await ask('plan a gift guide for Dec 20');
+    await check('agent-x content: a campaign plan request steps aside to the Campaign Manager (Apply)', /lands|Dec 2?0/i.test(a) || (await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent:last-of-type button')].some(b => /^Apply$/.test(b.innerText.trim())))), a.slice(0, 200), page);
+    a = await ask('find trail runners who haven’t ordered');
+    await check('agent-x content: "find ... people" steps aside to the Audience Strategist', /people today|couldn.t turn that/.test(a), a.slice(0, 200), page);
+    await closePane();
+
+    /* 3. Reports (inside Results): no Ask the Analyst button; the report prompt is a chip; a report ask builds a report, not a "why" answer */
+    await page.evaluate(() => MC.nav.go('analytics', { tab: 'reports', n: Date.now() })); await page.waitForSelector('#rp-reports');
+    await check('agent-x reports: the "Ask the Analyst" button is gone; one page agent entry (the Reports one)', (await page.locator('[data-ask-button]').count()) === 0 && (await page.locator('#cp-toggle-page').count()) === 1 && (await has('[data-page-agent="reports"]')), '', page);
+    await page.click('[data-page-agent="reports"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+    const rc = await chipsOf();
+    await check('agent-x reports: the old prompts are chips (build a report, why did Tuesday drop)', rc.some(c => /Build me a report/.test(c)) && rc.some(c => /Why did Tuesday drop/.test(c)), rc.join(' | '), page);
+    await shot('reports-pane-1440.png');
+    await page.click('#cp-pane-page .cp-opts button:has-text("Build me a report")'); await page.waitForTimeout(800);
+    a = await lastAgent();
+    await check('agent-x reports: the report chip is answered by the report builder (a report to save), not by the "why" skill', /report/i.test(a) && !/usual range|expected range/.test(a) && (await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent:last-of-type button')].some(b => /^Apply$/.test(b.innerText.trim())))), a.slice(0, 200), page);
+    a = await ask('what reports do I have?');
+    await check('agent-x reports: its own topic is answered by the page agent (saved reports)', /saved reports?|No saved reports/.test(a), a.slice(0, 200), page);
+    a = await ask('why did revenue move this week?');
+    await check('agent-x reports: "why did revenue move?" steps aside to the Analyst\'s why answer', a.length > 20 && !/saved reports?|No saved reports/.test(a), a.slice(0, 160), page);
+    await closePane();
+
+    /* 4. Landing page and Site page editors */
+    await page.evaluate(() => MC.nav.go('content', { tab: 'landing', n: Date.now() })); await page.waitForTimeout(1200);
+    if (await page.locator('button:has-text("Use this draft")').count()) { await page.click('button:has-text("Use this draft")'); await page.waitForTimeout(700); }
+    if (await has('.lp-editor')) {
+      await check('agent-x landing: no Ask button in the page editor; one page agent entry (the content header one steps back)', (await page.locator('[data-ask-button]').count()) === 0 && (await page.locator('#cp-toggle-page').count()) === 1 && (await has('[data-page-agent="landing"]')), '', page);
+      await page.click('[data-page-agent="landing"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+      const lc = await chipsOf();
+      await check('agent-x landing: chips (ready to publish, headlines)', lc.some(c => /ready to publish/.test(c)) && lc.some(c => /headlines/.test(c)), lc.join(' | '), page);
+      await shot('landing-pane-1440.png');
+      a = await ask('is this page ready to publish?');
+      await check('agent-x landing: its own question is answered by the page agent', /draft|published|live/.test(a), a.slice(0, 200), page);
+      a = await ask('three headlines for this page');
+      await check('agent-x landing: headlines step aside to the Copy Drafter', /option|Pick|headline/i.test(a) && !/is a draft/.test(a), a.slice(0, 200), page);
+      await closePane();
+    } else await warn('agent-x landing: could not open a landing page editor in the sample', '');
+    await page.evaluate(() => MC.nav.go('content', { tab: 'sites', n: Date.now() })); await page.waitForTimeout(1200);
+    await page.click('#sx-sel-pg2').catch(() => {}); await page.waitForTimeout(500);
+    if (await has('.sx-page')) {
+      await check('agent-x site: no Ask button in the page editor; one page agent entry', (await page.locator('[data-ask-button]').count()) === 0 && (await page.locator('#cp-toggle-page').count()) === 1 && (await has('[data-page-agent="site"]')), '', page);
+      await page.click('[data-page-agent="site"]'); await page.waitForSelector('#cp-pane-page .cp-opts button');
+      await shot('site-pane-1440.png');
+      a = await ask('how is this site doing?');
+      await check('agent-x site: its own question is answered with the site summary', /is live|not published|pages? and/.test(a), a.slice(0, 200), page);
+      a = await ask('three headlines for this page');
+      await check('agent-x site: headlines step aside to the Copy Drafter', /option|Pick|headline/i.test(a), a.slice(0, 200), page);
+      await closePane();
+    } else await warn('agent-x site: could not open the site page editor in the sample', '');
+    const errs = w.take().filter(e => !/serviceWorker/.test(e));
+    await check('agent-x one channel: no console errors', errs.length === 0, errs.slice(0, 3).join(' | '), page);
+  } finally { await closeCtx(ctx); }
+
+  /* ---- do it for me on an email: the rules brain lands every part as a pending edit with a trail; with Claude, Stop keeps what landed ---- */
+  const c2 = await newCtx();
+  try {
+    const o = await openApp(c2, 'home'), p = o.page;
+    await p.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', '20% off winter layers, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' }); });
+    if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+    await p.waitForSelector('#cp-delegate');
+    await p.fill('#cp-in-builder', 'write the whole email for the weekend jacket sale, 20% off, ends Sunday');
+    await p.click('#cp-delegate'); await p.waitForTimeout(500);
+    const r = await p.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), trail: document.querySelector('#cp-pane-builder .cp-trail') ? document.querySelector('#cp-pane-builder .cp-trail').innerText : '', say: [...document.querySelectorAll('#cp-pane-builder .cp-say')].pop().innerText, brain: [...document.querySelectorAll('#cp-pane-builder')].map(e => e.innerText).join(' ').indexOf('Written by rules') >= 0 }));
+    await check('agent-x delegate (email, no key): every part lands at once as a pending edit (subject line, preheader, at least one block of words) with Keep and Drop', r.pend.includes('subject') && r.pend.includes('preheader') && r.pend.some(f => /^nodes\./.test(f)) && r.pend.length >= 3, JSON.stringify(r), p);
+    await check('agent-x delegate (email, no key): the trail says what was planned and written, and that the rules wrote it', /Planned \d parts: subject line, preheader/.test(r.trail) && /Wrote the subject line/.test(r.trail) && /Wrote the preheader/.test(r.trail) && r.brain && /^Wrote all \d parts of the email/.test(r.say), r.trail + ' | ' + r.say, p);
+    await p.click('#cp-pane-builder .cp-keep-all'); await p.waitForTimeout(400);
+    const kept = await p.evaluate(() => ({ unsaved: document.querySelector('#st-unsaved') !== null, subject: (document.querySelector('#st-subject, [data-field-input=subject], input[aria-label*="ubject"]') || {}).value }));
+    await check('agent-x delegate (email): Keep all goes through the builder\'s own undoable set (nothing pending after)', kept.unsaved && (await p.locator('#cp-pane-builder .cp-edit.is-pending').count()) === 0, JSON.stringify(kept), p);
+    await p.close();
+  } finally { await closeCtx(c2); }
+  const c3 = await newCtx(), o3 = await openApp(c3, 'home'), p3 = o3.page;
+  try {
+    await p3.evaluate(() => {
+      const r = MC.studio.draft(MC.store.getState(), 'email', '20% off winter layers, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' });
+      window.__calls = 0; window.__fields = []; MC.ai.isOn = () => true; MC.ai.noteRun = () => {}; MC.ai.noteFallback = () => {};
+      MC.ai.context = MC.ai.context || {}; MC.ai.context.forTask = (w, ins) => ({ system: ins, user: 'u', ground: {} });
+      MC.ai.call = (o2) => new Promise(res => {
+        const f = /field "([^"]+)"/.exec(o2.system || ''), wd = /rules wording for this part was: "([^"]*)"/.exec(o2.system || ''); window.__calls++; window.__fields.push(f && f[1]);
+        setTimeout(() => res({ ok: true, data: { say: 'ok', followups: [], edits: [{ field: f && f[1], after: wd ? wd[1] : '' }] } }), 600);
+      });
+    });
+    if (!(await p3.locator('#cp-pane-builder').count())) await p3.click('#cp-toggle-builder');
+    await p3.waitForSelector('#cp-delegate');
+    await p3.fill('#cp-in-builder', 'write the whole email for the weekend jacket sale, 20% off, ends Sunday');
+    await p3.click('#cp-delegate'); await p3.waitForTimeout(200);
+    const live = await p3.evaluate(() => ({ stop: !!document.querySelector('#cp-stop'), parts: document.querySelectorAll('#cp-pane-builder .pz-task-i').length }));
+    await check('agent-x delegate (email, stop): while Claude works there is a Stop button and the pane lists every part still to do', live.stop && live.parts >= 3, JSON.stringify(live), p3);
+    await p3.waitForTimeout(650);
+    const mid = await p3.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), calls: window.__calls }));
+    await check('agent-x delegate (email, stop): the first part (the subject line) landed as a pending edit while the second was being written', mid.pend.join() === 'subject', JSON.stringify(mid), p3);
+    await p3.click('#cp-stop'); await p3.waitForTimeout(1300);
+    const fin = await p3.evaluate(() => ({ stop: !!document.querySelector('#cp-stop'), pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.getAttribute('data-field')), say: [...document.querySelectorAll('#cp-pane-builder .cp-say')].pop().innerText, calls: window.__calls, fields: window.__fields, res: MC.store.getState().log.filter(a => a.type === 'thread/result').length, req: MC.store.getState().log.filter(a => /delegated a whole|You are .* on a marketing team/.test(JSON.stringify(a))).length }));
+    await check('agent-x delegate (email, stop): Stop keeps what landed, ends the task and says so; no later part is requested', !fin.stop && fin.pend.join() === 'subject' && /^Stopped after 1 of \d parts/.test(fin.say) && fin.calls === 2, JSON.stringify(fin), p3);
+    await check('agent-x delegate (email): each landed part is a logged thread/result (the result), and no logged result carries the request', fin.res >= 2 && fin.req === 0, JSON.stringify(fin), p3);
+    await check('agent-x delegate (email): no console errors', o3.w.take().length === 0, o3.w.take().slice(0, 2).join(' | '));
+    await p3.close();
+  } finally { await closeCtx(c3); }
+
+  /* ---- 390: each changed page with its pane open fits the phone ---- */
+  const c4 = await newCtx({ viewport: { width: 390, height: 844 }, dsf: 2 });
+  try {
+    const o = await openApp(c4, 'campaigns'), p = o.page;
+    const phone = async (name, nav, id, ready) => {
+      await p.evaluate(n => MC.nav.go(n[0], Object.assign({ n: Date.now() }, n[1])), nav); await p.waitForSelector(ready); await p.waitForSelector('[data-page-agent="' + id + '"]');
+      if (!(await p.locator('#cp-pane-page').count())) await p.click('[data-page-agent="' + id + '"]'); await p.waitForSelector('#cp-pane-page .cp-opts button'); await p.waitForTimeout(500);
+      const m = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, small: [...document.querySelectorAll('#cp-pane-page button, #cp-pane-page input')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.height && r.height < 36; }).length }));
+      await p.screenshot({ path: SHOTS + name + '-390.png', scale: 'device' }).catch(() => {});
+      await check('agent-x ' + name + ' (390): the pane opens without horizontal overflow', m.over <= 1, JSON.stringify(m), p);
+      await p.evaluate(() => MC.ui.companion.setOpen('page', false)); await p.waitForTimeout(200);
+    };
+    await phone('campaign', ['campaigns', { mode: 'detail', id: 'c-hgg', tab: 'overview' }], 'campaign', '.cm-detail-head');
+    await phone('content', ['content', {}], 'content', '.v-content');
+    await phone('reports', ['analytics', { tab: 'reports' }], 'reports', '#rp-reports');
+    await p.close();
+  } finally { await closeCtx(c4); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -5882,6 +6044,7 @@ async function secAgentU() {
   secs.push(['agent-t', secAgentT]);   /* Lane T: what the active-agents round left: moments for page agents, ghost text, pause one step, learn from edits, builder loose ends */
   secs.push(['agent-u', secAgentU]);   /* Lane U: Right now on Home, hand-offs, do it for me with Stop and take over */
   secs.push(['agent-w', secAgentW]);   /* Lane W: Claude-first wording, SMS go-live, launch pane go-live, one agent channel */
+  secs.push(['agent-x', secAgentX]);   /* Lane X: one agent channel on the last five pages, and Do it for me on an email */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
