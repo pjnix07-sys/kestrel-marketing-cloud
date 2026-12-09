@@ -34,7 +34,13 @@
   ];
   C.PERSONAS = PERSONAS;
   C.persona = function (id) { for (var i = 0; i < PERSONAS.length; i++) if (PERSONAS[i].id === id) return PERSONAS[i]; return null; };
-  C.personaName = function (id) { var x = C.persona(id); return x ? x.name : (id || ''); };
+  C.personaName = function (id) {
+    var x = C.persona(id); if (x) return x.name;
+    // not a person: an agent id ("content") reads as the agent's name, anything else is at least capitalised
+    var a = null; try { a = MC.lead && MC.lead.agentName ? MC.lead.agentName(id) : null; } catch (e) { a = null; }
+    if (a && a !== id) return a;
+    id = id || ''; return id.charAt(0).toUpperCase() + id.slice(1);
+  };
   // by === null/undefined means "no persona" (headless runs, replay): everything is allowed.
   C.can = function (by, perm) { if (!by) return true; var x = C.persona(by); return !!x && x.perms.indexOf(perm) >= 0; };
   function roleErr(ctx, perm, what) {
