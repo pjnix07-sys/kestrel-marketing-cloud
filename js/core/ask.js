@@ -308,6 +308,8 @@
       if (o.kind === 'campaign') { var c = w.campaigns && w.campaigns.byId[o.id]; return c ? { kind: 'campaign', id: o.id, name: c.name, rec: c } : null; }
       if (o.kind === 'segment') { var s = w.segments && w.segments.byId[o.id]; return s ? { kind: 'segment', id: o.id, name: s.name, rec: s } : null; }
       if (o.kind === 'block') { var b = w.content && w.content.blocks && w.content.blocks.byId ? w.content.blocks.byId[o.id] : (MC.content && MC.content.block ? MC.content.block(w, o.id) : null); return b ? { kind: 'block', id: o.id, name: str(b.kind) + ' block', rec: b } : null; }
+      if (o.kind === 'landing') { var lp = MC.landing && MC.landing.pages ? MC.landing.pages(w).filter(function (x) { return x.id === o.id; })[0] : null; return lp ? { kind: 'landing', id: o.id, name: lp.title, rec: lp } : null; }   /* one agent channel: the landing page and site editors ask here */
+      if (o.kind === 'site') { var st = MC.sites && MC.sites.site ? MC.sites.site(w, o.id) : null; return st ? { kind: 'site', id: o.id, name: st.name, rec: st } : null; }
       if (o.kind === 'variant') { var v = w.variants && w.variants.byId[o.id]; return v ? { kind: 'variant', id: o.id, name: 'Variant ' + (v.name || ''), rec: v } : null; }
     } catch (e) { /* fall through */ }
     return { kind: o.kind, id: o.id, name: o.kind, rec: null };
@@ -361,7 +363,7 @@
       var n = countOf(ctx.text, 3), ch = has(ctx.text, /\bsms|text message/) ? 'sms' : (has(ctx.text, /\bpush\b/) ? 'push' : (ctx.channel || null)), tone = toneOf(ctx.text);
       var opts = lineOptions(w, ctx, tone, n, ch, ctx.text);
       if (!opts.length) return { kind: 'answer', text: 'I couldn’t write lines for that yet. Tell me the campaign or the product.' };
-      var o = objOf(w, ctx), noun = ch === 'sms' ? 'messages' : (ch === 'push' ? 'titles' : 'subject lines');
+      var o = objOf(w, ctx), noun = ch === 'sms' ? 'messages' : (ch === 'push' ? 'titles' : (has(ctx.text, /\bheadlines?\b/) ? 'headlines' : 'subject lines'));
       return { kind: 'draft', text: plural(opts.length, 'option') + ' for ' + noun + (o && o.name ? ' on ' + o.name : '') + ', in your brand voice. Pick one to use.', options: opts,
         evidence: o && o.kind === 'campaign' ? [{ label: o.name, route: 'campaigns', focus: { mode: 'detail', id: o.id, tab: 'overview' } }] : [] };
     },

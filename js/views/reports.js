@@ -339,7 +339,7 @@
     var changed = openRep ? RP().changedDefs(w, openRep) : [];
     var isSaved = !!saved.filter(function (r) { return sameJson(RP().norm(r.spec), RP().norm(spec)) && (r.name || '') === name.trim(); }).length;
     return html`<div className="rp" id="rp-reports">
-      ${/* AV2-A4 */ MC.ui && MC.ui.AskButton ? html`<${MC.ui.AskButton} object=${null} label="Ask the Analyst" roleId="analyst" />` : null}
+      ${/* one agent channel: building a report by asking, or why a number moved */ MC.ui && MC.ui.PageAgent && MC.pageAgents ? html`<${MC.ui.PageAgent} id="reports" route="analytics" part="report" label="your reports" roleId="analyst" entry="Ask the Analyst" intro=${MC.pageAgents.intro.reports} />` : null}
       <p className="rp-lead">Ask for a report in a sentence, or pick the numbers yourself. Every report is live: it reads today's data each time you open it.</p>
       <${Ask} onSpec=${function (s) { setSpec(s); setOpenId(null); setName(''); setPinned(null); }} />
       <section className="an-card rp-card" aria-labelledby="rp-preview-title">

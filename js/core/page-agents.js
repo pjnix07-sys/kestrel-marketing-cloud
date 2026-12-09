@@ -279,7 +279,12 @@
       return { text: 'I can walk a real customer through ' + (c ? '“' + c.name + '”' : 'this journey') + ' and flag dead ends, double sends and too many messages before you publish.', steps: ['Read the journey and its audience'], parts: [replies(['Walk me through ' + nm, 'Three subject lines for this'])] };
     },
     analytics: function () { return { text: 'Ask me why a number moved, or what to change this week. I answer with the charts behind it.', steps: ['Looked at the last 30 days'], parts: [replies(['Why did revenue move?', 'What should I change this week?'])] }; },
+    reports: function () { return { text: 'Describe a report in a sentence and I build it from live data, or ask me why a number moved.', steps: ['Looked at your saved reports'], parts: [replies(['Build me a report on email click rate by campaign', 'Why did Tuesday drop?', 'What reports do I have?'])] }; },
     data: function (w) { var n = PA.driftOpen(w).length; return { text: n ? plural(n, 'field has', 'fields have') + ' changed at a source. Ask me what that means.' : 'Ask me whether anything changed at your sources, or what a field is used by.', steps: ['Compared each source with its accepted fields'], parts: [replies([n ? 'What changed at my sources?' : 'Has anything changed at my sources?', 'Add returns to the model', 'Where does lifetime spend come from?'])] }; },
+    campaign: function (w, id) { var c = w.campaigns && w.campaigns.byId[id]; return { text: 'I can say how ' + (c ? '“' + cap(c.name, 50) + '”' : 'this campaign') + ' is doing, write subject lines for it, or explain why a number moved.', steps: ['Read the campaign'], parts: [replies(['How is this campaign doing?', 'Three subject lines for this', 'Why did Tuesday drop?'])] }; },
+    content: function () { return { text: 'Ask me what is in your library, for words for a message, or to plan a campaign or find an audience.', steps: ['Looked at your library'], parts: [replies(['What is in my library?', 'Three subject lines for this', 'Plan a gift guide for Dec 10', 'Find trail runners who haven’t ordered'])] }; },
+    landing: function (w, id) { var pg = MC.landing && MC.landing.pages(w).filter(function (p) { return p.id === id; })[0]; return { text: 'I can tell you whether ' + (pg ? '“' + cap(pg.title, 50) + '”' : 'this page') + ' is ready to publish, or write headlines for it.', steps: ['Read the page'], parts: [replies(['Is this page ready to publish?', 'Three headlines for this page'])] }; },
+    site: function (w, id) { var s = MC.sites && MC.sites.site(w, id); return { text: 'I can say how ' + (s ? '“' + cap(s.name, 50) + '”' : 'this site') + ' is doing and whether it is ready to publish, or write headlines for a page.', steps: ['Read the site'], parts: [replies(['How is this site doing?', 'Three headlines for this page'])] }; },
     forms: function (w, formId) {
       var lead = PA.formLead(w, formId);
       return { text: lead && lead.top ? Math.round((lead.top.leaveRate || 0) * 100) + '% of the people who reach “' + lead.top.label + '” leave there.' : 'I watch where people leave this form and say when a question is costing you submissions.', steps: ['Read per-question drop-off'], parts: [replies(['Where do people leave this form?', 'Check the consent wording', 'Make this form shorter'])] };
@@ -314,6 +319,47 @@
     run: function (w, ctx) { return has(ctx.text, /\b(this week|next week|what should|what change|one change|improve)\b/) ? weeklyChange(w) : chartWhy(w, ctx); } });
   reg('steward', { id: 'data-help', label: 'Explain a changed field', match: function (t, ctx) { return inCtx(ctx, 'data', 'data') ? (has(t, /\b(add|track|tracking|we also sell|connect|import|load|computed|calculated|trait|lineage|where does|where do|what breaks|break|remove|delete)\b/) ? 0.35 : 1) : 0; }, run: function (w) { return dataHelp(w); } });
   reg('designer', { id: 'form-dropoff', label: 'Where people leave this form', match: function (t, ctx) { return inCtx(ctx, 'content', 'form') ? (has(t, /\b(leave|leaving|left|drop|where|lose|losing|abandon|question)\b/) ? 1 : 0.35) : 0; }, run: function (w, ctx) { return formDropoff(w, ctx); } });
+
+  // The pages that used to carry an Ask button: each answers its own topic first (1) and steps aside (0.35) for the older on-request skills (copy, analyst, planner, audience).
+  function pageLink(label, route, focus) { return { type: 'link', label: label, route: route, focus: focus }; }
+  function money0(n) { return MC.fmt && MC.fmt.money ? MC.fmt.money(n, { compact: Math.abs(n) >= 10000 }) : '$' + num(n); }
+  function campaignHelp(w, ctx) {
+    var o = ctx.object, c = o && w.campaigns && w.campaigns.byId[o.id];
+    if (!c) return { text: 'That campaign is gone.', steps: [], parts: [] };
+    var st = null; try { st = MC.select.campaignStats(w, c.id); } catch (e) { st = null; }
+    var WORD = { live: 'live', paused: 'paused', scheduled: 'scheduled', draft: 'a draft', completed: 'finished' }, nm = '“' + cap(c.name, 50) + '”', text;
+    if (c.status === 'draft') text = nm + ' is a draft and has not sent anything. Continue planning, then schedule it.';
+    else if (c.status === 'scheduled') text = nm + ' is scheduled and has not sent anything yet.';
+    else if (st && st.sends > 0) text = nm + ' is ' + WORD[c.status] + ': ' + num(st.sends) + ' sent, ' + plural(st.conv, 'order') + ', ' + money0(st.revenue) + ' in revenue.';
+    else text = nm + ' is ' + (WORD[c.status] || c.status) + ' and has no sends to report yet.';
+    return { text: text, steps: ['Read the campaign', 'Added up its sends, orders and revenue'], parts: (st && st.sends > 0 ? [pageLink('See every send', 'campaigns', { mode: 'detail', id: c.id, tab: 'activity' })] : []).concat([replies(['Three subject lines for this', 'Why did Tuesday drop?'])]) };
+  }
+  reg('planner', { id: 'campaign-help', label: 'How is this campaign doing?', match: function (t, ctx) { return inCtx(ctx, 'campaigns', 'campaign') ? (has(t, /\b(doing|going|status|how is|how's|results?|performing|ready|summary|where)\b/) ? 1 : 0.35) : 0; }, run: campaignHelp });
+  function reportsHelp(w) {
+    var L = MC.reports && MC.reports.reports ? MC.reports.reports(w) : [], n = L.length;
+    return { text: n ? 'You have ' + plural(n, 'saved report') + ': ' + L.slice(0, 3).map(function (r) { return '“' + cap(r.name || 'Untitled', 40) + '”'; }).join(', ') + (n > 3 ? ' and more' : '') + '. Describe a new one and I build it.' : 'No saved reports yet. Describe one, for example “email click rate by campaign”, and I build it.', steps: ['Looked at your saved reports'], parts: [replies(['Build me a report on email click rate by campaign'])] };
+  }
+  reg('analyst', { id: 'reports-help', label: 'What reports do I have?', match: function (t, ctx) { return inCtx(ctx, 'analytics', 'report') ? (has(t, /\b(what|which|saved|have|list|my reports)\b/) && !has(t, /\b(build|make|create)\b/) ? 1 : 0.35) : 0; }, run: reportsHelp });
+  function contentHelp(w) {
+    var M = w.content && w.content.messages, n = M ? M.order.length : 0, review = M ? M.order.filter(function (id) { return M.byId[id] && M.byId[id].review === 'in_review'; }).length : 0;
+    return { text: n ? plural(n, 'message') + ' in your library' + (review ? ', ' + review + ' in review' : '') + '. Ask me for words, a campaign plan or an audience.' : 'Your library is empty. Press New to make a message, a design or a page, or ask me for words.',
+      steps: ['Counted your messages', 'Checked what is in review'], parts: [replies(['Three subject lines for this', 'Plan a gift guide for Dec 10'])] };
+  }
+  reg('copy', { id: 'content-help', label: 'What is in my library?', match: function (t, ctx) { return inCtx(ctx, 'content', 'library') ? (has(t, /\b(library|messages?|in review|what do i have|what is in|what's in|drafts?)\b/) ? 1 : 0.35) : 0; }, run: contentHelp });
+  function landingHelp(w, ctx) {
+    var o = ctx.object, L = MC.landing, pg = o && L ? L.pages(w).filter(function (p) { return p.id === o.id; })[0] : null;
+    if (!pg) return { text: 'That page is gone.', steps: [], parts: [] };
+    var live = L.isPublished(pg), ch = L.changedSincePublish(pg), nm = '“' + cap(pg.title, 50) + '”';
+    return { text: live ? (ch ? nm + ' is live, and your edits are not published yet. Publish to put them on the public page.' : nm + ' is published and matches what you see.') : nm + ' is a draft with ' + plural((pg.blocks || []).length, 'section') + '. Publish when you are happy with it.',
+      steps: ['Read the page', 'Compared it with what is published'], parts: [replies(['Three headlines for this page'])] };
+  }
+  reg('designer', { id: 'landing-help', label: 'Is this page ready to publish?', match: function (t, ctx) { return inCtx(ctx, 'content', 'landing') ? (has(t, /\b(ready|publish|live|status|changed|draft)\b/) ? 1 : 0.35) : 0; }, run: landingHelp });
+  function siteHelp(w, ctx) {
+    var o = ctx.object, S = MC.sites, site = o && S ? S.site(w, o.id) : null;
+    if (!site) return { text: 'That site is gone.', steps: [], parts: [] };
+    return { text: S.summary(w, site).text, steps: ['Read the site', 'Ran the publish checks'], parts: [replies(['Three headlines for this page'])] };
+  }
+  reg('designer', { id: 'site-help', label: 'How is this site doing?', match: function (t, ctx) { return inCtx(ctx, 'content', 'site') ? (has(t, /\b(doing|going|ready|publish|live|visits|status|how is|how's)\b/) ? 1 : 0.35) : 0; }, run: siteHelp });
 
   /* ======================= forms: the test (logged) ======================= */
   function fsl(w) { return w.formTests && Array.isArray(w.formTests.items) ? w.formTests : { seq: 0, items: [] }; }

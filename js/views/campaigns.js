@@ -1079,7 +1079,8 @@
     } else {
       actions.push(h`<${Btn} key="dup" kind="secondary" id="cmp-duplicate" onClick=${function () { duplicateBrief(c); }}>Duplicate brief<//>`);
     }
-    if (MC.ui && MC.ui.AskButton) actions.push(h`<${MC.ui.AskButton} key="ask" object=${{ kind: 'campaign', id: c.id }} label="Ask" />`);   /* AV2-A4 */
+    /* one agent channel: the journey tab has its own page agent (Walk me through a customer); every other tab asks here */
+    if (p.tab !== 'journey' && MC.ui && MC.ui.PageAgent && MC.pageAgents) actions.push(h`<${MC.ui.PageAgent} key="ask" id="campaign" route="campaigns" part="campaign" object=${{ kind: 'campaign', id: c.id }} label=${'the campaign “' + c.name + '”'} roleId="planner" entry="Ask about this campaign" intro=${function (w2) { return MC.pageAgents.intro.campaign(w2, c.id); }} />`);
     var Thumb = ui('CampaignThumb'), CI = ui('ChannelIcons'), SD = ui('StatusDot'), Det = ui('Details');
     var tone = c.status === 'completed' ? 'done' : c.status === 'draft' ? 'idle' : c.status === 'paused' ? 'ask' : 'live';
     return h`<header className="cm-detail-head">
@@ -2033,7 +2034,7 @@
     else if (tab === 'activity') body = h`<${ActivityTab} campaign=${c} tick=${tick} />`;
     else body = h`<${Overview} campaign=${c} tick=${tick} />`;
     return h`<div className="cm-detail">
-      <${DetailHeader} campaign=${c} tick=${tick} backMode=${p.backMode}
+      <${DetailHeader} campaign=${c} tick=${tick} tab=${tab} backMode=${p.backMode}
         onSchedule=${function () { setPanel(panel === 'schedule' ? null : 'schedule'); }}
         onEdit=${function () { setPanel(panel === 'edit' ? null : 'edit'); }} />
       ${panel === 'schedule' && c.status === 'draft' ? h`<${SchedulePanel} campaign=${c} onClose=${function () { setPanel(null); }} />` : null}
