@@ -447,7 +447,7 @@
       var blocks = fin.guard.filter(function (g) { return g.severity === 'block'; }), coll = fin.collisions;
       if (!blocks.length && !fin.dead && !coll.length) return nothing;
       var line = coll.length ? nm + ' would get ' + coll[0].count + ' messages on ' + coll[0].label + '.' : (blocks.length ? plural(blocks.length, 'step leads', 'steps lead') + ' nowhere.' : 'A path in this journey leads nowhere.');
-      var parts = [replies(['Walk me through ' + nm])];
+      var parts = [replies(['Walk me through ' + nm, 'Three subject lines for this'])];
       if (fin.fixes.length) parts.push({ type: 'options', title: 'Fix it before you publish', why: coll.length ? 'Too many in a day is the quickest way to lose someone.' : '', undo: 'Each fix can be undone from the toast.', options: fin.fixes.slice(0, 3).map(function (fx, i) { return { label: fx.label, primary: i === 0, act: fx.act }; }) });
       return say('page-journey', PA.info.journey(c), 'jny:' + c.id + ':' + (coll[0] ? coll[0].day + ':' + coll[0].count : 'dead') + ':' + blocks.length, 'You opened “' + cap(c.name, 50) + '” and I walked ' + nm + ' through it first.',
         { text: line + (coll.length ? ' ' + (fin.fixes.length ? 'One click fixes it.' : '') : ''), steps: ['Picked ' + nm + ' from the audience', 'Walked the journey with the real send rules', 'Checked every path for dead ends', 'Checked the next 14 days for collisions'], parts: parts });
@@ -479,7 +479,7 @@
       if (!lead || !lead.top || !lead.kind) return nothing;
       var t = lead.top, leave = Math.round((t.leaveRate || 0) * 100);
       return say('page-forms', PA.info.form(lead.form), 'form:' + lead.form.id + ':' + t.field, 'This form has been live for a while, and one question is costing you submissions.',
-        { text: leave + '% of the ' + num(t.reached) + ' people who reach “' + t.label + '” leave there; no other question loses as many.', steps: ['Read per-question drop-off for the last 30 days', 'Found the question people leave most'], parts: [{ type: 'options', options: [{ label: lead.kind === 'cut' ? 'Test taking it out' : 'Test asking it last', primary: true, reply: 'Where do people leave this form?' }] }] });
+        { text: leave + '% of the ' + num(t.reached) + ' people who reach “' + t.label + '” leave there; no other question loses as many.', steps: ['Read per-question drop-off for the last 30 days', 'Found the question people leave most'], parts: [{ type: 'options', options: [{ label: lead.kind === 'cut' ? 'Test taking it out' : 'Test asking it last', primary: true, reply: 'Where do people leave this form?' }, { label: 'Check the consent wording', reply: 'Check the consent wording' }, { label: 'Make this form shorter', reply: 'Make this form shorter' }] }] });
     });
   }
   function world0() { try { return MC.store.getState(); } catch (e) { return null; } }

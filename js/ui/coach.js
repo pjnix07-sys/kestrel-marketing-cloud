@@ -56,7 +56,12 @@
       if (cur && cur.turns.some(function (t) { return !t.moment; })) return;   // the first thing you open already has a conversation
       var res = introRef.current ? introRef.current(ww) : null;
       // an agent already spoke up here unasked (a moment): only add the starters, so the one line it said is not said again
-      if (res && cur && cur.turns.length) res = { text: 'Anything else? Pick one, or ask in your own words.', steps: [], parts: (res.parts || []).filter(function (x) { return x.type === 'options'; }) };
+      if (res && cur && cur.turns.length) {
+        var said = {}; cur.turns.forEach(function (t) { ((t.result && t.result.parts) || []).forEach(function (pp) { (pp.options || []).forEach(function (o) { if (o.reply) said[o.reply] = 1; }); }); });
+        var more = (res.parts || []).filter(function (x) { return x.type === 'options'; }).map(function (x) { return assign({}, x, { options: x.options.filter(function (o) { return !said[o.reply]; }) }); }).filter(function (x) { return x.options.length; });
+        if (Object.keys(said).length) more = [];   // its own chips (Walk me through, Why?, Test it) stay the newest buttons on screen
+        res = { text: 'Anything else? Pick one, or ask in your own words.', steps: [], parts: more };
+      }
       if (res && res.parts && !res.parts.length && cur && cur.turns.length) res = null;
       if (res) { try { var sp = T().speak(infoRef.current, infoRef.current.roleId, T().clean(res)); if (sp && sp.ok && MC.pageAgents && MC.pageAgents.polish && T().claudeOn()) MC.pageAgents.polish(sp.threadId, sp.turnId, {}); /* Claude-first wording; the rules line stays if it fails */ } catch (e) { report(e); } }
     }
