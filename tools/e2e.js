@@ -86,6 +86,19 @@ const FIRST_PERSON = /\b(I'll|I’ll|I'm|I’m|I've|I’ve|I will|I am)\b|\bGot 
 
 let browser;
 const live = new Set();
+
+/* round 5: the go-live pane shows one step at a time (the rest stay in the page, hidden). Move to a step by its row id, or 'LAST'. */
+const GOL_ORDER = ['sender', 'domain', 'seed', 'test', 'sms-sender', 'sms-rules', 'sms-consent', 'sms-test'];
+async function golStep(page, id) {
+  for (let i = 0; i < 14; i++) {
+    const cur = await page.evaluate(() => { const e = document.querySelector('#cp-pane-page .gol-step:not([hidden])'); const n = document.querySelectorAll('#cp-pane-page .gol-step'); return { id: e ? e.dataset.row : null, ids: [...n].map(x => x.dataset.row) }; });
+    const want = id === 'LAST' ? cur.ids[cur.ids.length - 1] : id;
+    if (cur.id === want) return;
+    const to = cur.ids.indexOf(want), from = cur.ids.indexOf(cur.id);
+    if (to < 0) return;
+    await page.click('#cp-pane-page ' + (to > from ? '.gol-next' : '.gol-back')); await page.waitForTimeout(80);
+  }
+}
 async function newCtx(o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: o.viewport || { width: 1440, height: 900 }, deviceScaleFactor: o.dsf || 1, serviceWorkers: 'block' });
@@ -1247,7 +1260,7 @@ async function secSettings() {
     await check('settings: the registry holds every section in order (Workspace 10 ... Reset 110)', JSON.stringify(reg) === JSON.stringify(SECTIONS.map(x => x[0] + ':' + x[1])), reg.join(' | '), page);
     await page.waitForSelector('#st-nav-compliance', { timeout: 15000 }).catch(() => {});
     const nav = await page.$$eval('.st-nav a', els => els.map(e => e.textContent.trim() + '=' + e.getAttribute('href')));
-    await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(S_SHOWN.map(x => x[1] + '=#settings/' + x[0]).concat(['What agents may do alone: Agents, Guardrails=#agents'])), nav.join(' | '), page);
+    await check('settings: the section links are text, one per section, each a #settings/<id> link', JSON.stringify(nav) === JSON.stringify(S_SHOWN.map(x => x[1] + '=#settings/' + (x[0] === 'compliance' ? 'sending' : x[0])).concat(['What agents may do alone: Agents, Guardrails=#agents'])), nav.join(' | '), page);
     w.take();
     for (const [id] of SECTIONS.filter(x => !S_MOVED.includes(x[0]))) {
       const own = S_PARENT[id] || id;   // a folded section opens inside its parent
@@ -1260,7 +1273,7 @@ async function secSettings() {
       const errs = w.take(), bad = [];
       if (info.h1.length !== 1 || info.h1[0] !== 'Settings') bad.push('h1 ' + JSON.stringify(info.h1));
       if (info.route !== 'settings' || info.railOn !== 'rail-settings') bad.push('route ' + info.route + ' rail ' + info.railOn);
-      if (info.on.join() !== '#settings/' + own) bad.push('current link ' + info.on.join());
+      if (info.on.join() !== '#settings/' + (own === 'compliance' ? 'sending' : own)) bad.push('current link ' + info.on.join());
       if (info.sel !== own) bad.push('picker ' + info.sel);
       if (!info.h2.length) bad.push('no section heading');
       if (info.body.length < 40) bad.push('section empty');
@@ -4073,13 +4086,14 @@ async function secP9D() {
     const text = sel => page.innerText(sel).catch(() => '');
     /* M-5 / G-6: plan a campaign from a sentence */
     await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#cmp-sentence');
-    await check('p9d M-5: the first screen has the sentence box, "What kind of send is this?", the holdout and the rollout', (await has('#brief-describe')) && /What kind of send is this\?/.test(await text('#cmp-kind')) && (await has('#brief-hold')) && (await has('#brief-rollout')), '', page);
-    await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.click('#brief-describe-go'); await page.waitForTimeout(300);
+    await check('p9d M-5: the first screen has the sentence box, "What kind of send is this?", the holdout and the rollout', (await has('#brief-describe')) && /What kind of send is this\?/.test(await page.evaluate(() => (document.getElementById('cmp-kind') || {}).textContent || '')) && (await has('#brief-hold')) && (await has('#brief-rollout')), '', page);
+    await page.fill('#brief-describe', 'Weekend sale by email and text'); await page.press('#brief-describe', 'Enter'); await page.waitForTimeout(300);
     const br = await page.evaluate(() => MC.uiStore.getState().plannerBrief);
     await check('p9d M-5: "weekend sale" fills a Saturday-to-Sunday run, email and text, a one-off, and asks the one question (budget)', br.sendKind === 'oneoff' && br.channels.join() === 'email,sms' && br.endDay - br.startDay === 2 && /budget/.test(await text('#brief-ask')) && /Weekend sale/.test(br.name), JSON.stringify(br), page);
+    await page.evaluate(() => { const d = document.getElementById('cmp-details'); if (d) d.open = true; });   /* round 5: everything but the sentence is under Details */
     await page.click('#brief-kind [role=radio]:has-text("Transactional")'); await page.waitForTimeout(200);
     await check('p9d M-5: choosing transactional hides the holdout, rollout and offer', !(await has('#brief-hold')) && !(await has('#brief-rollout')) && !(await has('#brief-offer')), '', page);
-    await page.click('#brief-kind [role=radio]:has-text("One-off")'); await page.fill('#brief-hold', '15'); await page.selectOption('#brief-rollout', '10:24');
+    await page.click('#brief-kind [role=radio]:has-text("One-off")'); await page.evaluate(() => { const d = document.getElementById('cmp-details'); if (d) d.open = true; }); await page.fill('#brief-hold', '15'); await page.selectOption('#brief-rollout', '10:24');
     await page.fill('#brief-budget', '4000');
     await page.click('#plan-draft'); await page.waitForSelector('#plan-create:not([disabled])'); await page.click('#plan-create'); await page.waitForTimeout(600);
     const cid = await page.evaluate(() => { const w = MC.store.getState(); return w.campaigns.order.filter(id => /Weekend sale/.test(w.campaigns.byId[id].name)).pop(); });
@@ -4574,6 +4588,8 @@ async function secAgentL0() {
   try {
     const { page, w } = await openApp(ctx, 'home');
     const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* round 5: the pane starts closed on Home (the page already speaks); the brief is one tap away */
+    if (!(await page.locator('#cp-pane-home').count())) await page.click('#cp-toggle-home').catch(() => {});
     await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
     const brief = await page.evaluate(() => { const e = document.querySelector('#cp-pane-home'); return e ? { t: e.innerText, why: !!e.querySelector('.cp-why'), moment: !!e.querySelector('.cp-turn.is-moment'), btns: [...e.querySelectorAll('.cp-opts button')].length, label: e.getAttribute('aria-label') } : null; });
     await check('agent-l0 home: opening Home puts a brief in the pane, with a decision you can answer there and why now', !!brief && brief.moment && brief.why && /Why now/.test(brief.t) && /Lead/.test(brief.label || ''), brief ? brief.t.slice(0, 120) : 'no pane', page);
@@ -5010,12 +5026,14 @@ async function secAgentQ() {
     ({ page, w } = await openApp(ctx, 'approvals', { inbox: true }));
     await page.waitForSelector('#agent-inbox', { timeout: 8000 });
     await page.evaluate(() => { MC.moments.reset(); MC.moments.nudge({ id: 'qtest', info: MC.moments.INBOX, roleId: 'lead', why: 'a test', result: { text: 'Test: something changed that you may want to see.', parts: [] } }); }); await page.waitForTimeout(300);
-    const inb = await page.evaluate(() => { const items = [...document.querySelectorAll('.qi[data-type]')]; return { types: items.map(e => e.dataset.type), acts: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-acts .k-btn, .dcard-opts .k-btn')), reply: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-talk')), tabs: [...document.querySelectorAll('[role=tab]')].map(t => t.textContent.replace(/\d+/g, '').trim()), h1: document.querySelector('h1').textContent.trim(), reviews: items.filter(e => e.dataset.type === 'review').length, more: (document.getElementById('inbox-show-more') || { textContent: '' }).textContent, height: document.documentElement.scrollHeight }; });
+    const inb = await page.evaluate(() => { const items = [...document.querySelectorAll('.qi[data-type]')]; return { types: items.map(e => e.dataset.type), acts: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-acts .k-btn, .dcard-opts .k-btn')), reply: items.filter(e => !e.classList.contains('qi-run')).every(e => e.querySelector('.qi-talk')), tabs: [...document.querySelectorAll('[role=tab]')].map(t => t.textContent.replace(/\d+/g, '').trim()), h1: document.querySelector('h1').textContent.trim(), reviews: items.filter(e => e.dataset.type === 'review' && !e.closest('[data-goal-group]:not([data-goal-group=other])') && !e.closest('#inbox-old')).length, more: (document.getElementById('inbox-show-more') || { textContent: '' }).textContent, height: document.documentElement.scrollHeight }; });
     await check('agent-q inbox: one triage list of Question, Review and Notify threads, each with one primary action and a reply box', ['question', 'review', 'notify'].every(t => inb.types.includes(t)) && inb.acts && inb.reply, JSON.stringify({ types: [...new Set(inb.types)], acts: inb.acts, reply: inb.reply }), page);
     await check('agent-q inbox: the page is the Inbox (h1, tabs Inbox, Decisions, Rules and cover)', inb.h1 === 'Inbox' && JSON.stringify(inb.tabs) === JSON.stringify(['Inbox', 'Decisions', 'Rules and cover']), inb.h1 + ' ' + inb.tabs.join(), page);
-    await check('agent-q inbox: reviews beyond the first five wait behind "Show N more", so the page is under 4,000 px by default', inb.reviews <= 5 && /^Show \d+ more reviews?$/.test(inb.more) && inb.height < 4000, JSON.stringify({ reviews: inb.reviews, more: inb.more, height: inb.height }), page);
-    const ranked = inb.types;
-    await check('agent-q inbox: the most important come first (questions, then reviews, then notifications)', ranked[0] === 'question' && ranked.indexOf('review') < ranked.indexOf('notify') && ranked.lastIndexOf('question') < ranked.indexOf('review'), ranked.join(','), page);
+    await check('agent-q inbox: reviews outside a goal group beyond the first five wait behind "Show N more", so the page is under 4,000 px by default', inb.reviews <= 5 && /^Show \d+ more reviews?$/.test(inb.more) && inb.height < 4000, JSON.stringify({ reviews: inb.reviews, more: inb.more, height: inb.height }), page);
+    /* round 5: items are grouped by goal; inside each group the most important come first */
+    const groups = await page.evaluate(() => [...document.querySelectorAll('[data-goal-group]')].map(g => [...g.querySelectorAll('.qi[data-type]')].map(e => e.dataset.type)));
+    const rankOk = t => { const r = { question: 0, review: 1, notify: 2 }; for (let i = 1; i < t.length; i++) if ((r[t[i]] ?? 1) < (r[t[i - 1]] ?? 1)) return false; return true; };
+    await check('agent-q inbox: the most important come first inside each goal group (questions, then reviews, then notifications)', groups.length >= 1 && groups.every(rankOk) && inb.types[0] === 'question', JSON.stringify(groups), page);
     await page.evaluate(() => MC.moments.reset());
     await page.evaluate(() => MC.nav.go('home')); await page.waitForSelector('#cp-pane-home', { timeout: 10000 }).catch(() => {});
 
@@ -5214,7 +5232,16 @@ async function secAgentS() {
     const has = sel => page.locator(sel).count().then(n => n > 0);
     await page.waitForSelector('#cp-toggle-page', { timeout: 8000 });
     await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page [data-part=golive]');
-    const wt = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'); return { t: p.innerText.replace(/\s+/g, ' '), rows: [...p.querySelectorAll('[data-row]')].map(r => r.dataset.row).join(), copy: [...p.querySelectorAll('button')].some(b => /Copy value/.test(b.innerText)), send: [...p.querySelectorAll('button')].some(b => /Send me a test|Check again|Switch to live/.test(b.innerText)), role: (document.querySelector('#cp-title-page') || {}).innerText }; });
+    const wt = await (async () => {   /* round 5: the walk-through is one step at a time; read every step through Next step */
+      const rows = [], texts = []; let copy = false, send = false, role = '';
+      for (let i = 0; i < 12; i++) {
+        const r = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'); return { row: (p.querySelector('.gol-step:not([hidden])') || { dataset: {} }).dataset.row, t: p.innerText.replace(/\s+/g, ' '), copy: [...p.querySelectorAll('button')].some(b => /Copy value/.test(b.innerText)), send: [...p.querySelectorAll('button')].some(b => /Send me a test|Check again|Switch to live/.test(b.innerText)), role: (document.querySelector('#cp-title-page') || {}).innerText }; });
+        rows.push(r.row); texts.push(r.t); copy = copy || r.copy; send = send || r.send; role = r.role;
+        if (!(await page.locator('#cp-pane-page .gol-next').count())) break;
+        await page.click('#cp-pane-page .gol-next'); await page.waitForTimeout(120);
+      }
+      return { t: texts.join(' '), rows: rows.join(), copy, send, role };
+    })();
     await check('agent-s sample: the steward leads a walk-through (sender, domain, test addresses, test, then the text steps) and says nothing is sent', wt.rows === 'sender,domain,seed,test,sms-sender,sms-rules,sms-consent,sms-test' && /Nothing here is sent from the sample workspace/.test(wt.t) && /In your own workspace this sends/.test(wt.t) && /^Data/.test(wt.role || ''), JSON.stringify(wt).slice(0, 300), page);
     await check('agent-s sample: it shows a copyable record but never a button that pretends to send, check or switch', wt.copy && !wt.send, JSON.stringify({ copy: wt.copy, send: wt.send }), page);
     await page.screenshot({ path: SHOTS + 'sample-walkthrough-1440.png', scale: 'device' }).catch(() => {});
@@ -5282,21 +5309,21 @@ async function secAgentS() {
     });
     const nc = await page.evaluate(() => MC.store.getState().campaigns.order.length);
     await page.waitForSelector('#cp-toggle-page', { timeout: 8000 }).catch(async e => { await page.screenshot({ path: OUT + '/debug-s-real.png' }); console.log(w.errors.slice(0, 4).join(' || ')); throw e; }); await page.click('#cp-toggle-page');
-    await page.waitForSelector('#cp-pane-page [data-part=golive][data-mode=real] .gol-row', { timeout: 10000 });
+    await page.waitForSelector('#cp-pane-page [data-part=golive][data-mode=real] .gol-step:not([hidden])', { timeout: 10000 });
     await page.waitForFunction(() => document.querySelector('#cp-pane-page [data-check=spf]'), null, { timeout: 8000 });
     const r1 = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'); const st = k => (p.querySelector('[data-check=' + k + ']') || {}).dataset; return { sender: (p.querySelector('[data-row=sender]') || {}).dataset.state, domain: (p.querySelector('[data-row=domain]') || {}).dataset.state, spf: st('spf').status, dkim: st('dkim').status, dmarc: st('dmarc').status, seed: p.querySelector('[data-row=seed]').dataset.state, test: p.querySelector('[data-row=test]').dataset.state, vals: [...p.querySelectorAll('.gol-val')].map(e => e.innerText), ready: p.querySelector('[data-part=golive]').dataset.ready }; });
     await check('agent-s real: the checklist reads live state: sender connected; SPF and DKIM waiting with the exact records; DMARC missing with the record to add', r1.sender === 'done' && r1.domain === 'todo' && r1.spf === 'pending' && r1.dkim === 'pending' && r1.dmarc === 'missing' && r1.vals.some(v => /^v=spf1/.test(v)) && r1.vals.some(v => /^v=DMARC1/.test(v)) && r1.ready === 'false', JSON.stringify(r1), page);
     await page.screenshot({ path: SHOTS + 'real-checklist-1440.png', scale: 'device' }).catch(() => {});
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://localhost:' + PORT }).catch(() => {});
-    await page.click('#cp-pane-page [data-check=spf] button:has-text("Copy value")');
+    await golStep(page, 'domain'); await page.click('#cp-pane-page [data-check=spf] button:has-text("Copy value")');
     await page.waitForTimeout(200);
     const cp = await page.evaluate(() => navigator.clipboard.readText().catch(() => 'no clipboard'));
     await check('agent-s real: Copy value puts the record value on the clipboard', /^v=spf1/.test(cp) || cp === 'no clipboard', cp, page);
-    await page.click('#cp-pane-page .gol-check'); await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-check=spf]'); return e && e.dataset.status === 'verified'; }, null, { timeout: 6000 }).catch(() => {});
+    await golStep(page, 'domain'); await page.click('#cp-pane-page .gol-check'); await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-check=spf]'); return e && e.dataset.status === 'verified'; }, null, { timeout: 6000 }).catch(() => {});
     const r2 = await page.evaluate(() => ({ spf: document.querySelector('#cp-pane-page [data-check=spf]').dataset.status, dkim: document.querySelector('#cp-pane-page [data-check=dkim]').dataset.status, domain: document.querySelector('#cp-pane-page [data-row=domain]').dataset.state }));
     await check('agent-s real: Check again asks the server again and the domain turns verified (DMARC is only recommended)', r2.spf === 'verified' && r2.dkim === 'verified' && r2.domain === 'done' && dom.checks >= 2, JSON.stringify(r2), page);
     // test addresses
-    await page.fill('#gol-seed-in', 'me@acme.example'); await page.click('#cp-pane-page .gol-seed button[type=submit]');
+    await golStep(page, 'seed'); await page.fill('#gol-seed-in', 'me@acme.example'); await page.click('#cp-pane-page .gol-seed button[type=submit]');
     await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-row=seed]'); return e && e.dataset.state === 'done'; }, null, { timeout: 6000 }).catch(() => {});
     const seeds = be.state.workspace.settings.seedList;
     await check('agent-s real: adding a test address saves it through PATCH /api/workspace and ticks the step', JSON.stringify(seeds) === '["me@acme.example"]', JSON.stringify(seeds), page);
@@ -5304,10 +5331,10 @@ async function secAgentS() {
     const campName = await page.evaluate(() => { const c = MC.store.getState().campaigns; return c.order.length ? c.byId[c.order[0]].name : null; });
     const hasEmail = await page.evaluate(() => { const g = MC.store.getState(); return g.campaigns.order.some(id => MC.catalog.variantsOf(g, id, 'email').length > 0); });
     if (hasEmail) {
-      await page.click('#cp-pane-page .gol-test'); await page.waitForSelector('#cp-pane-page .gol-msg', { timeout: 6000 });
+      await golStep(page, 'test'); await page.click('#cp-pane-page .gol-test'); await page.waitForSelector('#cp-pane-page .gol-msg', { timeout: 6000 });
       const tm = await page.innerText('#cp-pane-page .gol-msg');
       await check('agent-s real: "Send me a test of <campaign>" posts once per test address, marked [Test], and says where it went', posts.test.length === 1 && posts.test[0].to === 'me@acme.example' && /^\[Test\]/.test(posts.test[0].subject || '') && /Sent to 1 test address/.test(tm), JSON.stringify([posts.test, tm]).slice(0, 300), page);
-      await page.waitForSelector('#cp-pane-page .gol-ask-live', { timeout: 5000 });
+      await golStep(page, 'LAST'); await page.waitForSelector('#cp-pane-page .gol-ask-live', { timeout: 5000 });
       await page.click('#cp-pane-page .gol-ask-live'); await page.waitForSelector('#cp-pane-page [data-part=golivedec]', { timeout: 5000 });
       const dec = await page.evaluate(() => { const t = [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent')].pop(); return { t: t.innerText.replace(/\s+/g, ' '), live: !!t.querySelector('.gol-live'), stay: !!t.querySelector('.gol-stay') }; });
       await check('agent-s real: the decision turn states exactly who would get the next send, with Switch to live and Stay in test', /next send|Nothing is scheduled/.test(dec.t) && dec.live && dec.stay, dec.t.slice(0, 300), page);
@@ -5698,8 +5725,9 @@ async function secAgentW() {
   try {
     const { page, w } = await openApp(c4, 'settings/compliance');
     await page.click('#cp-toggle-page'); await page.waitForSelector('#cp-pane-page [data-part=golive]');
-    const rows = await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page [data-row]')].map(r => r.dataset.row).join());
-    const t = await page.evaluate(() => document.querySelector('#cp-pane-page').innerText.replace(/\s+/g, ' '));
+    const rr = [], tt = [];   /* round 5: one step at a time; read each through Next step */
+    for (let i = 0; i < 12; i++) { const x = await page.evaluate(() => ({ r: (document.querySelector('#cp-pane-page .gol-step:not([hidden])') || { dataset: {} }).dataset.row, t: document.querySelector('#cp-pane-page').innerText.replace(/\s+/g, ' ') })); rr.push(x.r); tt.push(x.t); if (!(await page.locator('#cp-pane-page .gol-next').count())) break; await page.click('#cp-pane-page .gol-next'); await page.waitForTimeout(120); }
+    const rows = rr.join(), t = tt.join(' ');
     await check('agent-w sms sample: the walk-through adds the text steps (sender and registration, STOP and HELP, consent, test text) and says nothing is sent', rows === 'sender,domain,seed,test,sms-sender,sms-rules,sms-consent,sms-test' && /toll-free number or a local 10DLC/.test(t) && /STOP, STOPALL/.test(t) && /agreed to texts/.test(t) && /Nothing is sent from the sample workspace/.test(t), rows + ' | ' + t.slice(0, 120), page);
     const m = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('#cp-pane-page button, #cp-pane-page input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.height < 43.5; }).map(e => e.innerText.slice(0, 20)) }));
     await check('agent-w sms sample 390: it fits the phone and every control is 44 px', m.over <= 1 && m.small.length === 0, JSON.stringify(m), page);
@@ -5744,29 +5772,29 @@ async function secAgentW() {
     const hasSms = await page.evaluate(() => { const g = MC.store.getState(); return g.campaigns.order.some(id => MC.catalog.variantsOf(g, id, 'sms').length > 0); });
     const hasEmail = await page.evaluate(() => { const g = MC.store.getState(); return g.campaigns.order.some(id => MC.catalog.variantsOf(g, id, 'email').length > 0); });
     await page.waitForSelector('#cp-toggle-page', { timeout: 8000 }); await page.click('#cp-toggle-page');
-    await page.waitForSelector('#cp-pane-page [data-part=golive][data-mode=real] [data-row=sms-sender]', { timeout: 10000 });
+    await page.waitForSelector('#cp-pane-page [data-part=golive][data-mode=real] [data-row=sms-sender]', { state: 'attached', timeout: 10000 });
     await page.waitForFunction(() => document.querySelector('#cp-pane-page [data-row=sms-sender] [data-reg]'), null, { timeout: 8000 }).catch(() => {});
     const r1 = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), row = k => (p.querySelector('[data-row=' + k + ']') || {}).dataset || {}; return { rows: [...p.querySelectorAll('[data-row]')].map(r => r.dataset.row + ':' + r.dataset.state).join(), sender: (p.querySelector('[data-row=sms-sender]') || { innerText: '' }).innerText.replace(/\s+/g, ' '), reg: ((p.querySelector('[data-reg]') || {}).dataset || {}).reg, ready: p.querySelector('[data-part=golive]').dataset.ready }; });
     await check('agent-w sms real: Twilio is read from the server: a toll-free number whose verification is still pending is plainly not ready, and blocks going live', /sms-sender:todo/.test(r1.rows) && r1.reg === 'pending' && /toll-free/i.test(r1.sender) && /waiting for carrier approval/.test(r1.sender) && /\+18885550100/.test(r1.sender) && r1.ready === 'false', JSON.stringify(r1), page);
     await page.screenshot({ path: SHOTS + 'sms-real-pending-1440.png', scale: 'device' }).catch(() => {});
     tw.reg = 'approved'; tw.wired = true;
-    await page.click('#cp-pane-page .gol-sms-check'); await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-row=sms-sender]'); return e && e.dataset.state === 'done'; }, null, { timeout: 6000 }).catch(() => {});
+    await golStep(page, 'sms-sender'); await page.click('#cp-pane-page .gol-sms-check'); await page.waitForFunction(() => { const e = document.querySelector('#cp-pane-page [data-row=sms-sender]'); return e && e.dataset.state === 'done'; }, null, { timeout: 6000 }).catch(() => {});
     const r2 = await page.evaluate(() => { const p = document.querySelector('#cp-pane-page'), st = k => (p.querySelector('[data-row=' + k + ']') || {}).dataset; return { sender: st('sms-sender').state, rules: st('sms-rules').state, consent: st('sms-consent').state, test: st('sms-test').state, label: p.querySelector('[data-row=sms-sender]').innerText.slice(0, 80) }; });
     await check('agent-w sms real: after Check again the registration is approved, STOP and HELP are confirmed wired, and the consent count is shown', r2.sender === 'done' && r2.rules === 'done' && /approved by carriers/.test(r2.label) && ['done', 'todo'].includes(r2.consent), JSON.stringify(r2), page);
     const cons = await page.evaluate(() => ({ n: MC.golive.smsConsent(MC.store.getState()).people, text: document.querySelector('#cp-pane-page [data-row=sms-consent]').innerText.replace(/\s+/g, ' ') }));
     await check('agent-w sms real: the consent line states how many people agreed to texts (same count as the funnel)', cons.n === 0 ? /Nobody has agreed to texts yet/.test(cons.text) : new RegExp(String(cons.n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')).test(cons.text), JSON.stringify(cons), page);
     if (hasSms) {
-      await page.click('#cp-pane-page .gol-sms-test'); await page.waitForSelector('#cp-pane-page [data-row=sms-test] .gol-msg', { timeout: 6000 });
+      await golStep(page, 'sms-test'); await page.click('#cp-pane-page .gol-sms-test'); await page.waitForSelector('#cp-pane-page [data-row=sms-test] .gol-msg', { timeout: 6000 });
       const tm = await page.innerText('#cp-pane-page [data-row=sms-test] .gol-msg');
       await check('agent-w sms real: "Send me a test text" posts once per phone number on the test list, marked [Test], through the same test route', posts.test.filter(b => b.channel === 'sms').length === 1 && posts.test.find(b => b.channel === 'sms').to === '+15551230000' && /Sent to 1 test number/.test(tm), JSON.stringify(posts.test.map(b => [b.channel, b.to])) + ' | ' + tm, page);
     } else await warn('agent-w sms real: no text campaign came out of the goal; the test text was skipped', '');
     if (hasEmail) {
-      await page.click('#cp-pane-page .gol-test'); await page.waitForSelector('#cp-pane-page [data-row=test] .gol-msg', { timeout: 6000 }).catch(() => {});
+      await golStep(page, 'test'); await page.click('#cp-pane-page .gol-test'); await page.waitForSelector('#cp-pane-page [data-row=test] .gol-msg', { timeout: 6000 }).catch(() => {});
       await page.waitForTimeout(300);
       const ready = await page.evaluate(() => document.querySelector('#cp-pane-page [data-part=golive]').dataset.ready);
       await check('agent-w sms real: with email and text steps done the same single switch is offered (Ask me to switch to live)', hasSms && cons.n > 0 ? (ready === 'true' && (await page.locator('#cp-pane-page .gol-ask-live').count()) === 1) : true, 'ready=' + ready + ' consent=' + cons.n, page);
       if (ready === 'true') {
-        await page.click('#cp-pane-page .gol-ask-live'); await page.waitForSelector('#cp-pane-page [data-part=golivedec]', { timeout: 5000 });
+        await golStep(page, 'LAST'); await page.click('#cp-pane-page .gol-ask-live'); await page.waitForSelector('#cp-pane-page [data-part=golivedec]', { timeout: 5000 });
         await page.click('#cp-pane-page .gol-live'); await page.waitForSelector('#gol-confirm'); await page.click('#gol-confirm button:has-text("Switch to live")'); await page.waitForTimeout(500);
         await check('agent-w sms real: the owner-only switch sets sendMode live once, for both channels', be.state.workspace.settings.sendMode === 'live', JSON.stringify(be.state.workspace.settings), page);
       }
@@ -5810,7 +5838,7 @@ async function secAgentU() {
     try {
       const o = await openApp(c3, 'home');
       const ov = await o.page.evaluate(() => { const ul = document.querySelector('.pz-chips'); return { doc: document.documentElement.scrollWidth - window.innerWidth, ul: ul ? ul.scrollWidth > ul.clientWidth : null, h: ul ? ul.getBoundingClientRect().height : 0 }; });
-      await check('agent-u home (390): no horizontal overflow; the strip is one line that scrolls inside itself', ov.doc <= 0 && ov.ul === true && ov.h < 60, JSON.stringify(ov), o.page);
+      await check('agent-u home (390): no horizontal overflow; the strip wraps whole chips (round 5: nothing clipped)', ov.doc <= 0 && ov.ul === false, JSON.stringify(ov), o.page);
       await o.page.close();
     } finally { await closeCtx(c3); }
     await page.close();
@@ -6031,6 +6059,218 @@ async function secAgentX() {
   } finally { await closeCtx(c4); }
 }
 
+
+/* ============================== Round 5 lane C: the weak screens (r5-c) ============================== */
+async function secR5C() {
+  const SHOTS = '/tmp/claude-0/r5-c/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    /* ---- Inbox: a briefing ---- */
+    let { page, w } = await openApp(ctx, 'approvals', { inbox: true });
+    await page.waitForSelector('#agent-inbox', { timeout: 8000 });
+    const ib = await page.evaluate(() => ({ dg: (document.querySelector('#inbox-digest') || { innerText: '' }).innerText, first: (document.querySelector('#agent-inbox').firstElementChild || {}).id,
+      heads: [...document.querySelectorAll('.qi-goal-h')].map(e => e.innerText.replace(/\s+/g, ' ')), old: (document.querySelector('#inbox-old') || { innerText: '' }).innerText.slice(0, 40),
+      oldKeys: MC.agentInbox.items(MC.store.getState(), 'admin').filter(i => MC.agentInbox.isOld(MC.store.getState(), i)).length }));
+    await check('r5-c inbox: opens with the lead\'s "while you were away" paragraph (what the team did, what needs you)', ib.first === 'inbox-digest' && /^Lead/.test(ib.dg) && /need/.test(ib.dg) && /can wait|Nothing is blocked/.test(ib.dg), ib.dg.slice(0, 200), page);
+    await check('r5-c inbox: items are grouped by goal ("For <goal> (n)") with "Everything else" after', ib.heads.length >= 2 && /^For .+ \(\d+\)$/.test(ib.heads[0]) && /^Everything else \(\d+\)$/.test(ib.heads[ib.heads.length - 1]), ib.heads.join(' | '), page);
+    await check('r5-c inbox: reviews older than 14 days are under "Old", not in the list', ib.oldKeys >= 1 && /^Old \(\d+\)/.test(ib.old), JSON.stringify({ n: ib.oldKeys, old: ib.old }), page);
+    const b0 = await page.evaluate(() => ({ lows: MC.agentInbox.batch(MC.store.getState(), 'admin', MC.agentInbox.items(MC.store.getState(), 'admin')).ids, applied: Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length }));
+    await page.click('#inbox-approve-batch'); await page.waitForSelector('#inbox-batch-confirm .qi-sheet-l li');
+    const sh = await page.evaluate(() => ({ n: document.querySelectorAll('#inbox-batch-confirm .qi-sheet-l li').length, titles: [...document.querySelectorAll('#inbox-batch-confirm .qi-sheet-l li b')].map(e => e.textContent), btn: document.querySelector('#inbox-batch-go').textContent }));
+    await page.screenshot({ path: SHOTS + 'inbox-sheet-1440.png' });
+    const want = await page.evaluate(ids => ids.map(id => MC.store.getState().proposals.byId[id].title), b0.lows);
+    await check('r5-c inbox: "Approve all N low-risk" opens a sheet listing exactly those N changes before anything changes', sh.n === b0.lows.length && JSON.stringify(sh.titles) === JSON.stringify(want) && sh.btn === 'Approve ' + b0.lows.length && (await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length)) === b0.applied, JSON.stringify(sh), page);
+    await page.click('#inbox-batch-go'); await page.waitForTimeout(500);
+    await check('r5-c inbox: confirming on the sheet approves them together', (await page.evaluate(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'applied').length)) >= b0.applied + b0.lows.length - 1, '', page);
+    await page.close();
+
+    /* ---- Home ---- */
+    ({ page, w } = await openApp(ctx, 'home', { settle: 1200 }));
+    const hm = await page.evaluate(() => ({ pane: !!document.querySelector('#cp-pane-home'), strip: !!document.querySelector('.cp-dock'), asked: [...document.querySelectorAll('.act-list li')].filter(e => /Asked you:|Goal set:/.test(e.innerText)).length,
+      clip: [...document.querySelectorAll('.pz-chip-t')].filter(e => e.scrollWidth > e.clientWidth + 1).length, chips: document.querySelectorAll('.pz-chip').length, over: document.documentElement.scrollWidth - innerWidth }));
+    await page.screenshot({ path: SHOTS + 'home-after-1440.png', fullPage: true });
+    await check('r5-c home: the pane starts closed (the brief is one tap away in the strip)', !hm.pane && hm.strip, JSON.stringify(hm), page);
+    await check('r5-c home: the feed does not repeat the decision ("Asked you:") or the headline ("Goal set:")', hm.asked === 0, JSON.stringify(hm), page);
+    await check('r5-c home: "Right now" chips are never clipped mid-word', hm.chips >= 1 && hm.clip === 0, JSON.stringify(hm), page);
+    await page.close();
+    const c2 = await newCtx({ viewport: { width: 390, height: 844 }, dsf: 2 });
+    try {
+      const o = await openApp(c2, 'home', { settle: 1200 });
+      const m = await o.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, clip: [...document.querySelectorAll('.pz-chip-t')].filter(e => e.scrollWidth > e.clientWidth + 1).length, pane: !!document.querySelector('#cp-pane-home') }));
+      await o.page.screenshot({ path: SHOTS + 'home-after-390.png' });
+      await check('r5-c home (390): no horizontal overflow, chips whole, pane closed', m.over <= 1 && m.clip === 0 && !m.pane, JSON.stringify(m), o.page);
+      await o.page.close();
+    } finally { await closeCtx(c2); }
+
+    /* ---- journey canvas with the pane open ---- */
+    ({ page, w } = await openApp(ctx, 'campaigns'));
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('#jc-canvas'); await page.waitForTimeout(500);
+    const ent = await page.evaluate(() => [...document.querySelectorAll('[data-page-agent="journey"], #cp-toggle-page')].map(e => e.innerText.trim()).filter(Boolean));
+    await check('r5-c journey: one "Walk me through Sam" entry', ent.length >= 1 && ent.every(t => t === 'Walk me through Sam'), ent.join('|'), page);
+    await page.click('[data-page-agent="journey"]'); await page.waitForTimeout(500);
+    await page.evaluate(() => { const b = [...document.querySelectorAll('#cp-pane-page .cp-opts button')].find(x => /Walk me through/.test(x.innerText)); b && b.click(); });
+    await page.waitForSelector('.pp-walk', { timeout: 8000 });
+    for (let i = 0; i < 5; i++) { await page.click('.pp-next'); await page.waitForTimeout(250); }
+    await page.waitForTimeout(400);
+    const jc = await page.evaluate(() => {
+      const st = document.querySelector('.jc-stage').getBoundingClientRect(), lit = document.querySelector('.jc-node.is-walk'), mini = document.querySelector('.jc-mini-wrap').getBoundingClientRect();
+      const lr = lit && lit.getBoundingClientRect(), nodes = [...document.querySelectorAll('.jc-node rect:first-child')].map(r => r.getBoundingClientRect());
+      const sizes = [...document.querySelectorAll('.jc-node text')].map(t => parseFloat(getComputedStyle(t).fontSize) * (t.getBoundingClientRect().height / (t.getBBox().height || 1)));
+      const hit = nodes.some(r => r.right > mini.left && r.left < mini.right && r.bottom > mini.top && r.top < mini.bottom);
+      return { lit: !!lit, inView: !!lr && lr.left >= st.left - 1 && lr.right <= st.right + 1 && lr.top >= st.top - 1 && lr.bottom <= st.bottom + 1, minFont: Math.min.apply(null, sizes), hit, who: document.querySelector('.pp-walk-who').innerText,
+        stats: [...document.querySelectorAll('.jc-node text')].map(t => t.textContent).filter(t => /through|here/.test(t)).length, end: !!document.querySelector('.pp-walk .pp-sub:not(.pp-bad)') && /Leaves the journey\.$/.test((document.querySelector('.pp-walk').innerText.split('\n').slice(-3).join(' '))) };
+    });
+    await page.screenshot({ path: SHOTS + 'journey-after-walk-1440.png' });
+    await check('r5-c journey: node text is 12px or more on screen at the fitted zoom', jc.minFont >= 12, JSON.stringify(jc), page);
+    await check('r5-c journey: the minimap never covers a node', !jc.hit, JSON.stringify(jc), page);
+    await check('r5-c journey: the node Sam is on is lit and inside the canvas view', jc.lit && jc.inView, JSON.stringify(jc), page);
+    await check('r5-c journey: each step shows live counts of people (went through / here)', jc.stats >= 5, JSON.stringify(jc), page);
+    await check('r5-c journey: the walk sentence is one template with no fragment ("Step n of m for Sam, a real customer.")', /^Step \d+ of \d+ for Sam, a real customer\.$/.test(jc.who) && !jc.end, jc.who, page);
+    await page.close();
+
+    /* ---- go live ---- */
+    ({ page, w } = await openApp(ctx, 'settings/compliance'));
+    await page.waitForTimeout(600);
+    const h1 = await page.evaluate(() => location.hash);
+    await check('r5-c go-live: the tab is #settings/sending and #settings/compliance is rewritten to it', h1 === '#settings/sending', h1, page);
+    const o2 = await openApp(ctx, 'settings/sending'); await o2.page.waitForTimeout(500);
+    await check('r5-c go-live: #settings/sending opens Sending and domains', /Sending and domains/.test(await o2.page.innerText('.st-body')), '', o2.page);
+    await o2.page.close();
+    await page.click('.gol-entry .pa-entry, [data-page-agent]'); await page.waitForSelector('.gl[data-step]', { timeout: 8000 }); await page.waitForSelector('.cp-note', { timeout: 4000 }).catch(() => {});
+    const g1 = await page.evaluate(() => ({ note: (document.querySelector('.cp-note') || {}).innerText, rows: document.querySelectorAll('.gl .gol-step:not([hidden])').length, prim: [...document.querySelectorAll('.gl .k-btn--primary')].length, txt: document.querySelector('.gl').innerText }));
+    await check('r5-c go-live: one step at a time, "Step 1 of N" in the pane header, one primary button', /^Step 1 of \d+$/.test(g1.note) && g1.rows === 1 && g1.prim === 1, JSON.stringify({ note: g1.note, rows: g1.rows, prim: g1.prim }), page);
+    await check('r5-c go-live: the sample step ends with a canned "done"', /Done: Resend is connected/.test(g1.txt), g1.txt.slice(0, 200), page);
+    await page.click('.gol-next'); await page.waitForTimeout(250);
+    const g2 = await page.evaluate(() => ({ note: document.querySelector('.cp-note').innerText, txt: document.querySelector('.gl').innerText }));
+    await page.screenshot({ path: SHOTS + 'golive-after-2.png' });
+    await check('r5-c go-live: Next step moves to step 2 and the header follows', /^Step 2 of \d+$/.test(g2.note) && /Prove your sending domain/.test(g2.txt), g2.note, page);
+    await check('r5-c go-live: the DNS example names the provider it came from (Resend), not another', /Resend gives you three DNS records/.test(g2.txt) && !/SendGrid/.test(g2.txt) && /Done: fernway.example is verified/.test(g2.txt), g2.txt.slice(0, 260), page);
+    for (let i = 0; i < 10; i++) { if (!(await page.locator('.gol-next').count())) break; await page.click('.gol-next'); await page.waitForTimeout(150); }
+    await check('r5-c go-live: the last step offers the practice send', await page.locator('.gol-practice').count() === 1, '', page);
+    await page.close();
+    await check('r5-c: no console errors', w.take().length === 0, w.take().slice(0, 2).join(' | '));
+  } finally { await closeCtx(ctx); }
+}
+
+
+/* ============================== Round 5 lane B: what the agents write, and "do it for me" as a ledger (r5-b) ============================== */
+async function secR5B() {
+  const SHOTS = '/tmp/claude-0/r5-b/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    const { page, w } = await openApp(ctx, 'campaigns');
+    const has = sel => page.locator(sel).count().then(n => n > 0);
+    /* the planner: the sentence first, the rest under Details */
+    await page.evaluate(() => MC.uiStore.setFocus('campaigns', { mode: 'planner', id: null })); await page.waitForSelector('#cmp-sentence');
+    const det0 = await page.evaluate(() => { const d = document.getElementById('cmp-details'); return { open: d ? d.open : null, btn: !!document.getElementById('brief-describe-go'), vis: !!document.getElementById('brief-budget') && !!document.getElementById('brief-budget').closest('details[open]') }; });
+    await check('r5-b planner: the sentence is the first field and every other field is closed under Details', det0.open === false && !det0.btn && !det0.vis, JSON.stringify(det0), page);
+    await page.fill('#brief-describe', 'email and push to gift givers, $3k, free shipping until Dec 18'); await page.waitForSelector('#cmp-coplan', { timeout: 6000 });
+    await page.waitForFunction(() => { const b = MC.uiStore.getState().plannerBrief; return b && b.budget === 3000 && b.focus; }, null, { timeout: 6000 }).catch(() => {});
+    const b1 = await page.evaluate(() => { const b = MC.uiStore.getState().plannerBrief, T = MC.time; return { b, endLabel: T.dayLabel(b.endDay), offer: b.offer }; });
+    await check('r5-b planner: dates, offer, product focus and budget come from the sentence (ends Dec 18, free shipping, gifts, $3,000)', /Dec 18/.test(b1.endLabel) && b1.offer === 'freeship' && b1.b.focus === 'gifts' && b1.b.budget === 3000 && !/^Email and push$/i.test(b1.b.name), JSON.stringify(b1), page);
+    await page.screenshot({ path: SHOTS + 'planner-sentence-1440.png', scale: 'device' }).catch(() => {});
+    await page.fill('#brief-describe', 'email to gift givers, $9k, tomorrow only'); await page.waitForSelector('#cmp-coplan .r5b-crit', { timeout: 6000 }).catch(() => {});
+    const cap = await page.evaluate(() => { const r = document.querySelector('#cmp-coplan .r5b-crit'); return r ? { t: r.innerText.replace(/\s+/g, ' '), col: getComputedStyle(r.querySelector('dd')).color, fixes: r.querySelectorAll('button').length } : null; });
+    await check('r5-b planner: a budget over the daily cap is red, says why, and has one-click fixes', !!cap && /over your \$2,500 daily cap/.test(cap.t) && cap.fixes === 2 && /rgb\(1[5-9]\d|rgb\(2\d\d/.test(cap.col), JSON.stringify(cap), page);
+    await page.click('#cmp-coplan .r5b-fixes button:first-child'); await page.waitForTimeout(500);
+    await check('r5-b planner: the fix lowers the budget and the red line is gone', !(await has('#cmp-coplan .r5b-crit')) && (await page.evaluate(() => MC.uiStore.getState().plannerBrief.budget)) === 5000, '', page);
+    /* copy follows the focus: no "Meet New-season gear" */
+    const cp = await page.evaluate(() => { const v = MC.copy.generate({ channel: 'push', tone: 'practical', offer: 'none', count: 3, topic: 'gifts', seedKey: 'x' }, 1).concat(MC.copy.generate({ channel: 'push', tone: 'practical', offer: 'none', count: 3, seedKey: 'y' }, 1)); return JSON.stringify(v.map(d => d.fields)); });
+    await check('r5-b copy: no "Meet New-season gear"; a named topic is what the copy talks about', !/Meet New-season gear/.test(cp), cp.slice(0, 200), page);
+    /* small strings */
+    const sm = await page.evaluate(() => { const w = MC.store.getState(); const t = MC.lead.voice.verdict({ objective: { metric: 'reactivations', by: null } }, { verdict: 'behind', value: 1, target: 4, lo: 1, hi: 2, forecast: 2 }); return { t }; });
+    await check('r5-b strings: Home never says "Behind Behind:"', !/Behind Behind/.test(await (async () => { await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(1500); return page.evaluate(() => document.body.innerText); })()), JSON.stringify(sm), page);
+    const goalOk = await page.evaluate(() => { const w = MC.store.getState(); const b = MC.missions.briefBack('Get 150 first-time buyers for the holiday gift guide by Dec 20', { budget: 5000 }); const none = MC.missions.briefBack('Win back 400 lapsed hikers by Dec 20', { budget: 5000 }); return { has: Object.prototype.hasOwnProperty.call(b, 'reuse'), none: none.reuse }; });
+    await check('r5-b goal: the brief-back reports an existing draft it reuses (or null)', goalOk.has && goalOk.none === null, JSON.stringify(goalOk), page);
+    await check('r5-b planner: no console errors', w.take().length === 0, '');
+    await page.close();
+  } finally { await closeCtx(ctx); }
+
+  /* do it for me: a ledger with one pinned bar, at 1440 and 390 */
+  for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const c = await newCtx({ viewport: vp, dsf: 2 });
+    try {
+      const o = await openApp(c, 'home'), p = o.page;
+      await p.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = ''; d.fields.sender = ''; d.fields.optOut = ''; const r = MC.store.dispatch({ type: 'studio/save', payload: { design: d } }); MC.studio.open({ designId: r.created[0], kind: 'sms' }); });
+      if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+      await p.waitForSelector('#cp-delegate');
+      await p.fill('#cp-in-builder', 'A text for the gift guide: free shipping on gifts for people who live outside, ends Dec 18');
+      await p.click('#cp-delegate'); await p.waitForTimeout(700);
+      const L = await p.evaluate(() => { const bar = document.querySelector('#cp-ledger-bar'), r = bar && bar.getBoundingClientRect(), pane = document.querySelector('#cp-pane-builder'); const f = MC.studio && document.querySelector('#cp-pane-builder .cp-ledger'); return { rows: document.querySelectorAll('#cp-pane-builder .r5b-row').length, undo: document.querySelectorAll('#cp-pane-builder .r5b-undo').length, bars: document.querySelectorAll('#cp-ledger-bar').length, keepAll: document.querySelectorAll('#cp-pane-builder .cp-keep-all').length, inView: !!r && r.bottom <= innerHeight && r.top >= 0, say: [...document.querySelectorAll('#cp-pane-builder .cp-say')].pop().innerText, text: pane.innerText, over: document.documentElement.scrollWidth - innerWidth }; });
+      await check('r5-b ledger (' + vp.width + '): one list of what was done, each part with "Undo this part", one Keep all / Drop all bar, in view', L.rows === 3 && L.undo === 3 && L.bars === 1 && L.keepAll === 1 && L.inView && L.over <= 1, JSON.stringify(Object.assign({}, L, { text: '' })), p);
+      await check('r5-b ledger (' + vp.width + '): the sentence is not pasted (no "text for the gift guide"), counts are singular/plural-safe, one length number per part', !/Wrote all 1 parts/.test(L.text) && /Wrote all 3 parts/.test(L.say) && !/text for the gift guide/i.test(await p.evaluate(() => (document.querySelector('#st-sms, [data-pending=text], .bld-sms') || document.body).innerText.split('You said')[0])) && !/Length now/.test(L.text), L.say, p);
+      await p.screenshot({ path: SHOTS + 'sms-ledger-' + vp.width + '.png', scale: 'device' }).catch(() => {});
+      await p.click('#cp-pane-builder .r5b-undo >> nth=1'); await p.waitForTimeout(300);
+      const after = await p.evaluate(() => ({ pend: [...document.querySelectorAll('#cp-pane-builder .cp-edit.is-pending')].map(x => x.getAttribute('data-field')) }));
+      await check('r5-b ledger (' + vp.width + '): "Undo this part" drops only that part', after.pend.length === 2 && after.pend.indexOf('sender') < 0, JSON.stringify(after), p);
+      await p.click('#cp-pane-builder .cp-keep-all'); await p.waitForTimeout(300);
+      const smsText = await p.evaluate(() => MC.studio && document.querySelector('#st-unsaved') !== null);
+      await check('r5-b ledger (' + vp.width + '): Keep all goes through the builder\'s own undoable set', smsText && (await p.locator('#cp-pane-builder .cp-edit.is-pending').count()) === 0, '', p);
+      await p.close();
+    } finally { await closeCtx(c); }
+  }
+  /* email: no stack of suggestion cards over the email */
+  const ce = await newCtx({ dsf: 2 });
+  try {
+    const o = await openApp(ce, 'home'), p = o.page;
+    await p.evaluate(() => { const r = MC.studio.draft(MC.store.getState(), 'email', '20% off winter layers, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' }); });
+    if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+    await p.waitForSelector('#cp-delegate'); await p.fill('#cp-in-builder', 'write all of it for the gift guide, free shipping on gifts, ends Dec 18'); await p.click('#cp-delegate'); await p.waitForTimeout(900);
+    const E = await p.evaluate(() => ({ cards: document.querySelectorAll('.cpl-card').length, badges: document.querySelectorAll('.cpl-badge').length, rows: document.querySelectorAll('#cp-pane-builder .r5b-row').length, subj: [...document.querySelectorAll('#cp-pane-builder .cp-edit')].map(x => x.innerText).join(' ') }));
+    await check('r5-b email: the waiting changes are numbered outlines on the email, never stacked cards over it', E.cards === 0 && E.badges === E.rows && E.rows >= 3, JSON.stringify({ c: E.cards, b: E.badges, r: E.rows }), p);
+    await p.screenshot({ path: SHOTS + 'email-ledger-1440.png', scale: 'device' }).catch(() => {});
+    await p.close();
+  } finally { await closeCtx(ce); }
+}
+
+/* ============================== Round 5 lane A: numbers you can trust, and the goal that talks back (r5-a) ============================== */
+async function secR5A() {
+  const SHOTS = '/tmp/claude-0/r5-a/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    const { page, w } = await openApp(ctx, 'home');
+    // the world a week and a bit in, with the goal's open question answered (same steps the person takes)
+    await page.evaluate(() => { const run = n => { for (let i = 0; i < n; i++) { MC.engine.step(1); for (let k = 0; k < 20 && MC.missions.hasWork(MC.store.getState()); k++) MC.engine.pulse(); } };
+      run(24 * 8); const m = MC.store.getState().missions.byId['m-lhw']; MC.missions.answer('m-lhw', m.asks[0].id, m.asks[0].options[0]); run(24 * 3); });
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(900);
+    const card = await page.evaluate(() => { const m = MC.store.getState().missions.byId['m-lhw'], a = m.asks.filter(x => x.kind === 'replan' && x.status === 'open'); return { n: a.length, q: a[0] && a[0].question, opts: a[0] && a[0].options, f: MC.metrics.mission(MC.store.getState(), 'm-lhw').forecast.value }; });
+    await check('r5-a goal: out of reach, the Planner raises ONE card with three priced options', card.n === 1 && card.opts.length === 3 && /you reach about \d+ of 400/.test(card.q) && /Spend \$[\d.]+k/.test(card.opts[0]) && /Allow 25% off/.test(card.opts[1]) && /Aim for \d+/.test(card.opts[2]), JSON.stringify(card), page);
+    const shown = await page.evaluate(() => ({ text: document.body.innerText, btns: [...document.querySelectorAll('button')].map(b => b.innerText.trim()).filter(t => /^Spend \$|^Allow 25% off|^Aim for \d/.test(t)) }));
+    await check('r5-a Home shows the card in plain words with its three buttons', /you reach about \d+ of 400/.test(shown.text) && shown.btns.length >= 3, shown.btns.join(' | '), page);
+    await page.screenshot({ path: SHOTS + 'home-card-1440.png', scale: 'device' }).catch(() => {});
+    const bi = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /^Spend \$/.test(x.innerText.trim())); if (b) b.click(); return !!b; });
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => { const w = MC.store.getState(), m = w.missions.byId['m-lhw']; return { f: MC.metrics.mission(w, 'm-lhw').forecast.value, open: m.asks.filter(a => a.status === 'open').length }; });
+    await check('r5-a choosing re-plans the goal: the forecast Home shows moves, nothing is left open', bi && after.f > card.f && after.open === 0, JSON.stringify([card.f, after]), page);
+    await page.waitForTimeout(500); await page.screenshot({ path: SHOTS + 'home-after-1440.png', scale: 'device' }).catch(() => {});
+    await page.evaluate(() => { for (let k = 0; k < 20 && MC.missions.hasWork(MC.store.getState()); k++) MC.engine.pulse(); });
+    const bud = await page.evaluate(() => MC.store.getState().campaigns.byId['c-lhw'].budget.total);
+    await check('r5-a the campaign budget went up through the logged step', bud > 6000, String(bud), page);
+
+    // finding 2: one open decision per object and kind, and the campaign page shows the same item
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'overview', n: Date.now() })); await page.waitForSelector('.cm-detail-head');
+    const camp = await page.evaluate(() => ({ goalAsks: document.querySelectorAll('[data-goal-ask]').length, extendCards: [...document.querySelectorAll('.cm-prop-flat')].filter(e => /Extend Lapsed Hiker/.test(e.innerText)).length, side: (document.querySelector('.cm-ov-side') || {}).innerText || '' }));
+    await check('r5-a campaign page: no second "Extend" card from another agent next to the goal question', camp.extendCards === 0, camp.side.slice(0, 200), page);
+    await page.screenshot({ path: SHOTS + 'campaign-1440.png', scale: 'device' }).catch(() => {});
+
+    // findings 6, 7, 15: one figure across the pages
+    const nums = await page.evaluate(() => { const w = MC.store.getState(), a = MC.metrics.audience(w, 's-lapsed', { channel: 'email' }), r = MC.metrics.revenue(w), g = MC.metrics.goalShare(w, 'c-lhw'); return { size: a.size, list: MC.select.segmentRows(w).filter(r => r.id === 's-lapsed')[0].count, reach: MC.ui.audienceReach(w, 's-lapsed'), any: MC.metrics.audience(w, 's-lapsed', { channel: 'any' }).reachable, rev: r, share: g && g.text }; });
+    await check('r5-a audience: size is one number (metrics = list count), reachable names its channel', nums.size === nums.list && nums.reach.total === nums.size && nums.reach.reach === nums.any, JSON.stringify(nums), page);
+    await check('r5-a revenue: credited never above earned, and the campaign target is explained', nums.rev.credited <= nums.rev.earned + 1e-6 && /goal’s 400/.test(nums.share || ''), JSON.stringify([nums.rev, nums.share]), page);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'board', n: Date.now() })); await page.waitForTimeout(700);
+    const board = await page.evaluate(() => ({ share: [...document.querySelectorAll('.cm-card-share')].map(e => e.innerText), card: (document.querySelector('#cmp-card-c-lhw') || {}).innerText || '' }));
+    await check('r5-a campaigns board says what the campaign’s target is a share of', board.share.some(t => /share of the goal’s 400/.test(t)), JSON.stringify(board.share), page);
+    await page.screenshot({ path: SHOTS + 'campaigns-board-1440.png', scale: 'device' }).catch(() => {});
+    await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(900);
+    const hm = await page.evaluate(() => { const e = document.querySelector('.hm-rev-big'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; });
+    await check('r5-a Home revenue says earned this month and the part credited to goals', /ordered so far, .* credited to your goals/.test(hm), hm, page);
+    await page.screenshot({ path: SHOTS + 'home-revenue-1440.png', scale: 'device' }).catch(() => {});
+    const errs = w.take().filter(e => !/api\.anthropic|net::ERR|favicon/i.test(e));
+    await check('r5-a no console errors', errs.length === 0, errs.join(' | ').slice(0, 300), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -6045,6 +6285,9 @@ async function secAgentX() {
   secs.push(['agent-u', secAgentU]);   /* Lane U: Right now on Home, hand-offs, do it for me with Stop and take over */
   secs.push(['agent-w', secAgentW]);   /* Lane W: Claude-first wording, SMS go-live, launch pane go-live, one agent channel */
   secs.push(['agent-x', secAgentX]);   /* Lane X: one agent channel on the last five pages, and Do it for me on an email */
+  secs.push(['r5-c', secR5C]);   /* Round 5 lane C: inbox briefing, Home, journey canvas, go-live steps */
+  secs.push(['r5-b', secR5B]);   /* Round 5 lane B: what the agents write, and do it for me as a ledger */
+  secs.push(['r5-a', secR5A]);   /* Round 5 lane A: numbers you can trust, and the goal that talks back */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

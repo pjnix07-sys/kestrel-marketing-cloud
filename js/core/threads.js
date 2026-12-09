@@ -730,10 +730,10 @@
   function nounOf(ctx) { var c = BCFG[ctx.builder]; return c && c.noun ? c.noun : 'message'; }
   T.taskResult = function (ctx, plan, states, trail, state) {
     var noun = nounOf(ctx), items = [], done = 0, skipped = 0;
-    plan.parts.forEach(function (p, i) { var s = states[i] || { state: 'queued' }; if (s.state === 'done') { done++; items.push({ key: p.field, label: p.label, part: p.part, field: p.field, before: p.before, after: s.after, value: s.after }); } if (s.state === 'skipped') skipped++; });
+    plan.parts.forEach(function (p, i) { var s = states[i] || { state: 'queued' }; if (s.state === 'done') { done++; var it0 = { key: p.field, label: p.label, part: p.part, field: p.field, before: p.before, after: s.after, value: s.after }, e0 = entryByPath(ctx, p.field); if (e0 && ctx.builder === 'sms' && p.field === 'text') it0.units = [unitsOf(ctx, e0, p.before), unitsOf(ctx, e0, s.after)];   /* one length number: the one the frame's counter shows */ items.push(it0); } if (s.state === 'skipped') skipped++; });
     var total = plan.parts.length, text = state === 'running' ? 'Writing the ' + noun + ': ' + done + ' of ' + total + ' parts are on the frame.'
       : state === 'stopped' ? 'Stopped after ' + done + ' of ' + total + ' parts. What landed is yours to keep or drop.'
-      : (done === total ? 'Wrote all ' + total + ' parts of the ' + noun + '.' : 'Wrote ' + done + ' of ' + total + ' parts of the ' + noun + (skipped ? '; ' + skipped + ' you had already written.' : '.')) + ' Keep or drop each one.';
+      : (done === total ? (total === 1 ? 'Wrote the 1 part of the ' + noun + '.' : 'Wrote all ' + total + ' parts of the ' + noun + '.') : 'Wrote ' + done + ' of ' + total + ' parts of the ' + noun + (skipped ? '; ' + skipped + ' you had already written.' : '.')) + ' Keep all, or undo a part.';
     var parts = [{ type: 'task', state: state, items: plan.parts.map(function (p, i) { var s = states[i] || { state: 'queued' }; return { label: p.label, state: s.state, note: s.note || '' }; }) }];
     if (items.length) parts.push({ type: 'diff', items: items });
     if (state !== 'running') parts.push(followUps(['Shorter', 'Warmer']));
@@ -754,10 +754,8 @@
         var intent = { delegate: { n: plan.parts.length, campaign: plan.campaign ? plan.campaign.id : '' } };
         if (live) return { kind: 'draft', text: 'Writing the ' + noun + ' part by part: ' + plural(plan.parts.length, 'part') + '.', steps: trail, intent: intent, parts: [{ type: 'task', state: 'running', items: plan.parts.map(function (p) { return { label: p.label, state: 'queued' }; }) }] };
         plan.parts.forEach(function (p) { trail.push('Wrote the ' + low(p.label)); });
-        var te = entryByPath(ctx, 'text') || entriesOf(ctx)[0];
         trail.push('Checked it against your brand rules, the length and the required lines');
         var states = plan.parts.map(function (p) { return { state: 'done', after: p.after }; }), res = T.taskResult(ctx, plan, states, trail, 'done');
-        if (te && plan.parts.some(function (p) { return p.field === te.path; })) { var mm = lengthMetric(ctx, te, plan.parts.filter(function (p) { return p.field === te.path; })[0].after); if (mm) res.parts.splice(res.parts.length - 1, 0, mm); }
         return { kind: 'draft', text: res.text, steps: trail, intent: intent, parts: res.parts };
       },
       claude: false

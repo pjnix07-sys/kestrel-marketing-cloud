@@ -883,7 +883,7 @@
   }
 
   SEL.segmentRows = function (w) {
-    return memo('segmentRows', [w, w.segments, rv(w, 'segCounts'), w.campaigns, rv(w, 'metrics'), today(w)], '', function () {
+    return memo('segmentRows', [w, w.segments, rv(w, 'segCounts'), w.campaigns, rv(w, 'metrics'), w.meta.tick], '', function () {   /* round 5: the size is the live one (MC.metrics.audience), so the list, goal pages and planner agree */
       var means = segmentMeans(w), k = F();
       return w.segments.order.map(function (id) {
         var s = w.segments.byId[id];
@@ -894,8 +894,9 @@
           if (c.segmentId === id || (c.include || EMPTY).indexOf(id) >= 0) used.push(cid);
           if (c.segmentId === id) { var T = campaignTotals(w, cid).tot; rev += T[k.REV]; cost += T[k.COST]; }
         });
+        var live = MC.metrics && MC.metrics.audience ? MC.metrics.audience(w, id, { channel: 'any' }) : null, size = live ? live.size : s.count;
         return {
-          id: id, name: s.name, count: s.count, change7: hist.length > 1 ? s.count - hist[0] : null,
+          id: id, name: s.name, count: size, change7: hist.length > 1 ? size - hist[0] : null,
           meanProp: means[id] ? means[id].meanProp : null, meanLtv: means[id] ? means[id].meanLtv : null,
           roas: cost > 0 ? rev / cost : null, usedIn: used, author: s.author, ver: s.ver
         };

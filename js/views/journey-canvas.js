@@ -27,7 +27,7 @@
   function Btn(p) { var B = ui('Button'); return h`<${B} ...${p}>${p.children}<//>`; }
   function stepTitle(s) { return J().title(s).replace(/^an? /, function (m) { return s.label ? m : ''; }); }
 
-  var NW = 176, NH = 64, GRID = 20, MINZ = 0.4, MAXZ = 2;
+  var NW = 184, NH = 70, GRID = 20, MINZ = 0.4, MAXZ = 2, READ = 0.9;   /* READ: the smallest zoom a fit may choose, so node text stays at 12px or more on screen */
 
   /* ======================= the canvas ======================= */
   function Canvas(p) {
@@ -53,19 +53,29 @@
     if (MC.walkthrough && p.campaignId) MC.walkthrough.setSteps(p.campaignId, steps);
     var walkId = MC.walkthrough ? MC.walkthrough.highlight() : null;
     var byId = Jn.byId(steps);
+    /* round 5: the step the walk is on is lit and brought into view (only when it is off screen) */
+    React.useEffect(function () {
+      if (!walkId || !pos[walkId]) return;
+      var q = pos[walkId];
+      setView(function (v) {
+        var l = q.x * v.k + v.x, r = (q.x + NW) * v.k + v.x, t = q.y * v.k + v.y, b2 = (q.y + NH) * v.k + v.y;
+        if (l >= 8 && r <= W - 8 && t >= 8 && b2 <= H - 8) return v;
+        return { k: v.k, x: W / 2 - (q.x + NW / 2) * v.k, y: Math.min(12, H / 2 - (q.y + NH / 2) * v.k) };
+      });
+    }, [walkId]);
     function at(id) { return drag && drag.id === id ? { x: drag.x, y: drag.y } : pos[id] || { x: 0, y: 0 }; }
     var bounds = React.useMemo(function () {
       var x1 = 0, y1 = 0; steps.forEach(function (s) { var q = pos[s.id]; x1 = Math.max(x1, q.x + NW); y1 = Math.max(y1, q.y + NH); });
       return { w: x1 + 80, h: y1 + 80 };
     }, [steps, pos]);
     /* P9-D (N-10): the stage is as tall as the journey needs at the zoom that fits its width (260 to 520 px), so no half-empty frame */
-    var fk = clamp(Math.min((W - 24) / bounds.w, 1), MINZ, 1), H = Math.max(260, Math.min(520, Math.ceil(bounds.h * fk) + 24));
+    var fk = clamp(Math.min((W - 24) / bounds.w, 1), READ, 1), H = Math.max(260, Math.min(520, Math.ceil(bounds.h * fk) + 24));
     function announce(t) { setNote(t); }
     var fitted = React.useRef(false);
     React.useEffect(function () {   // a journey wider than the stage opens zoomed to fit, once
       if (fitted.current || !steps.length) return;
       fitted.current = true;
-      setView({ k: clamp(Math.min((W - 24) / bounds.w, (H - 24) / bounds.h, 1), 0.6, 1), x: 12, y: 12 });
+      setView({ k: clamp(Math.min((W - 24) / bounds.w, (H - 24) / bounds.h, 1), READ, 1), x: 12, y: 12 });
     }, [W, steps.length]);
     function toWorld(ev) {
       var r = ref.current.getBoundingClientRect();
@@ -76,7 +86,7 @@
       setView(function (v) { var wx = (cx0 - v.x) / v.k, wy = (cy0 - v.y) / v.k; return { k: k2, x: cx0 - wx * k2, y: cy0 - wy * k2 }; });
     }
     function fit() {
-      var k = clamp(Math.min((W - 24) / bounds.w, (H - 24) / bounds.h, 1), MINZ, 1);
+      var k = clamp(Math.min((W - 24) / bounds.w, (H - 24) / bounds.h, 1), READ, 1);
       setView({ k: k, x: 12, y: 12 }); announce('Zoom ' + Math.round(k * 100) + '%.');
     }
     function pan(dx, dy) { setView(function (v) { return { k: v.k, x: v.x + dx, y: v.y + dy }; }); }
@@ -229,7 +239,7 @@
           if (e.label) {
             var txt = trunc(e.label, 22), lw = txt.length * 6.2 + 12, lx = (pt.x + tx) / 2, ly = (pt.y + ty) / 2;
             labelEls.push(h`<g key=${'l-' + s.id + e.key} pointerEvents="none"><rect x=${lx - lw / 2} y=${ly - 9} width=${lw} height="18" rx="9" style=${{ fill: 'var(--surface)', stroke: 'var(--line)' }} />
-              <text x=${lx} y=${ly} textAnchor="middle" dominantBaseline="central" style=${{ fill: 'var(--ink-2)', fontSize: 11 }}>${txt}</text></g>`);
+              <text x=${lx} y=${ly} textAnchor="middle" dominantBaseline="central" style=${{ fill: 'var(--ink-2)', fontSize: 12 }}>${txt}</text></g>`);
           }
         }
         var active = conn && conn.from === s.id && conn.key === e.key;
@@ -248,15 +258,15 @@
     }
     var nodeEls = steps.map(function (s) {
       var a = at(s.id), st = (p.stats || {})[s.id] || {}, isSel = p.selectedId === s.id || multi[s.id], tag = (p.tags || {})[s.id], cm = (p.comments || {})[s.id] || 0, ab = Jn.isAb(s);
-      var stat = fin(st.inStep) ? num(st.inStep) + ' in step' : '', kick = ab ? 'A/B test' : Jn.kicker(s), title = s.label || stepTitle(s);
+      var stat = fin(st.entered) && st.entered > 0 ? (st.inStep > 0 ? num(st.inStep) + ' here, ' + num(st.entered) + ' through' : num(st.entered) + ' went through') : (fin(st.inStep) ? num(st.inStep) + ' in step' : ''), kick = ab ? 'A/B test' : Jn.kicker(s), title = s.label || stepTitle(s);
       var label = Jn.kicker(s) + ', ' + title + (stat ? '. ' + stat : '') + (cm ? '. ' + plural(cm, 'open comment', 'open comments') : '') + (tag ? '. ' + tag.text : '') + '. Arrow keys move between steps, Alt and arrow moves this step, c starts a link.';
       return h`<g key=${s.id} data-step=${s.id} className=${cx('jc-node', isSel && 'is-selected', ab && 'is-ab', drag && drag.id === s.id && 'is-drag', walkId === s.id && 'is-walk')} role="button" tabIndex="0" aria-pressed=${isSel ? 'true' : 'false'} aria-label=${label}
           onPointerDown=${function (ev) { onNodeDown(ev, s.id); }} onKeyDown=${function (ev) { onKey(ev, s.id); }} onFocus=${function () { if (p.selectedId !== s.id && false) p.onSelect(s.id); }}
           style=${{ cursor: ro ? 'pointer' : 'grab' }}>
         <rect x=${a.x} y=${a.y} width=${NW} height=${NH} rx="6" strokeWidth=${isSel ? 2 : 1} style=${{ fill: isSel ? 'var(--accent-soft)' : 'var(--surface)', stroke: isSel ? 'var(--accent)' : (tag ? 'var(--agent)' : 'var(--line-strong)') }} />
-        <text x=${a.x + 12} y=${a.y + 18} style=${{ fill: 'var(--ink-3)', fontSize: 11, fontWeight: 500 }}>${trunc(kick, 24)}</text>
-        <text x=${a.x + 12} y=${a.y + 37} style=${{ fill: 'var(--ink)', fontSize: 12, fontWeight: 600 }}>${trunc(title, 23)}</text>
-        ${stat ? h`<text x=${a.x + 12} y=${a.y + 54} style=${{ fill: 'var(--ink-2)', fontSize: 11 }}>${stat}</text>` : null}
+        <text x=${a.x + 12} y=${a.y + 19} style=${{ fill: 'var(--ink-3)', fontSize: 14, fontWeight: 500 }}>${trunc(kick, 20)}</text>
+        <text x=${a.x + 12} y=${a.y + 39} style=${{ fill: 'var(--ink)', fontSize: 15, fontWeight: 600 }}>${trunc(title, 17)}</text>
+        ${stat ? h`<text x=${a.x + 12} y=${a.y + 58} style=${{ fill: 'var(--ink-2)', fontSize: 14 }}>${stat}</text>` : null}
         ${cm ? h`<g><rect x=${a.x + NW - 30} y=${a.y - 9} width="30" height="18" rx="9" style=${{ fill: 'var(--accent)' }} /><text x=${a.x + NW - 15} y=${a.y} textAnchor="middle" dominantBaseline="central" style=${{ fill: 'var(--on-accent)', fontSize: 11, fontWeight: 600 }}>${cm}</text></g>` : null}
         ${tag ? h`<text x=${a.x} y=${a.y - 6} style=${{ fill: 'var(--agent)', fontSize: 10, fontWeight: 600 }}>${trunc(tag.text, 30)}</text>` : null}
         <title>${label}</title>
@@ -264,7 +274,7 @@
     });
     var minimap = null;
     (function () {
-      var mw = 150, mh = 96, sc = Math.min(mw / bounds.w, mh / bounds.h), vw = W / view.k * sc, vh = H / view.k * sc, vx = -view.x / view.k * sc, vy = -view.y / view.k * sc;
+      var mw = 150, mh0 = 96, sc = Math.min(mw / bounds.w, mh0 / bounds.h), mh = Math.max(24, Math.ceil(bounds.h * sc)), vw = W / view.k * sc, vh = H / view.k * sc, vx = -view.x / view.k * sc, vy = -view.y / view.k * sc;
       function jump(ev) {
         var r = ev.currentTarget.getBoundingClientRect(), wx = (ev.clientX - r.left) / sc, wy = (ev.clientY - r.top) / sc;
         setView({ k: view.k, x: W / 2 - wx * view.k, y: H / 2 - wy * view.k });
@@ -297,8 +307,8 @@
           <rect width="100%" height="100%" fill="url(#jc-dots)" />
           <g transform=${'translate(' + view.x + ' ' + view.y + ') scale(' + view.k + ')'}>${edgeEls}${liveLine}${labelEls}${nodeEls}${portEls}</g>
         </svg>
-        <div className="jc-mini-wrap">${minimap}</div>
       </div>
+      <div className="jc-mini-wrap">${minimap}</div>
       <p className="jc-help" id="jc-help">${ro ? 'This journey is read-only.' : 'Drag a step to move it, or drag from its round handle to another step to link them. With the keyboard: arrows move between steps, Alt and arrows move a step, c then Enter on another step links them, Delete removes, Ctrl C and Ctrl V copy and paste. Ctrl and scroll zooms.'}</p>
       <p className="jc-note" id="jc-note" role="status" aria-live="polite">${note}</p>
     </div>`;
@@ -447,7 +457,7 @@
     if (MC.walkthrough) MC.walkthrough.setSteps(c.id, p.steps);
     return h`<div className="jd" id="jd">
       ${MC.ui.PageMoment ? h`<${MC.ui.PageMoment} id="page-journey" args=${{ campaignId: c.id }} />` : null}
-      ${/* Lane R: walk a real customer through it, flag dead ends and double sends before publishing */ MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the journey “' + c.name + '”'} roleId="lifecycle" entry="Walk me through a customer"
+      ${/* Lane R: walk a real customer through it, flag dead ends and double sends before publishing */ MC.ui.PageAgent && MC.pageAgents ? h`<${MC.ui.PageAgent} id="journey" route="campaigns" part="journey" object=${{ kind: 'campaign', id: c.id }} label=${'the journey “' + c.name + '”'} roleId="lifecycle" entry="Walk me through Sam"
         intro=${function (w2) { return MC.pageAgents.intro.journey(w2, w2.campaigns.byId[c.id]); }} />` : null}
       <${D} id="jd-comments-d" summary=${sel ? 'Comments on “' + (sel.label || J().describe(sel)) + '”' : 'Comments on a step'}>
         ${sel ? h`<${StepComments} key=${sel.id} campaignId=${c.id} stepId=${sel.id} />` : h`<p className="jd-muted">Select a step to read or write comments on it. A badge on a step shows its open comments.</p>`}<//>

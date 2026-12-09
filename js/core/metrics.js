@@ -418,7 +418,87 @@
     });
   };
 
+  /* ---------------- audience: one size, one reachable (Round 5: the same people, the same number on every page) ---------------- */
+  // size = how many people match the audience right now (the live members, the same bits every send uses); reachable = of those, how many can
+  // be messaged on `channel` (consent given, not unsubscribed). channel 'any' = at least one of email, SMS or push. Pages must say which they show.
+  M.DEFINITIONS.audience = 'Size is how many people match the audience today. Reachable is how many of them agreed to get messages on a channel and have not unsubscribed from it; "any channel" counts people reachable on at least one of email, SMS or push.';
+  var CH_WORD = { email: 'by email', sms: 'by SMS', push: 'by push', any: 'on any channel' };
+  M.audience = function (w, segmentId, opts) {
+    var ch = (opts && opts.channel) || 'any', seg = w.segments && w.segments.byId[segmentId], P = w.profiles, B = MC.CH && MC.CH.BIT;
+    if (!seg || !P || !B || !MC.segments || !MC.segments.members) return null;
+    if (ch !== 'any' && !B[ch]) ch = 'any';
+    var key = segmentId + '|' + ch + '|' + seg.ver + '|' + P.n + '|' + (w.meta ? w.meta.tick : 0) + '|' + rv(w, 'segCounts');
+    return memo('audience', [w, seg, P], key, function () {
+      var bits = MC.segments.members(w, segmentId);
+      if (!bits) return null;
+      var mask = ch === 'any' ? (B.email | B.sms | B.push) : B[ch], size = 0, reach = 0;
+      for (var i = 0; i < P.n; i++) if (bits[i]) { size++; if ((P.consent[i] & mask & ~P.unsub[i]) !== 0) reach++; }
+      return { id: segmentId, name: seg.name, size: size, reachable: reach, channel: ch, share: size > 0 ? reach / size : 0,
+        text: MC.fmt.num(size) + (size === 1 ? ' person, ' : ' people, ') + MC.fmt.num(reach) + ' reachable ' + CH_WORD[ch], definition: M.DEFINITIONS.audience };
+    });
+  };
+
+  /* ---------------- revenue: earned vs credited ---------------- */
+  // earned = every order placed in the window; credited = the orders attributed (last-touch, 7 days) to a campaign, so it can never exceed earned.
+  // The goals' share is credited to the campaigns that goals run. This month by default (Home, Results and the chart all read it).
+  M.DEFINITIONS.earned = 'Earned is every order placed this month, from any source. Credited is the part of it attributed to a campaign (last message or ad in the 7 days before the order), so credited is never more than earned.';
+  M.revenue = function (w, opts) {
+    var t = today(w), mo = MC.time.monthOf(t), from = Math.max(MC.time.DAY0, (opts && opts.fromDay) || mo.fromDay), to = Math.min(t, (opts && opts.toDay) || t);
+    return memo('revenue', [w, rv(w, 'metrics'), rv(w, 'enroll'), w.missions, w.meta.tick], from + '|' + to, function () {
+      var earned = 0, credited = 0, goals = 0, goalCids = {}, f = F();
+      for (var d = from; d <= to; d++) { var e = entry(w, d); if (e && e.tot) earned += e.tot[f.REV]; }
+      var ms = w.missions;
+      if (ms && ms.order) ms.order.forEach(function (id) {
+        var m = ms.byId[id];
+        if (!m || m.status === 'stopped') return;
+        (m.artifacts || []).forEach(function (a) { if (a.kind === 'campaign') goalCids[a.id] = 1; });
+      });
+      sortedKeys(w.campaigns.byId).forEach(function (cid) {
+        var at = M.attributed(w, cid), s = 0;
+        if (!at) return;
+        for (var d2 = from; d2 <= to; d2++) s += at.byDay[d2] || 0;
+        credited += s; if (goalCids[cid]) goals += s;
+      });
+      credited = Math.min(credited, earned); goals = Math.min(goals, credited);
+      return { fromDay: from, toDay: to, earned: earned, credited: credited, goals: goals, definition: M.DEFINITIONS.earned };
+    });
+  };
+
+  /* ---------------- campaign target vs goal target ---------------- */
+  // A goal's target is for the whole goal; the campaign it runs carries its own planned share. Returns the sentence that explains it once.
+  M.goalShare = function (w, cid) {
+    var c = camp(w, cid), ms = w.missions;
+    if (!c || !ms || !ms.order) return null;
+    for (var i = 0; i < ms.order.length; i++) {
+      var m = ms.byId[ms.order[i]];
+      if (!m || m.status === 'stopped' || !m.objective || !(m.artifacts || []).some(function (a) { return a.kind === 'campaign' && a.id === cid; })) continue;
+      var same = { reactivations: 'reactivation', revenue: 'revenue', orders: 'conversions', signups: 'conversions' }[m.objective.metric] === (c.goal && c.goal.type);
+      if (!same || !(c.goal.target > 0) || Math.abs(c.goal.target - m.objective.target) < 0.5) return null;
+      var fm = c.goal.type === 'revenue' ? function (x) { return MC.fmt.money(x, { compact: true }); } : function (x) { return MC.fmt.num(Math.round(x)); };
+      return { missionId: m.id, campaignTarget: c.goal.target, goalTarget: m.objective.target, text: 'This campaign’s share of the goal’s ' + fm(m.objective.target) + ' (the goal counts every campaign that works toward it).' };
+    }
+    return null;
+  };
+
+  /* ---------------- ranges: never show a range that starts below zero as a result ---------------- */
+  // "Added by the campaigns" is only a result when even the low end is above zero; otherwise say it is not proven yet and why.
+  M.addedText = function (lo, mid, hi, fmt) {
+    fmt = fmt || function (x) { return MC.fmt.money(x, { compact: true }); };
+    if (!isNum(lo) || !isNum(hi)) return { proven: false, text: 'Not proven yet: needs more days of results.' };
+    if (lo <= 0) return { proven: false, text: 'Not proven yet: needs more days of results.', range: fmt(lo) + ' to ' + fmt(hi) };
+    return { proven: true, text: 'about ' + fmt(mid) + ' (range ' + fmt(lo) + ' to ' + fmt(hi) + ')', range: fmt(lo) + ' to ' + fmt(hi) };
+  };
+
   /* ---------------- asks ---------------- */
+  // An extend question carries the number the forecast gives today (MC.replan.extendImpact: the goal's own forecast run with the longer end),
+  // so "+18 to 33" is never a stored guess that the forecast then contradicts. Every surface reads asks through here.
+  M.askLive = function (w, m, a) {
+    if (a.kind !== 'extend' || !MC.replan || !MC.replan.extendImpact) return a;
+    var x = null;
+    try { x = MC.replan.extendImpact(w, m); } catch (e) { x = null; }
+    if (!x || !isNum(x.lo) || !isNum(x.hi)) return a;
+    return Object.assign({}, a, { impact: { metric: (a.impact && a.impact.metric) || '', lo: x.lo, hi: x.hi } });
+  };
   M.asks = function (w) {
     return memo('asks', [w, w.proposals, w.missions, w.content], '', function () {
       var ms = w.missions, ma = [], byMission = {};
@@ -427,7 +507,7 @@
         if (!m || m.status === 'done' || m.status === 'stopped') return;
         (m.asks || []).forEach(function (a) {
           if (a.status !== 'open') return;
-          ma.push({ missionId: m.id, missionTitle: m.title, ask: a, blocking: a.blocking !== false, tick: a.createdTick });
+          ma.push({ missionId: m.id, missionTitle: m.title, ask: M.askLive(w, m, a), blocking: a.blocking !== false, tick: a.createdTick });
           byMission[m.id] = (byMission[m.id] || 0) + 1;
         });
       });

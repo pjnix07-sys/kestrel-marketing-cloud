@@ -39,6 +39,9 @@
   function emit() { subs.slice().forEach(function (f) { try { f(); } catch (e) { report(e); } }); }
   CP.isOpen = function (surface) { return !!openBy[surface]; };
   CP.setOpen = function (surface, v) { if (!!openBy[surface] !== !!v) { openBy[surface] = !!v; emit(); } };
+  var notes = {};   // a short line beside the pane title, such as "Step 2 of 6" (UI only)
+  CP.setNote = function (text) { text = String(text || ''); if (notes.all !== text) { notes.all = text; emit(); } };
+  CP.note = function () { return notes.all || ''; };
   CP.subscribe = function (f) { subs.push(f); return function () { subs = subs.filter(function (x) { return x !== f; }); }; };
   // re-renders on: pane open/close, live work starting or ending, a moment speaking
   function useCp() {
@@ -46,6 +49,7 @@
     useEffect(function () {
       var f = function () { set(function (n) { return n + 1; }); };
       var u1 = CP.subscribe(f), u2 = T() ? T().subscribe(f) : null, u3 = MC.moments ? MC.moments.subscribe(f) : null;
+      f();   // a child may have set the pane note before this subscription existed
       return function () { u1(); if (u2) u2(); if (u3) u3(); };
     }, []);
   }
@@ -56,7 +60,7 @@
       return MC.moments.subscribe(function (m) {
         var th = T().get(world(), m.threadId);
         var phone = window.matchMedia && window.matchMedia('(max-width: 599.98px)').matches;
-        if (th && th.key === T().key(info) && !(phone && surface === 'home' && (m.uninvited || m.id === 'brief' || m.id === 'recap'))) CP.setOpen(surface, true);   // phones: a brief or a nudge waits as one line
+        if (th && th.key === T().key(info) && !(surface === 'home' && (m.uninvited || m.id === 'brief' || m.id === 'recap')) && !(phone && surface === 'home' && m.uninvited)) CP.setOpen(surface, true);   // phones: a brief or a nudge waits as one line
       });
     }, [surface, T() && T().key(info)]);
   }
@@ -154,6 +158,24 @@
     var pend = T().pending(world(), th.objectKey), mine = {};
     pend.forEach(function (x) { if (x.turnId === turn.id) mine[x.key] = true; });
     var openItems = part.items.filter(function (it) { return mine[it.key] && !(host && host.stale && host.stale(it)); });
+    /* round 5 (finding 11): a delegated task is a ledger: one list of what was done, each part with its effect and "Undo this part"; Keep all and Drop all are one bar pinned under the conversation */
+    if (turn.intent && turn.intent.delegate && host) {
+      var Detl = ui('Details');
+      return html`<div className="cp-diff cp-ledger" role="group" aria-label="What was done">
+        <ol className="cp-edits r5b-ledger">${part.items.map(function (it, i) {
+          var st = resolvedOf(turn, it.key), isOpen = !!mine[it.key], stale = isOpen && host.stale && host.stale(it), status = st === 'kept' ? 'Kept' : (st === 'dropped' ? 'Undone' : (stale ? 'You changed this since.' : (!isOpen ? 'Replaced by a newer suggestion.' : '')));
+          var words = html`<p className="cp-edit-t"><${ChangeText} before=${it.before} after=${it.after} /></p>`;
+          return html`<li key=${it.key} className=${cx('cp-edit', 'r5b-row', st && 'is-' + st, stale && 'is-stale', !isOpen && !st && 'is-old', isOpen && !stale && !st && 'is-pending')} data-field=${it.field || ''}>
+            <span className="r5b-n" aria-hidden="true">${i + 1}</span>
+            <div className="r5b-body">
+              <p className="cp-edit-s"><b className="cp-edit-l">${it.label}</b> <span className="cp-edit-n">${sizeLine(it.before, it.after, it.units)}</span></p>
+              ${status ? html`<p className="cp-state">${status}</p>` : null}
+              ${Detl ? html`<${Detl} summary="The words">${words}<//>` : words}
+              ${isOpen && !stale ? html`<div className="cp-acts"><${Btn} kind="ghost" size="sm" className="cp-drop r5b-undo" onClick=${function () { host.drop([it]); }} aria-label=${'Undo this part: ' + it.label.toLowerCase()}>Undo this part<//>
+                ${it.part && host.select ? html`<${Btn} kind="ghost" size="sm" onClick=${function () { host.select(it.part); }}>Show on the frame<//>` : null}</div>` : null}
+            </div></li>`;
+        })}</ol></div>`;
+    }
     return html`<div className="cp-diff" role="group" aria-label="Suggested changes">
       <ul className="cp-edits">${part.items.map(function (it) {
         var st = resolvedOf(turn, it.key), isOpen = !!mine[it.key], stale = isOpen && host && host.stale && host.stale(it), status = st === 'kept' ? 'Kept' : (st === 'dropped' ? 'Dropped' : (stale ? 'You changed this since. Ask again for a new one.' : (!isOpen ? 'Replaced by a newer suggestion.' : '')));
@@ -386,7 +408,7 @@
       ${surface === 'builder' ? html`<${Grab} paneRef=${paneRef} />` : null}
       <header className="cp-head">
         <${Mark} id=${T().agentOf(role)} size=${16} />
-        <h2 className="cp-title" id=${'cp-title-' + surface}>${title}</h2>
+        <h2 className="cp-title" id=${'cp-title-' + surface}>${title}</h2>${CP.note() ? html`<span className="cp-note" id=${'cp-note-' + surface}>${CP.note()}</span>` : null}
         <button type="button" className="cp-x" aria-label="Collapse the companion" onClick=${function () { CP.setOpen(surface, false); var b = document.getElementById('cp-toggle-' + surface); if (b) b.focus(); }}>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg></button>
       </header>
@@ -397,6 +419,16 @@
         ${turns.length ? turns.map(function (t) { return t.by === 'you' ? html`<${YouTurn} key=${t.id} turn=${t} />` : html`<${AgentTurn} key=${t.id} thread=${th} turn=${t} host=${steps} latest=${lastAgent && lastAgent.id === t.id} />`; })
           : html`<li className="cp-empty">${info.builder ? 'Ask for a change to the ' + (info.partLabel || 'message').toLowerCase() + ', for example “make it shorter”. I will show it on the phone and you decide.' : 'Ask the team something, or wait: I will tell you when something needs you.'}</li>`}
       </ol>
+      ${(function () {   /* round 5: one pinned bar for what a delegated task left on the frame */
+        if (!th) return null;
+        var ledger = T().pending(w, th.objectKey).filter(function (x) { var tn = th.turns.filter(function (y) { return y.id === x.turnId; })[0]; return tn && tn.intent && tn.intent.delegate && !(host.stale && host.stale(x.item)); });
+        if (!ledger.length) return null;
+        var items = ledger.map(function (x) { return x.item; }), n = items.length;
+        return html`<div className="r5b-bar" id="cp-ledger-bar" role="group" aria-label="What is waiting on the frame">
+          <span className="r5b-bar-t">${n === 1 ? '1 change is on the frame.' : n + ' changes are on the frame.'}</span>
+          <${Btn} kind="primary" size="sm" className="cp-keep-all" onClick=${function () { host.keep(items); }}>${n === 1 ? 'Keep it' : 'Keep all (' + n + ')'}<//>
+          <${Btn} kind="secondary" size="sm" className="cp-drop-all" onClick=${function () { host.drop(items); }}>${n === 1 ? 'Drop it' : 'Drop all'}<//></div>`;
+      })()}
       ${info.builder && host.delegate ? html`<div className="pz-do-row"><${Btn} kind="primary" size="sm" className="pz-do" id="cp-delegate" disabled=${!!(th && T().taskLive(th.id))} onClick=${function () { var t = text.trim(); setText(''); host.delegate(t.length >= 2 ? t : ''); }}>Do it for me<//><span className="pz-do-h">${text.trim().length >= 2 ? 'Does every part of what you typed.' : 'Writes every part, one at a time. Type what it is about first, or leave it.'}</span></div>` : null}
       ${info.builder ? html`<div className="cp-quick" role="group" aria-label="Quick asks">${QUICK.concat(host.canAdapt ? ['Adapt to SMS, push and social'] : []).map(function (q) { return html`<button key=${q} type="button" className="cp-chip" onClick=${function () { send(q); }}>${q}</button>`; })}</div>` : null}
       <form className="cp-reply" onSubmit=${function (e) { e.preventDefault(); send(text); }}>
@@ -429,7 +461,7 @@
     useEffect(function () {
       if (!on || !MC.moments) return;
       var r = MC.moments.fire('home-open', HOME);
-      if (r && r.shown && !(window.matchMedia && window.matchMedia('(max-width: 599.98px)').matches)) CP.setOpen('home', true);   // on a phone the brief waits as one line above the bar; it never covers the page unasked
+      void r;   // round 5: Home's pane starts closed. The page already speaks in the lead's voice; the brief waits one tap away in the strip
     }, [on]);
     useEffect(function () {
       var b = document.body;
@@ -569,7 +601,8 @@
     });
     if (bestF && cleared[objectKey] !== bestF.t.id) bestF.t.result.parts.forEach(function (pt) { if (pt.type === 'findings') pt.items.forEach(function (x) { if (!(bestF.t.resolved || {})['f:' + x.key] && !host.findingStale(x)) pins.push(assign({ turnId: bestF.t.id, threadId: bestF.th.id }, x)); }); });
     if (bestV && !(bestV.t.resolved || {}).vars) { var vp = bestV.t.result.parts.filter(function (pt) { return pt.type === 'variants'; })[0]; variants = { turnId: bestV.t.id, threadId: bestV.th.id, title: vp.title, field: vp.field, part: vp.part, items: vp.items, turn: bestV.t, thread: bestV.th }; }
-    var agent = { pending: pend, presence: presence, pins: pins, variants: variants, inline: !!bcfg.inline, color: agentColor(T().agentOf(info.roleId)), keep: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'kept'); }, drop: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'dropped'); },
+    var ledgerN = Object.keys(pend).filter(function (f) { var th2 = T().get(w, pend[f].threadId), tn = th2 && th2.turns.filter(function (y) { return y.id === pend[f].turnId; })[0]; return tn && tn.intent && tn.intent.delegate; }).length;   /* round 5: changes a delegated task left are a ledger */
+    var agent = { ledger: ledgerN >= 2, pending: pend, presence: presence, pins: pins, variants: variants, inline: !!bcfg.inline, color: agentColor(T().agentOf(info.roleId)), keep: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'kept'); }, drop: function (fields) { applyItems(fields.map(function (f) { return pend[f] && pend[f].item; }), 'dropped'); },
       fixPin: function (x) { host.fixFinding(x, { id: x.turnId }, { id: x.threadId }); }, dismissPin: function (x) { host.dismissFinding(x, { id: x.turnId }, { id: x.threadId }); }, pickVariant: function (v) { host.pickVariant(v, variants.turn, variants.thread); }, dismissVariants: function () { host.dismissVariants(variants.turn, variants.thread); } };
     var ghost = {
       on: T().claudeOn(),

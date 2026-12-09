@@ -60,7 +60,7 @@
     ['settings', { section: 'notifications' }, 'Settings: Notifications', 'notifications alerts email digest'],
     ['settings', { section: 'appearance' }, 'Settings: Appearance and detail', 'appearance theme dark light detail simple'],
     ['settings', { section: 'measurement' }, 'Settings: Measurement', 'measurement attribution metrics definitions'],
-    ['settings', { section: 'compliance' }, 'Settings: Sending and domains', 'sending domains footer test send dsar']
+    ['settings', { section: 'sending' }, 'Settings: Sending and domains', 'sending domains footer test send dsar']
   ];
   // [id, keys shown, what it does, where]. Chords: press the first key, then the second within a second and a half.
   K.SHORTCUTS = [

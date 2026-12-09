@@ -135,7 +135,7 @@
     (fin ? fin.collisions : []).slice(0, 2).forEach(function (cl) { flags.push({ kind: 'Too many messages', text: part.name + ' is due ' + cl.count + ' messages on ' + cl.label + (cl.other ? ' (' + cl.other + ' from other campaigns)' : '') + '.', stepId: cl.stepIds[cl.stepIds.length - 1] }); });
     rows.filter(function (r) { return r.status === 'skipped'; }).slice(0, 2).forEach(function (r) { flags.push({ kind: 'Held back', text: r.why || r.what, stepId: r.stepId }); });
     return html`<div className="pp-walk" data-walk-step=${cur ? cur.stepId || '' : ''}>
-      <p className="pp-walk-who"><strong>${part.name}</strong> (a real customer) through “${c.name}”. Step ${Math.min(idx, rows.length - 1) + 1} of ${rows.length}.</p>
+      <p className="pp-walk-who">${'Step ' + (Math.min(idx, rows.length - 1) + 1) + ' of ' + rows.length + ' for '}<strong>${part.name}</strong>, a real customer.</p>
       ${cur ? html`<div className=${cx('pp-step', 'is-' + cur.status)} aria-live="polite">
         <p className="pp-step-t"><strong>${cur.title || 'The end'}</strong> <span className="pp-step-w">${cur.when}</span></p>
         <p className="pp-step-d">${cur.what}${cur.why ? ' ' + cur.why : ''}</p>
@@ -143,7 +143,7 @@
       </div>` : null}
       <div className="cp-acts"><${Btn} kind="secondary" size="sm" className="pp-prev" disabled=${idx <= 0} onClick=${function () { setIdx(Math.max(0, idx - 1)); }}>Back<//>
         <${Btn} kind="primary" size="sm" className="pp-next" disabled=${idx >= rows.length - 1} onClick=${function () { setIdx(Math.min(rows.length - 1, idx + 1)); }}>Next step<//></div>
-      ${run.end ? html`<p className=${cx('pp-sub', run.end.kind === 'dead' && 'pp-bad')}>${run.end.text}</p>` : null}
+      ${run.end && idx >= rows.length - 1 ? html`<p className=${cx('pp-sub', run.end.kind === 'dead' && 'pp-bad')}>${run.end.text}</p>` : null}
       ${flags.length ? html`<ul className="pp-flags" aria-label="Flagged before you publish">${flags.map(function (f, i) {
         return html`<li key=${i} className="pp-flag"><strong>${f.kind}.</strong> ${f.text}${f.stepId ? html` <button type="button" className="cp-link-btn" onClick=${function () { var k = rows.map(function (r) { return r.stepId; }).indexOf(f.stepId); if (k >= 0) setIdx(k); else MC.walkthrough.show(part.campaignId, idx, f.stepId); }}>Show on the canvas</button>` : null}</li>`;
       })}</ul>` : html`<p className="pp-sub">No dead ends, no collisions in the next 14 days.</p>`}

@@ -34,7 +34,13 @@
   ];
   C.PERSONAS = PERSONAS;
   C.persona = function (id) { for (var i = 0; i < PERSONAS.length; i++) if (PERSONAS[i].id === id) return PERSONAS[i]; return null; };
-  C.personaName = function (id) { var x = C.persona(id); return x ? x.name : (id || ''); };
+  C.personaName = function (id) {
+    var x = C.persona(id); if (x) return x.name;
+    // not a person: an agent id ("content") reads as the agent's name, anything else is at least capitalised
+    var a = null; try { a = MC.lead && MC.lead.agentName ? MC.lead.agentName(id) : null; } catch (e) { a = null; }
+    if (a && a !== id) return a;
+    id = id || ''; return id.charAt(0).toUpperCase() + id.slice(1);
+  };
   // by === null/undefined means "no persona" (headless runs, replay): everything is allowed.
   C.can = function (by, perm) { if (!by) return true; var x = C.persona(by); return !!x && x.perms.indexOf(perm) >= 0; };
   function roleErr(ctx, perm, what) {
@@ -2590,6 +2596,7 @@
     if (kind === 'extend') {
       return rvAssemble('undo', 'Undo restores the previous end date in the campaign. Messages sent on the extra days stay sent.', 0);
     }
+    if (kind === 'replan') return rvAssemble('undo', 'Each choice is logged. A new budget or offer is an ordinary edit on the campaign that Undo restores, and a new target is changed again by steering the goal. Messages already sent stay sent.', 0);
     if (kind === 'behind') return rvAssemble('undo', 'Nothing changes by itself; raising the budget is a separate edit you can set back in the campaign.', 0);
     if (kind === 'goal-template') return rvAssemble('undo', 'It rebuilds the plan only. Nothing sends; steer the goal to change the type again.', 0);
     if (kind === 'goal-field') return rvAssemble('undo', 'It sets the ' + (ask.field === 'deadline' ? 'deadline' : 'target') + ' on the goal only. Nothing sends; steer the goal to change it.', 0);

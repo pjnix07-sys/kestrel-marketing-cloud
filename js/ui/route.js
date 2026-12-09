@@ -182,11 +182,12 @@
   /* ======================= the real things at each station ======================= */
   function Swarm(p) {
     var seg = p.seg, count = seg ? seg.count : 0, cap = p.compact ? 32 : 48, dots = clamp(Math.round(count), 1, cap), items = [], i;
-    var aud = p.m.data && p.m.data.audience, share = aud && aud.size > 0 && fin(aud.reach) ? clamp(aud.reach / aud.size, 0, 1) : 1;
-    var lit = Math.round(dots * share), reach = Math.round(count * share);
+    var aud = p.m.data && p.m.data.audience, au = seg && MC.metrics && MC.metrics.audience ? MC.metrics.audience(p.w || MC.store.getState(), seg.id, { channel: (aud && aud.primary) || 'email' }) : null;
+    var share = au ? au.share : 1;
+    var lit = Math.round(dots * share), reach = au ? au.reachable : Math.round(count * share);
     for (i = 0; i < dots; i++) items.push(html`<i key=${i} className=${i < lit ? '' : 'no'}></i>`);
     return html`<div className="rt-thing"><div className="rt-swarm" aria-hidden="true">${items}</div>
-      <p className="rt-cap"><b>${num(count)}</b> people${aud && fin(aud.reach) ? html`, <b>${num(reach)}</b> reachable` : ''}</p></div>`;
+      <p className="rt-cap"><b>${num(au ? au.size : count)}</b> people${au ? html`, <b>${num(reach)}</b> reachable by ${(aud && aud.primary) || 'email'}` : ''}</p></div>`;
   }
   function MailThumb(p) {
     var v = p.variants.filter(function (x) { return x.channel === 'email'; })[0] || p.variants[0], f = (v && v.fields) || {}, Scene = MC.ui && MC.ui.Scene;
@@ -245,7 +246,9 @@
     return fin(im.lo) && fin(im.hi) && (im.lo || im.hi) ? '+' + num(im.lo) + ' to ' + num(im.hi) : '';
   }
   function ForkCard(p) {
-    var ask = p.ask, m = p.m, im = ask.impact || {}, imp = impactText(ask), D = MC.ui && MC.ui.Details, UndoNote = MC.ui && MC.ui.UndoNote;
+    var ask = p.ask, m = p.m;
+    try { if (MC.metrics && MC.metrics.askLive && p.world) ask = MC.metrics.askLive(p.world, m, ask); } catch (e) { ask = p.ask; }   // the forecast's number, not a stored guess
+    var im = ask.impact || {}, imp = impactText(ask), D = MC.ui && MC.ui.Details, UndoNote = MC.ui && MC.ui.UndoNote;
     var held = (m.plan || EMPTY).filter(function (s) { return s.status === 'blocked'; }).length, more = p.count > 1 ? ' · ' + (p.count - 1) + ' more after this' : '';
     var undoInfo = null;
     try { undoInfo = MC.catalog.askReversibility(p.world, m, ask); } catch (e) { undoInfo = null; }

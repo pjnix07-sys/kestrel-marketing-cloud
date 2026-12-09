@@ -541,6 +541,9 @@
         if (U().digest(op.actions || []) === actsDig) dupe = true; else same.push(op);
       });
       if (dupe) { gRows.push({ proposal: draft.title || draft.kind, result: 'Unchanged: already waiting for review' }); return; }
+      var folded = null;
+      try { folded = MC.missions && MC.missions.foldInto ? MC.missions.foldInto(world, draft, id) : null; } catch (efold) { report(efold); }
+      if (folded) { gRows.push({ proposal: draft.title || draft.kind, result: 'Joined the goal’s open question instead of asking twice' }); return; }
       var pid = id + '-' + t + '-' + k;
       k++;
       same.forEach(function (op) { supersede(world, op, now, pid); });

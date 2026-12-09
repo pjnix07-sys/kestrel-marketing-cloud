@@ -174,17 +174,20 @@
   function slugOf(p, cat) { return p ? p.id.replace(/^p-/, '') : (cat === 'all' ? 'shop' : cat); }
 
   // Template variables for a (product, offer) context.
-  function contextFor(productId, offer, category) {
+  function contextFor(productId, offer, category, topic) {
     var p = prodOf(productId);
     var cat = p ? catOfProduct(p) : (category && CAT_WORDS[category] ? category : 'all');
     var cw = CAT_WORDS[cat] || CAT_WORDS.all;
+    /* round 5: a topic the person named ("gifts") is what the copy talks about when no one product is chosen; never "Meet New-season gear" */
+    var tp = !p && typeof topic === 'string' && topic.trim() ? topic.trim().toLowerCase().slice(0, 30) : '';
+    if (tp) cw = Object.assign({}, cw, { G: /^gifts?$/.test(tp) ? 'gift ideas' : tp, SE: /gift/.test(tp) ? 'the holidays' : cw.SE });
     var off = OFFER_TEXT[offer] ? offer : 'none';
     var ot = OFFER_TEXT[off];
-    var thep = p ? 'the ' + p.name : 'our ' + (cat === 'all' ? 'new-season gear' : cw.G);
+    var thep = p ? 'the ' + p.name : 'our ' + (tp ? tp + ' collection' : (cat === 'all' ? 'new-season gear' : cw.G));
     var op = off === 'none' ? '' : (p ? ot.OP.replace('{THEP}', thep) : (ot.OPA || ot.O));
     return {
       product: p, cat: cat, offer: off, link: 'fernway.co/' + slugOf(p, cat), img: cw.img,
-      vars: { P: p ? p.name : 'New-season gear', THEP: thep, THEPC: cap1(thep), G: cw.G, PL: cw.PL, PLC: cap1(cw.PL),
+      vars: { P: p ? p.name : (tp ? 'our ' + tp : 'our new-season gear'), THEP: thep, THEPC: cap1(thep), G: cw.G, PL: cw.PL, PLC: cap1(cw.PL),
         SE: cw.SE, O: ot.O, OP: op, OPC: cap1(op), OS: ot.OS, OSS: ot.OSS }
     };
   }
@@ -203,7 +206,7 @@
   function expand(text, ctx) {
     return str(text).replace(TOKEN_RE, function (m, name) {
       if (name === 'first_name') return NOMINAL_NAME;
-      if (name === 'product') return ctx ? ctx.vars.P : 'New-season gear';
+      if (name === 'product') return ctx ? ctx.vars.P : 'our new-season gear';
       if (name === 'offer') return ctx ? ctx.vars.O : '';
       if (name === 'link') return ctx ? ctx.link : 'fernway.co/shop';
       return m;
@@ -259,7 +262,7 @@
     var offer = CP.OFFERS.indexOf(opts.offer) >= 0 ? opts.offer : 'none';
     var count = Math.max(1, Math.min(8, (opts.count | 0) || 3));
     var locks = opts.locks || {};
-    var ctx = contextFor(opts.productId || null, offer, opts.category);
+    var ctx = contextFor(opts.productId || null, offer, opts.category, opts.topic);
     var hook = CP.HOOK[ch], fieldList = CP.FIELDS[ch];
     var hookTpls = eligibleTpls(hook, tone, offer);
     var perm = rng.shuffle(hookTpls.map(function (x, k) { return k; }));

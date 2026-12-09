@@ -200,3 +200,19 @@ body:has(#cp-variants) .cp-vars .cp-var-same { display: none; }
 @media (max-width: 599.98px) {
   .cp--builder:has(.cp-edit.is-pending) .cp-quick { display: none; }   /* the pending change has Keep and Drop; the quick asks come back once it is settled */
 }
+.cp-note { flex: none; font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+
+/* round 5 lane B: "Do it for me" as a ledger: numbered rows with their effect and "Undo this part", and one pinned Keep all / Drop all bar */
+.r5b-ledger { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.r5b-row { display: flex; gap: 10px; align-items: flex-start; }
+.r5b-n { flex: none; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink); color: var(--paper, #fff); font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; margin-top: 1px; }
+.r5b-body { min-width: 0; flex: 1 1 auto; }
+.r5b-row .cp-acts { margin-top: 4px; }
+.r5b-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; flex: none; border-top: 1px solid var(--line-strong); background: var(--panel, var(--paper)); position: sticky; bottom: 0; z-index: 1; }
+.r5b-bar-t { flex: 1 1 100%; font-size: 13px; font-weight: 600; }
+@media (max-width: 599.98px) { .r5b-bar .k-btn { min-height: 44px; } .r5b-bar-t { flex-basis: 100%; } }
+/* round 5: Home's pane starts closed, so the strip is on screen at desktop width too: focus scrolls above it, and the page leaves room under it */
+@media (min-width: 600px) {
+  html:has(body.cp-strip-on) { scroll-padding-bottom: 88px; }
+  body.cp-strip-on .app-main { padding-bottom: calc(var(--space-7) + 56px); }
+}

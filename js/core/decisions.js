@@ -321,7 +321,10 @@
     var open = (m.asks || []).filter(function (a) { return a.status === 'open' && a.blocking !== false; });
     if (open.length) { var held = plan.filter(function (s) { return s.status === 'blocked'; }).length; add('ask', 'A decision of yours is holding the plan.', plural(open.length, 'question is', 'questions are') + ' open' + (held ? ' and ' + plural(held, 'step is', 'steps are') + ' on hold' : '') + '.', null); }
     var aud = m.data && m.data.audience;
-    if (aud && fin(aud.size) && fin(aud.reach) && aud.size > 0 && aud.reach / aud.size < 0.8) add('reach', 'Many people in the audience cannot be reached.', num(aud.reach) + ' of ' + num(aud.size) + ' people can get these messages.', 'widen');
+    var au = null;
+    try { au = aud && aud.segmentId && MC.metrics && MC.metrics.audience ? MC.metrics.audience(w, aud.segmentId, { channel: aud.primary || 'email' }) : null; } catch (eau) { au = null; }
+    if (!au && aud && fin(aud.size) && fin(aud.reach)) au = { size: aud.size, reachable: aud.reach };
+    if (au && au.size > 0 && au.reachable / au.size < 0.8) add('reach', 'Many people in the audience cannot be reached.', num(au.reachable) + ' of ' + num(au.size) + ' people can get these messages.', 'widen');
     var cid = null; (m.artifacts || []).forEach(function (a) { if (a.kind === 'campaign' && !cid && w.campaigns.byId[a.id]) cid = a.id; });
     if (cid) {
       var cl = []; try { cl = MC.select.collisions(w, cid) || []; } catch (e2) { cl = []; }

@@ -2,13 +2,13 @@
 .pz-now { display: grid; gap: 6px; min-width: 0; max-width: 100%; margin: 4px 0 2px; }
 .pz-h { font-size: 13px; font-weight: 650; color: var(--ink-3); margin: 0; }
 .pz-quiet { margin: 0; font-size: 14px; color: var(--ink-3); }
-.pz-chips { display: flex; gap: 8px; margin: 0; padding: 2px 0 6px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0; scrollbar-width: thin; }
+.pz-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 2px 0 6px; list-style: none; max-width: 100%; min-width: 0; }  /* round 5: chips wrap whole; nothing is clipped mid-word */
 .pz-chips:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.pz-chip { flex: 0 0 auto; max-width: min(420px, 82vw); }
+.pz-chip { flex: 0 1 auto; max-width: 100%; min-width: 0; }
 .pz-chip a, .pz-chip-in { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; max-width: 100%; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--panel); color: var(--ink); font-size: 13.5px; text-decoration: none; }
 .pz-chip a:hover { border-color: var(--ink-3); background: var(--surface-2); }
 .pz-chip a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.pz-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-chip-t { min-width: 0; overflow-wrap: anywhere; white-space: normal; line-height: 1.3; }
 .pz-chip svg { flex: none; }
 .pz-step a, .pz-live a { border-color: var(--lake); }
 

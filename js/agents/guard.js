@@ -19,6 +19,7 @@
   function moneyS(x) { return Math.abs(x) >= 10000 ? MC.fmt.money(x, { compact: true }) : MC.fmt.money(x); }
   function money(x) { return MC.fmt.money(x); }
 
+  var MIN_SPIKE_PEOPLE = 5, MIN_SPIKE_DELIVERIES = 200;   // minimum n for the unsubscribe-spike alarm
   function observe(world, ctx) {
     var t = ctx.tick, today = T().dayOf(t), C = world.campaigns, P = world.profiles, f = F(), prm = ctx.params, out = [];
     var cap = (world.guardrails && world.guardrails.freqCap) || { email: 4, sms: 2, push: 5 };
@@ -229,6 +230,8 @@
         var ew = MC.models.ewma(rates, { lambda: 0.2, z: prm.unsubZ, minN: 7 }), last = ew[ew.length - 1];
         if (!last || last.i !== rates.length - 1 || !(last.z >= prm.unsubZ)) return;
         var s = u.series[u.series.length - 1];
+        // Minimum n: one or two people out of a few hundred deliveries is noise, not an alarm that should ask you to pause a channel.
+        if (s.unsubs < MIN_SPIKE_PEOPLE || s.deliv < MIN_SPIKE_DELIVERIES) { trace.push({ step: 'decide', text: chName(u.ch) + ' unsubscribes on ' + u.name + ' look high, but ' + num(s.unsubs) + (s.unsubs === 1 ? ' person' : ' people') + ' of ' + num(s.deliv) + ' delivered is too few to call a spike (it takes ' + MIN_SPIKE_PEOPLE + ' people and ' + MIN_SPIKE_DELIVERIES + ' deliveries), so no alarm.' }); return; }
         var excessPerDay = Math.max(0, (last.value - last.expected) * s.deliv);
         var av2 = excessPerDay * 3;
         var dayLabel = MC.fmt.dayLabel(s.day);
@@ -237,7 +240,7 @@
           target: { kind: 'campaign', id: u.cid, channel: u.ch },
           title: 'Pause ' + chLower(u.ch) + ' on ' + u.name,
           rationale: chName(u.ch) + ' unsubscribes on ' + u.name + ' jumped to ' + pct(last.value, 2) + ' of deliveries on ' + dayLabel +
-            ', far above the usual ' + pct(Math.max(0, last.expected), 2) + ' (' + num(s.unsubs) + ' people). Pausing stops treatment sends on ' +
+            ', far above the usual ' + pct(Math.max(0, last.expected), 2) + ' (' + num(s.unsubs) + (s.unsubs === 1 ? ' person' : ' people') + '). Pausing stops treatment sends on ' +
             chLower(u.ch) + ' until you resume it; the control group is unaffected.',
           evidence: [
             { label: 'Unsubscribes ' + dayLabel, value: num(s.unsubs) + ' of ' + num(s.deliv) + ' delivered' },

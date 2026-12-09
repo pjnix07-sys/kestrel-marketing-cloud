@@ -112,6 +112,15 @@
       try { return MC.missions.briefBack(text.trim().replace(/\s+/g, ' '), { budget: budget, channels: chans, edit: edit }); }
       catch (e) { if (window.console) console.error(e); return null; }
     }, [stage, text, budget, chans, edit]);
+    /* round 5 (finding 13): the same forecast the plan shows; under a 10% chance, Start says so before you press it */
+    var chance = React.useMemo(function () {
+      try {
+        var W = MC.whatif, w = MC.store.getState(); if (!brief || !brief.canStart || !W || !W.goalForecast || !w) return null;
+        var fv = function (k) { var f = brief.fields.filter(function (x) { return x.key === k; })[0]; return f ? f.value : null; }, ch = brief.fields.filter(function (x) { return x.key === 'channels'; })[0];
+        var r = W.goalForecast(w, { metric: brief.metric, template: brief.template, target: fv('target'), byDay: fv('deadline'), budget: fv('budget'), discountCap: fv('discount'), channels: (ch && ch.use) || [], segmentId: brief.audienceId || null });
+        return r && r.ok && typeof r.chance === 'number' && isFinite(r.chance) ? r.chance : null;
+      } catch (e) { return null; }
+    }, [brief]);
     React.useEffect(function () { if (head.current) head.current.focus(); }, [stage]);
 
     function review(ev) {
@@ -182,15 +191,17 @@
             done=${function (v) { change(f, v); }} />`;
         })}
       </ul>
+      ${brief.reuse ? html`<p className="gi-reuse" id="gi-reuse"><strong>Using what you have.</strong> I used your “${brief.reuse.name}” draft; the agents build on it instead of starting a new campaign.</p>` : null}
       ${brief.worstCase ? html`<p className="gi-worst" id="gi-worst"><strong>Worst case.</strong> ${brief.worstCase}</p>` : null}
       ${/* Phase 4b lane G (D5): the forecast range for this plan, with sliders that redraw it */ MC.ui.WhatIf && brief.metric ? html`<${MC.ui.WhatIf} mode="goal" brief=${brief}
         onApply=${function (patch) { setEdit(Object.assign({}, edit, patch)); setOpenKey(null); }} />` : null}
       <${U.Details} summary="How the Planner read your sentence">
         <p className="k-hint">It reads the goal, the number, the date, the audience and any limits straight from your words. Anything it can’t read is asked, not guessed. The plan it will run: ${MC.lead && brief.objective ? MC.lead.objectiveText(brief.objective) : 'waiting on your answers'}.</p>
       <//>
+      ${chance !== null && chance < 0.1 ? html`<p className="gi-lowchance" id="gi-lowchance" role="status"><strong>Unlikely as written.</strong> The team puts the chance of reaching this at ${chance < 0.005 ? 'under 1%' : 'about ' + Math.round(chance * 100) + '%'}. You can start anyway, or raise the budget, move the date or lower the target first.</p>` : null}
       ${err ? html`<p className="k-error" role="alert">${err}</p>` : null}
       <div className="gi-actions">
-        <${U.Button} kind="primary" id="gi-start" disabled=${!brief.canStart} busy=${busy} aria-describedby=${nq ? 'gi-need' : null} onClick=${start}>${busy ? 'Starting…' : 'Start'}<//>
+        <${U.Button} kind=${chance !== null && chance < 0.1 ? 'secondary' : 'primary'} id="gi-start" disabled=${!brief.canStart} busy=${busy} aria-describedby=${nq ? 'gi-need' : null} onClick=${start}>${busy ? 'Starting…' : (chance !== null && chance < 0.1 ? 'Start anyway' : 'Start')}<//>
         <${U.Button} kind="secondary" id="gi-change" onClick=${function () { setStage('compose'); }}>Change the sentence<//>
         ${nq ? html`<span className="gi-hint" id="gi-need" role="status">${nq === 1 ? 'Answer the open question to start.' : 'Answer the ' + nq + ' open questions to start.'}</span>` : null}
       </div>

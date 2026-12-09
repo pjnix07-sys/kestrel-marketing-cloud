@@ -822,9 +822,9 @@
         // A range that reaches zero is not a result: lead with "Not proven yet" and the range, never a bare signed figure.
         var spans = incLo <= 0 && incHi >= 0;
         hero = spans ? 'Not proven yet' : moneyC(incMid);
-        cap = spans ? 'added by campaigns: ' + moneyC(incLo) + ' to ' + moneyC(incHi)
+        cap = spans ? 'what the campaigns added needs more days of results'
           : (incMid >= 0 ? 'added by your campaigns' : 'change from your campaigns') + ' (' + moneyC(incLo) + ' to ' + moneyC(incHi) + ')';
-        proof = incLo <= 0 && incHi >= 0 ? 'The range includes zero, so what the campaigns added cannot be proven yet.' : 'The range stays above zero, so the campaigns provably added revenue.';
+        proof = incLo <= 0 && incHi >= 0 ? 'The range (' + moneyC(incLo) + ' to ' + moneyC(incHi) + ') includes zero, so what the campaigns added cannot be proven yet.' : 'The range stays above zero, so the campaigns provably added revenue.';
         creditedBeside = 'Credited to your goals: ' + moneyC(total) + ' (last-touch, which also counts orders that would have happened anyway).';
       } else creditedBeside = 'Not enough held-out people yet to say how much of this the campaigns added. Credited is last-touch and also counts orders that would have happened anyway.';
       var parts = [];

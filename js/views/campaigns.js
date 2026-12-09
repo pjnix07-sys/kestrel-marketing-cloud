@@ -387,6 +387,7 @@
       : null;
     var agentTitle = aId && c ? 'Last changed by ' + agentName(aId) + ', ' + rel(c.updatedTick, tick) : agentLine;
     var started = r.status === 'live' || r.status === 'paused' || r.status === 'completed';
+    var share = null; try { share = started && MC.metrics && MC.metrics.goalShare ? MC.metrics.goalShare(MC.store.getState(), r.id) : null; } catch (e) { share = null; }   // round 5: why the campaign's target is not the goal's
     var max = Math.max(g.target || 0, g.value || 0) || 1;
     var Thumb = ui('CampaignThumb'), CI = ui('ChannelIcons'), SD = ui('StatusDot');
     var dot = r.status === 'completed' ? 'done' : r.status === 'paused' || (started && (out.tone === 'crit' || out.tone === 'warn') && r.status === 'live') ? 'ask' : r.status === 'draft' ? 'idle' : 'live';
@@ -409,6 +410,7 @@
             <span className="num cm-card-big">${goalText(g)}</span>
             ${showPill ? h`<${Pill} tone=${pill.tone} size="sm">${pill.label}<//>` : null}
           </div>
+          ${share ? h`<p className="cm-card-share cm-muted cm-small">${share.text}</p>` : null}
           <${Meter} value=${g.value} max=${max} goal=${g.target} tone=${meterTone}
             label=${goalText(g) + ' goal progress'} />
         </div>`
@@ -814,7 +816,7 @@
       var spans = fin(lift.lo) && fin(lift.hi) && lift.lo < 0 && lift.hi > 0;
       if (spans) {
         body = h`<p className="cm-lift"><strong>Too close to call</strong></p>
-          <p className="cm-lift-sentence">The held-out group is small${fin(lift.nControl) ? ' (' + num(lift.nControl) + ' people)' : ''}, so the gap between ${fin(tr) ? v(tr) : 'reached customers'} and ${fin(ct) ? v(ct) : 'customers held out from all messages'} per person could still be noise.</p>
+          <p className="cm-lift-sentence">The held-out group is small${fin(lift.nControl) ? ' (' + num(lift.nControl) + (lift.nControl === 1 ? ' person)' : ' people)') : ''}, so the gap between ${fin(tr) ? v(tr) : 'reached customers'} and ${fin(ct) ? v(ct) : 'customers held out from all messages'} per person could still be noise.</p>
           <p className="cm-muted cm-small num">${fin(lift.nTreated) ? num(lift.nTreated) + ' people reached' : ''}${fin(lift.lo) ? ', likely ' + signedPct(lift.lo) + ' to ' + signedPct(lift.hi) + '.' : ''} ${lift.note || ''}</p>`;
       } else {
         body = h`<p className="cm-lift num"><strong>${signedPct(lift.liftPct)}</strong>
@@ -1176,6 +1178,9 @@
     var marks = useSel(markSel) || EMPTY;
     var propSel = React.useCallback(function (w) { return call('proposalsFor', w, c.id) || EMPTY; }, [c.id]);
     var props = useSel(propSel) || EMPTY;
+    var askSel = React.useCallback(function (w) { return MC.metrics && MC.metrics.asks ? MC.metrics.asks(w) : null; }, []);
+    var askSnap = useSel(askSel), goalAsks = [];   // the goal's own open question about this campaign is the one item (Inbox, Home and here agree)
+    if (askSnap && askSnap.missionAsks) goalAsks = askSnap.missionAsks.filter(function (x) { var mm = MC.store.getState().missions.byId[x.missionId]; return mm && mm.data && mm.data.campaignId === c.id; });
     var pending = props.filter(function (x) { return x.status === 'pending'; });
     var applied = props.filter(function (x) { return x.status === 'applied' || x.status === 'auto' || x.status === 'undone'; });
     var LC = chart('LineChart');
@@ -1203,7 +1208,7 @@
             goal=${c.goal.target} ghost=${g && fin(g.projected) ? g.projected : null} tone=${out.tone === 'crit' ? 'crit' : out.tone === 'warn' ? 'warn' : 'accent'}
             label=${GOAL_LABEL[c.goal.type] + ' progress toward goal'} />
         <//>
-        <${Figure} label="Conversions" value=${num(stats.conv)} sub=${num(stats.sends) + ' sends'} />
+        <${Figure} label="Orders from clicks" value=${num(stats.conv)} sub=${(c.goal.type === 'reactivation' && g ? num(g.value) + ' people won back' + MID : '') + num(stats.sends) + ' sends'} />
         <${Figure} label="Return on spend" value=${fin(stats.roas) ? ratio(stats.roas) : DASH} sub=${money(stats.cost, true) + ' spent'} />
         ${c.status === 'completed'
           ? h`<${Figure} label="Spent" value=${money(stats.cost, true)} sub=${'of ' + money(c.budget.total, true) + ' budget' + (c.budget.total > 0 ? ' (' + pct(stats.cost / c.budget.total, 0) + ')' : '')} />`
@@ -1255,9 +1260,16 @@
         <//>
       </div>
       <aside className="cm-ov-side" aria-label="Agent activity on this campaign">
-        ${pending.length ? h`<section className="cm-side-sec" aria-labelledby="cmp-pending-title">
-            <h2 className="cm-h3" id="cmp-pending-title">Waiting for you <span className="cm-count num">${pending.length}</span></h2>
-            <ul className="cm-prop-list">${pending.map(function (pr) {
+        ${pending.length + goalAsks.length ? h`<section className="cm-side-sec" aria-labelledby="cmp-pending-title">
+            <h2 className="cm-h3" id="cmp-pending-title">Waiting for you <span className="cm-count num">${pending.length + goalAsks.length}</span></h2>
+            <ul className="cm-prop-list">${goalAsks.map(function (x) {
+              return h`<li key=${'ask-' + x.missionId + x.ask.id} className="cm-prop-flat" data-goal-ask=${x.ask.id}>
+                <p className="cm-tl-title">${x.ask.question}</p>
+                <div className="cm-ask-opts" role="group" aria-label="Your answer">${(x.ask.options || EMPTY).map(function (o) {
+                  return h`<${Btn} key=${o} kind=${o === x.ask.default ? 'primary' : 'secondary'} size="sm" onClick=${function () { try { MC.missions.answer(x.missionId, x.ask.id, o); } catch (e) { if (window.console) console.error(e); } }}>${o}<//>`;
+                })}</div>
+              </li>`;
+            })}${pending.map(function (pr) {
               return h`<li key=${pr.id} className="cm-prop-flat">${PC ? h`<${PC} id=${pr.id} compact=${true} flat=${true} />` : h`<p>${pr.title}</p>`}</li>`;
             })}</ul>
           </section>` : null}
@@ -2145,7 +2157,7 @@
   function BriefForm(p) {
     var b = p.brief, set = p.set, errs = p.errors || EMPTY_OBJ;
     var products = (MC.data && MC.data.PRODUCTS) || EMPTY;
-    var TI = ui('TextInput'), NI = ui('NumberInput'), Sel = ui('Select'), TA = ui('TextArea'), Field = ui('Field'), Seg = MC.ui && MC.ui.Segmented, CT = MC.ui && MC.ui.ChipToggle;
+    var TI = ui('TextInput'), NI = ui('NumberInput'), Sel = ui('Select'), TA = ui('TextArea'), Field = ui('Field'), Seg = MC.ui && MC.ui.Segmented, CT = MC.ui && MC.ui.ChipToggle, Det = (MC.ui && MC.ui.Details) || function (q) { return q.children; };
     var segOpts = [{ value: '', label: 'Let the planner suggest' }].concat(p.segments.map(function (s) { return { value: s.id, label: s.name + ' (' + num(s.count) + ')' }; }));
     function patch(k, v) { var n = Object.assign({}, b); n[k] = v; set(n); }
     /* P9-D (M-5, G-6): the brief starts from one sentence and one question, "What kind of send is this?"; the Campaign Manager fills in
@@ -2190,15 +2202,16 @@
     if (rollVal && !ROLL.some(function (o) { return o.value === rollVal; })) ROLL.push({ value: rollVal, label: 'Start with ' + b.rollout.pct + '%, read after ' + b.rollout.hours + ' hours' });
     return h`<div className="cm-brief" id="cmp-brief">
       <div className="cm-writebrief" id="cmp-sentence">
-        <label className="cm-label" htmlFor="brief-describe">Tell the Campaign Manager about it</label>
+        <label className="cm-label" htmlFor="brief-describe">What do you want to run?</label>
         <div className="cm-writebrief-row">
-          <input id="brief-describe" className="k-input" type="text" maxLength="300" value=${line} placeholder="e.g. A weekend sale by email and text, $4k"
+          <input id="brief-describe" className="k-input cm-sentence" type="text" maxLength="300" value=${line} placeholder="e.g. Email and push to gift givers, $3k, free shipping until Dec 18"
             onChange=${function (e) { setLine(e.target.value); if (p.onLine) p.onLine(e.target.value); }} onKeyDown=${function (e) { if (e.key === 'Enter') { e.preventDefault(); understand(line); } }} />
-          <${Btn} kind="secondary" id="brief-describe-go" disabled=${!line.trim()} onClick=${function () { understand(line); }}>Fill in the brief<//>
         </div>
         <p className="cm-muted cm-small" role="status" aria-live="polite" id="brief-heard">${heard ? (heard.any ? 'Understood: ' + heard.said.join('; ') + '. Check it below.' : 'I could not pick anything out of that. Try a kind of send, channels, a budget and when.') : ''}</p>
         ${heard && heard.question ? h`<p className=${cx('cm-ask', p.inlineAsk && 'k-sr')} id="brief-ask"><strong>Campaign Manager asks:</strong> ${heard.question}</p>` : null}
       </div>
+      <${Det} id="cmp-details" className="cm-details" summary="Details: kind of send, audience, budget, dates, channels" open=${!!(p.showErrors && Object.keys(errs).length)}>
+      <div className="cm-brief cm-brief-details">
       <div className="cm-field-plain" id="cmp-kind">
         <span className="cm-label" id="brief-kind-label">What kind of send is this?</span>
         ${Seg ? h`<${Seg} id="brief-kind" label="What kind of send is this?" size="sm" value=${kind} onChange=${setKind}
@@ -2275,6 +2288,8 @@
       <${LearnField} brief=${b} set=${set} />
       <${Field} id="brief-notes" label="Notes for the planner" hint="Optional.">
         <${TA} id="brief-notes" value=${b.notes || ''} rows=${2} maxLength=${400} onChange=${function (v) { patch('notes', v); }} />
+      <//>
+      </div>
       <//>
     </div>`;
   }
@@ -2406,8 +2421,16 @@
     var lines = [];
     lines.push({ label: 'Kind', value: CB ? CB.kindsText(brief.sendKind || 'oneoff').replace(/\.$/, '') : 'One send' });
     lines.push({ label: 'Channels', value: (brief.channels || EMPTY).map(chLabel).join(', ') || 'None yet' });
-    lines.push({ label: 'Audience', value: seg ? seg.name + ' (' + num(seg.count) + ' people)' : (chosen ? chosen.name + ' (' + num(chosen.reach) + ' reachable), my pick' : 'I will pick the best one') });
-    lines.push({ label: 'Budget', value: fin(brief.budget) && brief.budget > 0 ? money(brief.budget) : 'Not set' });
+    lines.push({ label: 'Audience', value: seg ? seg.name + ' (' + num(seg.count) + (seg.count === 1 ? ' person)' : ' people)') : (chosen ? chosen.name + ' (' + num(chosen.reach) + ' reachable), my pick' : 'I will pick the best one') });
+    var bl = { label: 'Budget', value: fin(brief.budget) && brief.budget > 0 ? money(brief.budget) : 'Not set' };
+    /* round 5 (finding 5): a budget that breaks the daily cap is said so, in red, with the one tap that fixes it */
+    var capD = w && w.guardrails && w.guardrails.maxDailySpend ? w.guardrails.maxDailySpend : 2500, nDays = fin(brief.startDay) && fin(brief.endDay) ? Math.max(1, brief.endDay - brief.startDay + 1) : 0;
+    if (nDays && fin(brief.budget) && brief.budget / nDays > capD + 0.5) {
+      var fitDays = Math.ceil(brief.budget / capD);
+      bl.tone = 'crit'; bl.value = money(brief.budget) + ' over ' + plural(nDays, 'day', 'days') + ' is ' + money(Math.round(brief.budget / nDays)) + ' a day, over your ' + money(capD) + ' daily cap';
+      bl.fixes = [{ label: 'Lower to ' + money(capD * nDays), patch: { budget: capD * nDays } }, { label: 'Run ' + fitDays + ' days', patch: { endDay: brief.startDay + fitDays - 1 } }];
+    }
+    lines.push(bl);
     if (fin(brief.startDay) && fin(brief.endDay)) lines.push({ label: 'When', value: dayText(brief.startDay) + ' to ' + dayText(brief.endDay) });
     var f = sec && sec.forecast;
     if (f && fin(f.lo) && fin(f.hi) && brief.goal) lines.push({ label: 'Expected', value: goalFmt(brief.goal.type, f.lo, true) + DASH + goalFmt(brief.goal.type, f.hi, true) + ' against a goal of ' + goalFmt(brief.goal.type, brief.goal.target, true) });
@@ -2445,7 +2468,7 @@
       <h3 className="cop-h">${cop.hasPlan ? 'Your plan so far' : 'What I understood'}</h3>
       ${cop.said.length ? h`<ul className="cop-said" aria-label="What I understood">${cop.said.map(function (x, i) { return h`<li key=${i}>${x}</li>`; })}</ul>` : null}
       <p className="cop-read" id="cmp-coplan-read">${polish || cop.read}</p>
-      <dl className="pp">${cop.lines.map(function (l, i) { return h`<div key=${i}><dt>${l.label}</dt><dd>${l.value}</dd></div>`; })}</dl>
+      <dl className="pp">${cop.lines.map(function (l, i) { return h`<div key=${i} className=${l.tone === 'crit' ? 'is-crit r5b-crit' : ''}><dt>${l.label}</dt><dd>${l.value}${l.fixes && Btn ? h`<span className="cp-acts r5b-fixes">${l.fixes.map(function (f) { return h`<${Btn} key=${f.label} kind="secondary" size="sm" onClick=${function () { p.onAnswer('budgetcap', f.patch); }}>${f.label}<//>`; })}</span>` : null}</dd></div>`; })}</dl>
       ${cop.question ? h`<div className="cop-ask" id="cmp-coplan-ask" role="group" aria-label="One question">
         <p><strong>Campaign Manager asks:</strong> ${cop.question.text}</p>
         <div className="cp-acts">${cop.question.options.map(function (o) { return Btn ? h`<${Btn} key=${o.label} kind="secondary" size="sm" onClick=${function () { p.onAnswer(cop.question.key, o.patch); }}>${o.label}<//>` : null; })}</div></div>` : null}

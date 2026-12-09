@@ -61,7 +61,8 @@
     if (r.band === 'met' || r.band === 'missed') return r.text;
     try {
       var f = r.forecast && typeof r.forecast === 'object' ? r.forecast.value : r.forecast;
-      return L().voice.verdict(m, { verdict: r.verdict, value: r.value, target: r.target, lo: r.lo, hi: r.hi, forecast: f });
+      /* round 5: the status pill beside this line already says Behind / Ahead / On pace; the sentence does not say it twice */
+      return L().voice.verdict(m, { verdict: r.verdict, value: r.value, target: r.target, lo: r.lo, hi: r.hi, forecast: f }).replace(/^(?:Behind|Ahead): heading/, 'Heading').replace(/^On pace for /, 'Heading for ');
     } catch (e) { return r.text || ''; }
   }
   function goalFacts(w, m) {
@@ -277,7 +278,7 @@
       <h2 id="hm-team-h" className="hm-h">What the team did <a className="hm-all" href="#agents" onClick=${function (e) { e.preventDefault(); go('agents', { tab: 'board' }); }}>The team</a></h2>
       ${d.did.length ? html`<ul className="act-list" aria-label="Done in the last day">${d.did.map(function (x, i) { return html`<li key=${'d' + i}>${link(x.route, x.text)}</li>`; })}</ul>` : (p.facts && p.facts.length ? null : html`<p className="hm-quiet">The team has not changed anything in the last day.</p>`)}
       ${/* P9-A (N-5, G-8): the recent agent work is part of this block, with who did it and when, so Home answers "what did the team do" once */ ''}
-      ${p.facts && p.facts.length ? html`<ul className="act-list" aria-label="Recent agent work">${p.facts.map(function (f) { return html`<${FactRow} key=${f.key} fact=${f} now=${p.now} showGoal=${p.showGoal} />`; })}</ul>` : null}
+      ${p.facts && p.facts.length ? html`<ul className="act-list" aria-label="Recent agent work">${p.facts.map(function (f, i) { return html`<${FactRow} key=${f.key} fact=${f} now=${p.now} showGoal=${p.showGoal && (i === 0 || p.facts[i - 1].mission !== f.mission)} />`; })}</ul>` : null}
 
     </section>`;
   }
@@ -391,7 +392,10 @@
   function creditedLine(w, total) {
     var inc = 0, lo = 0, hi = 0, k = 0;
     try { w.campaigns.order.forEach(function (cid) { var c = w.campaigns.byId[cid]; if (!c || c.status === 'draft' || c.status === 'scheduled') return; var r = MC.metrics.reconcile(w, { campaignId: cid }); if (r && r.ready && r.incremental != null) { inc += r.incremental; lo += r.incrementalLo; hi += r.incrementalHi; k++; } }); } catch (e) { k = 0; }
-    return money(total, true) + ' credited to your goals so far' + (k ? (lo > 0 ? '; about ' + money(inc, true) + ' of it was added by the campaigns (range ' + money(lo, true) + ' to ' + money(hi, true) + ')' : '; the holdout cannot yet prove how much of it the campaigns added (range ' + money(lo, true) + ' to ' + money(hi, true) + ')') : '') + '.';
+    var rv = null; try { rv = MC.metrics.revenue(w); } catch (e0) { rv = null; }
+    var add = k ? MC.metrics.addedText(lo, inc, hi) : null;   // never a range that starts below zero as a result
+    return (rv ? money(rv.earned, true) + ' of orders so far this month, ' + money(rv.credited, true) + ' of them credited to a campaign (' + money(rv.goals, true) + ' to your goals)' : money(total, true) + ' credited to your goals so far') +
+      (add ? (add.proven ? '; ' + add.text + ' of the credited part was added by the campaigns' : '; how much of the credited part the campaigns added: ' + add.text.charAt(0).toLowerCase() + add.text.slice(1).replace(/\.$/, '')) : '') + '.';
   }
 
   // The most urgent live goal: an open decision first, then behind pace, then the nearest deadline.
@@ -444,7 +448,9 @@
     try { snap = MC.metrics.asks(w); } catch (e) { snap = null; }
     var waiting = snap ? snap.count : 0;
     goals.forEach(function (m) { try { var r = MC.metrics.mission(w, m.id); if (r) total += r.revenue || 0; } catch (e) { /* skip */ } });
-    var facts = recentFacts(w, goals, 6), Btn = ui('Button');
+    var revMonth = null; try { revMonth = MC.metrics.revenue(w); } catch (e) { revMonth = null; }   // round 5: this month's orders (earned) and what part campaigns are credited with, one definition
+    /* round 5: the feed never repeats the headline or the decision card: no "Asked you: ..." (it is in Waiting on you), no "Goal set: ..." (it is the title) */
+    var facts = recentFacts(w, goals, 14).filter(function (f) { return f.kind !== 'ask' && !/^Goal set:/.test(f.text); }).slice(0, 6), Btn = ui('Button');
     // P8-A (HOME-1): one plain sentence about the state of your goals. The queue and the revenue are their own labelled blocks below.
     var hero = goals.length ? goalSentence(w, goals) : 'No goals yet. Give the agents one and they get started.';
     var newBtn = Btn ? html`<${Btn} kind="primary" onClick=${openGoalDrawer}>New goal<//>` : html`<button type="button" onClick=${openGoalDrawer}>New goal</button>`;
@@ -467,7 +473,7 @@
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
-          ${goals.length ? html`<p className="hm-rev-big"><strong className="num">${money(total, true)}</strong> <span>credited to your goals</span> <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
+          ${goals.length ? html`<p className="hm-rev-big"><strong className="num">${money(revMonth ? revMonth.earned : total, true)}</strong> <span>${revMonth ? 'ordered so far, ' + money(revMonth.goals, true) + ' credited to your goals' : 'credited to your goals'}</span> <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
           ${goals.length && ui('Details') ? html`<${ui('Details')} summary="How this is counted"><p className="hm-rev-line" id="home-credited">${creditedLine(w, total)}</p><//>` : null}
           <${RevenueChart} world=${w} />
         </section>`;

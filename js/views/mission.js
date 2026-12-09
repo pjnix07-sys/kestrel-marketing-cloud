@@ -225,7 +225,8 @@
   /* ---- the one live sentence under the goal ---- */
   var NOUN = { reactivations: 'win-back', revenue: 'campaign', orders: 'campaign', signups: 'sign-up push', unsubs: 'list-protection plan' };
   function statusSentence(w, m, tot, seg, camp) {
-    var out = [], size = seg ? seg.count : (m.data && m.data.audience && fin(m.data.audience.size) ? m.data.audience.size : null);
+    var au0 = seg && MC.metrics && MC.metrics.audience ? MC.metrics.audience(w, seg.id, { channel: 'any' }) : null;
+    var out = [], size = au0 ? au0.size : seg ? seg.count : (m.data && m.data.audience && fin(m.data.audience.size) ? m.data.audience.size : null);
     var noun = NOUN[m.objective.metric] || 'campaign', asks = openAsks(m), work = workingSteps(m);
     function B(v) { return { b: v }; }
     if (m.status === 'stopped') return ['Stopped. Everything made so far is kept.'];
@@ -378,14 +379,15 @@
     </article>`;
   }
   function SegmentPanel(p) {
-    var seg = p.seg, count = seg ? seg.count : 0, dots = clamp(Math.round(count), 0, 200), per = count > dots ? count / dots : 1;
-    var aud = p.m.data && p.m.data.audience, share = aud && aud.size > 0 && fin(aud.reach) ? clamp(aud.reach / aud.size, 0, 1) : 1;
+    var seg = p.seg, aud = p.m.data && p.m.data.audience, au = seg && MC.metrics && MC.metrics.audience ? MC.metrics.audience(MC.store.getState(), seg.id, { channel: (aud && aud.primary) || 'email' }) : null;
+    var count = au ? au.size : (seg ? seg.count : 0), dots = clamp(Math.round(count), 0, 200), per = count > dots ? count / dots : 1;
+    var share = au ? au.share : 1;   /* round 5: size and reachable come from MC.metrics.audience, the one definition */
     var lit = Math.round(dots * share), items = [];
     for (var i = 0; i < dots; i++) items.push(html`<i key=${i} className=${i < lit ? '' : 'out'}></i>`);
     return html`<div className="mr-seg-n"><${Live} value=${count} text=${num(count)} /><span>${seg ? lcFirst(seg.name) : ''}</span></div>
       <div className="mr-dots" aria-hidden="true">${items}</div>
       ${seg && MC.ui.Xlink ? html`<p className="mr-art-note"><${MC.ui.Xlink} kind="segment" id=${seg.id}>Open this audience<//></p>` : null}
-      <p className="mr-art-note">${per > 1 ? '1 dot is about ' + Math.round(per) + ' people. ' : ''}${share < 1 ? 'Hollow dots can’t be reached by ' + (aud.primary || 'email') + '.' : 'Everyone here can be reached.'}</p>`;
+      <p className="mr-art-note">${per > 1 ? '1 dot is about ' + Math.round(per) + ' people. ' : ''}${share < 1 ? num(au ? au.reachable : 0) + ' of ' + num(count) + ' can be reached by ' + ((aud && aud.primary) || 'email') + '; the hollow dots can’t.' : 'Everyone here can be reached.'}</p>`;
   }
   function vtext(v) { var f = v.fields || {}; return f.subject || f.pushTitle || f.socialHeadline || f.sms || f.pushBody || f.socialText || f.body || ''; }
   function EmailPanel(p) {

@@ -148,7 +148,8 @@
   function emailSource(f) {
     var head = '', body = '', offer = '';
     Object.keys(f.nodes || {}).forEach(function (id) { var n = f.nodes[id]; if (n.k === 'heading' && !head) head = n.text; else if (n.k === 'text' && !body && str(n.text).length > 12) body = n.text; else if (n.k === 'offer' && !offer) offer = n.text; });
-    return [offer || head, body].filter(Boolean).join('. ');
+    var lead = offer && head && offer.toLowerCase().indexOf(head.toLowerCase()) < 0 ? head + ': ' + offer : (offer || head);   /* the name of the thing and its offer, so an adapted text keeps both */
+    return [lead, body].filter(Boolean).join('. ');
   }
   ['email', 'web', 'inapp'].forEach(function (k) {
     T.registerBuilder(k, { name: k === 'email' ? 'email' : (k === 'web' ? 'web pop-up' : 'in-app message'), noun: k === 'email' ? 'email' : (k === 'web' ? 'pop-up' : 'in-app message'), tokens: k === 'email', fields: emailFields,
@@ -239,9 +240,12 @@
     function at(part) { return m.a[part || ''] || { l: 12, t: 12, r: 120, b: 36, w: 108, h: 24 }; }
     var clip = 'inset(' + Math.max(0, m.st - m.lt) + 'px ' + Math.max(0, m.lr - m.sr) + 'px ' + Math.max(0, m.lb - m.sb) + 'px ' + Math.max(0, m.sl - m.ll) + 'px)';
     if (!ag.inline) Object.keys(ag.pending || {}).forEach(function (field) { cards.push({ field: field, x: ag.pending[field], a: at(ag.pending[field].item.part) }); });
+    cards.forEach(function (c, i) { c.n = i + 1; });
+    /* round 5: two or more waiting changes are a ledger in the pane; on the frame each is outlined and numbered, never a stack of cards over the email */
+    var compact = !!ag.ledger && cards.length >= 2;
     cards.sort(function (x, y) { return x.a.t - y.a.t; });
     var edge = -1e9;
-    cards.forEach(function (c) {
+    if (!compact) cards.forEach(function (c) {
       var width = Math.max(250, Math.min(360, c.a.w)), L0 = m.sl - m.ll + 8, R0 = m.sr - m.ll - 8, hh = m.hh[c.field] || 130, left, top;
       var ob = (m.ob || []).filter(function (o) { return !(o.l >= c.a.l - 4 && o.r <= c.a.r + 4 && o.t >= c.a.t - 4 && o.b <= c.a.b + 4); });   // not the element's own words
       function hit(x, y) { var n = 0; ob.forEach(function (o) { var w = Math.min(x + width, o.r) - Math.max(x, o.l), v = Math.min(y + hh, o.b) - Math.max(y, o.t); if (w > 2 && v > 2) n += w * v; }); return n; }
@@ -271,6 +275,7 @@
       ${ag.presence && !ag.inline ? (function () { var a = at(ag.presence.part); return h`<div className="cpl-presence" style=${{ left: a.l - 4, top: a.t - 4, width: a.w + 8, height: a.h + 8, '--ag': ag.presence.color }} data-agent-for=${ag.presence.field}><span className="cpl-tag">${ag.presence.label}</span></div>`; })() : null}
       ${cards.map(function (c) {
         var it = c.x.item;
+        if (compact) return h`<div key=${'c' + c.field} className="cpl-cardwrap"><div className="cpl-hl" style=${{ left: c.a.l - 3, top: c.a.t - 3, width: c.a.w + 6, height: c.a.h + 6, '--ag': ag.color }} data-pending=${c.field} data-part=${it.part || ''} aria-hidden="true"></div><span className="cpl-badge" style=${{ left: Math.max(m.sl - m.ll + 2, c.a.l - 12), top: Math.max(m.st - m.lt + 2, c.a.t - 12), '--ag': ag.color }} aria-hidden="true">${c.n}</span></div>`;
         return h`<div key=${'c' + c.field} className="cpl-cardwrap"><div className="cpl-hl" style=${{ left: c.a.l - 3, top: c.a.t - 3, width: c.a.w + 6, height: c.a.h + 6, '--ag': ag.color }} aria-hidden="true"></div>
           <div className="bld-pend cpl-card" role="group" aria-label=${'Suggested change to ' + it.label.toLowerCase()} data-pending=${c.field} data-part=${it.part || ''} ref=${function (el) { cardRefs.current[c.field] = el; }} style=${{ left: c.pos.left, top: c.pos.top, width: c.pos.width, '--ag': ag.color }}>
             <span className="bld-pend-tag">${rewriteLabel} suggests: ${it.label.toLowerCase()}</span>

@@ -113,6 +113,9 @@
   }
 
   /* ======================= the checklist ======================= */
+  var SAMPLE_PROVIDER = 'Resend';   // the walk-through names one provider and its examples match it (Resend sends through Amazon SES, which is why its SPF value names amazonses.com)
+  var SAMPLE_DONE = { sender: 'Done: Resend is connected.', domain: 'Done: fernway.example is verified. SPF, DKIM and DMARC all pass.', seed: 'Done: 2 test addresses saved.', test: 'Done: the test went to your 2 test addresses.',
+    'sms-sender': 'Done: Twilio is connected and carriers approved the number.', 'sms-rules': 'Done: STOP and HELP replies reach this app.', 'sms-consent': 'Done: the people who agreed to texts are counted.', 'sms-test': 'Done: the test text went to your test number.' };
   var SAMPLE_REC = {
     spf: [{ type: 'TXT', host: 'send', value: 'v=spf1 include:amazonses.com ~all' }],
     dkim: [{ type: 'TXT', host: 'resend._domainkey', value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GN…' }],
@@ -127,6 +130,7 @@
     return (w.campaigns.order || []).map(function (id) { return w.campaigns.byId[id]; }).filter(function (c) { return c && !c.program && (c.channels || []).indexOf('email') >= 0 && c.status !== 'completed'; });
   }
 
+  var STEP_AT = {};   // which step each go-live pane is on (UI only)
   function GoLive(p) {
     useWorldTick();
     var part = p.part, real = isReal(), w = world(), rd = useReady(real), G0 = G();
@@ -191,7 +195,6 @@
       setPracticeMsg('done'); resolve(p, 'practice', 'applied');
     }
 
-    if (real && rd.loading) return html`<div className="gl" data-part="golive" data-state="loading"><p className="cp-state">Reading your connections and your sending domain.</p></div>`;
     var asked = resolved(p, 'asked') === 'applied';
     var held = G0.held(w);
 
@@ -254,8 +257,8 @@
     } else {
       // ---- the walk-through (sample) ----
       var nx = G0.nextSend(w), nm = nx ? nx.name : 'your campaign';
-      rows.push({ id: 'sender', ok: null, label: 'Connect a sender', body: html`<p className="gol-sub">In your own workspace you connect Resend or SendGrid with an API key. It is stored encrypted and never shown again.</p>` });
-      rows.push({ id: 'domain', ok: null, label: 'Prove your sending domain', body: html`<div><p className="gol-sub">I read three records from your DNS. Each shows the exact value to copy, and I check again when you ask. These are examples.</p>
+      rows.push({ id: 'sender', ok: null, label: 'Connect ' + SAMPLE_PROVIDER, body: html`<p className="gol-sub">In your own workspace you connect ${SAMPLE_PROVIDER} (or SendGrid) with an API key. It is stored encrypted and never shown again.</p>` });
+      rows.push({ id: 'domain', ok: null, label: 'Prove your sending domain', body: html`<div><p className="gol-sub">${SAMPLE_PROVIDER} gives you three DNS records for fernway.example. Each shows the exact value to copy, and I check again when you ask. These are examples.</p>
         <ul className="gol-auth">${['spf', 'dkim', 'dmarc'].map(function (k) { return html`<li key=${k} className="gol-auth-r" data-check=${k}><p className="gol-auth-h"><b>${k.toUpperCase()}</b> <${Chip} status="unknown">Example<//>${k === 'dmarc' ? html` <span className="gol-opt">recommended</span>` : null}</p>
           ${k === 'spf' ? html`<div className="gol-recs"><${Record} rec=${SAMPLE_REC[k][0]} label=${k.toUpperCase()} /></div>` : null}</li>`; })}</ul></div>` });
       rows.push({ id: 'seed', ok: null, label: 'Add your test addresses', body: html`<p className="gol-sub">Up to 25 emails or phone numbers. Tests go only to these, never to a customer.</p>` });
@@ -269,23 +272,41 @@
       }
     }
 
+    /* round 5: one step at a time. The step you are on follows your progress until you move it; the pane header says "Step 2 of 6". */
     var firstOpen = rows.findIndex(function (r) { return real && !r.ok && !r.opt; });
-    return html`<div className="gl" data-part="golive" data-mode=${real ? 'real' : 'sample'} data-ready=${ready ? 'true' : 'false'}>
+    var stepKey = (p.thread ? p.thread.id : 'x') + ':' + (part.mode || '') + ':' + (part.campaignId || ''), sst = useState(STEP_AT[stepKey] === undefined ? null : STEP_AT[stepKey]), stepSet = sst[0];
+    function setStep(i) { STEP_AT[stepKey] = i; sst[1](i); }   // kept outside the component: a resolved turn re-mounts it, and you stay on your step
+    var total = rows.length, defIdx = real ? (firstOpen >= 0 ? firstOpen : total - 1) : 0, curI = Math.max(0, Math.min(total - 1, stepSet === null ? defIdx : stepSet));
+    useEffect(function () { if (STEP_AT[stepKey] === undefined && !(real && rd.loading) && total) setStep(defIdx); }, [rd.loading, total]);   // the step you opened on stays put when it turns green; you move on with Next step
+    useEffect(function () {
+      var CP = MC.ui && MC.ui.companion; if (!CP || !CP.setNote || !total) return undefined;
+      CP.setNote('Step ' + (curI + 1) + ' of ' + total);
+      return function () { CP.setNote(''); };
+    }, [curI, total]);
+    if (real && rd.loading) return html`<div className="gl" data-part="golive" data-state="loading"><p className="cp-state">Reading your connections and your sending domain.</p></div>`;
+    var r = rows[curI] || rows[0], state = r ? (r.ok === null ? 'example' : (r.ok ? 'done' : 'todo')) : 'done', last = curI >= total - 1;
+    var goStep = function (i) { setStep(Math.max(0, Math.min(total - 1, i))); };
+    return html`<div className="gl" data-part="golive" data-mode=${real ? 'real' : 'sample'} data-ready=${ready ? 'true' : 'false'} data-step=${curI + 1} data-steps=${total}>
       ${real ? null : html`<p className="gol-tag">Walk-through. Nothing is sent from the sample workspace.</p>`}
-      <ol className="gol-rows">${rows.map(function (r, i) {
-        var state = r.ok === null ? 'example' : (r.ok ? 'done' : 'todo');
-        var openIt = !real || state === 'todo' && i === firstOpen || (r.id === 'test' && !!testMsg) || (r.id === 'seed' && !!seedErr) || (r.id === 'sms-test' && !!smsMsg) || (state === 'todo' && /^sms-/.test(r.id) && !r.opt);
-        var Det = ui('Details');
-        return html`<li key=${r.id} className=${cx('gol-row', 'is-' + state)} data-row=${r.id} data-state=${state}>
-          <p className="gol-row-h"><span className=${cx('gol-mark', 'is-' + state)} aria-hidden="true">${state === 'done' ? '✓' : (i + 1)}</span><b>${r.label}</b>${real ? html`<span className="gol-sr">${state === 'done' ? ' (done)' : ' (to do)'}</span>` : null}</p>
-          ${r.body ? (real && !openIt && Det ? html`<${Det} summary="Details" open=${false}>${r.body}<//>` : r.body) : null}
-        </li>`; })}</ol>
-      ${real ? html`<div className="gol-go">
+      ${rows.map(function (r2, i) {
+        var st2 = r2.ok === null ? 'example' : (r2.ok ? 'done' : 'todo');
+        /* every step stays in the page (so state is readable); only the current one is shown */
+        return html`<section key=${r2.id} hidden=${i !== curI} className=${cx('gol-row', 'gol-step', 'is-' + st2)} data-row=${r2.id} data-state=${st2} aria-labelledby=${'gol-step-h-' + r2.id}>
+          <h3 className="gol-row-h" id=${'gol-step-h-' + r2.id}><span className=${cx('gol-mark', 'is-' + st2)} aria-hidden="true">${st2 === 'done' ? '\u2713' : (i + 1)}</span><b>${r2.label}</b><span className="gol-sr">${' (step ' + (i + 1) + ' of ' + total + (real ? (st2 === 'done' ? ', done' : ', to do') : '') + ')'}</span></h3>
+          ${r2.body || null}
+          ${!real && SAMPLE_DONE[r2.id] ? html`<p className="gol-done" data-sample-done=${r2.id}><span className="gol-mark is-done" aria-hidden="true">\u2713</span> ${SAMPLE_DONE[r2.id]} <span className="gol-opt">example</span></p>` : null}
+        </section>`;
+      })}
+      <div className="gol-nav" role="group" aria-label="Steps">
+        <${Btn} kind="ghost" size="sm" className="gol-back" disabled=${curI <= 0} onClick=${function () { goStep(curI - 1); }}>Back<//>
+        ${last ? null : html`<${Btn} kind=${state === 'todo' ? 'secondary' : 'primary'} size="sm" className="gol-next" onClick=${function () { goStep(curI + 1); }}>${state === 'todo' ? 'Skip for now' : 'Next step'}<//>`}
+      </div>
+      ${last ? (real ? html`<div className="gol-go">
         ${ready && !asked && rd.mode !== 'live' ? html`<${Btn} kind="primary" size="sm" className="gol-ask-live" onClick=${askLive}>Ask me to switch to live<//>`
           : (rd.mode === 'live' ? html`<p className="gol-sub">Sending is live.</p>` : (asked ? html`<p className="cp-state">I asked for your decision below.</p>` : html`<p className="gol-sub">The last step appears here when the rest is done.</p>`))}</div>`
         : html`<div className="gol-go"><${Btn} kind="primary" size="sm" className="gol-practice" onClick=${practice} disabled=${resolved(p, 'practice') === 'applied' && held.length > 0}>Show me what the team does if a send goes badly<//>
-          ${practiceMsg === 'done' || held.length ? html`<p className="gol-msg is-good" role="status" id="gol-practice-note">${held.length ? 'I paused “' + G0.sendName(w, G0.sends(w).filter(function (x) { return x.ref === held[0].ref; })[0]) + '”: ' + (held[0].reason || 'it crossed a limit') + '. It is in your inbox, with Undo.' : 'The practice send is fine, so nothing was paused.'}</p>
-            <${Btn} kind="ghost" size="sm" onClick=${function () { MC.nav.go('approvals'); }}>Open the inbox<//>` : html`<p className="gol-sub">A practice send of 400 emails with made-up results, to show the same watcher the real workspace has.</p>`}</div>`}
+          ${practiceMsg === 'done' || held.length ? html`<p className="gol-msg is-good" role="status" id="gol-practice-note">${held.length ? 'I paused \u201c' + G0.sendName(w, G0.sends(w).filter(function (x) { return x.ref === held[0].ref; })[0]) + '\u201d: ' + (held[0].reason || 'it crossed a limit') + '. It is in your inbox, with Undo.' : 'The practice send is fine, so nothing was paused.'}</p>
+            <${Btn} kind="ghost" size="sm" onClick=${function () { MC.nav.go('approvals'); }}>Open the inbox<//>` : html`<p className="gol-sub">A practice send of 400 emails with made-up results, to show the same watcher the real workspace has.</p>`}</div>`) : null}
     </div>`;
   }
 

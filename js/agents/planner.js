@@ -93,6 +93,7 @@
       notes: typeof b.notes === 'string' ? b.notes : '',
       eventDay: isNum(b.eventDay) ? b.eventDay : null
     };
+    if (typeof b.focus === 'string' && b.focus.trim() && !prod) nb.focus = b.focus.trim().slice(0, 30);   // round 5: what the sentence was about ("gifts"), so the copy says it when no one product is named
     if (learned) nb.learnedFrom = learned;   // only present when set, so briefs without it keep their digest
     return nb;
   }
@@ -301,7 +302,7 @@
     var brand = world.guardrails && world.guardrails.brand, variants = [], alloc = {}, k = 0;
     br.channels.forEach(function (ch) {
       var count = MC.CH.OWNED.indexOf(ch) >= 0 ? Math.max(1, Math.min(8, params.variantsPerChannel | 0)) : 2;
-      var drafts = MC.copy.generate({ channel: ch, tone: br.tone, productId: br.productFocus, offer: br.offer, count: count,
+      var drafts = MC.copy.generate({ channel: ch, tone: br.tone, productId: br.productFocus, topic: br.focus || undefined, offer: br.offer, count: count,
         seedKey: 'planner:' + digest + ':' + ch + ':' + (regenN || 0) }, world.meta.seed);
       drafts = drafts.map(function (d) {
         var fixed = typeof MC.copy.fixAll === 'function' ? MC.copy.fixAll(d, brand) : d;
@@ -529,7 +530,7 @@
       target: { kind: 'event', id: 'event-' + e.day },
       title: 'Draft: ' + spec.name + ' for ' + (aud ? aud.name.charAt(0).toLowerCase() + aud.name.slice(1) : 'your best customers'),
       rationale: e.label + ' is ' + daysOut + (daysOut === 1 ? ' day' : ' days') + ' away and nothing is planned for it. ' +
-        'This draft reaches ' + (aud ? aud.name + ' (' + num(aud.size) + ' people)' : 'your audience') + ' on ' + listJoin(brief.channels.map(chLower)) + ' with ' +
+        'This draft reaches ' + (aud ? aud.name + ' (' + num(aud.size) + (aud.size === 1 ? ' person)' : ' people)') : 'your audience') + ' on ' + listJoin(brief.channels.map(chLower)) + ' with ' +
         money(budget) + ' over ' + Math.round(days) + ' days. It arrives as a draft; nothing sends until you schedule it.',
       evidence: [
         { label: 'Expected revenue', value: money(fc.lo) + '\u2013' + money(fc.hi) },

@@ -483,7 +483,7 @@
       var n = w.profiles ? w.profiles.n : 0, cnt = countOf(w, rule);
       if (cnt < 1 || cnt >= Math.max(100, Math.round(n * 0.015))) return nothing;
       return say('page-audiences', PA.info.audiences(), 'aud:' + JSON.stringify(rule), 'The audience you are building matches only ' + num(cnt) + ' people, so a campaign to it would barely register.',
-        { text: 'Only ' + plural(cnt, 'person matches', 'people match') + ' this rule today. I checked what could widen it.', steps: ['Counted who matches today', 'Compared the count with your list (' + num(n) + ' people)', 'Looked for a lookalike and a predictive cut'], parts: [{ type: 'segment', rule: rule, name: '' }] });
+        { text: 'Only ' + plural(cnt, 'person matches', 'people match') + ' this rule today. I checked what could widen it.', steps: ['Counted who matches today', 'Compared the count with your list (' + num(n) + (n === 1 ? ' person)' : ' people)'), 'Looked for a lookalike and a predictive cut'], parts: [{ type: 'segment', rule: rule, name: '' }] });
     });
     // journeys: opening one that has a dead end or lands two messages on a person in a day -> the fix, one click
     MM.define('page-journey', function (info, args) {

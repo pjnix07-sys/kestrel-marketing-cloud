@@ -784,6 +784,8 @@ h1#page-title:focus, h1#page-title:focus-visible { outline: none; }
 .gi-edit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .gi-edit-row .k-input-wrap, .gi-edit-row .k-input { max-width: 14rem; }
 .gi-worst { margin: 0; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 14px; color: var(--ink); }
+.gi-reuse, .gi-lowchance { margin: 0; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-2); font-size: 14px; color: var(--ink); }
+.gi-lowchance { border-color: var(--warn, var(--line-strong)); border-width: 2px; }
 @media (max-width: 520px) { .gi-line-head { grid-template-columns: 1fr auto; } .gi-label { grid-column: 1 / -1; } }
 /* dark ask cards (goal page, Approvals): the note inherits the card's light text */
 .mr-ask .ag-undo, .app-ask .ag-undo { color: var(--ask-dim) !important; margin-top: 6px; }

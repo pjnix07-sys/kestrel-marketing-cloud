@@ -60,3 +60,10 @@
 .gl .gol-go { align-items: flex-start; }
 /* long button labels wrap inside the pane instead of running past its edge */
 .gol-go .k-btn { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 36px; }
+
+/* Round 5 lane C: one step at a time, with one way forward */
+.gol-step > :not(.gol-row-h) { margin-left: 0; }
+.gol-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gol-done { margin: 6px 0 0; padding: 8px 10px; font-size: 13.5px; border: 1.5px dashed var(--good); border-radius: var(--radius-md); }
+.gol-done .gol-mark { display: inline-flex; vertical-align: middle; margin-right: 6px; width: 18px; height: 18px; }
+.gol-step[hidden] { display: none; }

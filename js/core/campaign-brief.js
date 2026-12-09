@@ -54,6 +54,24 @@
     return Math.round(v);
   }
 
+  /* Round 5 (finding 5): "until Dec 18", "ends Friday", "through tomorrow" are the end of the run. Returns the day number of the last day of the run. */
+  var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 }, DOWN = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function untilDay(t, today) {
+    var m = /\b(?:until|till|through|thru|by|ends?(?: on)?|ending(?: on)?|up to)\s+(?:the\s+)?(?:(tonight|tomorrow)|(?:(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)[a-z]*)|((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?)|(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*))\b/.exec(t);
+    if (!m) return null;
+    if (m[1]) return { day: m[1] === 'tonight' ? today : today + 1, say: m[1] };
+    if (m[2]) { var want = DOWN[m[2].slice(0, 3)], d = today + 1, i = 0; while (dow(d) !== want && i < 8) { d++; i++; } return { day: d, say: dayName(d) }; }
+    var mon = m[4] ? MONTHS[m[4]] : MONTHS[m[8]], dd = parseInt(m[5] || m[6], 10);
+    if (!mon || !dd || dd > 31) return null;
+    var cal = null; try { cal = MC.time.displayCalendar(today); } catch (e) { cal = null; }
+    var y = cal && cal.y ? cal.y : 2026, tries = [y, y + 1], day = null;
+    for (var k = 0; k < tries.length; k++) { var v = null; try { v = MC.time.dayOfYmd(tries[k] + '-' + pad2(mon) + '-' + pad2(dd)); } catch (e2) { v = null; } if (typeof v === 'number' && v >= today) { day = v; break; } }
+    return day === null ? null : { day: day, say: dayName(day) };
+  }
+  // what the sentence is about, in the person's words ("gifts", "boots"): the copy follows it when no single product is named
+  var FOCUS = [[/\bgift(?:s| guide| givers?| cards?)?\b/, 'gifts'], [/\b(?:boots?|footwear)\b/, 'boots'], [/\b(?:jackets?|coats?|parkas?)\b/, 'jackets'], [/\b(?:layers?|base layers?|fleece)\b/, 'layers'], [/\b(?:tents?|sleeping bags?|camp(?:ing)? (?:gear|kit))\b/, 'camp gear'], [/\b(?:running|trail running|runners?)\b/, 'running gear'], [/\b(?:climbing)\b/, 'climbing gear'], [/\b(?:packs?|daypacks?|backpacks?)\b/, 'packs'], [/\bnew arrivals?\b/, 'new arrivals']];
+
   B.parse = function (text, w) {
     var raw = String(text || '').trim().slice(0, 300), t = raw.toLowerCase(), today = dayNow(w), p = {}, said = [], q = null;
     if (!raw) return { patch: {}, said: [], question: 'Tell me what you want to run, for example “a weekend sale by email and text, $4k”.', any: false };
@@ -119,7 +137,15 @@
       else if (/\bnext week\b/.test(t)) { while (dow(nd) !== 1 && nd < today + 9) nd++; start = nd; }
       dates = { startDay: start, endDay: start + Math.max(1, days) }; said.push(k + ' ' + (k === 1 ? unit.replace(/s$/, '') : unit.replace(/s?$/, 's')) + ' from ' + dayName(start));
     } else if (/\btomorrow\b/.test(t)) { dates = { startDay: today + 1, endDay: today + 2 }; said.push('tomorrow'); }
+    var until = p.sendKind !== 'event' ? untilDay(t, today) : null;
+    if (until && !wk) {
+      var st = dates ? dates.startDay : Math.min(today + 2, until.day), en = until.day;   /* the planner's end day is the last day of the run */
+      if (st < today + 1) st = today + 1;
+      if (en < st) { st = Math.max(today + 1, en); }
+      dates = { startDay: st, endDay: en }; said.push('ends ' + (until.say || dayName(until.day)));
+    }
     if (dates) { p.startDay = dates.startDay; p.endDay = dates.endDay; }
+    if (!p.productFocus) { for (var fi = 0; fi < FOCUS.length; fi++) if (FOCUS[fi][0].test(t)) { p.focus = FOCUS[fi][1]; said.push('about ' + p.focus); break; } }
 
     /* holdout and rollout */
     var hm = /(\d{1,2}) ?% (holdout|held out|hold ?back|control)/.exec(t) || /(holdout|held out|control group) (?:of )?(\d{1,2}) ?%/.exec(t);
@@ -131,6 +157,10 @@
     /* the name: the opening phrase, before the details start */
     var nm = raw.replace(/^(plan|run|send|start|launch|create|draft|do)\s+(me\s+)?(a|an|the)?\s*/i, '').split(/\s+(?:with|to|for|via|by|on|over|across|using|through|at)\s+|[,.;]|\s+\$/i)[0].trim().split(/\s+/).slice(0, 5).join(' ');
     nm = nm.replace(/\b(this|next) weekend\b/i, '').replace(/\s+/g, ' ').trim();
+    if (/^(?:(?:e-?mails?|sms|texts?|push(?: notifications?)?|social|and|&|or|by|via|a|an|the|campaign|send|blast|message)\s*)+$/i.test(nm)) {   /* the opening words only named channels: name it by what it is about */
+      var base = p.focus ? p.focus.charAt(0).toUpperCase() + p.focus.slice(1) : (p.offer === 'freeship' ? 'Free shipping' : p.offer ? 'Offer' : ''), seg0 = p.segmentId && w && w.segments && w.segments.byId[p.segmentId];
+      nm = base ? base + ' campaign' : (seg0 ? seg0.name : '');
+    }
     if (nm.length >= 3) p.name = nm.charAt(0).toUpperCase() + nm.slice(1);
 
     /* one question, only for what the sentence could not say and the plan cannot guess */
