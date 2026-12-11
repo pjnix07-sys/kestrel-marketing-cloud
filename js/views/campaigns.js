@@ -1113,9 +1113,10 @@
 
   /* ---------------- Overview ---------------- */
   function Figure(p) {
+    var FigC = p.fig && MC.ui && MC.ui.Fig;   /* Round 6: a figure can answer "how was this counted?" */
     return h`<div className="cm-fig">
       <span className="cm-fig-label">${p.label}</span>
-      <span className="cm-fig-value num">${p.value}</span>
+      <span className="cm-fig-value num">${FigC ? h`<${FigC} agent="campaign" spec=${p.fig}>${p.value}<//>` : p.value}</span>
       ${p.sub ? h`<span className="cm-fig-sub num">${p.sub}</span>` : null}
       ${p.children || null}
     </div>`;
@@ -1208,7 +1209,7 @@
             goal=${c.goal.target} ghost=${g && fin(g.projected) ? g.projected : null} tone=${out.tone === 'crit' ? 'crit' : out.tone === 'warn' ? 'warn' : 'accent'}
             label=${GOAL_LABEL[c.goal.type] + ' progress toward goal'} />
         <//>
-        <${Figure} label="Orders from clicks" value=${num(stats.conv)} sub=${(c.goal.type === 'reactivation' && g ? num(g.value) + ' people won back' + MID : '') + num(stats.sends) + ' sends'} />
+        <${Figure} label="Orders from clicks" fig=${{ k: 'conv', id: c.id }} value=${num(stats.conv)} sub=${(c.goal.type === 'reactivation' && g ? num(g.value) + ' people won back' + MID : '') + num(stats.sends) + ' sends'} />
         <${Figure} label="Return on spend" value=${fin(stats.roas) ? ratio(stats.roas) : DASH} sub=${money(stats.cost, true) + ' spent'} />
         ${c.status === 'completed'
           ? h`<${Figure} label="Spent" value=${money(stats.cost, true)} sub=${'of ' + money(c.budget.total, true) + ' budget' + (c.budget.total > 0 ? ' (' + pct(stats.cost / c.budget.total, 0) + ')' : '')} />`

@@ -415,14 +415,14 @@
   }
   // The lead goal: its route at compact height, the progress number top right. The decision is answered in "Waiting on you" just below.
   function LeadGoal(p) {
-    var w = p.world, m = p.m, f = goalFacts(w, m), Route = ui('Route'), Pace = ui('RoutePace');
+    var w = p.world, m = p.m, f = goalFacts(w, m), Route = ui('Route'), Pace = ui('RoutePace'), Fig = ui('Fig');
     return html`<section className=${cx('gl-row hm-lead', 'is-' + f.status.tone)} data-goal=${m.id} aria-label="Your most urgent goal">
       <div className="hm-lead-h">
         <div className="hm-lead-t"><h2 className="gl-title"><a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${m.goalText}</a></h2>
-          <p className="hm-lead-s"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>${f.verdict ? html` <span className=${cx('gl-verdict', 'is-' + f.tone)}>${f.verdict}</span>` : null}</p></div>
-        ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}
+          <p className="hm-lead-s"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>${f.verdict ? html` <span className=${cx('gl-verdict', 'is-' + f.tone)}>${Fig ? html`<${Fig} agent="home" spec=${{ k: 'goal', id: m.id, part: 'forecast' }}>${f.verdict}<//>` : f.verdict}</span>` : null}</p></div>
+        ${Pace ? html`<${Pace} world=${w} m=${m} agent="home" />` : null}
       </div>
-      ${Route ? html`<${Route} world=${w} m=${m} compact=${true} />` : null}
+      ${Route ? html`<${Route} world=${w} m=${m} compact=${true} agent="home" />` : null}
     </section>`;
   }
   function MiniGoal(p) {
@@ -474,7 +474,7 @@
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
-          ${goals.length ? html`<p className="hm-rev-big"><strong className="num">${money(revMonth ? revMonth.earned : total, true)}</strong> <span>${revMonth ? 'ordered so far, ' + money(revMonth.goals, true) + ' credited to your goals' : 'credited to your goals'}</span> <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
+          ${goals.length ? html`<p className="hm-rev-big">${(function () { var Fig = ui('Fig'), big = html`<strong className="num">${money(revMonth ? revMonth.earned : total, true)}</strong>`, sub = revMonth && Fig ? html`<span>ordered so far, <${Fig} agent="home" spec=${{ k: 'rev', part: 'goals' }}>${money(revMonth.goals, true)}<//> credited to your goals</span>` : html`<span>${revMonth ? 'ordered so far, ' + money(revMonth.goals, true) + ' credited to your goals' : 'credited to your goals'}</span>`; return html`${revMonth && Fig ? html`<${Fig} agent="home" spec=${{ k: 'rev', part: 'earned' }}>${big}<//>` : big} ${sub}`; })()} <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
           ${goals.length && ui('Details') ? html`<${ui('Details')} summary="How this is counted"><p className="hm-rev-line" id="home-credited">${creditedLine(w, total)}</p><//>` : null}
           <${RevenueChart} world=${w} />
         </section>`;

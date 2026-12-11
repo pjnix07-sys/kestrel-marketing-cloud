@@ -1086,7 +1086,8 @@
     var columns = [
       { key: 'count', label: 'People', sort: true, className: 'aud-col-count', render: function (r) {
         var rc = ui('audienceReach') ? ui('audienceReach')(bworld, r.id) : null, DS = ui('DotSwarm');
-        return h`<span className="aud-bigcount"><b className="num">${fmtNum(r.count)}</b>${rc && DS ? h`<span className="aud-reach" title=${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}><${DS} total=${rc.total} reach=${rc.reach} max=${24} /><span className="k-sr">${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}</span></span>` : null}</span>`; } },
+        var FigA = MC.ui && MC.ui.Fig, cnt = h`<b className="num">${fmtNum(r.count)}</b>`;   /* Round 6: tap the size, "how was this counted?" */
+        return h`<span className="aud-bigcount">${FigA ? h`<${FigA} agent="audiences" spec=${{ k: 'audience', id: r.id, ch: 'any' }}>${cnt}<//>` : cnt}${rc && DS ? h`<span className="aud-reach" title=${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}><${DS} total=${rc.total} reach=${rc.reach} max=${24} /><span className="k-sr">${fmtNum(rc.reach) + ' of ' + fmtNum(rc.total) + ' can be reached'}</span></span>` : null}</span>`; } },
       { key: 'name', label: 'Name', render: function (r) { var sg = segments && segments.byId[r.id]; return sg && sg.static ? h`<span>${r.name} <span className="aud-tag">Saved list</span></span>` : r.name; } },
       { key: 'change7', label: '7d change', align: 'right', format: function (v) { return fin(v) ? (v > 0 ? '+' : v < 0 ? MINUS : '') + fmtNum(Math.abs(v)) : DASH; } },
       { key: 'meanProp', label: 'Avg propensity', align: 'right', format: function (v) { return fmtPct(v, 1); } },
@@ -1154,7 +1155,7 @@
         ${MC.ui && MC.ui.Xref ? h`<${MC.ui.Xref} kind="segment" id=${s.id} />` : h`<${MadeBy} kind="segment" id=${s.id} />`}
         <p>${s.static ? seg().describeSegment(s) : (describeRule(s.rule) || 'Matches everyone.')}</p>
         <div className="aud-detail-stats">
-          <div><span className="aud-stat-k">Size</span><span className="aud-stat-v num">${fmtNum(s.count)}</span></div>
+          <div><span className="aud-stat-k">Size</span><span className="aud-stat-v num">${MC.ui && MC.ui.Fig ? h`<${MC.ui.Fig} agent="audiences" spec=${{ k: 'audience', id: s.id, ch: 'any' }}>${fmtNum(s.count)}<//>` : fmtNum(s.count)}</span></div>
           <div><span className="aud-stat-k">Counted</span><span className="aud-stat-v">${fmtDayShort(s.countDay)}</span></div>
           <div><span className="aud-stat-k">Created by</span><span className="aud-stat-v"><${Chip} agentId=${s.author && s.author.indexOf('agent:') === 0 ? s.author.slice(6) : 'user'} /></span></div>
           ${row ? h`<div><span className="aud-stat-k">Used in</span><span className="aud-stat-v">${row.usedIn.length ? row.usedIn.map(cname).join(', ') : 'Not used yet'}</span></div>` : null}

@@ -452,6 +452,13 @@
       keep: function () {}, drop: function () {}, stale: function () { return false; }
     };
   }
+  // Round 6: "How did you get this?" speaks one rules turn in the Home thread and opens the pane (nothing else is logged; the same text twice in a row is said once)
+  CP.sayHome = function (res) {
+    var th = T().byKey(world(), T().key(HOME)), last = th && th.turns.length ? th.turns[th.turns.length - 1] : null;
+    if (!(last && last.by === 'agent' && last.result && last.result.text === T().clean(res).text)) T().speak(HOME, 'analyst', T().clean(res));
+    CP.setOpen('home', true);
+    return true;
+  };
   MC.ui.CompanionHost = function CompanionHost(p) {
     useCp();
     var w = world(), route = p.route, on = route === 'home' && !!(w && w.meta);
