@@ -1715,7 +1715,7 @@
       var art = (m.artifacts || []).map(function (a) { return artifactRow(w, a); });
       var open = (m.asks || []).filter(function (a) { return a.status === 'open'; });
       var answered = (m.asks || []).filter(function (a) { return a.status === 'answered'; });
-      var beats = m.log.map(function (b) { return { tick: b.tick, agentId: b.agentId, agentName: mAgentName(b.agentId), kind: b.kind, text: b.text, ref: b.ref || null, stepId: b.stepId || null, diff: b.diff || null, sides: b.sides || null, resolution: b.resolution || null }; });
+      var beats = m.log.map(function (b) { return { tick: b.tick, agentId: b.agentId, agentName: mAgentName(b.agentId), kind: b.kind, text: b.live ? MC.metrics.beatText(w, b) : b.text, ref: b.ref || null, stepId: b.stepId || null, diff: b.diff || null, sides: b.sides || null, resolution: b.resolution || null }; });
       return assign({}, row, { plan: plan, asks: { open: open, answered: answered }, beats: beats, artifacts: art, steers: (m.steers || []).slice(), data: m.data || {} });
     });
   };
@@ -1726,13 +1726,14 @@
       });
     });
   };
+  function bText(w, b) { return b.live ? MC.metrics.beatText(w, b) : b.text; }
   SEL.missionAgents = function (w) {
     return memo('missionAgents', [w, w.missions], '', function () {
       var by = {};
       M_AGENTS.forEach(function (id) { by[id] = { agentId: id, name: mAgentName(id), status: 'idle', current: [], voice: '', voiceTick: null, missions: 0, _seen: {} }; });
       mList(w).forEach(function (m) {
         if (m.status === 'stopped' || m.status === 'done') {
-          m.log.forEach(function (b) { var a = by[b.agentId]; if (a && (a.voiceTick === null || b.tick >= a.voiceTick) && (b.kind === 'did' || b.kind === 'result' || b.kind === 'thought')) { a.voice = b.text; a.voiceTick = b.tick; } });
+          m.log.forEach(function (b) { var a = by[b.agentId]; if (a && (a.voiceTick === null || b.tick >= a.voiceTick) && (b.kind === 'did' || b.kind === 'result' || b.kind === 'thought')) { a.voice = bText(w, b); a.voiceTick = b.tick; } });
           return;
         }
         m.plan.forEach(function (st) {
@@ -1744,7 +1745,7 @@
         });
         m.log.forEach(function (b) {
           var a = by[b.agentId];
-          if (a && (a.voiceTick === null || b.tick >= a.voiceTick) && (b.kind === 'did' || b.kind === 'result' || b.kind === 'thought' || b.kind === 'replan')) { a.voice = b.text; a.voiceTick = b.tick; }
+          if (a && (a.voiceTick === null || b.tick >= a.voiceTick) && (b.kind === 'did' || b.kind === 'result' || b.kind === 'thought' || b.kind === 'replan')) { a.voice = bText(w, b); a.voiceTick = b.tick; }
         });
         if (m.phase === 'monitoring' && m.status === 'running') {
           var an = by.analyst;

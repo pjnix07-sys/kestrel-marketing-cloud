@@ -121,13 +121,14 @@
   }
 
   /* ======================= activity: plain past-tense facts ======================= */
-  function factsOf(m) {
+  function factsOf(m, w) {
     var out = [], steps = {};
+    w = w || (MC.store && MC.store.getState && MC.store.getState());
     (m.plan || EMPTY).forEach(function (s) { steps[s.id] = s; });
     (m.log || EMPTY).forEach(function (b, i) {
       if (b.kind === 'handoff') return;
       if (b.kind === 'thought' && b.agentId !== 'lead') return;
-      var text = b.kind === 'ask' ? 'Asked you: ' + b.text : b.text;
+      var bt = b.live && MC.metrics && MC.metrics.beatText ? MC.metrics.beatText(w, b) : b.text, text = b.kind === 'ask' ? 'Asked you: ' + bt : bt;
       out.push({ key: m.id + ':' + i, tick: b.tick, agentId: b.agentId, text: text, kind: b.kind, diff: Array.isArray(b.diff) ? b.diff : null, beat: b, mission: m });
     });
     (m.steers || EMPTY).forEach(function (s, i) { out.push({ key: m.id + ':st' + i, tick: s.tick, agentId: 'you', text: 'You steered: ' + s.text, kind: 'steer', mission: m }); });
@@ -135,7 +136,7 @@
   }
   function recentFacts(w, goals, n) {
     var all = [];
-    goals.forEach(function (m) { all = all.concat(factsOf(m)); });
+    goals.forEach(function (m) { all = all.concat(factsOf(m, w)); });
     var isLive = function (f) { return f.mission.status !== 'done' && f.mission.status !== 'stopped' ? 1 : 0; };
     all.sort(function (a, b) { return (isLive(b) - isLive(a)) || (b.tick - a.tick); });
     return all.slice(0, n);

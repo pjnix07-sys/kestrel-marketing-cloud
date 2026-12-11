@@ -438,6 +438,29 @@
     });
   };
 
+  /* ---------------- history lines that carry a count: read it live (Round 6) ---------------- */
+  // A beat in a goal's history such as "Found the lapsed hikers: 743 on Dec 5" is stored text, and the audience moves. The beat also carries
+  // live = {k:'aud', sid, ch, label}; every reader that shows history calls M.beatText(w, beat), which re-reads the figure with M.audience so the
+  // line says "685 today". The stored text states its date, so a reader that does not resolve it is still never wrong.
+  M.audienceFound = function (label, size, reach, ch, when) {
+    ch = ch && CH_WORD[ch] ? ch : 'any';
+    return 'Found the ' + label + ': ' + MC.fmt.num(size) + ' ' + when + '; ' + MC.fmt.num(reach) + ' (' + MC.fmt.pct(size > 0 ? reach / size : 0, 0) + ') can be reached ' + CH_WORD[ch] + '.';
+  };
+  M.beatText = function (w, b) {
+    var l = b && b.live;
+    if (l && l.k === 'wave' && w) {   // "Wave 1 is ...": the campaign as it stands now (budget and end date move when a goal is extended or re-planned)
+      var c = w.campaigns && w.campaigns.byId[l.sid], L = MC.lead;
+      if (!c || !L || !L.dayShort) return b.text;
+      var chs = (c.channels || []).map(function (ch) { return ch === 'sms' ? 'SMS' : (MC.CH.LABEL[ch] || ch).toLowerCase(); }), pc = { pct15: 15, pct25: 25 }[c.offer] || 0;
+      return (l.label || 'The campaign') + ' is “' + c.name + '”: ' + (chs.length <= 1 ? chs.join('') : chs.slice(0, -1).join(', ') + ' and ' + chs[chs.length - 1]) + (pc ? ', ' + pc + '% off' : '') + ', ' +
+        MC.fmt.money(c.budget.total) + ', running through ' + L.dayShort(Math.floor((c.endTick - 1) / 24)) + '.';
+    }
+    if (!l || l.k !== 'aud' || !w) return b ? b.text : '';
+    var a = null;
+    try { a = M.audience(w, l.sid, { channel: l.ch }); } catch (e) { a = null; }
+    return a ? M.audienceFound(l.label, a.size, a.reachable, l.ch, 'today') + (l.tail ? ' ' + l.tail : '') : b.text;
+  };
+
   /* ---------------- revenue: earned vs credited ---------------- */
   // earned = every order placed in the window; credited = the orders attributed (last-touch, 7 days) to a campaign, so it can never exceed earned.
   // The goals' share is credited to the campaigns that goals run. This month by default (Home, Results and the chart all read it).

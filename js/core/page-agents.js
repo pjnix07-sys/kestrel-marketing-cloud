@@ -341,8 +341,8 @@
   }
   reg('analyst', { id: 'reports-help', label: 'What reports do I have?', match: function (t, ctx) { return inCtx(ctx, 'analytics', 'report') ? (has(t, /\b(what|which|saved|have|list|my reports)\b/) && !has(t, /\b(build|make|create)\b/) ? 1 : 0.35) : 0; }, run: reportsHelp });
   function contentHelp(w) {
-    var M = w.content && w.content.messages, n = M ? M.order.length : 0, review = M ? M.order.filter(function (id) { return M.byId[id] && M.byId[id].review === 'in_review'; }).length : 0;
-    return { text: n ? plural(n, 'message') + ' in your library' + (review ? ', ' + review + ' in review' : '') + '. Ask me for words, a campaign plan or an audience.' : 'Your library is empty. Press New to make a message, a design or a page, or ask me for words.',
+    var sm = MC.library && MC.library.summary ? MC.library.summary(w) : null, n = sm ? sm.ship : 0;   /* Round 6: the same count the Content page shows */
+    return { text: n ? 'In your library: ' + sm.text.replace(/\.$/, '') + '. Ask me for words, a campaign plan or an audience.' : 'Your library is empty. Press New to make a message, a design or a page, or ask me for words.',
       steps: ['Counted your messages', 'Checked what is in review'], parts: [replies(['Three subject lines for this', 'Plan a gift guide for Dec 10'])] };
   }
   reg('copy', { id: 'content-help', label: 'What is in my library?', match: function (t, ctx) { return inCtx(ctx, 'content', 'library') ? (has(t, /\b(library|messages?|in review|what do i have|what is in|what's in|drafts?)\b/) ? 1 : 0.35) : 0; }, run: contentHelp });

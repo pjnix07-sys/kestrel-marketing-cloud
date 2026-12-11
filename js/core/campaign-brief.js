@@ -72,6 +72,16 @@
   // what the sentence is about, in the person's words ("gifts", "boots"): the copy follows it when no single product is named
   var FOCUS = [[/\bgift(?:s| guide| givers?| cards?)?\b/, 'gifts'], [/\b(?:boots?|footwear)\b/, 'boots'], [/\b(?:jackets?|coats?|parkas?)\b/, 'jackets'], [/\b(?:layers?|base layers?|fleece)\b/, 'layers'], [/\b(?:tents?|sleeping bags?|camp(?:ing)? (?:gear|kit))\b/, 'camp gear'], [/\b(?:running|trail running|runners?)\b/, 'running gear'], [/\b(?:climbing)\b/, 'climbing gear'], [/\b(?:packs?|daypacks?|backpacks?)\b/, 'packs'], [/\bnew arrivals?\b/, 'new arrivals']];
 
+  // offerGuard(world, pct, productId?) -> { ok, tier, exact, afterPct, floorPct, deepest }: does "pct% off" keep the margin above the workspace floor?
+  // deepest = the biggest whole percent that does. Without the offers module (or a world) 25% is the limit, the deepest depth the plan models.
+  B.offerGuard = function (w, pct, productId) {
+    var O = MC.offers, spec = { type: 'percent', value: pct };
+    if (!O || !O.guardrail || !w || !w.catalog) { var okf = pct <= 25; return { ok: okf, tier: pct < 20 ? 'pct15' : 'pct25', exact: pct === 15 || pct === 25, afterPct: okf ? 30 : 0, floorPct: 30, deepest: 25 }; }
+    var g = O.guardrail(w, spec, productId), deepest = 0;
+    for (var n = 1; n <= 99; n++) { if (O.guardrail(w, { type: 'percent', value: n }, productId).ok) deepest = n; else break; }
+    return { ok: g.ok, tier: O.enumFor ? O.enumFor(spec) : (pct < 20 ? 'pct15' : 'pct25'), exact: O.exact ? O.exact(spec) : (pct === 15 || pct === 25), afterPct: g.afterPct, floorPct: g.floorPct, deepest: deepest };
+  };
+
   B.parse = function (text, w) {
     var raw = String(text || '').trim().slice(0, 300), t = raw.toLowerCase(), today = dayNow(w), p = {}, said = [], q = null;
     if (!raw) return { patch: {}, said: [], question: 'Tell me what you want to run, for example “a weekend sale by email and text, $4k”.', any: false };
@@ -111,12 +121,23 @@
       said.push('a ' + goalType + ' goal');
     }
 
-    /* offer */
-    if (/free shipping|freeship/.test(t)) p.offer = 'freeship';
-    else if (/\b25 ?%|25 percent/.test(t)) p.offer = 'pct25';
-    else if (/\b15 ?%|15 percent/.test(t)) p.offer = 'pct15';
+    /* offer (Round 6): any "N% off" is an offer when it fits the margin guardrail (MC.offers.guardrail: the margin after the discount stays above the
+       workspace floor). The plan can model free shipping, a free gift, 15% and 25% off; any other depth is planned at the nearest of them and the
+       sentence says so. A depth past the guardrail is not set: the one question names the deepest that fits. "15% holdout" is never an offer. */
+    var offerQ = null, om = /\b(\d{1,2}(?:\.\d)?) ?(?:%|percent|per ?cent) ?(?:off|discount|sale|promo(?:tion)?)\b/.exec(t) || /\b(?:discount|save|saving|savings|markdown)s? (?:of |by |up to )?(\d{1,2}(?:\.\d)?) ?(?:%|percent|per ?cent)/.exec(t);
+    var pctN = om ? parseFloat(om[1]) : 0, TIER = { pct15: '15% off', pct25: '25% off' };
+    if (pctN >= 1 && pctN <= 99 && p.sendKind !== 'transactional') {
+      var g = B.offerGuard(w, pctN, p.productFocus || null);
+      if (g.ok) {
+        p.offer = g.tier; p.offerPct = pctN;
+        said.push(pctN + '% off' + (g.exact ? '' : ' (planned as ' + TIER[g.tier] + ', the nearest depth it can model)'));
+      } else {
+        offerQ = pctN + '% off takes the margin to ' + g.afterPct + '%, below your ' + g.floorPct + '% floor. ' + (g.deepest ? 'Up to ' + g.deepest + '% off fits. Use that?' : 'No percent off fits; free shipping does.');
+        p.offerGuard = { asked: pctN, deepest: g.deepest, afterPct: g.afterPct, floorPct: g.floorPct };
+      }
+    } else if (/free shipping|freeship/.test(t)) p.offer = 'freeship';
     else if (/free gift|gift with/.test(t)) p.offer = 'gift';
-    if (p.offer && p.sendKind !== 'transactional') said.push({ freeship: 'free shipping', pct25: '25% off', pct15: '15% off', gift: 'a free gift' }[p.offer]);
+    if (p.offer && !p.offerPct && p.sendKind !== 'transactional') said.push({ freeship: 'free shipping', gift: 'a free gift' }[p.offer]);
 
     /* product focus and audience by name */
     var prods = (MC.data && MC.data.PRODUCTS) || [];
@@ -164,7 +185,8 @@
     if (nm.length >= 3) p.name = nm.charAt(0).toUpperCase() + nm.slice(1);
 
     /* one question, only for what the sentence could not say and the plan cannot guess */
-    if (p.sendKind !== 'transactional' && p.budget === undefined) q = 'What budget should this stay within?';
+    if (offerQ) q = offerQ;
+    else if (p.sendKind !== 'transactional' && p.budget === undefined) q = 'What budget should this stay within?';
     else if (!p.channels) q = 'Which channels should it use: email, text, push, social or web ads?';
     return { patch: p, said: said, question: q, any: Object.keys(p).length > 1 || !!p.name };
   };

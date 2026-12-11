@@ -5941,7 +5941,7 @@ async function secAgentX() {
     await check('agent-x content: chips carry the old prompts (subject lines, plan a campaign, find an audience)', ct.some(c => /subject lines/i.test(c)) && ct.some(c => /Plan a gift guide/.test(c)) && ct.some(c => /trail runners/.test(c)), ct.join(' | '), page);
     await shot('content-pane-1440.png');
     a = await ask('what is in my library?');
-    await check('agent-x content: its own topic is answered by the page agent (messages and in review)', /messages? in your library|library is empty/.test(a), a.slice(0, 200), page);
+    await check('agent-x content: its own topic is answered by the page agent (messages and in review)', /things you ship|library is empty/.test(a), a.slice(0, 200), page);
     a = await ask('plan a gift guide for Dec 20');
     await check('agent-x content: a campaign plan request steps aside to the Campaign Manager (Apply)', /lands|Dec 2?0/i.test(a) || (await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent:last-of-type button')].some(b => /^Apply$/.test(b.innerText.trim())))), a.slice(0, 200), page);
     a = await ask('find trail runners who haven’t ordered');
@@ -6106,7 +6106,7 @@ async function secR5C() {
     ({ page, w } = await openApp(ctx, 'campaigns'));
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('#jc-canvas'); await page.waitForTimeout(500);
     const ent = await page.evaluate(() => [...document.querySelectorAll('[data-page-agent="journey"], #cp-toggle-page')].map(e => e.innerText.trim()).filter(Boolean));
-    await check('r5-c journey: one "Walk me through Sam" entry', ent.length >= 1 && ent.every(t => t === 'Walk me through Sam'), ent.join('|'), page);
+    await check('r5-c journey: the page entry no longer repeats "Walk me through Sam" (it lives in the pane; see r6-f)', ent.length >= 1 && ent.every(t => !/Walk me through/.test(t)), ent.join('|'), page);
     await page.click('[data-page-agent="journey"]'); await page.waitForTimeout(500);
     await page.evaluate(() => { const b = [...document.querySelectorAll('#cp-pane-page .cp-opts button')].find(x => /Walk me through/.test(x.innerText)); b && b.click(); });
     await page.waitForSelector('.pp-walk', { timeout: 8000 });

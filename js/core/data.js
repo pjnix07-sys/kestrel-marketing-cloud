@@ -773,6 +773,12 @@
     { id: 'm-lhw', goalText: 'Win back 400 lapsed hikers before Dec 15 without discounting more than 15%', campaignId: 'c-lhw', segmentId: 's-lapsed', goalDeadlineAfterEnd: 12 },
     { id: 'm-bfe', goalText: 'Hit $48k on Black Friday Early Access', campaignId: 'c-bfe', segmentId: 's-loyal' }
   ];
+  // the seeded "Found ..." line: dated text (never wrong on its own) plus the live figure the readers re-read (MC.metrics.beatText)
+  function foundBeat(world, sid, ch, label, tick, tail) {
+    var a = MC.metrics.audience(world, sid, { channel: ch });
+    if (!a) return null;
+    return { text: MC.metrics.audienceFound(label, a.size, a.reachable, ch, 'on ' + MC.lead.dayShort(Math.floor(tick / 24))) + (tail ? ' ' + tail : ''), live: tail ? { k: 'aud', sid: sid, ch: ch, label: label, tail: tail } : { k: 'aud', sid: sid, ch: ch, label: label } };
+  }
   function reachOf(world, sid, ch) {
     var bits = MC.segments.members(world, sid), P = world.profiles, bit = MC.CH.BIT[ch], n = 0, r = 0;
     for (var i = 0; i < P.n; i++) { if (!bits[i]) continue; n++; if ((P.consent[i] & bit) !== 0 && (P.unsub[i] & bit) === 0) r++; }
@@ -791,7 +797,7 @@
         brain: 'rules', plan: pl.plan, asks: [], artifacts: [], log: [], progress: { value: 0, target: pl.objective.target, forecast: 0, lo: 0, hi: 0 },
         data: pl.data, replans: 0, lastReplanDay: null, lastCheckDay: null, lastBeatDay: null, resumeDay: null, steers: [] } };
     }
-    function beat(m, tick, agentId, kind, text, ref) { var b = { tick: tick, agentId: agentId, kind: kind, text: text }; if (ref) b.ref = ref; m.log.push(b); }
+    function beat(m, tick, agentId, kind, text, ref, live) { var b = { tick: tick, agentId: agentId, kind: kind, text: text }; if (ref) b.ref = ref; if (live) b.live = live; m.log.push(b); }
     function stepDone(m, id, tick, patch) { m.plan = m.plan.map(function (s) { return s.id === id ? Object.assign({}, s, { status: 'done', startedTick: tick - 6, doneTick: tick }, patch || {}) : s; }); }
 
     // step.decision from the seeded numbers: what each agent weighed (real sizes, real allocations; angle lift comes from MC.affinity once
@@ -842,10 +848,11 @@
       beat(m, t0, 'lead', 'thought', L.voice.opening(m));
       beat(m, t0 + 1, 'lead', 'thought', 'Wave 1 was already running, so the plan builds on it instead of starting a second campaign.');
       stepDone(m, 's1', t0 + 2);
-      beat(m, t0 + 6, 'scout', 'did', 'Found ' + fm.num(rc.n) + ' lapsed hikers (no order in 120+ days); ' + fm.num(rc.reach) + ' (' + fm.pct(rc.n ? rc.reach / rc.n : 0, 0) + ') can be reached by email.');
-      stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found ' + fm.num(rc.n) + ' lapsed hikers.', decision: audienceDecision(spec) });
+      var fb1 = foundBeat(world, spec.segmentId, 'email', 'lapsed hikers', t0 + 6);
+      beat(m, t0 + 6, 'scout', 'did', fb1 ? fb1.text : 'Found the lapsed hikers (no order in 120+ days).', null, fb1 && fb1.live);
+      stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found the lapsed hikers.', decision: audienceDecision(spec) });
       beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Manager.');
-      beat(m, t0 + 12, 'planner', 'did', 'Wave 1 is “' + c.name + '”: ' + joinWords(c.channels.map(chWord)) + (offerPct ? ', ' + offerPct + '% off' : '') + ', ' + fm.money(c.budget.total) + ', running through ' + L.dayShort(lastDay) + '.');
+      beat(m, t0 + 12, 'planner', 'did', 'Wave 1 is “' + c.name + '”: ' + joinWords(c.channels.map(chWord)) + (offerPct ? ', ' + offerPct + '% off' : '') + ', ' + fm.money(c.budget.total) + ', running through ' + L.dayShort(lastDay) + '.', null, { k: 'wave', sid: c.id, label: 'Wave 1' });
       stepDone(m, 's3', t0 + 12, { artifact: { kind: 'campaign', id: c.id }, note: 'Wave 1 is live.' });
       m.artifacts = [{ kind: 'segment', id: spec.segmentId }, { kind: 'campaign', id: c.id }];
       var ask = { id: 'a1', stepId: 's4', agentId: 'planner', kind: 'extend', blocking: true,
@@ -875,8 +882,9 @@
       beat(m, t0, 'lead', 'thought', L.voice.opening(m));
       beat(m, t0 + 1, 'lead', 'thought', L.voice.planned(m));
       stepDone(m, 's1', t0 + 3);
-      beat(m, t0 + 6, 'scout', 'did', 'Found ' + fm.num(rc.n) + ' ' + lc1(sg.name) + '; ' + fm.num(rc.reach) + ' (' + fm.pct(rc.n ? rc.reach / rc.n : 0, 0) + ') can be reached by email. They get first access.');
-      stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found ' + fm.num(rc.n) + ' members.', decision: audienceDecision(spec) });
+      var fb2 = foundBeat(world, spec.segmentId, 'email', lc1(sg.name), t0 + 6, 'They get first access.');
+      beat(m, t0 + 6, 'scout', 'did', fb2 ? fb2.text : 'Found the ' + lc1(sg.name) + '. They get first access.', null, fb2 && fb2.live);
+      stepDone(m, 's2', t0 + 6, { artifact: { kind: 'segment', id: spec.segmentId }, note: 'Found the members.', decision: audienceDecision(spec) });
       beat(m, t0 + 7, 'scout', 'handoff', 'Audience passed to Campaign Manager.');
       beat(m, t0 + 14, 'planner', 'did', '“' + c.name + '” covers ' + joinWords(chs.map(chWord)) + ' with ' + fm.money(c.budget.total) + ', starting ' + L.dayShort(Math.floor(c.startTick / 24)) + '.');
       stepDone(m, 's3', t0 + 14, { artifact: { kind: 'campaign', id: c.id }, note: 'Drafted and scheduled.' });

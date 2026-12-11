@@ -97,8 +97,8 @@
     function addFolder() { var r = dispatch('p8b/folderAdd', { name: newFolder }); if (r.ok) { setNewFolder(''); setMsg(null); } else setMsg(r.error); }
     var nCamp = groups ? groups.filter(function (g) { return g.id !== 'none'; }).length : 0;
     var sentence = !every.length ? 'Nothing here yet. Press New to make something.'
-      : view === 'parts' ? plural(rows.length, 'part') + (filtered ? ' of ' + pool.length : '') + '. Open one to see where it is used.'
-      : plural(rows.length, 'thing') + (filtered ? ' of ' + pool.length : '') + ' you ship' + (nCamp && !filtered ? ', in ' + plural(nCamp, 'campaign') : '') + '.';
+      : view === 'parts' ? (filtered ? plural(rows.length, 'part') + ' of ' + pool.length + '. ' : '') + 'Open one to see where it is used.'
+      : (filtered ? rows.length + ' of ' + pool.length + ' things you ship.' : (MC.library.summary(w).text || plural(rows.length, 'thing') + ' you ship.'));
     var old = LBr.oldLandingPages ? LBr.oldLandingPages(w) : [];
     function migrate() { var r = LBr.migrateLandingPages(); setMsg(r.errors.length ? r.errors.join(' ') : (r.moved === 1 ? 'The landing page is now a one-page site.' : r.moved + ' landing pages are now one-page sites.')); bump(function (n) { return n + 1; }); }
     function cardOf(it) { return layout === 'list' && view === 'ship' ? h`<${Row} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} pick=${bsel} />` : h`<${Card} key=${it.key} it=${it} w=${w} p=${p} rl=${rl} folders=${folders} pick=${bsel} />`; }
@@ -122,7 +122,7 @@
           return h`<button key=${t.id} type="button" role="radio" aria-checked=${on ? 'true' : 'false'} id=${'ch-type-' + t.id} className=${cx('ch-chip', on && 'is-on')} onClick=${function () { set({ type: t.id }); }}>${t.label} <span className="ch-chip-n">${n}</span></button>`;
         })}
       </div>
-      <p className="ct-count" id="ct-count" role="status" data-items=${rows.length}>${sentence}</p>
+      <p className=${'ct-count' + (!filtered && view === 'ship' ? ' hm-sr' : '')} id="ct-count" role="status" data-items=${rows.length}>${sentence}</p>
       ${old.length ? h`<p className="ct-meta ch-migrate" id="ch-migrate">${plural(old.length, 'older landing page')} ${old.length === 1 ? 'is' : 'are'} not a site yet. A landing page is a one-page site, so it opens in the same editor. <${Btn} size="sm" id="ch-migrate-go" disabled=${!rl.edit} onClick=${migrate}>Move to Sites<//></p>` : null}
       ${msg ? h`<p className="ct-warn" role="status" id="ch-lib-msg">${msg}</p>` : null}
       ${BK && MC.ui.BulkBar ? h`<${MC.ui.BulkBar} kind="content" ids=${bsel.ids} onClear=${bsel.clear} />` : null}

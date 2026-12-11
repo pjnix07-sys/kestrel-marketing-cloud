@@ -204,7 +204,7 @@
     missionsOf(w, o).forEach(function (m) {
       (m.log || []).forEach(function (l) {
         if (l.kind !== 'did' || !l.agentId || l.agentId === 'lead') return;
-        out.push({ agentId: l.agentId, tick: l.tick, what: l.text, verb: 'did this for the goal “' + clip(m.title, 60) + '”:', why: 'It was a step of the goal “' + clip(m.title, 60) + '”.', looked: [], unsure: 'whether the audience and timing hold as the goal progresses', status: 'done', missionId: m.id });
+        out.push({ agentId: l.agentId, tick: l.tick, what: l.live && MC.metrics ? MC.metrics.beatText(w, l) : l.text, verb: 'did this for the goal “' + clip(m.title, 60) + '”:', why: 'It was a step of the goal “' + clip(m.title, 60) + '”.', looked: [], unsure: 'whether the audience and timing hold as the goal progresses', status: 'done', missionId: m.id });
       });
     });
     var e = CB.entity(w, o);
