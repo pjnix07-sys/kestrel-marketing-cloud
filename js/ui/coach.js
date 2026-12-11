@@ -31,6 +31,31 @@
 
   /* ======================= the page agent ======================= */
   var agents = {};
+  // Say one result in a page agent's thread, unless the newest turn already says exactly that (a second tap on the same number adds nothing).
+  function sayOnce(info, res) {
+    var th = T().byKey(world(), T().key(info)), last = th && th.turns.length ? th.turns[th.turns.length - 1] : null;
+    if (last && last.by === 'agent' && last.result && last.result.text === T().clean(res).text) return;
+    T().speak(info, 'analyst', T().clean(res));
+  }
+  UI.sayOnce = sayOnce;
+  /* "How did you get this?" (Round 6, MC.explain): tap a headline number and the page agent states what it means, re-derives it live and links to the rows.
+     `agent` is the page agent's id, or 'home' for the Home brief. Returns false when there is nowhere to say it. */
+  UI.explainNumber = function (agent, spec) {
+    var w = world(), res = MC.explain && MC.explain.result ? MC.explain.result(w, spec) : null;
+    if (!res) return false;
+    if (agent === 'home') return CP().sayHome ? CP().sayHome(res) : false;
+    var a = agents[agent];
+    return a && a.say ? a.say(res) : false;
+  };
+  // <Fig agent="home" spec={{ k: 'audience', id, ch }}>683</Fig>: the number, as it always looked, that answers "how was this counted?" when tapped.
+  UI.Fig = function (p) {
+    var w = world(), label = MC.explain ? MC.explain.label(w, p.spec) : 'How was this counted?';
+    if (typeof p.children === 'string') {   // the name always contains the words on screen (WCAG 2.5.3)
+      var vis = p.children.replace(/[.\s]+$/, '');
+      if (vis && label.toLowerCase().indexOf(vis.toLowerCase()) < 0) label = vis + ', how was this counted?';
+    }
+    return html`<button type="button" className=${cx('fig', p.className)} data-fig=${p.spec.k} aria-label=${label} onClick=${function (e) { e.preventDefault(); e.stopPropagation(); UI.explainNumber(p.agent, p.spec); }}>${p.children}</button>`;
+  };
   UI.pageAsk = function (id, text, extra) { var a = agents[id]; if (!a) return false; a.ask(text, extra); return true; };
   UI.pageOpen = function (id) { var a = agents[id]; if (!a) return false; a.open(); return true; };
 
@@ -69,7 +94,8 @@
     if (!host.current) host.current = { send: function (t, extra) { return T().send(withFields(extra), t, extra); }, keep: function () {}, drop: function () {}, stale: function () { return false; } };
     function openIt() { seed(); setOpen(true); cp.setOpen('page', true); markSeen(infoRef.current); }
     useEffect(function () {
-      agents[p.id] = { open: openIt, ask: function (text, extra) { openIt(); return host.current.send(text, extra); } };
+      agents[p.id] = { open: openIt, ask: function (text, extra) { openIt(); return host.current.send(text, extra); },
+        say: function (res) { sayOnce(infoRef.current, res); openIt(); return true; } };   /* Round 6: "How did you get this?" speaks one rules turn, then opens the pane */
       return function () { if (agents[p.id]) delete agents[p.id]; };
     }, [p.id]);
     useEffect(function () {

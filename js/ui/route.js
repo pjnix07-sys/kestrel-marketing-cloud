@@ -186,8 +186,10 @@
     var share = au ? au.share : 1;
     var lit = Math.round(dots * share), reach = au ? au.reachable : Math.round(count * share);
     for (i = 0; i < dots; i++) items.push(html`<i key=${i} className=${i < lit ? '' : 'no'}></i>`);
+    var cap0 = html`<p className="rt-cap"><b>${num(au ? au.size : count)}</b> people${au ? html`, <b>${num(reach)}</b> reachable by ${(aud && aud.primary) || 'email'}` : ''}</p>`;
+    var Fig = p.agent && au && MC.ui && MC.ui.Fig;   /* Round 6: tap the count, "how was this counted?" (only where the page has an agent pane to answer in) */
     return html`<div className="rt-thing"><div className="rt-swarm" aria-hidden="true">${items}</div>
-      <p className="rt-cap"><b>${num(au ? au.size : count)}</b> people${au ? html`, <b>${num(reach)}</b> reachable by ${(aud && aud.primary) || 'email'}` : ''}</p></div>`;
+      ${Fig ? html`<${Fig} agent=${p.agent} spec=${{ k: 'audience', id: seg.id, ch: (aud && aud.primary) || 'email' }} className="fig-block">${cap0}<//>` : cap0}</div>`;
   }
   function MailThumb(p) {
     var v = p.variants.filter(function (x) { return x.channel === 'email'; })[0] || p.variants[0], f = (v && v.fields) || {}, Scene = MC.ui && MC.ui.Scene;
@@ -225,7 +227,7 @@
 
   function Thing(p) {
     var st = p.st, w = p.w, m = p.m, c = st.campId ? w.campaigns.byId[st.campId] : null, seg = st.segId ? w.segments.byId[st.segId] : null;
-    if (st.kind === 'segment' && seg) return html`<${Swarm} seg=${seg} m=${m} compact=${p.compact} />`;
+    if (st.kind === 'segment' && seg) return html`<${Swarm} seg=${seg} m=${m} compact=${p.compact} agent=${p.agent} />`;
     if (st.kind === 'message' && c) { var vs = variantsOf(w, c); if (vs.length) return html`<${MessageThing} variants=${vs} />`; }
     if (st.kind === 'campaign' && c) return html`<${CampaignThing} w=${w} camp=${c} mail=${st.mail} />`;
     if (st.kind === 'budget' && c && c.budget && c.budget.total > 0) return html`<${BudgetThing} camp=${c} />`;
@@ -236,7 +238,7 @@
     if (g) style = { left: g.left + 'px', width: p.cardW + 'px', top: g.cssTop !== null ? g.cssTop + 'px' : 'auto', bottom: g.cssBottom !== null ? g.cssBottom + 'px' : 'auto' };
     return html`<li className=${cx('rt-stop', working ? 'is-work' : 'is-done', g && 'side-' + g.side)} data-step=${st.stepId} data-kind=${st.kind} style=${style}>
       <p className="rt-who"><span className="rt-dot" aria-hidden="true"></span><${Mark} id=${st.agentId} size=${14} /><span><b>${agentName(st.agentId)}</b> ${st.verb}</span></p>
-      <${Thing} st=${st} w=${p.w} m=${p.m} compact=${p.compact} />
+      <${Thing} st=${st} w=${p.w} m=${p.m} compact=${p.compact} agent=${p.agent} />
     </li>`;
   }
 
@@ -288,7 +290,7 @@
     if (!g) return html`<section className=${cx('rt', compact && 'is-compact')} ref=${ref} aria-label="How the agents are getting there"></section>`;
     if (vertical) {
       return html`<section className=${cx('rt rt-v', compact && 'is-compact')} ref=${ref} aria-label="How the agents are getting there" data-stations=${mod.stations.length}>
-        ${mod.stations.length ? html`<ol className="rt-stops" aria-label="What the agents have done so far">${mod.stations.map(function (st) { return html`<${Station} key=${st.key} st=${st} w=${w} m=${m} compact=${compact} />`; })}</ol>` : null}
+        ${mod.stations.length ? html`<ol className="rt-stops" aria-label="What the agents have done so far">${mod.stations.map(function (st) { return html`<${Station} key=${st.key} st=${st} w=${w} m=${m} compact=${compact} agent=${p.agent} />`; })}</ol>` : null}
         ${ask ? html`<div className="rt-v-fork"><span className="rt-fnode" aria-hidden="true"></span>
           ${showCard ? card : html`<p className="rt-v-q">${trunc(ask.question, 90)}</p>`}
           <ul className="rt-v-branches" aria-hidden="true">${(ask.options || EMPTY).slice(0, 3).map(function (o, k) { return html`<li key=${o} className=${k === 0 ? 'is-main' : ''}>${trunc(o, 34)}</li>`; })}</ul></div>` : null}
@@ -309,7 +311,7 @@
         ${g.fork ? html`<g><circle className="rt-fork-node" cx=${g.fork.x} cy=${g.fork.y} r="13" /><circle className="rt-fork-core" cx=${g.fork.x} cy=${g.fork.y} r="5" /></g>` : null}
         <g className=${cx('rt-pin', mod.over && 'is-over')}><circle cx=${g.end.x} cy=${g.end.y} r="11" /><circle className="rt-pin-core" cx=${g.end.x} cy=${g.end.y} r="4" /></g>
       </svg>
-      ${mod.stations.length ? html`<ol className="rt-stops" aria-label="What the agents have done so far">${mod.stations.map(function (st, i) { return html`<${Station} key=${st.key} st=${st} g=${g.stations[i]} cardW=${g.cardW} w=${w} m=${m} compact=${compact} />`; })}</ol>` : null}
+      ${mod.stations.length ? html`<ol className="rt-stops" aria-label="What the agents have done so far">${mod.stations.map(function (st, i) { return html`<${Station} key=${st.key} st=${st} g=${g.stations[i]} cardW=${g.cardW} w=${w} m=${m} compact=${compact} agent=${p.agent} />`; })}</ol>` : null}
       ${chips}
       ${showCard && g.zoneW ? html`<div className="rt-fork-slot" style=${{ width: (g.zoneW - 8) + 'px' }}>${card}</div>` : null}
       ${ask && compact ? html`<p className="rt-fork-tag" style=${{ left: Math.max(8, g.fork.x - 120) + 'px', top: (g.fork.y - 46) + 'px' }}>A decision is open</p>` : null}
@@ -320,7 +322,8 @@
   /* The big progress number, top right of a goal: "57" and "won back so far, 343 to go". */
   function RoutePace(p) {
     var d = RT.pace(p.world, p.m);
-    return html`<div className=${cx('rt-pace', p.className)}><strong className="rt-pace-n num">${d.text}</strong><span className="rt-pace-l">${d.label}</span></div>`;
+    var Fig = p.agent && MC.ui && MC.ui.Fig, n = html`<strong className="rt-pace-n num">${d.text}</strong>`;
+    return html`<div className=${cx('rt-pace', p.className)}>${Fig ? html`<${Fig} agent=${p.agent} spec=${{ k: 'goal', id: p.m.id, part: 'value' }}>${n}<//>` : n}<span className="rt-pace-l">${d.label}</span></div>`;
   }
 
   /* One thin line per goal: moss to where it is, dotted to the end; an orange head when a decision is open. */

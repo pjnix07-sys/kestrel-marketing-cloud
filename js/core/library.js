@@ -214,6 +214,17 @@
     });
     return out.filter(Boolean);
   };
+  // summary(world) -> { ship, parts, campaigns, review, text }: THE content count. A "thing you ship" is one entry of the default Library:
+  // a message with its versions folded in (Winter Layering Launch is one, however many versions it has), a form, a site, a page or a design.
+  // Parts (blocks and images) are what things are made of and are counted apart. The page sentence, the chips and the page agent all read this.
+  LB.summary = function (w) {
+    var every = LB.items(w), ship = LB.fold(every.filter(function (it) { return !LB.isPart(it); })), parts = every.filter(LB.isPart).length;
+    var review = ship.filter(function (it) { return it.status === 'In review' || (it.versions || []).some(function (v) { return v.status === 'In review'; }); }).length;
+    var campaigns = LB.groups(w, ship).filter(function (g) { return g.id !== 'none'; }).length;
+    var n = ship.length;
+    return { ship: n, parts: parts, campaigns: campaigns, review: review,
+      text: n ? n + (n === 1 ? ' thing' : ' things') + ' you ship' + (campaigns ? ', in ' + campaigns + (campaigns === 1 ? ' campaign' : ' campaigns') : '') + (review ? ', ' + review + ' in review' : '') + '.' : '' };
+  };
   // groups(world, items) -> [{ id, name, meta, items[] }]: things you ship grouped by campaign (messages with the designs made for them), then the rest.
   LB.groups = function (w, items) {
     var cs = (w && w.campaigns && w.campaigns.byId) || {}, order = (w && w.campaigns && w.campaigns.order) || [], by = {}, rest = [];

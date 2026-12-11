@@ -872,8 +872,9 @@
     var msgs = useSel(function (w) { return w.content ? w.content.messages : null; });
     var review = useSel(function (w) { return w.content && w.content.messages ? w.content.messages.order.filter(function (id) { var m = w.content.messages.byId[id]; return m && m.review === 'in_review'; }).length : 0; });
     var nMsgs = msgs ? msgs.order.length : 0;
-    var sentence = !ready ? 'Loading content' + ELL : !nMsgs ? 'Nothing here yet. Press New to make a message, a design or a page.'
-      : plural(nMsgs, 'message', 'messages') + (review ? ', ' + review + ' in review.' : '.');
+    var sumText = useSel(function (w) { return w && w.content && w.content.messages && MC.library && MC.library.summary ? MC.library.summary(w).text : ''; }), sum = { text: sumText, ship: sumText ? 1 : 0 };   /* Round 6: one count, defined once (MC.library.summary); the Library chips below carry the same numbers */
+    var sentence = !ready ? 'Loading content' + ELL : (!nMsgs && !(sum && sum.ship)) ? 'Nothing here yet. Press New to make a message, a design or a page.'
+      : sum && sum.text ? sum.text : plural(nMsgs, 'message', 'messages') + (review ? ', ' + review + ' in review.' : '.');
     function onKey(e, i) {
       var j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : -1;
       if (j < 0) return;

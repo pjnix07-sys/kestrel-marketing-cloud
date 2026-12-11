@@ -56,6 +56,9 @@
   function cleanBeat(b, tick) {
     var o = { tick: isNum(b.tick) ? b.tick : tick, agentId: String(b.agentId || 'lead'), kind: BEAT_KINDS.indexOf(b.kind) >= 0 ? b.kind : 'thought', text: String(b.text || '').slice(0, 400) };
     if (b.ref !== undefined && b.ref !== null) o.ref = b.ref;
+    // beat.live = {k:'aud', sid, ch, label}: the line carries an audience count that MC.metrics.beatText re-reads at render (Round 6)
+    if (isObj(b.live) && (b.live.k === 'aud' || b.live.k === 'wave') && b.live.sid) o.live = { k: b.live.k, sid: String(b.live.sid).slice(0, 40), ch: String(b.live.ch || 'any').slice(0, 8), label: String(b.live.label || '').slice(0, 80) };
+    if (o.live && b.live.tail) o.live.tail = String(b.live.tail).slice(0, 80);
     // beat.diff = [{what, from, to}]: what a steer or a step changed, in the marketer's words
     if (b.stepId) o.stepId = String(b.stepId).slice(0, 16);
     var diff = cleanDiff(b.diff);
@@ -795,8 +798,8 @@
         if (rk >= gp.thr / 2) half++;
         if (rk >= gp.thr * 2) dbl++;
       }
-      return { beats: [{ agentId: 'scout', kind: 'did', text: num(hit) + ' of ' + num(reachable) + ' email subscribers are at real risk of unsubscribing at the current send pace.' }],
-        data: { audience: assign({}, d.audience, { atRisk: hit, reachable: reachable }) }, note: num(hit) + ' at risk.',
+      return { beats: [{ agentId: 'scout', kind: 'did', text: 'On ' + dayShort(dayOf(t)) + ', ' + num(hit) + ' of ' + num(reachable) + ' email subscribers were at real risk of unsubscribing at the current send pace.' }],
+        data: { audience: assign({}, d.audience, { atRisk: hit, reachable: reachable }) }, note: 'Checked who is at risk.',
         decision: { options: [opt('Half the usual risk bar', num(half) + ' people', 'Casts a wider net; many would be fine'), opt('The usual risk bar', num(hit) + ' people', 'Where unsubscribing becomes likely'), opt('Twice the usual bar', num(dbl) + ' people', 'Only the clearest cases')],
           chose: 'The usual risk bar', why: 'It flags ' + num(hit) + ' of ' + num(reachable) + ' subscribers; half the bar would add ' + num(half - hit) + ' people who are probably fine, and twice the bar would miss ' + num(hit - dbl) + ' who are not.' } };
     }
@@ -842,9 +845,10 @@
         fix: { overrides: { widen: true }, say: 'Widening to the best-scoring audience and trying again.' } } } };
     }
     var pctReach = size ? rc.reach / size : 0;
-    var text = 'Found ' + num(size) + ' ' + (s0 ? lowerFirst(s0.name) : label) + '; ' + num(rc.reach) + ' (' + pct(pctReach) + ') can be reached by ' + chLower(primary) + '.';
+    var lab = s0 ? lowerFirst(s0.name) : label, when = 'on ' + dayShort(dayOf(t));
+    var text = MC.metrics.audienceFound(lab, size, rc.reach, primary, when), live = { k: 'aud', sid: sid, ch: primary, label: lab };
     var auds = assign({}, aud, { resolvedId: sid, label: label || (s0 && s0.name) || '', size: size, reach: rc.reach, primary: primary });
-    var res = { beats: [{ agentId: 'scout', kind: 'did', text: text }], artifact: { kind: 'segment', id: sid }, data: { audience: auds }, actions: actions, note: text };
+    var res = { beats: [{ agentId: 'scout', kind: 'did', text: text, live: live }], artifact: { kind: 'segment', id: sid }, data: { audience: auds }, actions: actions, note: 'Found the ' + lab + '.' };
     var all = audienceCandidates(world, m, created ? null : sid);
     var pickedOpt = all.filter(function (o) { return (o.segmentId && o.segmentId === sid) || (!o.segmentId && lowerFirst(o.name) === lowerFirst(label)); })[0], ownEv = pickedOpt ? pickedOpt.ev : null;
     var seenAud = {}; if (pickedOpt) seenAud[pickedOpt.name + pickedOpt.size] = true;
@@ -1302,7 +1306,7 @@
     if (!pick) return { skip: true, note: 'No similar audience worth adding.', beats: [{ agentId: 'scout', kind: 'did', text: 'No similar group of customers was large enough to add that is not already covered.' }] };
     var r = doAction(world, t, 'scout', { type: 'campaign/include', payload: { id: c.id, segmentId: pick.segmentId, on: true } });
     if (!r.ok) return { error: r.error };
-    var text = 'Added ' + lowerFirst(pick.name) + ' (' + num(pick.size) + ' people, ' + num(pick.reach) + ' reachable) to “' + c.name + '”.';
+    var text = 'Added ' + lowerFirst(pick.name) + ' (' + num(pick.size) + ' people, ' + num(pick.reach) + ' reachable, counted ' + dayShort(dayOf(t)) + ') to “' + c.name + '”.';
     return { beats: [{ agentId: 'scout', kind: 'did', text: text }], actions: [{ type: 'campaign/include', id: c.id }], artifact: { kind: 'segment', id: pick.segmentId }, note: text };
   };
   EXEC.offer = function (world, t, m, st) {

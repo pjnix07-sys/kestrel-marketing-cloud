@@ -5941,7 +5941,7 @@ async function secAgentX() {
     await check('agent-x content: chips carry the old prompts (subject lines, plan a campaign, find an audience)', ct.some(c => /subject lines/i.test(c)) && ct.some(c => /Plan a gift guide/.test(c)) && ct.some(c => /trail runners/.test(c)), ct.join(' | '), page);
     await shot('content-pane-1440.png');
     a = await ask('what is in my library?');
-    await check('agent-x content: its own topic is answered by the page agent (messages and in review)', /messages? in your library|library is empty/.test(a), a.slice(0, 200), page);
+    await check('agent-x content: its own topic is answered by the page agent (messages and in review)', /things you ship|library is empty/.test(a), a.slice(0, 200), page);
     a = await ask('plan a gift guide for Dec 20');
     await check('agent-x content: a campaign plan request steps aside to the Campaign Manager (Apply)', /lands|Dec 2?0/i.test(a) || (await page.evaluate(() => [...document.querySelectorAll('#cp-pane-page .cp-turn.is-agent:last-of-type button')].some(b => /^Apply$/.test(b.innerText.trim())))), a.slice(0, 200), page);
     a = await ask('find trail runners who haven’t ordered');
@@ -6106,7 +6106,7 @@ async function secR5C() {
     ({ page, w } = await openApp(ctx, 'campaigns'));
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('#jc-canvas'); await page.waitForTimeout(500);
     const ent = await page.evaluate(() => [...document.querySelectorAll('[data-page-agent="journey"], #cp-toggle-page')].map(e => e.innerText.trim()).filter(Boolean));
-    await check('r5-c journey: one "Walk me through Sam" entry', ent.length >= 1 && ent.every(t => t === 'Walk me through Sam'), ent.join('|'), page);
+    await check('r5-c journey: the page entry no longer repeats "Walk me through Sam" (it lives in the pane; see r6-f)', ent.length >= 1 && ent.every(t => !/Walk me through/.test(t)), ent.join('|'), page);
     await page.click('[data-page-agent="journey"]'); await page.waitForTimeout(500);
     await page.evaluate(() => { const b = [...document.querySelectorAll('#cp-pane-page .cp-opts button')].find(x => /Walk me through/.test(x.innerText)); b && b.click(); });
     await page.waitForSelector('.pp-walk', { timeout: 8000 });
@@ -6271,6 +6271,125 @@ async function secR5A() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* ============================== Round 6 lane F: history counts, one content count, one Sam entry, the offer sentence, "How did you get this?" (r6-f) ============================== */
+async function secR6F() {
+  const SHOTS = '/tmp/claude-0/r6-f/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    /* ---- 1. history lines that carry a count read it live ---- */
+    let { page, w } = await openApp(ctx, 'home', { settle: 1200 });
+    const h1 = await page.evaluate(() => { const w = MC.store.getState(), au = MC.metrics.audience(w, 's-lapsed', { channel: 'email' }); return { au: { size: au.size, reach: au.reachable }, feed: [...document.querySelectorAll('.act-list li')].map(e => e.innerText.replace(/\s+/g, ' ')).filter(t => /Found the/.test(t)), stored: w.missions.byId['m-lhw'].log.filter(b => b.live && b.live.k === 'aud').map(b => b.text) }; });
+    await check('r6-f home: the team feed reads the audience figure live ("Found the lapsed hikers: N today")', h1.feed.length >= 1 && h1.feed.some(t => t.indexOf('Found the lapsed hikers: ' + h1.au.size.toLocaleString('en-US') + ' today; ' + h1.au.reach.toLocaleString('en-US')) >= 0), JSON.stringify(h1), page);
+    await check('r6-f home: the stored line states its own date, so it is never wrong without the live read', h1.stored.length === 1 && / on [A-Z][a-z]{2} \d+; /.test(h1.stored[0]) && !/today/.test(h1.stored[0]), h1.stored.join('|'), page);
+    await page.evaluate(() => MC.nav.go('missions', 'm-lhw')); await page.waitForSelector('.mr-activity', { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => { const d = [...document.querySelectorAll('.mr-activity summary, .mr-activity .k-details summary')]; d.forEach(x => x.click()); }); await page.waitForTimeout(400);
+    const g1 = await page.evaluate(() => { const w = MC.store.getState(), au = MC.metrics.audience(w, 's-lapsed', { channel: 'email' }); return { size: au.size, act: (document.querySelector('.mr-activity') || { innerText: '' }).innerText.replace(/\s+/g, ' ') }; });
+    await check('r6-f goal page: its activity says the same live figure as Home', g1.act.indexOf('Found the lapsed hikers: ' + g1.size.toLocaleString('en-US') + ' today') >= 0, g1.act.slice(0, 300), page);
+    await page.close();
+
+    /* ---- 2. one content count ---- */
+    ({ page, w } = await openApp(ctx, 'content'));
+    await page.waitForSelector('#ch-view-ship'); await page.waitForTimeout(400);
+    const c1 = await page.evaluate(() => { const S = MC.library.summary(MC.store.getState()), chip = id => { const n = document.querySelector(id + ' .ch-chip-n'); return n ? +n.textContent : -1; };
+      return { sentence: document.querySelector('#ct-sentence').innerText, ship: chip('#ch-view-ship'), parts: chip('#ch-view-parts'), S, count: document.querySelector('#ct-count'), shown: !!(document.querySelector('#ct-count') && document.querySelector('#ct-count').getBoundingClientRect().height > 2), body: document.body.innerText }; });
+    await check('r6-f content: the page sentence is the one count ("N things you ship, in K campaigns") and the chip says the same N', c1.sentence === c1.S.text && c1.ship === c1.S.ship && c1.parts === c1.S.parts && new RegExp('^' + c1.ship + ' things you ship').test(c1.sentence), JSON.stringify({ s: c1.sentence, ship: c1.ship, parts: c1.parts }), page);
+    await check('r6-f content: the second count line is not drawn again when nothing is filtered, and no "N messages" count competes', !c1.shown && !/\b\d+ messages?, \d+ in review/.test(c1.body), c1.sentence, page);
+    await page.screenshot({ path: SHOTS + 'content-1440.png' });
+    await page.fill('#ct-search, input[type=search]', 'zzzz-nothing').catch(() => {}); await page.waitForTimeout(300);
+    await page.close();
+
+    /* ---- 3. one "Walk me through Sam" ---- */
+    ({ page, w } = await openApp(ctx, 'campaigns'));
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'journey' })); await page.waitForSelector('#jc-canvas'); await page.waitForTimeout(500);
+    const j0 = await page.evaluate(() => ({ entry: [...document.querySelectorAll('[data-page-agent="journey"]')].map(e => e.innerText.trim()), sam: [...document.querySelectorAll('button')].filter(b => /Walk me through/.test(b.innerText)).length }));
+    await check('r6-f journey: before the pane opens the page has no "Walk me through Sam" (its entry is "Ask about this journey")', j0.entry.length === 1 && j0.entry[0] === 'Ask about this journey' && j0.sam === 0, JSON.stringify(j0), page);
+    await page.click('[data-page-agent="journey"]'); await page.waitForSelector('#cp-pane-page .cp-opts button'); await page.waitForTimeout(400);
+    const j1 = await page.evaluate(() => ({ sam: [...document.querySelectorAll('button')].filter(b => /Walk me through/.test(b.innerText)).map(b => !!b.closest('#cp-pane-page')) }));
+    await check('r6-f journey: with the pane open there is exactly one "Walk me through Sam", and it is in the pane', j1.sam.length === 1 && j1.sam[0] === true, JSON.stringify(j1), page);
+    await page.close();
+
+    /* ---- 4. the campaign sentence: any "N% off" within the guardrail is an offer ---- */
+    ({ page, w } = await openApp(ctx, 'campaigns'));
+    const o1 = await page.evaluate(() => { const w = MC.store.getState(), P = t => MC.cbrief.parse(t, w).patch, Q = t => MC.cbrief.parse(t, w).question; return { a: P('Weekend sale by email, 20% off, $2k'), b: P('Weekend sale by email, 15% off, $2k'), c: P('Big sale by email, 40% off, $3k'), d: P('Launch sale by email $2k, 15% holdout'), q: Q('Big sale by email, 40% off, $3k') }; });
+    await check('r6-f offer sentence: 20% off is an offer (planned as 25%), 15% is exact, 40% is held back with one question, "15% holdout" is no offer', o1.a.offerPct === 20 && o1.a.offer === 'pct25' && o1.b.offer === 'pct15' && !o1.c.offer && /margin to \d+%, below your 30% floor/.test(o1.q || '') && !o1.d.offer && o1.d.holdoutPct === 15, JSON.stringify(o1), page);
+    await page.close();
+
+    /* ---- 5. "How did you get this?" on Home ---- */
+    ({ page, w } = await openApp(ctx, 'home', { settle: 1200 }));
+    const fg0 = await page.evaluate(() => [...document.querySelectorAll('.fig')].map(e => ({ k: e.dataset.fig, name: e.getAttribute('aria-label'), text: e.innerText.replace(/\s+/g, ' '), tag: e.tagName, tab: e.tabIndex })));
+    await check('r6-f figures: Home offers the goal value, forecast, audience and revenue as plain buttons with a "how was this counted?" name', ['goal', 'audience', 'rev'].every(k => fg0.some(f => f.k === k)) && fg0.length >= 5 && fg0.every(f => f.tag === 'BUTTON' && f.tab === 0 && /, how was this counted\?$/.test(f.name)), JSON.stringify(fg0), page);
+    await check('r6-f figures: each accessible name contains the words on screen (label in name)', fg0.every(f => f.name.toLowerCase().indexOf(f.text.toLowerCase().replace(/[.\s]+$/, '')) >= 0), JSON.stringify(fg0.map(f => [f.text, f.name])), page);
+    const au = await page.evaluate(() => { const a = MC.metrics.audience(MC.store.getState(), 's-lapsed', { channel: 'email' }); return a.size.toLocaleString('en-US') + ' people, ' + a.reachable.toLocaleString('en-US') + ' reachable by email, how was this counted?'; });
+    await check('r6-f figures: the audience figure is named "N people, R reachable by email, how was this counted?" with the live numbers', fg0.some(f => f.name === au), au + ' in ' + fg0.map(f => f.name).join(' | '), page);
+    const look = await page.evaluate(() => { const f = document.querySelector('.rt-pace .fig'), cs = getComputedStyle(f), n = getComputedStyle(f.querySelector('.rt-pace-n')); return { bg: cs.backgroundColor, border: cs.borderTopWidth, deco: cs.textDecorationLine, fs: n.fontSize }; });
+    await check('r6-f figures: the number looks like a normal number at rest (no chrome, no underline)', /^rgba\(0, 0, 0, 0\)|transparent/.test(look.bg) && look.border === '0px' && look.deco === 'none' && parseFloat(look.fs) >= 40, JSON.stringify(look), page);
+    await page.hover('.rt-pace .fig'); await page.waitForTimeout(150);
+    const hov = await page.evaluate(() => getComputedStyle(document.querySelector('.rt-pace .fig')).textDecorationLine);
+    await check('r6-f figures: hovering shows the subtle underline', /underline/.test(hov), hov, page);
+    const log0 = await page.evaluate(() => MC.store.getState().log.length);
+    await page.focus('.rt-pace .fig'); await page.keyboard.press('Enter'); await page.waitForSelector('#cp-pane-home', { timeout: 5000 }); await page.waitForTimeout(500);
+    const t1b = await page.evaluate(n => { const w = MC.store.getState(), th = MC.threads.byKey(w, MC.threads.key({ route: 'home', object: null, part: '' })), last = th.turns[th.turns.length - 1], mr = MC.metrics.mission(w, 'm-lhw');
+      return { by: last.by, text: last.result.text, steps: last.result.steps, link: last.result.parts.map(p => p.label + '>' + p.route), value: mr.value, log: w.log.slice(n).map(a => a.type), open: !!document.querySelector('#cp-pane-home'), shown: (document.querySelector('#cp-pane-home') || { innerText: '' }).innerText.replace(/\s+/g, ' ') }; }, log0);
+    await check('r6-f figures: Enter on the goal number opens the pane with a turn: one plain definition sentence, the live value, and a link to the rows', t1b.open && t1b.by === 'agent' && /^A win-back is someone who had not ordered in 120 days or more/.test(t1b.text) && t1b.text.indexOf('Today that is ' + t1b.value + ' of 400') > 0 && t1b.link[0] === 'See the campaign>campaigns' && t1b.steps.length >= 3, JSON.stringify(t1b).slice(0, 400), page);
+    await check('r6-f figures: the turn is shown in the pane, and only thread actions were logged (nothing else, no request)', t1b.shown.indexOf('A win-back is someone') >= 0 && t1b.log.length >= 1 && t1b.log.every(t => /^thread\//.test(t)), t1b.log.join(), page);
+    await page.screenshot({ path: SHOTS + 'how-goal-1440.png' });
+    await page.click('.rt-pace .fig', { force: true }); await page.waitForTimeout(300);
+    const n1 = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), MC.threads.key({ route: 'home', object: null, part: '' })); return th.turns.filter(t => t.by === 'agent' && /^A win-back is someone/.test(t.text)).length; });
+    await check('r6-f figures: tapping the same number again does not say it twice', n1 === 1, String(n1), page);
+    await page.click('.fig-block', { force: true }); await page.waitForTimeout(500);
+    const a1 = await page.evaluate(() => { const w = MC.store.getState(), a = MC.metrics.audience(w, 's-lapsed', { channel: 'email' }), th = MC.threads.byKey(w, MC.threads.key({ route: 'home', object: null, part: '' })), last = th.turns[th.turns.length - 1]; return { text: last.result.text, a: { size: a.size, reach: a.reachable }, link: last.result.parts[0].focus }; });
+    await check('r6-f figures: the audience turn re-derives the size and reachable from the same selector the page used, and links to the audience', a1.text.indexOf(a1.a.size.toLocaleString('en-US') + ' people match') >= 0 && a1.text.indexOf(a1.a.reach.toLocaleString('en-US') + ' of them agreed to get email') >= 0 && a1.link.segmentId === 's-lapsed', JSON.stringify(a1), page);
+    await page.click('.hm-rev-big .fig >> nth=0', { force: true }); await page.waitForTimeout(400);
+    const r1 = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), MC.threads.key({ route: 'home', object: null, part: '' })), last = th.turns[th.turns.length - 1], rv = MC.metrics.revenue(MC.store.getState()); return { text: last.result.text, earned: MC.fmt.money(rv.earned, { compact: true }) }; });
+    await check('r6-f figures: the revenue turn says what ordered and credited mean and gives this month’s live figures', /^Ordered is every order placed this month/.test(r1.text) && r1.text.indexOf(r1.earned + ' ordered from') > 0, r1.text, page);
+    await page.click('.gl-verdict .fig', { force: true }); await page.waitForTimeout(400);
+    const f1 = await page.evaluate(() => { const th = MC.threads.byKey(MC.store.getState(), MC.threads.key({ route: 'home', object: null, part: '' })), last = th.turns[th.turns.length - 1], mr = MC.metrics.mission(MC.store.getState(), 'm-lhw'); return { text: last.result.text, f: Math.round(mr.forecast.value) }; });
+    await check('r6-f figures: the forecast turn says the forecast the headline shows', /^The forecast is what is counted so far/.test(f1.text) && f1.text.indexOf('heading for ' + f1.f + ' of 400') > 0, f1.text, page);
+    const a11y = await page.evaluate(() => [...document.querySelectorAll('.fig')].every(e => { const r = e.getBoundingClientRect(); return r.width >= 16 && r.height >= 16; }));
+    await check('r6-f figures: every figure button has a real hit area', a11y, '', page);
+    const errs = w.take().filter(e => !/api\.anthropic|net::ERR|favicon/i.test(e));
+    await check('r6-f no console errors on Home', errs.length === 0, errs.join(' | ').slice(0, 300), page);
+    await page.close();
+
+    /* ---- the same on Audiences and a campaign (their own page agent pane) ---- */
+    ({ page, w } = await openApp(ctx, 'audiences'));
+    await page.waitForSelector('.aud-bigcount .fig', { timeout: 10000 });
+    await page.click('.aud-bigcount .fig >> nth=0', { force: true }); await page.waitForSelector('#cp-pane-page', { timeout: 5000 }); await page.waitForTimeout(500);
+    const au2 = await page.evaluate(() => { const th = MC.threads.list(MC.store.getState()).filter(t => t.route === 'audiences')[0], last = th && th.turns[th.turns.length - 1]; return { text: last && last.result ? last.result.text : '', shown: (document.querySelector('#cp-pane-page') || { innerText: '' }).innerText.replace(/\s+/g, ' ') }; });
+    await check('r6-f audiences: tapping a size opens the page agent pane with how it was counted', /people match/.test(au2.text) && /how many people match the audience/.test(au2.shown), au2.text.slice(0, 200), page);
+    await page.screenshot({ path: SHOTS + 'how-audience-1440.png' });
+    await page.close();
+    ({ page, w } = await openApp(ctx, 'campaigns'));
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'overview', n: Date.now() })); await page.waitForSelector('.cm-detail-head'); await page.waitForTimeout(600);
+    const cf = await page.$('.cm-figs .fig');
+    await check('r6-f campaign: the orders figure is a tappable number', !!cf, '', page);
+    if (cf) {
+      await cf.click(); await page.waitForSelector('#cp-pane-page', { timeout: 5000 }); await page.waitForTimeout(500);
+      const cv = await page.evaluate(() => { const c = MC.metrics.campaign(MC.store.getState(), 'c-lhw'), mine = [].concat(...MC.threads.list(MC.store.getState()).filter(t => t.route === 'campaigns' && /campaign:c-lhw/.test(t.key)).map(t => t.turns)), last = mine.filter(t => t.result && /^Orders from clicks/.test(t.result.text)).pop(); return { n: c.conversions, text: last && last.result ? last.result.text : '' }; });
+      await check('r6-f campaign: it says what "orders from clicks" counts and the live number', /^Orders from clicks are the orders people placed straight after clicking/.test(cv.text) && cv.text.indexOf(cv.n.toLocaleString('en-US') + ' order') > 0, cv.text.slice(0, 220), page);
+      await page.screenshot({ path: SHOTS + 'how-campaign-1440.png' });
+    }
+    await page.close();
+
+    /* ---- 390: the pane opens from a number and nothing overflows ---- */
+    const c2 = await newCtx({ viewport: { width: 390, height: 844 }, dsf: 2 });
+    try {
+      const o = await openApp(c2, 'home', { settle: 1200 });
+      await o.page.click('.rt-pace .fig', { force: true }); await o.page.waitForSelector('#cp-pane-home', { timeout: 5000 }); await o.page.waitForTimeout(600);
+      const m = await o.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, pane: !!document.querySelector('#cp-pane-home'), txt: (document.querySelector('#cp-pane-home') || { innerText: '' }).innerText.indexOf('A win-back is someone') >= 0 }));
+      await o.page.screenshot({ path: SHOTS + 'how-goal-390.png' });
+      await check('r6-f figures (390): a number opens the pane with its turn, no horizontal overflow', m.pane && m.txt && m.over <= 1, JSON.stringify(m), o.page);
+      await o.page.close();
+      const o2 = await openApp(c2, 'content'); await o2.page.waitForSelector('#ch-view-ship'); await o2.page.waitForTimeout(500);
+      const cm = await o2.page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, s: document.querySelector('#ct-sentence').innerText }));
+      await o2.page.screenshot({ path: SHOTS + 'content-390.png' });
+      await check('r6-f content (390): one count sentence, no horizontal overflow', cm.over <= 1 && /things you ship/.test(cm.s), JSON.stringify(cm), o2.page);
+      await o2.page.close();
+    } finally { await closeCtx(c2); }
+  } finally { await closeCtx(ctx); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -6288,6 +6407,7 @@ async function secR5A() {
   secs.push(['r5-c', secR5C]);   /* Round 5 lane C: inbox briefing, Home, journey canvas, go-live steps */
   secs.push(['r5-b', secR5B]);   /* Round 5 lane B: what the agents write, and do it for me as a ledger */
   secs.push(['r5-a', secR5A]);   /* Round 5 lane A: numbers you can trust, and the goal that talks back */
+  secs.push(['r6-f', secR6F]);   /* Round 6 lane F: live history counts, one content count, one Sam entry, the offer sentence, "How did you get this?" */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

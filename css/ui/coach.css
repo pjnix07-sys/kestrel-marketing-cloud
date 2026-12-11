@@ -92,3 +92,10 @@
 /* an agent spoke here unasked: the entry says who, until you open it */
 .pa-entry.is-new { color: var(--on-accent, #fff); background: var(--accent); border-color: var(--accent); }
 .pa-entry.is-new:hover { border-color: var(--ink); }
+
+/* Round 6: a headline number you can tap ("How did you get this?"). It looks like the number it wraps; the only affordance is a dotted underline on hover and focus. */
+.fig { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: inherit; letter-spacing: inherit; line-height: inherit; cursor: pointer; display: inline; }
+.fig.fig-block, .rt-pace .fig { display: block; }
+.rt-pace .fig { margin-left: auto; }
+.fig:hover, .fig:focus-visible { text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.fig:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 2px; }
