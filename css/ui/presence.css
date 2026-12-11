@@ -27,3 +27,10 @@
 .pz-task-i.is-done .pz-task-s { color: var(--accent-text); font-weight: 600; }
 .pz-task-i.is-working .pz-task-n { font-weight: 650; }
 .pz-task-i.is-skipped .pz-task-n { color: var(--ink-3); }
+
+/* Round 7 lane I: phones fold "Right now" to one line */
+.pz-now.is-fold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pz-now.is-fold .pz-chips { flex: 1 1 100%; }
+.pz-fold { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; font: inherit; font-size: 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 22px; cursor: pointer; }
+.pz-fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pz-fold-a { font-weight: 600; color: var(--accent-text); }

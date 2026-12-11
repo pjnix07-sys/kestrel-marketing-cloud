@@ -20,7 +20,7 @@
   function money(n, compact) { return fin(n) ? (MC.fmt && MC.fmt.money ? MC.fmt.money(n, compact ? { compact: true } : undefined) : '$' + Math.round(n)) : DASH; }
   function num(n) { return fin(n) ? (MC.fmt && MC.fmt.num ? MC.fmt.num(Math.round(n)) : String(Math.round(n))) : DASH; }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : b); }
-  function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+  function trunc(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : s; }
   function lcFirst(s) { s = String(s || ''); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
   function world() { return MC.store && MC.store.getState ? MC.store.getState() : null; }
   function go(route, focus) { if (MC.nav && MC.nav.go) MC.nav.go(route, focus); }
@@ -474,7 +474,7 @@
       revenue: function () {
         return html`<section key="revenue" className="hm-sec" aria-labelledby="hm-rev-h" data-section="revenue">
           <h2 id="hm-rev-h" className="hm-h">Revenue this month</h2>
-          ${goals.length ? html`<p className="hm-rev-big">${(function () { var Fig = ui('Fig'), big = html`<strong className="num">${money(revMonth ? revMonth.earned : total, true)}</strong>`, sub = revMonth && Fig ? html`<span>ordered so far, <${Fig} agent="home" spec=${{ k: 'rev', part: 'goals' }}>${money(revMonth.goals, true)}<//> credited to your goals</span>` : html`<span>${revMonth ? 'ordered so far, ' + money(revMonth.goals, true) + ' credited to your goals' : 'credited to your goals'}</span>`; return html`${revMonth && Fig ? html`<${Fig} agent="home" spec=${{ k: 'rev', part: 'earned' }}>${big}<//>` : big} ${sub}`; })()} <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
+          ${goals.length ? html`<p className="hm-rev-big">${(function () { var Fig = ui('Fig'), big = html`<strong className="num">${money(revMonth ? revMonth.earned : total, true)}</strong>`, sub = revMonth && Fig ? html`<span>ordered this month, <${Fig} agent="home" spec=${{ k: 'rev', part: 'goals' }}>${money(revMonth.goals, true)}<//> credited to your goals this month</span>` : html`<span>${revMonth ? 'ordered this month, ' + money(revMonth.goals, true) + ' credited to your goals this month' : 'credited to your goals'}</span>`; return html`${revMonth && Fig ? html`<${Fig} agent="home" spec=${{ k: 'rev', part: 'earned' }}>${big}<//>` : big} ${sub}`; })()} <a href="#results" onClick=${function (e) { e.preventDefault(); go('analytics'); }}>See results</a></p>` : null}
           ${goals.length && ui('Details') ? html`<${ui('Details')} summary="How this is counted"><p className="hm-rev-line" id="home-credited">${creditedLine(w, total)}</p><//>` : null}
           <${RevenueChart} world=${w} />
         </section>`;

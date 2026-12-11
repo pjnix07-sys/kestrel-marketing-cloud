@@ -19,7 +19,7 @@
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : ''; }
-  function cap(s, n) { s = str(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cap(s, n) { s = str(s); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1) + '…') : s; }
   function num(n) { return MC.fmt && MC.fmt.num ? MC.fmt.num(Math.round(n)) : String(Math.round(n)); }
   function plural(n, a, b) { return num(n) + ' ' + (n === 1 ? a : (b || a + 's')); }
   function report(e) { if (window.console && console.error) console.error(e); }

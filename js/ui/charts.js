@@ -100,7 +100,14 @@
     var m = e >= 7.5 ? 10 : (e >= 3.5 ? 5 : (e >= 1.5 ? 2 : 1));
     return m * p;
   }
-  function niceTicks(lo, hi, count) {
+  /* Round 7: integer data (orders, people) gets whole-number ticks only, so no label ever repeats ("3, 3, 2, 2, 1, 1"). `int` is true or the values to test. */
+  function allInt(vals) {
+    if (!vals || !vals.length) return false;
+    for (var i = 0; i < vals.length; i++) if (fin(vals[i]) && Math.abs(vals[i] - Math.round(vals[i])) > 1e-9) return false;
+    return true;
+  }
+  function niceTicks(lo, hi, count, int) {
+    if (int && int.length !== undefined) int = allInt(int);
     if (!fin(lo) || !fin(hi)) { lo = 0; hi = 1; }
     if (hi < lo) { var t0 = lo; lo = hi; hi = t0; }
     if (hi === lo) {
@@ -108,12 +115,20 @@
       else { var pad = Math.abs(hi) * 0.1; lo -= pad; hi += pad; }
     }
     var st = niceStep(hi - lo, count || 5);
+    if (int && st < 1) st = 1;
+    else if (int && st !== Math.round(st)) st = Math.ceil(st);
     var a = Math.floor(lo / st + 1e-9) * st, b = Math.ceil(hi / st - 1e-9) * st;
     var ticks = [];
     for (var i = 0; a + i * st <= b + st * 1e-6 && i < 60; i++) {
       ticks.push(Math.round((a + i * st) / st) * st);
     }
     return { lo: a, hi: b, ticks: ticks, step: st };
+  }
+  /* Ticks whose printed labels never repeat: if two ticks would read the same (fractional ticks on a count), step in whole numbers instead. */
+  function uniqueTicks(lo, hi, count, vals, fmt) {
+    var t = niceTicks(lo, hi, count, vals), seen = {}, dup = false;
+    t.ticks.forEach(function (v) { var l = fmt(v); if (seen[l]) dup = true; seen[l] = 1; });
+    return dup ? niceTicks(lo, hi, count, true) : t;
   }
   function extent(vals) {
     var lo = Infinity, hi = -Infinity;
@@ -470,7 +485,7 @@
     function render(W) {
       var ex = extent(ys), lo = ex[0], hi = ex[1];
       if (p.yZero !== false && lo > 0) lo = 0;
-      var yt = niceTicks(lo, hi, H < 180 ? 3 : 5);
+      var yt = uniqueTicks(lo, hi, H < 180 ? 3 : 5, ys, yf);
       var yLabels = yt.ticks.map(yf);
       var ml = clamp(Math.max.apply(null, yLabels.map(function (s) { return textW(s, 11); })) + 10, 30, W * 0.3);
       var hasRail = markers.some(function (m) { return m.kind === 'agent'; });
@@ -712,7 +727,7 @@
         var labW = clamp(Math.max.apply(null, data.map(function (d) { return textW(d.label || d.key, 12); })) + 10, 48, W * 0.38);
         var valW = clamp(Math.max.apply(null, data.map(function (d) { return textW(f(d.value), 11); })) + 10, 32, W * 0.22);
         var rowH = 30, mt = 4, mb = 20, Hh = mt + data.length * rowH + mb;
-        var t = niceTicks(ex[0], ex[1], Math.max(2, Math.floor((W - labW - valW) / 90)));
+        var t = niceTicks(ex[0], ex[1], Math.max(2, Math.floor((W - labW - valW) / 90)), data.map(function (d) { return d.value; }));
         var sx = linScale(t.lo, t.hi, labW, W - valW), zx = sx(0);
         var bh = Math.min(18, rowH - 10);
         var nodes = data.map(function (d, i) {
@@ -748,7 +763,7 @@
       }
       var Hv = fin(p.height) ? p.height : 200;
       var mtv = 18, mbv = 34;
-      var tv = niceTicks(ex[0], ex[1], Hv < 160 ? 3 : 4);
+      var tv = uniqueTicks(ex[0], ex[1], Hv < 160 ? 3 : 4, data.map(function (d) { return d.value; }), f);
       var yl = tv.ticks.map(f);
       var mlv = clamp(Math.max.apply(null, yl.map(function (s) { return textW(s, 11); })) + 10, 30, W * 0.25);
       var slot = (W - mlv - 6) / Math.max(1, data.length), bw = Math.min(24, slot * 0.6);
@@ -1100,7 +1115,7 @@
     }
     function render(W) {
       var maxR = respAt(c, maxS);
-      var yt = niceTicks(0, maxR, 3), yl = yt.ticks.map(f);
+      var yt = uniqueTicks(0, maxR, 3, null, f), yl = yt.ticks.map(f);
       var ml = clamp(Math.max.apply(null, yl.map(function (q) { return textW(q, 11); })) + 8, 30, W * 0.3);
       var mt = 22, mb = 20, x0 = ml, x1 = W - 10, y0 = mt, y1 = H - mb;
       var sx = linScale(0, maxS, x0, x1), sy = linScale(yt.lo, yt.hi, y1, y0);
@@ -1121,7 +1136,7 @@
           })}
           <text x=${x0} y=${H - 4} style=${S.axis}>${f(0)}</text>
           <text x=${x1} y=${H - 4} textAnchor="end" style=${S.axis}>${f(maxS) + ' spend'}</text>
-          ${mCur != null ? html`<text x=${x0} y="12" style=${{ fill: 'var(--ink-2)', fontSize: 11 }}>${'Next $1 returns $' + mCur.toFixed(2)}</text>` : null}
+          ${mCur != null && mCur >= 0.005 ? html`<text x=${x0} y="12" style=${{ fill: 'var(--ink-2)', fontSize: 11 }}>${'Next $1 returns $' + mCur.toFixed(2)}</text>` : null}
           <path d=${d} fill="none" strokeWidth="2" strokeLinecap="round" style=${{ stroke: tokenColor(p.color || 'chart-1', 0) }} />
           ${prop != null && cur != null && Math.abs(prop - cur) > maxS * 0.005 ? html`<line x1=${sx(cur)} x2=${sx(prop)} y1=${sy(respAt(c, cur))} y2=${sy(respAt(c, prop))} strokeWidth="1" strokeDasharray="3 3" style=${{ stroke: 'var(--ink-3)' }} />` : null}
           ${cur != null ? html`<circle cx=${sx(cur)} cy=${sy(respAt(c, cur))} r="5" strokeWidth="2" style=${{ fill: tokenColor(p.color || 'chart-1', 0), stroke: 'var(--surface)' }}><title>${'Current ' + f(cur)}</title></circle>` : null}
@@ -1132,7 +1147,7 @@
           ${hsx != null ? html`<div>
             <${TipRow} label="Spend" value=${f(hsx)} />
             <${TipRow} label="Revenue" value=${f(respAt(c, hsx))} />
-            <${TipRow} label="Next $1 returns" value=${'$' + margAt(c, hsx).toFixed(2)} />
+            <${TipRow} label="Next $1 returns" value=${margAt(c, hsx) >= 0.005 ? '$' + margAt(c, hsx).toFixed(2) : 'Not measurable yet'} />
           </div>` : null}
         <//>
       </div>`;
@@ -1177,7 +1192,7 @@
     ].concat(fc ? [{ key: 'f', label: 'Forecast range', kind: 'band' }] : []);
     function render(W) {
       var yMax = Math.max(target, fc && fin(fc.hi) ? fc.hi : (fc ? fc.y : 0), last.y) * 1.06;
-      var yt = niceTicks(0, yMax, compactMode ? 2 : 4), yl = yt.ticks.map(f);
+      var yt = uniqueTicks(0, yMax, compactMode ? 2 : 4, [target, last.y], f), yl = yt.ticks.map(f);
       var ml = compactMode ? 4 : clamp(Math.max.apply(null, yl.map(function (s) { return textW(s, 11); })) + 10, 30, W * 0.28);
       var mt = compactMode ? 16 : 18, mr = compactMode ? 8 : 14, mb = compactMode ? 18 : 24;
       var x0 = ml, x1 = Math.max(ml + 20, W - mr), y0 = mt, y1 = H - mb;
@@ -1325,7 +1340,7 @@
   MC.charts.Legend = Legend;
   MC.charts.ChartFrame = ChartFrame;
   MC.charts.util = {
-    fin: fin, clamp: clamp, niceTicks: niceTicks, linScale: linScale, extent: extent, tokenColor: tokenColor,
+    fin: fin, clamp: clamp, niceTicks: niceTicks, uniqueTicks: uniqueTicks, allInt: allInt, linScale: linScale, extent: extent, tokenColor: tokenColor,
     resolveFmt: resolveFmt, FORMATS: FORMATS, shortDay: shortDay, hourLabel: hourLabel, truncate: truncate,
     textW: textW, useChartWidth: useChartWidth, Tip: Tip, TipRow: TipRow, TableView: TableView, EmptyChart: EmptyChart,
     barPathH: barPathH, barPathV: barPathV, diamond: diamond, S: S

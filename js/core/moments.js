@@ -14,7 +14,7 @@
   var T = function () { return MC.threads; };
   function world() { return MC.store.getState(); }
   function report(e) { if (window.console && console.error) console.error(e); }
-  function cap(s, n) { s = typeof s === 'string' ? s : ''; return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cap(s, n) { s = typeof s === 'string' ? s : ''; return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1) + '…') : s; }
 
   M.config = { max: 3 };
   var used = 0, fired = {}, subs = [], last = null;

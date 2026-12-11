@@ -245,7 +245,8 @@
   }
   function buildBudget(world, br, tk, aud, rng, regenN) {
     var hist = historyRoas(world, br.goal.type), prior = PL.PRIOR_ROAS[br.goal.type] || PL.PRIOR_ROAS.revenue;
-    var P = world.profiles, curves = {}, roas = {}, chs = br.channels;
+    var P = world.profiles, curves = {}, roas = {}, chs = br.channels, reachBy = {}, audN = 0;
+    if (aud.bits) for (var q = 0; q < P.n; q++) if (aud.bits[q]) audN++;
     chs.forEach(function (ch) {
       var h = hist[ch] || { cost: 0, rev: 0 };
       var r = (prior[ch] * HISTORY_WEIGHT + h.rev) / (HISTORY_WEIGHT + h.cost);
@@ -253,6 +254,7 @@
       roas[ch] = r;
       var reach = 0, bit = MC.CH.BIT[ch];
       if (aud.bits) for (var i = 0; i < P.n; i++) if (aud.bits[i] && reachableBit(P, i, bit)) reach++;
+      reachBy[ch] = reach;
       curves[ch] = curveFor(ch, r, br, tk, reach);
     });
     var total = br.budget, days = tk.days, alloc = {};
@@ -277,7 +279,11 @@
       return { ch: ch, roas: r2(MC.models.response(curves[ch], daily) / Math.max(1e-9, daily)), marginal: r2(MC.models.marginal(curves[ch], daily)),
         daily: r2(daily), share: r4(byChannel[ch] / total) };
     });
-    return { byChannel: byChannel, total: total, why: why, curves: curves };
+    // Round 7: the split in one line, from who each channel can actually reach in the audience
+    var line = chs.length > 1 && audN > 0 ? 'Split by reach: ' + chs.slice().sort(function (a, b) { return byChannel[b] - byChannel[a]; }).map(function (ch) {
+      return chName(ch) + ' ' + pct(byChannel[ch] / total, 0) + ' (' + MC.fmt.num(reachBy[ch]) + ' of the ' + MC.fmt.num(audN) + ' people can get it)';
+    }).join(', ') + '.' : '';
+    return { byChannel: byChannel, total: total, why: why, curves: curves, line: line };
   }
 
   /* ---------------- section 3: journey ---------------- */
@@ -297,6 +303,34 @@
     return { steps: steps, summary: sends + (sends === 1 ? ' message' : ' messages') + (waits.length ? ' with waits of ' + waits.map(function (h) { return h % 24 === 0 ? (h / 24) + 'd' : h + 'h'; }).join(', ') : '') };
   }
 
+  /* Round 7: the copy carries what the sentence said. When a draft's lead line has no offer, the offer and the end date go in it ("Free shipping on gifts,
+     ends Dec 18"), and the secondary line says when it ends. Wordings differ by variant so the three are still three choices. */
+  var OFFER_PHRASE = { freeship: 'Free shipping', pct15: '15% off', pct25: '25% off', gift: 'A free gift' };
+  var OFFER_RE = /free shipping|shipping is on us|\d+% off|free gift|\bgift with\b/i;
+  var DATE_RE = /\bends\b|\bthrough\b|\buntil\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d/i;
+  function clipTo(t, n) { t = String(t || ''); if (t.length <= n) return t; var c = t.slice(0, n + 1), i = c.lastIndexOf(' '); return (i > n * 0.6 ? c.slice(0, i) : t.slice(0, n)).replace(/[\s,;:.]+$/, ''); }
+  function carryOffer(fields, ch, br, k) {
+    var off = OFFER_PHRASE[br.offer];
+    if (!off) return fields;
+    var f = U().clone(fields), on = br.focus ? ' on ' + br.focus : '', end = T().dayLabel(br.endDay, { style: 'short' }), line = off + on;
+    var forms = [line + ', ends ' + end, (br.focus ? br.focus.charAt(0).toUpperCase() + br.focus.slice(1) + ': ' + off.charAt(0).toLowerCase() + off.slice(1) : line) + ', through ' + end, 'Ends ' + end + ': ' + off.charAt(0).toLowerCase() + off.slice(1) + on];
+    var lead = forms[(k || 0) % forms.length], hook = MC.copy.HOOK[ch], main = MC.copy.MAIN[ch];
+    function has(key) { return OFFER_RE.test(f[key] || ''); }
+    if (ch === 'sms') {
+      if (!has('sms')) f.sms = clipTo(lead, 120) + '.' + (/\{link\}/.test(f.sms || '') ? ' {link}' : '');
+      else if (!/ends|through|until/i.test(f.sms)) f.sms = f.sms.replace(/\s*\{link\}\s*$/, '').replace(/[.\s]+$/, '') + ', ends ' + end + '.' + (/\{link\}/.test(fields.sms || '') ? ' {link}' : '');
+      return f;
+    }
+    var maxHook = { subject: 60, pushTitle: 40, socialHeadline: 60 }[hook] || 60;
+    if (!has(hook) || !DATE_RE.test(f[hook] || '')) f[hook] = clipTo(lead, maxHook);
+    var second = ch === 'email' ? 'preheader' : main;
+    if (second && f[second] !== undefined && !(has(second) && /ends|through|until/i.test(f[second]))) {
+      var base = String(f[second] || '').replace(/[.\s]+$/, '');
+      f[second] = ch === 'email' ? (off + on + '. Ends ' + end + '.') : (has(second) ? base : (base ? base + '. ' : '') + off + on) + '. Ends ' + end + '.';
+    }
+    return f;
+  }
+
   /* ---------------- section 4: content ---------------- */
   function buildContent(world, br, digest, params, regenN) {
     var brand = world.guardrails && world.guardrails.brand, variants = [], alloc = {}, k = 0;
@@ -304,7 +338,8 @@
       var count = MC.CH.OWNED.indexOf(ch) >= 0 ? Math.max(1, Math.min(8, params.variantsPerChannel | 0)) : 2;
       var drafts = MC.copy.generate({ channel: ch, tone: br.tone, productId: br.productFocus, topic: br.focus || undefined, offer: br.offer, count: count,
         seedKey: 'planner:' + digest + ':' + ch + ':' + (regenN || 0) }, world.meta.seed);
-      drafts = drafts.map(function (d) {
+      drafts = drafts.map(function (d, di) {
+        d = Object.assign({}, d, { fields: carryOffer(d.fields, ch, br, di) });
         var fixed = typeof MC.copy.fixAll === 'function' ? MC.copy.fixAll(d, brand) : d;
         var s = MC.copy.score(fixed);
         return { channel: ch, name: d.name, fields: fixed.fields, tone: d.tone, offer: d.offer, productId: d.productId,
@@ -409,7 +444,7 @@
 
     var bud = buildBudget(world, br, tk, aud, regenRng(world, digest, 'budget', rn('budget')), rn('budget'));
     trace.push({ step: 'decide', text: 'Split the budget so the next dollar on each channel returns about the same, with at least 10% per channel.',
-      rows: bud.why.map(function (w) { return { channel: chName(w.ch), budget: money(bud.byChannel[w.ch]), 'return per $1': '$' + w.roas.toFixed(2), 'next $1 returns': '$' + w.marginal.toFixed(2) }; }) });
+      rows: bud.why.map(function (w) { return { channel: chName(w.ch), budget: money(bud.byChannel[w.ch]), 'return per $1': '$' + w.roas.toFixed(2), 'next $1 returns': w.marginal >= 0.005 ? '$' + w.marginal.toFixed(2) : 'not measurable yet' }; }) });
 
     var jr = buildJourney(world, br, rn('journey'));
     var ct = buildContent(world, br, digest, params, rn('content'));
@@ -451,7 +486,7 @@
       briefDigest: digest, brief: br, startTick: tk.start, endTick: tk.end,
       sections: {
         audience: { options: aud.options, chosen: aud.chosen },
-        budget: { byChannel: bud.byChannel, total: bud.total, why: bud.why },
+        budget: { byChannel: bud.byChannel, total: bud.total, why: bud.why, line: bud.line },
         journey: { steps: jr.steps, summary: jr.summary },
         content: { variants: ct.variants, alloc: ct.alloc },
         forecast: { mean: fc.mean, lo: fc.lo, hi: fc.hi, daily: fc.daily, metric: fc.metric, goal: fc.goal },

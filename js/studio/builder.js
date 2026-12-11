@@ -427,9 +427,9 @@
       ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} role=${msg.tone === 'crit' ? 'alert' : 'status'} id="ch-msg"><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
       ${!role.edit ? h`<div className="st-bar st-bar--warn" role="status"><span>Your role can look at designs but not change them.</span></div>` : null}
       ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askAgent(); }}>
-        <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
+        ${cp && cp.open ? null : h`<label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder=${spec.askHint || 'Describe it and the agent drafts it: “a weekend sale on jackets”…'} onChange=${function (e) { setAsk(Object.assign({}, ask, { prompt: e.target.value })); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${!ask.prompt.trim()}>Ask<//>${cp ? cp.status : null}</form>` : null}
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${!ask.prompt.trim()}>Ask<//>`}${cp ? cp.status : null}</form>` : null}
       ${ask.question ? h`<div className="st-bar st-bar--warn" id="st-ask-q" role="status"><span>${ask.question}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setAsk(Object.assign({}, ask, { question: '' })); }}>×</button></div>` : null}
       ${ask.proposal ? h`<section className="st-agent bld-prop" id="st-agent-result" aria-label="The agent’s draft">
         <header><h3>${ask.proposal.changes.length ? 'The agent suggests ' + plural(ask.proposal.changes.length, 'change') : 'No changes'}</h3><span className="st-f-note">Nothing changes until you apply it.</span></header>

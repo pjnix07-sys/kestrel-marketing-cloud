@@ -889,7 +889,7 @@
   var KIND_NOUN = { mission: 'Goal', campaign: 'Campaign', segment: 'Audience', message: 'Message', block: 'Block', agent: 'Agent', person: 'Customer' };
   var KIND_RANK = { mission: 0, campaign: 1, segment: 2, message: 3, agent: 4, block: 5, person: 6 };
   function plainText(t) { return String(t || '').replace(/\{(\w+)(?:\|([^}]*))?\}/g, function (x, n, fb) { return fb || n.replace(/_/g, ' '); }); }
-  function clip(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL : t; }
+  function clip(t, n) { t = String(t || ''); return t.length > n ? MC.util.balanceQuotes(t.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL) : t; }
   function buildIndex(w) {
     var out = [], K = MC.content, X = MC.xref;
     if (!w) return out;

@@ -6,6 +6,36 @@
   var U = MC.util = MC.util || {};
   var fmt = MC.fmt = MC.fmt || {};
 
+  /* ---------------- text that is cut for display (Round 7 lane I): quotes stay balanced ---------------- */
+  var QO = '“', QC = '”';
+  U.balanceQuotes = function (t) {   // an opening curly quote with no closing one gets one at the end (before a trailing ellipsis); a stray closing one is dropped
+    t = String(t == null ? '' : t);
+    var o = (t.match(/“/g) || []).length, c = (t.match(/”/g) || []).length;
+    if (o > c) { var m = /(…|\.\.\.)$/.exec(t); return m ? t.slice(0, t.length - m[0].length) + QC + m[0] : t + QC; }
+    if (c > o && t.charAt(t.length - 1) === QC) return t.slice(0, -1);
+    return t;
+  };
+  U.clip = function (t, n) {   // cut at a word, add an ellipsis, never leave a quote open
+    t = String(t == null ? '' : t);
+    if (t.length <= n) return t;
+    return U.balanceQuotes(t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s,;:]+$/, '') + '…');
+  };
+  U.firstSentence = function (t, max) {   // the first sentence; a full stop inside “quotes” (or straight quotes) does not end it, and the closing quote stays with it
+    t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+    var depth = 0, sq = false, end = -1;
+    for (var i = 0; i < t.length && end < 0; i++) {
+      var ch = t.charAt(i);
+      if (ch === QO) depth++; else if (ch === QC) depth = Math.max(0, depth - 1);
+      else if (ch === '"') sq = !sq;
+      else if ((ch === '.' || ch === '!' || ch === '?') && depth === 0 && !sq) {
+        var j = i + 1; while (j < t.length && /[”"')]/.test(t.charAt(j))) j++;
+        if (j >= t.length || t.charAt(j) === ' ') end = j;
+      }
+    }
+    var out = end > 0 ? t.slice(0, end) : t;
+    return max ? U.clip(out, max) : out;
+  };
+
   /* ---------------- hashing ---------------- */
   U.fnv1a = function (str, h) {
     var s = String(str);

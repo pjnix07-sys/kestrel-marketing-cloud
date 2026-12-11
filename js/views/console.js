@@ -1169,7 +1169,7 @@
   function missionsOf(ms) { return ms && ms.order ? ms.order.map(function (id) { return ms.byId[id]; }).filter(Boolean) : EMPTY; }
   function shortGoal(m) { return m.title || m.goalText || 'this goal'; }
   function missionHref(m) { return '#missions/' + encodeURIComponent(m.id); }
-  function firstSentence(s) { s = String(s || ''); var i = s.search(/[.!?](\s|$)/); return i > 12 && i < s.length - 1 ? s.slice(0, i + 1) : s; }
+  function firstSentence(s) { s = String(s || ''); var f = MC.util.firstSentence(s); return f.length > 12 && f.length < s.trim().length ? f : s; }
 
   // What each agent is doing right now, its hand-offs and its voice, read from the missions' steps and beats.
   function deriveWork(missions, id, tick) {

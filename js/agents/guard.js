@@ -62,7 +62,7 @@
   }
 
   /* ---------------- tired content ---------------- */
-  function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026' : s; }
+  function clip(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026') : s; }
   function plain(b) {
     var K = MC.content, s = '';
     if (b.kind === 'image') { var im = MC.copy && MC.copy.imageById(b.value && b.value.imageId); s = (im && im.alt) || K.textOf(b); }

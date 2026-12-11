@@ -44,6 +44,11 @@
     var w = world(), res = MC.explain && MC.explain.result ? MC.explain.result(w, spec) : null;
     if (!res) return false;
     if (agent === 'home') return CP().sayHome ? CP().sayHome(res) : false;
+    if (/^goal:/.test(agent)) {   // Round 7: the goal page answers in the goal's own thread (agent "goal:<id>")
+      var gm = w.missions && w.missions.byId[agent.slice(5)];
+      if (!gm || !MC.moments || !MC.moments.goalInfo) return false;
+      sayOnce(MC.moments.goalInfo(gm), res); CP().setOpen('goal', true); return true;
+    }
     var a = agents[agent];
     return a && a.say ? a.say(res) : false;
   };

@@ -817,7 +817,7 @@
     var okr = flat.filter(function (r) { return r.ready && fin(r.incremental); }), incMid = 0, incLo = 0, incHi = 0;
     okr.forEach(function (r) { incMid += r.incremental; incLo += r.incrementalLo; incHi += r.incrementalHi; });
     if (n) {
-      hero = moneyC(total); cap = 'credited to your goals so far';
+      hero = moneyC(total); cap = 'credited to your goals since they started';
       if (okr.length) {
         // A range that reaches zero is not a result: lead with "Not proven yet" and the range, never a bare signed figure.
         var spans = incLo <= 0 && incHi >= 0;
@@ -843,7 +843,7 @@
     }
     return html`<section className="an-answer" aria-labelledby="analytics-answer">
       <p id="analytics-answer" className="an-answer-line">${sentence}</p>
-      <p className="an-answer-hero"><strong className="num an-hero-num" id="analytics-hero">${hero}</strong><span className="an-answer-cap">${cap}</span> ${MC.views.MetricName ? html`<span className="an-defs"><${MC.views.MetricName} id=${hero === 'Not proven yet' || /^\$/.test(String(hero)) && /added by|change from/.test(cap) ? 'revenue_incremental' : 'revenue_credited'}>What this means<//></span>` : null}</p>
+      <p className="an-answer-hero">${(function () { var Fg = MC.ui && MC.ui.Fig, h1 = html`<strong className="num an-hero-num" id="analytics-hero">${hero}</strong>`; return Fg && n && /^\$/.test(String(hero)) && /credited/.test(cap) ? html`<${Fg} agent="analytics" spec=${{ k: 'rev', part: 'goalsAll' }}>${h1}<//>` : h1; })()}<span className="an-answer-cap">${cap}</span> ${MC.views.MetricName ? html`<span className="an-defs"><${MC.views.MetricName} id=${hero === 'Not proven yet' || /^\$/.test(String(hero)) && /added by|change from/.test(cap) ? 'revenue_incremental' : 'revenue_credited'}>What this means<//></span>` : null}</p>
       ${Det ? html`<${Det} id="analytics-method" summary="How this is measured">
         ${proof ? html`<p className="an-note an-proof" id="analytics-proof">${proof}</p>` : null}
         ${creditedBeside ? html`<p className="an-note an-credited" id="analytics-credited">${creditedBeside}</p>` : null}

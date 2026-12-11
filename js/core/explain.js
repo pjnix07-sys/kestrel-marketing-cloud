@@ -8,6 +8,7 @@
          spec = { k: 'audience', id, ch }                  size and reachable of an audience (MC.metrics.audience)
               | { k: 'goal', id, part: 'value'|'forecast' } a goal's counted value or its forecast (MC.metrics.mission)
               | { k: 'rev', part: 'earned'|'credited'|'goals' }  this month's revenue (MC.metrics.revenue)
+              | { k: 'rev', part: 'goal', id } | { k: 'rev', part: 'goalsAll' }  credited since the start: one goal's campaigns, or every goal's
               | { k: 'conv', id }                          a campaign's orders from clicks (MC.metrics.campaign)
          name is the accessible name, e.g. "683 people, how was this counted?"
      MC.explain.result(world, spec)  -> a thread result { text, steps, parts:[link] } for MC.threads.speak
@@ -87,7 +88,41 @@
     };
   }
 
+  // Round 7: the same credited revenue, two spans. "goal" is one goal's campaigns since they started; "goalsAll" is every goal's, since the start;
+  // Home's "credited to your goals" is the same measure for this month only (MC.metrics.revenue), so each figure says which span it is.
+  function revSpan(w, s) {
+    var all = MC.metrics.revenue(w, { fromDay: MC.time.DAY0 }), mo = MC.metrics.revenue(w), r, name, text, steps, link;
+    if (!all || !mo) return null;
+    if (s.part === 'campaign') {
+      r = MC.metrics.campaign(w, s.id);
+      if (!r) return null;
+      return {
+        name: (r.roas === null || r.roas === undefined ? 'Return on spend' : r.roas.toFixed(1) + 'x return on spend') + ', how was this counted?',
+        text: 'Return on spend is the revenue credited to this campaign divided by what it cost: ' + money(r.revenue) + ' credited (last-touch, within 7 days of a message or ad) on ' + money(r.cost) + ' spent. It counts orders that might have happened anyway; the held-out comparison in Results says how much the campaign added.',
+        steps: ['Added the orders credited to “' + r.name + '”: ' + money(r.revenue), 'Added what it cost so far: ' + money(r.cost), 'Divided: ' + (r.roas === null || r.roas === undefined ? 'nothing spent yet' : r.roas.toFixed(1) + 'x')],
+        link: { label: 'Open the campaign', route: 'campaigns', focus: { mode: 'detail', id: r.id, tab: 'overview' } }
+      };
+    }
+    if (s.part === 'goal') {
+      r = MC.metrics.mission(w, s.id);
+      if (!r) return null;
+      return {
+        name: money(r.revenue) + ' credited to this goal, how was this counted?',
+        text: 'Credited is every order last-touch attributed to this goal’s campaigns (their last message or ad in the 7 days before the order), counted since they started: ' + money(r.revenue) + ' on ' + money(r.cost) + ' spent. Home’s “credited to your goals” is the same measure for this month only, across all goals (' + money(mo.goals) + ').',
+        steps: ['Added the orders credited to this goal’s campaigns since they started: ' + money(r.revenue), 'Added what they cost so far: ' + money(r.cost), 'This month only, all goals together: ' + money(mo.goals)],
+        link: { label: 'Open the goal’s results', route: 'analytics', focus: null }
+      };
+    }
+    return {
+      name: money(all.goals) + ' credited to your goals, how was this counted?',
+      text: 'Credited to your goals is every order last-touch attributed to the campaigns your goals run (their last message or ad in the 7 days before the order), counted since they started: ' + money(all.goals) + '. Home shows the same measure for this month only (' + money(mo.goals) + ').',
+      steps: ['Added every order credited to the campaigns your goals run, since the start: ' + money(all.goals), 'Of those, this month: ' + money(mo.goals), 'Ordered from any source this month: ' + money(mo.earned)],
+      link: { label: 'See it in Results', route: 'analytics', focus: null }
+    };
+  }
+
   function rev(w, s) {
+    if (s.part === 'goal' || s.part === 'goalsAll' || s.part === 'campaign') return revSpan(w, s);
     var r = MC.metrics.revenue(w);
     if (!r) return null;
     var span = dayName(r.fromDay) + ' to ' + dayName(r.toDay), part = s.part === 'goals' || s.part === 'credited' ? s.part : 'earned';
@@ -96,7 +131,7 @@
       credited: 'Credited is the part of this month’s orders attributed to a campaign (its last message or ad in the 7 days before the order), so it is never more than ordered.',
       goals: 'Credited to your goals is the part of the credited orders that came from the campaigns your goals run.' }[part];
     return {
-      name: (part === 'earned' ? money(r.earned) + ' ordered this month' : money(part === 'goals' ? r.goals : r.credited) + ' credited' + (part === 'goals' ? ' to your goals' : '')) + ', how was this counted?',
+      name: (part === 'earned' ? money(r.earned) + ' ordered this month' : money(part === 'goals' ? r.goals : r.credited) + ' credited' + (part === 'goals' ? ' to your goals this month' : ' this month')) + ', how was this counted?',
       text: def + ' ' + line,
       steps: ['Added every order from ' + span + ': ' + money(r.earned), 'Kept the orders a campaign gets credit for: ' + money(r.credited), 'Of those, the campaigns your goals run: ' + money(r.goals)],
       link: { label: 'See it in Results', route: 'analytics', focus: null }
@@ -108,7 +143,7 @@
     if (!c) return null;
     return {
       name: num(c.conversions) + ' orders from clicks, how was this counted?',
-      text: 'Orders from clicks are the orders people placed straight after clicking one of this campaign’s messages or ads. ' + cap(plural(c.conversions, 'order')) + ' so far from ' + plural(c.sent, 'send') + ' on “' + c.name + '”; ' + num(c.reactivations) + ' of them came from people who had not ordered in 120+ days.',
+      text: 'Orders from clicks are the orders people placed straight after clicking one of this campaign’s messages or ads. ' + cap(plural(c.conversions, 'order')) + ' so far from ' + plural(c.sent, 'send') + ' on “' + c.name + '”; ' + num(c.reactivations) + ' of them came from people who had not ordered in 120+ days, and those are the “won back” a goal counts.',
       steps: ['Counted the orders placed from this campaign’s own clicks: ' + num(c.conversions), 'Counted the sends behind them: ' + num(c.sent), 'Of those orders, from people with no order in 120+ days: ' + num(c.reactivations) + ' (the win-backs a goal counts)'],
       link: { label: 'Open the campaign', route: 'campaigns', focus: { mode: 'detail', id: c.id, tab: 'overview' } }
     };

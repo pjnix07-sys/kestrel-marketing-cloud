@@ -14,7 +14,7 @@
   function str(x) { return typeof x === 'string' ? x : (x == null ? '' : String(x)); }
   function cx() { var o = []; for (var i = 0; i < arguments.length; i++) if (arguments[i]) o.push(arguments[i]); return o.join(' '); }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
-  function clip(s, n) { s = str(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL : s; }
+  function clip(s, n) { s = str(s).replace(/\s+/g, ' ').trim(); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL) : s; }
   function world() { return MC.store && MC.store.getState ? MC.store.getState() : null; }
   function dispatch(type, payload) { try { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } }
   function useSel(sel) { return MC.hooks.useSelect(function (w) { try { return w ? sel(w) : null; } catch (e) { return null; } }); }

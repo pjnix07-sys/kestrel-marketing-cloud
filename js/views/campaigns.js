@@ -229,6 +229,27 @@
     return { tone: 'crit', label: 'Off track' };
   }
 
+
+  /* Round 7: an always-on program has no finish line, so its seed target is not a promise. Health is stated in its own terms: this month so far
+     against the same days last month ("113 clicks this month, about the same as last month"). A real target (goal.userSet) keeps the usual outlook. */
+  var PROG_NOUN = { revenue: ['in revenue', 'in revenue'], conversions: ['order', 'orders'], engagement: ['click', 'clicks'], reactivation: ['win-back', 'win-backs'], launch: ['order', 'orders'] };
+  function programHealth(w, c) {
+    if (!c || !c.program || !c.goal || c.goal.userSet) return null;
+    var t = w && w.meta ? dayOf(w.meta.tick) : 0, mo = MC.time && MC.time.monthOf ? MC.time.monthOf(t) : null, sel = MC.select;
+    if (!mo || !sel || !sel.series) return null;
+    var metric = GOAL_METRIC[c.goal.type] || 'conversions', len = t - mo.fromDay + 1, prevFrom = mo.fromDay - len;
+    function sum(from, to) {
+      if (to < from) return 0;
+      var tot = 0; sel.series(w, { metric: metric, campaignIds: [c.id], fromDay: Math.max(from, MC.time.DAY0), toDay: to }).forEach(function (q) { if (fin(q.value)) tot += q.value; });
+      return tot;
+    }
+    var now = sum(mo.fromDay, t), before = prevFrom >= MC.time.DAY0 ? sum(prevFrom, mo.fromDay - 1) : null;
+    var nm = PROG_NOUN[c.goal.type] || ['result', 'results'], isRev = c.goal.type === 'revenue';
+    var n = isRev ? money(now, true) : num(now), noun = isRev ? nm[0] : (Math.round(now) === 1 ? nm[0] : nm[1]);
+    var cmp = before === null || before < 3 ? 'first month running' : now > before * 1.15 ? 'up on last month' : now < before * 0.85 ? 'down on last month' : 'about the same as last month';
+    return { tone: 'good', label: 'Running', text: n + ' ' + noun + ' this month' + (cmp ? ', ' + cmp : ''), n: n, noun: noun, cmp: cmp, now: now, before: before };
+  }
+
   /* ---------------- brief helpers (planner) ---------------- */
   function todayOf(w) { return w && w.meta ? dayOf(w.meta.tick) : 0; }
   function defaultBrief(w) {
@@ -378,7 +399,8 @@
   function BoardCard(p) {
     var r = p.row, c = p.campaign, tick = p.tick;
     var g = r.goal || {};
-    var out = outlookOf(g, r.status);
+    var ph = c && r.status === 'live' ? programHealth(MC.store.getState(), c) : null;
+    var out = ph || outlookOf(g, r.status);
     var pill = r.status === 'paused' ? { tone: 'warn', label: 'Paused' } : out;
     var showPill = r.status !== 'draft' && r.status !== 'scheduled';
     var aId = c ? agentIdOf(c.updatedBy) : null;
@@ -407,12 +429,12 @@
       </div>
       ${started ? h`<div className="cm-card-goal">
           <div className="cm-card-goal-row">
-            <span className="num cm-card-big">${goalText(g)}</span>
+            <span className="num cm-card-big">${ph ? ph.text : goalText(g)}</span>
             ${showPill ? h`<${Pill} tone=${pill.tone} size="sm">${pill.label}<//>` : null}
           </div>
           ${share ? h`<p className="cm-card-share cm-muted cm-small">${share.text}</p>` : null}
-          <${Meter} value=${g.value} max=${max} goal=${g.target} tone=${meterTone}
-            label=${goalText(g) + ' goal progress'} />
+          ${ph ? null : h`<${Meter} value=${g.value} max=${max} goal=${g.target} tone=${meterTone}
+            label=${goalText(g) + ' goal progress'} />`}
         </div>`
         : h`<p className="cm-card-goal-plan num">${goalFmt(g.type, g.target, true)}${g.type === 'revenue' ? ' goal' : ' ' + (GOAL_NOUN[g.type] || '')}${MID}${money(r.budget, true)} budget</p>`}
       ${!started && c && (r.status === 'draft' || r.status === 'scheduled') ? h`<${Forecast} campaign=${c} compact=${true} />` : null}
@@ -1199,18 +1221,19 @@
       return out;
     }, [marks]);
     var points = series.map(function (s) { return { x: s.day, y: s.value }; });
-    var out = outlookOf(g, c.status);
+    var ph = c.status === 'live' ? programHealth(MC.store.getState(), c) : null;
+    var out = ph || outlookOf(g, c.status);
     var paceText = stats && fin(stats.pace) ? (stats.pace > 1.1 ? 'Ahead of plan' : stats.pace < 0.9 ? 'Behind plan' : 'On plan') : null;
 
     var figures = started && stats ? h`<div className="cm-figs" role="group" aria-label="Campaign results to date">
-        <${Figure} label=${GOAL_LABEL[c.goal.type] + ' vs goal'} value=${goalFmt(c.goal.type, g ? g.value : null, true)}
+        ${ph ? h`<${Figure} label="Running" value=${ph.n} sub=${ph.noun + ' this month, ' + ph.cmp} />` : h`<${Figure} label=${GOAL_LABEL[c.goal.type] + ' vs goal'} value=${goalFmt(c.goal.type, g ? g.value : null, true)}
           sub=${'of ' + goalFmt(c.goal.type, c.goal.target, true) + (g && fin(g.projected) && c.status !== 'completed' ? MID + 'projected ' + goalFmt(c.goal.type, g.projected, true) : '')}>
           <${Meter} value=${g ? g.value : 0} max=${Math.max(c.goal.target, (g && g.projected) || 0, (g && g.value) || 0) * 1.05}
             goal=${c.goal.target} ghost=${g && fin(g.projected) ? g.projected : null} tone=${out.tone === 'crit' ? 'crit' : out.tone === 'warn' ? 'warn' : 'accent'}
             label=${GOAL_LABEL[c.goal.type] + ' progress toward goal'} />
-        <//>
-        <${Figure} label="Orders from clicks" fig=${{ k: 'conv', id: c.id }} value=${num(stats.conv)} sub=${(c.goal.type === 'reactivation' && g ? num(g.value) + ' people won back' + MID : '') + num(stats.sends) + ' sends'} />
-        <${Figure} label="Return on spend" value=${fin(stats.roas) ? ratio(stats.roas) : DASH} sub=${money(stats.cost, true) + ' spent'} />
+        <//>`}
+        <${Figure} label="Orders from clicks" fig=${{ k: 'conv', id: c.id }} value=${num(stats.conv)} sub=${(c.goal.type === 'reactivation' && g ? num(g.value) + ' of them won back' + MID : '') + num(stats.sends) + ' sends'} />
+        <${Figure} label="Return on spend" fig=${{ k: 'rev', part: 'campaign', id: c.id }} value=${fin(stats.roas) ? ratio(stats.roas) : DASH} sub=${money(stats.cost, true) + ' spent'} />
         ${c.status === 'completed'
           ? h`<${Figure} label="Spent" value=${money(stats.cost, true)} sub=${'of ' + money(c.budget.total, true) + ' budget' + (c.budget.total > 0 ? ' (' + pct(stats.cost / c.budget.total, 0) + ')' : '')} />`
           : h`<${Figure} label="Spend pace" value=${fin(stats.pace) ? pct(stats.pace, 0) : DASH} sub=${paceText ? paceText + MID + money(c.budget.total, true) + ' budget' : money(c.budget.total, true) + ' budget'} />`}
@@ -1854,7 +1877,7 @@
                 : h`<span className="num">${money(c.budget.byChannel[ch])}</span>`}</td>
               <td className="is-num num">${money(spent)}</td>
               ${!editable ? null : h`<td className="is-num num">${fin(daily) && daily > 0 ? money(daily) : DASH}</td>
-              <td className="is-num num">${fin(marg) ? '$' + marg.toFixed(2) : DASH}</td>`}
+              <td className="is-num num">${fin(marg) && marg >= 0.005 ? '$' + marg.toFixed(2) : 'Not measurable yet'}</td>`}
             </tr>`;
           })}</tbody>
         </table></div>
@@ -2350,19 +2373,21 @@
     var NI = ui('NumberInput');
     var whyBy = {};
     (b.why || EMPTY).forEach(function (x) { whyBy[x.ch] = x; });
+    var showMarg = chs.some(function (ch) { return whyBy[ch] && fin(whyBy[ch].marginal) && whyBy[ch].marginal >= 0.005; });   // Round 7: no "Next $1 returns $0.00" column when nothing is measurable
     return h`<div>
+      ${b.line ? h`<p className="cm-why" id="plan-split-line">${b.line}</p>` : null}
       ${AB && tot > 0 ? h`<${AB} parts=${chs.map(function (ch) { return { key: ch, label: chLabel(ch), share: (Number(by[ch]) || 0) / tot }; })} />` : null}
       <table className="cm-table cm-gap-top"><thead><tr><th scope="col">Channel</th><th scope="col" className="is-num">Budget</th>
-        <th scope="col" className="is-num">Expected return</th><th scope="col" className="is-num">Next $1 returns</th></tr></thead>
+        <th scope="col" className="is-num">Expected return</th>${showMarg ? h`<th scope="col" className="is-num">Next $1 returns</th>` : null}</tr></thead>
         <tbody>${chs.map(function (ch) {
           var w = whyBy[ch] || {};
           return h`<tr key=${ch}><th scope="row">${chLabel(ch)}</th>
             <td className="is-num">${p.editing && NI ? h`<${NI} id=${'plan-budget-' + ch} label=${chLabel(ch) + ' budget'} size="sm" value=${by[ch]} min=${0} step=${100}
                 onChange=${function (v) { var n = Object.assign({}, by); n[ch] = fin(v) ? v : 0; p.onEdit(n); }} />` : h`<span className="num">${money(by[ch])}</span>`}</td>
             <td className="is-num num">${fin(w.roas) ? ratio(w.roas) : DASH}</td>
-            <td className="is-num num">${fin(w.marginal) ? '$' + w.marginal.toFixed(2) : DASH}</td></tr>`;
+            ${showMarg ? h`<td className="is-num num">${fin(w.marginal) && w.marginal >= 0.005 ? '$' + w.marginal.toFixed(2) : 'Not measurable yet'}</td>` : null}</tr>`;
         })}</tbody>
-        <tfoot><tr><th scope="row">Total</th><td className="is-num num">${money(tot)}</td><td></td><td></td></tr></tfoot>
+        <tfoot><tr><th scope="row">Total</th><td className="is-num num">${money(tot)}</td><td></td>${showMarg ? h`<td></td>` : null}</tr></tfoot>
       </table>
     </div>`;
   }
@@ -2722,7 +2747,7 @@
     var onAlways = rows.filter(function (r) { return r.status === 'live' && isProg(r); }).length;
     var next = rows.filter(function (r) { return r.status === 'scheduled'; }).sort(function (a, b) { return a.startTick - b.startTick; })[0];
     var running = rows.filter(function (r) { return r.status === 'live'; });
-    var best = running.filter(function (r) { return r.goal && r.goal.target > 0; }).sort(function (a, b) { return b.goal.value / b.goal.target - a.goal.value / a.goal.target; })[0];
+    var best = running.filter(function (r) { return r.goal && r.goal.target > 0 && !isProg(r); }).sort(function (a, b) { return b.goal.value / b.goal.target - a.goal.value / a.goal.target; })[0];
     var sub = !rows.length ? 'No campaigns yet. Plan one to start.'
       : (running.length ? num(running.length) + ' running' : 'Nothing running')
         + (best ? '; ' + best.name + ' is closest to goal' : '')
