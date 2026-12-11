@@ -1934,7 +1934,7 @@ async function secStudio() {
 
       /* ---- agent edit as a diff ---- */
       if (await has('#st-ask')) {
-        await page.fill('#st-ask', 'center everything'); await page.click('#st-ask-go');
+        await await askIn(page, 'center everything');
         await page.waitForSelector('#st-agent-result', { timeout: 8000 }).catch(() => {});
         const diff = await page.evaluate(() => (document.getElementById('st-agent-result') || {}).innerText || '');
         await check('studio: an agent edit arrives as a readable list of changes to apply or discard', diff.length > 10 && await has('#st-agent-apply') && await has('#st-agent-discard'), diff.replace(/\s+/g, ' ').slice(0, 100), page);
@@ -3356,7 +3356,7 @@ async function secBldA() {
     await page.click('[data-part="follow-1"]'); await page.focus('[data-part="follow-1"]'); await page.keyboard.press('Delete'); await page.waitForTimeout(150);
     await check('bld-a sms: Delete on a selected part removes it (one follow-up left)', (await page.evaluate(() => document.querySelectorAll('.bld-follow').length)) === 1, '', page);
     await page.click('#st-tab-add'); await page.click('#bld-add-link').catch(() => {});
-    await page.fill('#st-ask', 'weekend sale on rain jackets, 20% off, ends Sunday'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result', { timeout: 5000 }).catch(() => {});
+    await await askIn(page, 'weekend sale on rain jackets, 20% off, ends Sunday'); await page.waitForSelector('#st-agent-result', { timeout: 5000 }).catch(() => {});
     const askOk = await has('#st-agent-result') || await has('#st-ask-q') || await has('.cp--builder .cp-turn.is-agent');   /* L0: the SMS Ask bar starts a thread in the companion pane; the draft arrives as pending edits */
     await check('bld-a sms: the Ask bar returns a proposal (or a question) and changes nothing until you accept', askOk, '', page);
     if (await has('#st-agent-apply')) { await page.click('#st-agent-apply'); await page.waitForTimeout(150); }
@@ -3735,7 +3735,7 @@ async function secBldC() {
     await check('bld-c: the phone switch narrows the frame to a phone', fw <= 400 && (await page.getAttribute('#bf-frame', 'data-device')) === 'phone', String(fw), page);
     await page.click('#fm-dev-desktop, label:has-text("Desktop") >> nth=0');
     /* Ask the agent: a proposal you accept */
-    await page.fill('#st-ask', 'a lead form for the gift guide with first name and interests'); await page.click('#st-ask-go'); await page.waitForSelector('#st-agent-result');
+    await await askIn(page, 'a lead form for the gift guide with first name and interests'); await page.waitForSelector('#st-agent-result');
     const nBefore = (await page.$$('#bf-frame .bf-items > .bf-q')).length;
     await page.click('#bf-draft-add'); await page.waitForTimeout(150);
     await check('bld-c: Ask the agent shows a draft and Add its questions adds only the new ones', (await has('#st-agent-result')) === false && (await page.$$('#bf-frame .bf-items > .bf-q')).length >= nBefore, '', page);
@@ -4126,9 +4126,9 @@ async function secP9D() {
     await check('p9d S-10: the channel headline names the credited return once and points to the held-out figure instead of mixing measures', /highest credited return/.test(hl) && !/returns \d/.test(hl), hl, page);
     /* S-6 / AUD-1 */
     await page.evaluate(() => MC.nav.go('audiences', { tab: 'builder', n: Date.now() })); await page.waitForSelector('.aud-builder');
-    await check('p9d AUD-1: an empty builder opens with the Audience Strategist guess, a count and five people', (await has('#aud-guess')) && (await page.locator('#aud-guess-sample li').count()) === 5 && !(await has('.aud-live-more .aud-trait-grid:visible')), '', page);
-    await page.click('#aud-guess-use'); await page.waitForTimeout(400);
-    await check('p9d AUD-1: starting from it shows the count, what changed, five people, and the charts behind one click', (await has('#aud-delta')) && (await page.locator('#aud-sample li').count()) === 5 && (await has('#aud-live-more')), '', page);
+    await check('r7-h AUD-1: an empty builder shows no guessed audience and one clear first step', !(await has('#aud-guess')) && (await has('#aud-everyone')) && /Start here/.test(await text('#aud-everyone')), '', page);
+    await page.fill('#aud-describe', 'people who ordered in the last 30 days'); await page.click('#aud-describe-build'); await page.waitForTimeout(900);
+    await check('p9d AUD-1: starting from a sentence shows the count, what changed, five people, and the charts behind one click', (await has('#aud-delta')) && (await page.locator('#aud-sample li').count()) === 5 && (await has('#aud-live-more')), '', page);
     await check('p9d AUD-1: no confidence percentage is shown', !/Confidence \d/.test(await text('.v-audiences')), '', page);
     /* CUST-1 */
     await page.evaluate(() => { const w = MC.store.getState(); MC.nav.go('audiences', { tab: 'profiles', profileIdx: 0, n: Date.now() }); }); await page.waitForSelector('#pf-sentence');
@@ -4607,7 +4607,7 @@ async function secAgentL0() {
     await page.waitForSelector('#ch-sms-bubble');
     await page.fill('#ch-sms-text', LONG); await page.waitForTimeout(150);
     await check('agent-l0 sms: the Ask bar stays as the entry and a status line sits beside it', (await has('#st-ask')) && (await has('#cp-toggle-builder')), '', page);
-    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    await await askIn(page, 'make it shorter'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
     const pend = await page.evaluate(() => { const e = document.querySelector('[data-pending="text"]'); return e ? { t: e.innerText, ins: e.querySelectorAll('ins').length, del: e.querySelectorAll('del').length, keep: !!e.querySelector('.bld-pend-keep'), drop: !!e.querySelector('.bld-pend-drop') } : null; });
     await check('agent-l0 sms: the change is a pending diff on the phone frame with Keep and Drop, and nothing was changed yet', !!pend && (pend.ins > 0 && pend.del > 0 || /Changed/.test(pend.t) && /Show what changed/.test(pend.t)) && pend.keep && pend.drop && (await page.inputValue('#ch-sms-text')) === LONG && !(await has('#st-agent-result')), JSON.stringify(pend), page);
     await check('agent-l0 sms: the pane names the role and what it is looking at, and shows the trail of what it did', /Copy, looking at your SMS: Message/.test(await page.innerText('#cp-pane-builder .cp-title')) && (await has('#cp-pane-builder .cp-trail li')), '', page);
@@ -4646,7 +4646,7 @@ async function secAgentL0() {
     await page.evaluate(() => MC.ai.connect('sk-ant-e2e-key-000000000000000000000000'));
     await page.waitForFunction(() => MC.ai.isOn(), null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#ch-sms-text', LONG); await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go');
+    await page.fill('#ch-sms-text', LONG); await await askIn(page, 'make it shorter');
     await page.waitForFunction(() => MC.threads.list(MC.store.getState()).some(t => t.route === 'studio' && t.turns.some(x => x.brain === 'claude')), null, { timeout: 8000 }).catch(() => {});
     const cl = await page.evaluate(() => { const t = MC.threads.list(MC.store.getState()).filter(t => t.turns.some(x => x.brain === 'claude'))[0]; const x = t && t.turns.filter(y => y.brain === 'claude')[0]; return x ? { say: x.text, model: x.model, log: MC.store.getState().log.some(a => a.type === 'thread/result') } : null; });
     await check('agent-l0 claude: a builder turn is written by Haiku, validated, and logged as thread/result', !!cl && /Shorter/.test(cl.say) && /haiku/.test(cl.model || '') && cl.log && (calls.models || []).includes('claude-haiku-5-5'), JSON.stringify(cl) + ' ' + (calls.models || []).join(), page);
@@ -4669,7 +4669,7 @@ async function secAgentL0() {
     const m = await page.evaluate(() => { const p = document.querySelector('#cp-pane-home'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-home button, #cp-pane-home input')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.height < 43.5) && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight, small }; });
     await check('agent-l0 390 home: the pane is a bottom sheet, nothing overflows sideways, targets are 44 px', m.over <= 1 && m.sheet && m.small.length === 0, JSON.stringify(m), page);
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 5000 }).catch(() => {});
+    await await askIn(page, 'make it shorter'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 5000 }).catch(() => {});
     const b = await page.evaluate(() => { const p = document.querySelector('#cp-pane-builder'), r = p ? p.getBoundingClientRect() : null; const small = [...document.querySelectorAll('#cp-pane-builder button, #cp-pane-builder input')].filter(e => { const x = e.getBoundingClientRect(); return x.width > 0 && x.height < 43.5 && !e.closest('summary'); }).map(e => e.textContent.slice(0, 20) + ' ' + Math.round(e.getBoundingClientRect().height)); return { over: document.documentElement.scrollWidth - innerWidth, sheet: !!r && r.width >= 389 && r.bottom <= innerHeight + 1, small }; });
     await check('agent-l0 390 sms: the thread is a sheet over the builder, with 44 px Keep and Drop', b.over <= 1 && b.sheet && b.small.length === 0, JSON.stringify(b), page);
     const errs = w.take().filter(e => !/serviceWorker/.test(e));
@@ -4734,7 +4734,7 @@ async function secAgentR() {
 
     /* ---- G9: coach mode ---- */
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-coach', { timeout: 6000 }).catch(() => {});
+    await await askIn(page, 'make it shorter'); await page.waitForSelector('#cp-pane-builder .cp-coach', { timeout: 6000 }).catch(() => {});
     const co = await page.evaluate(() => { const e = document.querySelector('#cp-pane-builder .cp-coach'); return e ? { t: e.innerText, kind: e.getAttribute('data-coach') } : null; });
     await check('agent-r coach: after a suggestion the pane says in one line why it works and offers Show me how', !!co && /Why this works/.test(co.t) && /Show me how/.test(co.t), co ? co.t.slice(0, 100) : 'no coach', page);
     await page.click('#cp-pane-builder .cp-coach-how'); await page.waitForTimeout(150);
@@ -4967,7 +4967,7 @@ async function secAgentP() {
   const c2 = await newCtx({});
   try {
     const { page, w } = await openApp(c2, 'home');
-    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask');
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask, #cp-in-builder');
     await page.click('#cp-toggle-builder'); await page.waitForSelector('#cp-pane-builder'); await page.waitForTimeout(200);
     const fw = await page.evaluate(() => { const r = document.querySelector('.bld-canvas').getBoundingClientRect(); return Math.round(r.width); });
     await check('agent-p layout 1440: with the pane open the frame keeps at least 560 px (the Add and Structure rail becomes an icon strip)', fw >= 560, 'frame ' + fw, page);
@@ -4982,7 +4982,7 @@ async function secAgentP() {
   try {
     const { page, w } = await openApp(c3, 'home');
     await page.evaluate(() => { const d = MC.channels.fromTemplate('sms', 'offer', MC.store.getState()); d.fields.text = 'Fernway Outfitters: Our winter jacket sale is on this weekend, and you can get 20% off every jacket in the store. Shop now before it ends Sunday {link}'; MC.studio.open({ design: d, kind: 'sms' }); }); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
+    await await askIn(page, 'make it shorter'); await page.waitForSelector('[data-pending="text"]', { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(300);
     const m = await page.evaluate(() => {
       const p = document.querySelector('#cp-pane-builder').getBoundingClientRect(), pe = document.querySelector('[data-pending="text"]'), r = pe ? pe.getBoundingClientRect() : null, g = document.querySelector('.cp-grab'), gr = g ? g.getBoundingClientRect() : null;
@@ -5427,8 +5427,8 @@ async function secAgentT() {
     await reset();
 
     /* 2. push variants sized to their content */
-    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask');
-    await page.fill('#st-ask', 'give me three versions'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-variants .cpv-f', { timeout: 6000 }).catch(() => {});
+    await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' })); await page.waitForSelector('#st-ask, #cp-in-builder');
+    await await askIn(page, 'give me three versions'); await page.waitForSelector('#cp-variants .cpv-f', { timeout: 6000 }).catch(() => {});
     const vf = await page.evaluate(() => [...document.querySelectorAll('#cp-variants .cpv-f')].map(f => { const c = f.firstElementChild, ch = c ? c.getBoundingClientRect().height : 0; return { h: Math.round(f.getBoundingClientRect().height), content: Math.round(ch) }; }));
     await check('agent-t push variants: each frame is as tall as its preview (no empty space under it)', vf.length >= 2 && vf.every(x => x.h > 0 && x.h <= x.content + 6), JSON.stringify(vf), page);
     await page.evaluate(() => document.getElementById('st-close').click()); await page.waitForTimeout(300);
@@ -5464,7 +5464,7 @@ async function secAgentT() {
     await page.click('#bld-add-link'); await page.waitForTimeout(250);
     const sms1 = await page.evaluate(() => document.querySelector('#ch-sms-bubble').innerText.replace(/\s+/g, ' '));
     await check('agent-t builders: Add link puts the link at the caret, not at the end', /^Fernway: \S+ 20% off jackets\. Ends Sunday\./.test(sms1.trim()) && !/Sunday\. \S+$/.test(sms1.trim()), sms1, page);
-    await page.locator('#st-ask').click(); await page.locator('#ch-sms-bubble').click().catch(() => {});
+    await page.locator('#st-ask, #cp-in-builder').first().click(); await page.locator('#ch-sms-bubble').click().catch(() => {});
     await page.evaluate(() => document.getElementById('st-close').click()); await page.waitForTimeout(300);
     if (await has('.st-bar--warn button:has-text("Discard")')) await page.click('.st-bar--warn button:has-text("Discard")');
 
@@ -5542,7 +5542,7 @@ async function secAgentT() {
     const { page, w } = await openApp(c3, 'home');
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
     await page.evaluate(() => { MC.ai.isOn = () => true; MC.ai.call = async () => ({ ok: true, data: { say: 'Warmer, with the offer kept.', edits: [{ field: 'text', after: 'Fernway: Get 20% off every jacket this weekend! Shop now, ends Sunday {link}' }], followups: [] } }); });
-    await page.fill('#st-ask', 'make it warmer'); await page.click('#st-ask-go'); await page.waitForSelector('[data-pending="text"]', { timeout: 6000 });
+    await await askIn(page, 'make it warmer'); await page.waitForSelector('[data-pending="text"]', { timeout: 6000 });
     await page.click('[data-pending="text"] .bld-pend-keep'); await page.waitForTimeout(250);
     await page.fill('#ch-sms-text', 'Fernway: Get 20% off every jacket this weekend. Shop now, ends Sunday {link}');
     await page.waitForFunction(() => MC.store.getState().log.some(a => a.type === 'pref/add'), null, { timeout: 5000 }).catch(() => {});
@@ -5557,7 +5557,7 @@ async function secAgentT() {
     const shown = await page.evaluate(() => [...document.querySelectorAll('#learned-d .lp-row, .lp-row')].map(e => e.innerText).filter(t => /exclamation/i.test(t)).length);
     await check('agent-t learn: the Learned list on the Agents page shows it', shown >= 1, String(shown), page);
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#st-ask', 'make it warmer'); await page.click('#st-ask-go'); await page.waitForTimeout(1200);
+    await await askIn(page, 'make it warmer'); await page.waitForTimeout(1200);
     const cite = await page.evaluate(() => { const th = MC.threads.list(MC.store.getState()).filter(t => t.key.indexOf('studio|sms') === 0).pop(), t = th && th.turns.filter(x => x.by === 'agent').pop(), l = t && t.result.parts.filter(p => p.type === 'learned')[0], d = t && t.result.parts.filter(p => p.type === 'diff')[0]; return { line: l && l.items[0].line, diffBang: !!(d && d.items.some(i => /!/.test(i.after))) }; });
     await check('agent-t learn: the next agent draft applies it, drops the exclamation mark and says so in one line', !!cite.line && /taught me/.test(cite.line) && /exclamation/.test(cite.line) && !cite.diffBang, JSON.stringify(cite), page);
     await page.evaluate(() => document.getElementById('st-close').click()).catch(() => {}); await page.waitForTimeout(300);
@@ -5605,7 +5605,7 @@ async function secAgentT() {
   try {
     const { page, w } = await openApp(c5, 'home');
     await page.evaluate(() => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' })); await page.waitForSelector('#ch-sms-bubble');
-    await page.fill('#st-ask', 'make it shorter'); await page.click('#st-ask-go'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(400);
+    await await askIn(page, 'make it shorter'); await page.waitForSelector('#cp-pane-builder .cp-keep', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(400);
     const m = await page.evaluate(() => {
       const pane = document.querySelector('#cp-pane-builder'), pr = pane.getBoundingClientRect(), card = pane.querySelector('.cp-edit.is-pending'), cr = card ? card.getBoundingClientRect() : null, keep = pane.querySelector('.cp-keep'), kr = keep.getBoundingClientRect();
       const reply = pane.querySelector('.cp-reply, form'), qt = reply ? reply.getBoundingClientRect().top : pr.bottom;
@@ -5837,6 +5837,7 @@ async function secAgentU() {
     const c3 = await newCtx({ viewport: { width: 390, height: 844 } });
     try {
       const o = await openApp(c3, 'home');
+      if (await o.page.locator('#pz-fold').count()) { await o.page.click('#pz-fold'); await o.page.waitForTimeout(150); }   /* round 7: phones fold the strip to one line until tapped */
       const ov = await o.page.evaluate(() => { const ul = document.querySelector('.pz-chips'); return { doc: document.documentElement.scrollWidth - window.innerWidth, ul: ul ? ul.scrollWidth > ul.clientWidth : null, h: ul ? ul.getBoundingClientRect().height : 0 }; });
       await check('agent-u home (390): no horizontal overflow; the strip wraps whole chips (round 5: nothing clipped)', ov.doc <= 0 && ov.ul === false, JSON.stringify(ov), o.page);
       await o.page.close();
@@ -6263,7 +6264,7 @@ async function secR5A() {
     await page.screenshot({ path: SHOTS + 'campaigns-board-1440.png', scale: 'device' }).catch(() => {});
     await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(900);
     const hm = await page.evaluate(() => { const e = document.querySelector('.hm-rev-big'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; });
-    await check('r5-a Home revenue says earned this month and the part credited to goals', /ordered so far, .* credited to your goals/.test(hm), hm, page);
+    await check('r5-a Home revenue says earned this month and the part credited to goals', /ordered (so far|this month), .* credited to your goals/.test(hm), hm, page);
     await page.screenshot({ path: SHOTS + 'home-revenue-1440.png', scale: 'device' }).catch(() => {});
     const errs = w.take().filter(e => !/api\.anthropic|net::ERR|favicon/i.test(e));
     await check('r5-a no console errors', errs.length === 0, errs.join(' | ').slice(0, 300), page);
@@ -6271,6 +6272,12 @@ async function secR5A() {
   } finally { await closeCtx(ctx); }
 }
 
+
+/* Round 7 lane I: a builder has one agent channel. Closed pane: the Ask bar starts it; open pane: its own reply box is the input. */
+async function askIn(pg, t) {
+  if (await pg.locator('#st-ask').count()) { await pg.fill('#st-ask', t); await pg.click('#st-ask-go'); }
+  else { await pg.fill('#cp-in-builder', t); await pg.click('#cp-pane-builder .cp-send'); }
+}
 
 /* ============================== Round 6 lane F: history counts, one content count, one Sam entry, the offer sentence, "How did you get this?" (r6-f) ============================== */
 async function secR6F() {
@@ -6390,6 +6397,168 @@ async function secR6F() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== Round 7 lane H: numbers and plans that hold up (r7-h) ========================== */
+async function secR7H() {
+  const SHOTS = '/tmp/claude-0/r7-h/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    /* goal page money: one labelled definition, tappable */
+    let o = await openApp(ctx, 'missions/m-lhw', { settle: 1200 }), page = o.page;
+    await page.waitForSelector('.mr-status');
+    const g = await page.evaluate(() => { const w = MC.store.getState(), r = MC.metrics.mission(w, 'm-lhw'), st = document.querySelector('.mr-status'), f = st.querySelector('.fig[data-fig="rev"]');
+      return { txt: st.innerText, fig: f ? f.innerText : '', label: f ? f.getAttribute('aria-label') : '', rev: MC.fmt.money(r.revenue) }; });
+    await page.screenshot({ path: SHOTS + 'goal-after.png' });
+    await check('r7-h goal: the money line says credited to its campaigns (not "back"), and the figure is tappable', /credited to its campaigns/.test(g.txt) && !/ back against/.test(g.txt) && g.fig === g.rev && /how was this counted/.test(g.label), JSON.stringify(g), page);
+    await page.click('.mr-status .fig[data-fig="rev"]'); await page.waitForSelector('#cp-pane-goal', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(500);
+    const t = await page.evaluate(() => (document.querySelector('#cp-pane-goal') || { innerText: '' }).innerText);
+    await check('r7-h goal: "How did you get this?" says credited since they started, and that Home counts this month only', /since they started/.test(t) && /this month only/.test(t), t.slice(0, 400), page);
+    await page.screenshot({ path: SHOTS + 'goal-explain.png' });
+    await page.close();
+
+    /* home: this month is named */
+    o = await openApp(ctx, 'home', { settle: 1200 }); page = o.page;
+    const h = await page.evaluate(() => (document.querySelector('.hm-rev-big') || { innerText: '' }).innerText);
+    await check('r7-h home: the revenue line names its span (this month)', /ordered this month/.test(h) && /credited to your goals this month/.test(h), h, page);
+    await page.close();
+
+    /* results hero is tappable and names its span */
+    o = await openApp(ctx, 'analytics', { settle: 1500 }); page = o.page;
+    const r = await page.evaluate(() => ({ cap: (document.querySelector('.an-answer-cap') || { innerText: '' }).innerText, fig: !!document.querySelector('.an-answer-hero .fig[data-fig="rev"]'), hero: (document.getElementById('analytics-hero') || { innerText: '' }).innerText }));
+    await check('r7-h results: the hero total is tappable and says since they started when it is the credited figure', !/^\$/.test(r.hero) || !/credited/.test(r.cap) || (r.fig && /since they started/.test(r.cap)), JSON.stringify(r), page);
+    await page.close();
+
+    /* campaigns: figures explained, program health in its own terms */
+    o = await openApp(ctx, 'campaigns', { settle: 1200 }); page = o.page;
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'board', n: Date.now() })); await page.waitForTimeout(800);
+    const b = await page.evaluate(() => { const w = MC.store.getState(), progs = w.campaigns.order.filter(id => w.campaigns.byId[id].program && w.campaigns.byId[id].status === 'live');
+      const cards = progs.map(id => { const e = document.getElementById('cmp-card-' + id); return e ? e.innerText.replace(/\s+/g, ' ') : null; }).filter(Boolean);
+      return { progs: progs.length, cards, off: cards.filter(x => /Off track|At risk/.test(x)) }; });
+    await page.screenshot({ path: SHOTS + 'campaigns-after.png' });
+    await check('r7-h programs: an always-on program never says Off track or At risk, and says how it is running', b.progs === 0 || (b.cards.length >= 1 && b.off.length === 0 && b.cards.every(x => /Running/.test(x) && /this month/.test(x))), JSON.stringify(b), page);
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'detail', id: 'c-lhw', tab: 'overview' })); await page.waitForSelector('.cm-figs'); await page.waitForTimeout(500);
+    const cf = await page.evaluate(() => ({ figs: [...document.querySelectorAll('.cm-fig .fig')].map(e => e.getAttribute('data-fig')), sub: [...document.querySelectorAll('.cm-fig-sub')].map(e => e.innerText).join(' | ') }));
+    await check('r7-h campaign: orders from clicks and return on spend can each say how they were counted, and the win-back count is explained beside the orders', cf.figs.includes('conv') && cf.figs.includes('rev') && /of them won back/.test(cf.sub), JSON.stringify(cf), page);
+    await page.screenshot({ path: SHOTS + 'campaign-lhw.png' });
+    const ticks = await page.evaluate(() => [...document.querySelectorAll('.cm-chart svg, .ch-line svg')].map(sv => [...sv.querySelectorAll('text')].filter(e => e.getAttribute('text-anchor') === 'end' && e.getAttribute('dominant-baseline') === 'central').map(e => e.textContent)));
+    await check('r7-h chart: no duplicate y labels on the campaign results chart', ticks.length >= 1 && ticks.every(ys => ys.length === new Set(ys).size), JSON.stringify(ticks), page);
+    await page.close();
+
+    /* audience builder: no guess, one first step */
+    o = await openApp(ctx, 'audiences', { settle: 800 }); page = o.page;
+    await page.evaluate(() => MC.nav.go('audiences', { tab: 'builder', n: Date.now() })); await page.waitForSelector('.aud-builder');
+    await page.screenshot({ path: SHOTS + 'builder-empty.png' });
+    const ae = await page.evaluate(() => ({ guess: !!document.getElementById('aud-guess'), start: !!document.querySelector('#aud-everyone'), txt: (document.getElementById('aud-everyone') || { innerText: '' }).innerText, startBtn: !!document.getElementById('aud-guess-use') }));
+    await check('r7-h audience builder: no guessed audience and one clear first step while there are no conditions', !ae.guess && !ae.startBtn && /Start here/.test(ae.txt), JSON.stringify(ae), page);
+    await page.close();
+
+    /* planner drafts: copy carries the offer and end date, the split is reasoned, no $0.00 */
+    o = await openApp(ctx, 'campaigns', { settle: 800 }); page = o.page;
+    const pl = await page.evaluate(() => { const w = MC.store.getState(), r = MC.cbrief.parse('Gift guide by email and push, free shipping on gifts, ends Dec 18, $3k', w), br = Object.assign(MC.cbrief.defaults(w), r.patch), pn = MC.planner.plan(w, br);
+      const subj = pn.sections.content.variants.map(v => v.fields.subject || v.fields.pushTitle || v.fields.sms);
+      return { subj, line: pn.sections.budget.line, zero: JSON.stringify(pn.trace).indexOf('$0.00') >= 0 }; });
+    await check('r7-h planner: every lead line carries the offer and the end date from the sentence', pl.subj.length >= 4 && pl.subj.every(x => /free shipping/i.test(x) && /Dec 18/.test(x)), JSON.stringify(pl.subj), page);
+    await check('r7-h planner: the channel split is one reasoned line from reach, and no "$0.00" return is printed', /^Split by reach: /.test(pl.line) && !pl.zero, JSON.stringify(pl), page);
+    await page.close();
+  } finally { await closeCtx(ctx); }
+}
+
+/* ============================== Round 7 lane I: one voice in builders, and the phone (r7-i) ============================== */
+async function secR7I() {
+  const SHOTS = '/tmp/claude-0/r7-i/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const OPEN = {
+    sms: () => MC.studio.open({ design: MC.channels.fromTemplate('sms', 'offer', MC.store.getState()), kind: 'sms' }),
+    push: () => MC.studio.open({ design: MC.channels.fromTemplate('push', 'offer', MC.store.getState()), kind: 'push' }),
+    'ad-search': () => MC.studio.open({ design: MC.channels.fromTemplate('ad-search', 'brand', MC.store.getState()), kind: 'ad-search' }),
+    'ad-display': () => MC.studio.open({ design: MC.channels.fromTemplate('ad-display', 'feed', MC.store.getState()), kind: 'ad-display' }),
+    email: () => { const r = MC.studio.draft(MC.store.getState(), 'email', '20% off winter layers, ends Sunday'); MC.studio.open({ design: r.design, kind: 'email' }); },
+    inapp: () => { const r = MC.studio.draft(MC.store.getState(), 'inapp', '15% off first order, ends Friday'); MC.studio.open({ design: r.design, kind: 'inapp' }); },
+    web: () => MC.studio.open({ design: MC.studio.onsite.starter('web', 'exit', MC.store.getState(), { name: 'Exit offer' }), kind: 'web' })
+  };
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    for (const k of Object.keys(OPEN)) {
+      const o = await openApp(ctx, 'home'), p = o.page;
+      await p.evaluate('(' + OPEN[k].toString() + ')()'); await p.waitForSelector('#st-ask, #cp-in-builder'); await p.waitForTimeout(500);
+      const a = await p.evaluate(() => { const t = document.querySelector('#cp-toggle-builder'); return { bar: document.querySelectorAll('#st-ask').length, pill: t ? t.innerText.replace(/\s+/g, ' ') : null, working: t ? t.dataset.working : null, ell: t ? /…|\.\.\./.test(t.innerText) : false }; });
+      await check('r7-i ' + k + ': closed, the Ask bar is the one input and the agent button says only "Agent" (no sentence to cut)', a.bar === 1 && a.pill !== null && /^Agent\s+Open$/.test(a.pill) && !a.ell, JSON.stringify(a), p);
+      await p.click('#cp-toggle-builder'); await p.waitForSelector('#cp-pane-builder'); await p.waitForTimeout(200);
+      const b = await p.evaluate(() => ({ bar: document.querySelectorAll('#st-ask, #st-ask-go').length, panein: document.querySelectorAll('#cp-in-builder').length, pill: document.querySelectorAll('#cp-toggle-builder').length, ph: (document.querySelector('#cp-in-builder') || {}).placeholder }));
+      await check('r7-i ' + k + ': with the pane open it is the only input (no top bar, no pill), and its box carries the builder\'s own prompt', b.bar === 0 && b.panein === 1 && b.pill === 0 && b.ph.length > 12 && !/^Reply/.test(b.ph), JSON.stringify(b), p);
+      if (k === 'sms') {
+        await askIn(p, 'weekend sale on jackets, 20% off, ends Sunday'); await p.waitForTimeout(600);
+        const c = await p.evaluate(() => ({ turns: document.querySelectorAll('#cp-pane-builder .cp-turn').length, top: document.querySelectorAll('#st-ask').length }));
+        await check('r7-i sms: asking in the pane starts the thread there', c.turns >= 2 && c.top === 0, JSON.stringify(c), p);
+        await p.screenshot({ path: SHOTS + 'sms-open-1440.png' });
+      }
+      await p.close();
+    }
+    /* the pill appears only while an agent is working, and wraps */
+    const o2 = await openApp(ctx, 'home'), p2 = o2.page;
+    await p2.evaluate(OPEN.sms); await p2.waitForSelector('#st-ask');
+    const w = await p2.evaluate(() => { const t = document.querySelector('#cp-toggle-builder'); t.classList.add('is-working'); const tx = t.querySelector('.cp-strip-t'); tx.textContent = 'Copy is editing your message: this sentence is long enough that it has to wrap onto a second line on a narrow bar'; const cs = getComputedStyle(tx); return { ws: cs.whiteSpace, ov: cs.overflow, h: tx.getBoundingClientRect().height, lh: parseFloat(cs.lineHeight) || 18 }; });
+    await check('r7-i working pill: while an agent works the sentence wraps in full (no ellipsis clip)', w.ws === 'normal' && w.ov === 'visible', JSON.stringify(w), p2);
+    await p2.close();
+  } finally { await closeCtx(ctx); }
+
+  /* Home at 390: the goal headline is above the fold; Right now is one line; the Lead strip is docked on the bottom bar */
+  const c1 = await newCtx({ viewport: { width: 390, height: 844 }, dsf: 2 });
+  try {
+    const { page } = await openApp(c1, 'home', { settle: 1200 });
+    const m = await page.evaluate(() => { const g = [...document.querySelectorAll('h1, h2, h3')].find(e => /Win back/.test(e.innerText)); const f = document.querySelector('#pz-fold'), d = document.querySelector('.cp-dock'), bb = document.querySelector('.app-bbar, .bbar, nav[aria-label*="Main"]'); const r = g && g.getBoundingClientRect(), dr = d && d.getBoundingClientRect(); return { headTop: r ? r.top : -1, headBottom: r ? r.bottom : -1, fold: f ? f.innerText.replace(/\s+/g, ' ') : null, chips: document.querySelectorAll('.pz-chip').length, over: document.documentElement.scrollWidth - innerWidth, dock: dr ? [Math.round(dr.top), Math.round(dr.bottom)] : null, bb: bb ? Math.round(bb.getBoundingClientRect().top) : null, ih: innerHeight }; });
+    await check('r7-i home 390: "Right now" is one line ("N agents working", Show) with no chips until tapped', m.fold && /^\d+ agents? working\s+Show$/.test(m.fold) && m.chips === 0, JSON.stringify(m), page);
+    await check('r7-i home 390: the goal headline is fully above the fold', m.headBottom > 0 && m.headBottom < m.ih - 200, JSON.stringify(m), page);
+    await check('r7-i home 390: the Lead strip sits flush on the bottom bar (no gap to float over content), no horizontal overflow', m.dock && m.bb && Math.abs(m.dock[1] - m.bb) <= 2 && m.over <= 1, JSON.stringify(m), page);
+    await page.screenshot({ path: SHOTS + 'home-390.png' });
+    await page.click('#pz-fold'); await page.waitForTimeout(200);
+    const e = await page.evaluate(() => ({ chips: document.querySelectorAll('.pz-chip').length, exp: document.querySelector('#pz-fold').getAttribute('aria-expanded') }));
+    await check('r7-i home 390: tapping it shows the chips', e.chips >= 2 && e.exp === 'true', JSON.stringify(e), page);
+    await page.close();
+  } finally { await closeCtx(c1); }
+  const c1b = await newCtx({ dsf: 2 });
+  try {
+    const { page } = await openApp(c1b, 'home', { settle: 800 });
+    const d = await page.evaluate(() => ({ fold: !!document.querySelector('#pz-fold'), chips: document.querySelectorAll('.pz-chip').length }));
+    await check('r7-i home 1440: the chips stay as they were (no fold on a wide screen)', !d.fold && d.chips >= 1, JSON.stringify(d), page);
+    await page.close();
+  } finally { await closeCtx(c1b); }
+
+  /* quotes stay balanced when text is cut */
+  const c2 = await newCtx();
+  try {
+    const { page } = await openApp(c2, 'home', { settle: 300 });
+    const q = await page.evaluate(() => {
+      const U = MC.util, s = 'The library suggests “Trail season runs late.” beats “Welcome back”: 12% more clicks, measured from 400 sends.';
+      const long = 'We tried “' + 'a very long quoted headline '.repeat(6) + '” today.';
+      const bal = t => (t.match(/“/g) || []).length === (t.match(/”/g) || []).length;
+      return { first: U.firstSentence(s), clipped: U.clip(long, 60), balOk: bal(U.clip(long, 60)) && bal(U.firstSentence(s)), plain: U.firstSentence('One. Two.'), straight: U.firstSentence('Say "Stop it. Now" first. Then go.') };
+    });
+    await check('r7-i text: a full stop inside quotes does not end the sentence, and the closing quote stays', q.first === 'The library suggests “Trail season runs late.” beats “Welcome back”: 12% more clicks, measured from 400 sends.' && q.plain === 'One.' && q.straight === 'Say "Stop it. Now" first.', JSON.stringify(q), page);
+    await check('r7-i text: a clipped line never leaves a quote open', q.balOk && /…”?$/.test(q.clipped), JSON.stringify(q), page);
+    const live = await page.evaluate(() => { const w = MC.store.getState(); const out = []; document.querySelectorAll('.qi-text, .tm-voice, .pz-chip-t').forEach(e => out.push(e.innerText)); return out.filter(t => (t.match(/“/g) || []).length !== (t.match(/”/g) || []).length); });
+    await check('r7-i text: no line on Home has an unbalanced curly quote', live.length === 0, live.join(' | '), page);
+    await page.goto(BASE + '#approvals'); await page.waitForTimeout(1200);
+    const inb = await page.evaluate(() => [...document.querySelectorAll('.qi-text, .qi-what, .app-ask p, article p')].map(e => e.innerText).filter(t => (t.match(/“/g) || []).length !== (t.match(/”/g) || []).length));
+    await check('r7-i text: no line in the Inbox has an unbalanced curly quote', inb.length === 0, inb.join(' | ').slice(0, 300), page);
+    await page.close();
+  } finally { await closeCtx(c2); }
+
+  /* Do it for me: email at 390 keeps Keep all in view; push goes through the pane's own button */
+  for (const kind of ['email', 'push']) {
+    const c = await newCtx({ viewport: { width: 390, height: 844 }, dsf: 2 });
+    try {
+      const o = await openApp(c, 'home'), p = o.page;
+      await p.evaluate('(' + OPEN[kind].toString() + ')()'); await p.waitForSelector('#st-ask, #cp-in-builder');
+      if (!(await p.locator('#cp-pane-builder').count())) await p.click('#cp-toggle-builder');
+      await p.waitForSelector('#cp-delegate'); await p.fill('#cp-in-builder', 'write all of it for the gift guide, free shipping on gifts, ends Dec 18');
+      await p.click('#cp-delegate'); await p.waitForTimeout(900);
+      const L = await p.evaluate(() => { const bar = document.querySelector('#cp-ledger-bar'), keep = document.querySelector('#cp-ledger-bar .cp-keep-all'), r = keep && keep.getBoundingClientRect(), pane = document.querySelector('#cp-pane-builder').getBoundingClientRect(); return { rows: document.querySelectorAll('#cp-pane-builder .r5b-row, #cp-pane-builder .cp-edit').length, bar: !!bar, keepIn: !!r && r.top >= pane.top - 1 && r.bottom <= innerHeight + 1 && r.width > 0, over: document.documentElement.scrollWidth - innerWidth, label: keep ? keep.innerText : '' }; });
+      await p.screenshot({ path: SHOTS + kind + '-doit-390.png' });
+      await check('r7-i do it for me (' + kind + ', 390): the work lands as pending changes and "Keep" stays in view above the keyboard line', L.rows >= 1 && L.bar && L.keepIn && L.over <= 1, JSON.stringify(L), p);
+      await p.close();
+    } finally { await closeCtx(c); }
+  }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -6408,6 +6577,8 @@ async function secR6F() {
   secs.push(['r5-b', secR5B]);   /* Round 5 lane B: what the agents write, and do it for me as a ledger */
   secs.push(['r5-a', secR5A]);   /* Round 5 lane A: numbers you can trust, and the goal that talks back */
   secs.push(['r6-f', secR6F]);   /* Round 6 lane F: live history counts, one content count, one Sam entry, the offer sentence, "How did you get this?" */
+  secs.push(['r7-h', secR7H]);   /* Round 7 lane H: numbers and plans that hold up */
+  secs.push(['r7-i', secR7I]);   /* Round 7 lane I: one voice in builders, and the phone */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

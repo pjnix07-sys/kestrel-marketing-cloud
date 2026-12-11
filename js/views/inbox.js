@@ -261,13 +261,13 @@
   var CP_ = function () { return MC.ui && MC.ui.companion; };
   var TYPE_NAME = { notify: 'Notify', question: 'Question', review: 'Review' };
   function assign() { return Object.assign.apply(Object, arguments); }
-  function cap(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cap(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1) + '…') : s; }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
   function worldNow() { return MC.store.getState(); }
   function Mark(p) { var C = ui('AgentMark'); return C ? h`<${C} id=${p.id} size=${p.size || 14} />` : null; }
   function agentLabel(id) { try { return MC.lead.agentName(id); } catch (e) { return id; } }
   function roleOfAgent(id) { var rs = (MC.ask && MC.ask.ROLES) || [], i; for (i = 0; i < rs.length; i++) if (rs[i].agent === id) return rs[i].id; return id === 'guard' ? 'steward' : 'lead'; }
-  function firstSentence(s) { s = String(s || '').replace(/\s+/g, ' ').trim(); var m = /^(.+?[.!?])(\s|$)/.exec(s); return cap(m ? m[1] : s, 200); }
+  function firstSentence(s) { return MC.util.firstSentence(s, 200); }
   function undoActs(ids) { return ids.map(function (id) { return { type: 'proposal/undo', payload: { id: id } }; }); }
   function toastUndo(text, acts) {
     toast(text, 'good', acts && acts.length ? [{ label: 'Undo', kind: 'run', run: function () { var bad = null; acts.slice().reverse().forEach(function (a) { var r = MC.store.dispatch(a); if (r && r.ok === false && !bad) bad = r.error; }); return bad ? { ok: false, error: bad } : { ok: true }; } }] : []);

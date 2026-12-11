@@ -482,9 +482,9 @@
       ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} id="bf-msg" role=${msg.tone === 'crit' ? 'alert' : 'status'}><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
       ${checksOpen ? h`<div className="st-issues">${checksList || h`<p className="st-f-note">Nothing to check. The form is ready to publish from Share.</p>`}</div>` : null}
       <form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askGo(); }}>
-        <label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
+        ${cp && cp.open ? null : h`<label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
         <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder="A lead form for the gift guide with first name and interests…" maxLength="300" onChange=${function (e) { setAsk({ prompt: e.target.value, draft: null }); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 6}>Draft<//>${cp ? cp.status : null}</form>
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 6}>Draft<//>`}${cp ? cp.status : null}</form>
       ${ask.draft ? h`<section className="st-agent" id="st-agent-result" aria-label="Proposed form"><header><h3>The Designer drafts “${ask.draft.title}”</h3><span className="st-f-note">${ask.draft.fields.length + ' questions and a permission line. Nothing changes until you choose.'}</span></header>
         <ul className="st-step-d">${ask.draft.fields.map(function (x, i) { return h`<li key=${i}>${L.TYPE_LABEL[x.type] + ': ' + x.label}</li>`; })}</ul>
         <footer><${Btn} size="sm" kind="primary" id="bf-draft-use" onClick=${function () { useDraft('replace'); }}>Use this draft<//><${Btn} size="sm" id="bf-draft-add" onClick=${function () { useDraft('add'); }}>Add its questions<//><${Btn} size="sm" onClick=${function () { setAsk({ prompt: ask.prompt, draft: null }); }}>Discard<//></footer></section>` : null}

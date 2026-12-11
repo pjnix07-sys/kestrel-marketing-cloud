@@ -355,8 +355,11 @@
   function Status(p) {   // the one collapsed line
     useCp();
     var w = world(), info = p.info, th = T().byKey(w, T().key(info)), open = CP.isOpen(p.surface), text = statusOf(w, info, th), live = th && T().live(th.id);
+    /* Round 7 lane I: in a builder the sentence shows only while an agent is really working (and then it wraps, never cut); the rest of the time the button is just the way to the pane */
+    if (p.surface === 'builder' && open && !live) return null;   /* the pane is open: it is the one channel, nothing else is drawn */
+    if (p.surface === 'builder' && !live) { var pn = th ? T().pending(w, th.objectKey).length : 0; text = pn ? (pn === 1 ? '1 change to keep or drop' : pn + ' changes to keep or drop') : 'Agent'; }
     var agent = th ? T().agentOf(th.roleId) : (info.builder ? 'copy' : 'lead');
-    return html`<button type="button" className=${cx('cp-strip', p.className, open && 'is-open', live && 'is-working')} id=${'cp-toggle-' + p.surface} aria-expanded=${open ? 'true' : 'false'} aria-controls=${'cp-pane-' + p.surface}
+    return html`<button type="button" className=${cx('cp-strip', p.className, open && 'is-open', live && 'is-working')} id=${'cp-toggle-' + p.surface} data-working=${live ? 'true' : 'false'} aria-expanded=${open ? 'true' : 'false'} aria-controls=${'cp-pane-' + p.surface}
       onClick=${function () { CP.setOpen(p.surface, !open); }}>
       <${Mark} id=${agent} size=${14} /><span className="cp-strip-t">${text}</span><span className="cp-strip-a">${open ? 'Hide' : 'Open'}</span></button>`;
   }
@@ -434,7 +437,7 @@
       <form className="cp-reply" onSubmit=${function (e) { e.preventDefault(); send(text); }}>
         <label className="cp-sr" htmlFor=${'cp-in-' + surface}>${'Reply to ' + T().shortRole(role)}</label>
         <input id=${'cp-in-' + surface} ref=${inRef} className="cp-in" type="text" autoComplete="off" maxLength="400" value=${text} onChange=${function (e) { setText(e.target.value); }}
-          placeholder=${info.builder ? 'Reply: “shorter”, “keep the price”' : 'Ask the team'} />
+          placeholder=${info.builder ? (turns.length ? 'Reply: “shorter”, “keep the price”' : (info.askHint || 'Ask for a change: “shorter”, “keep the price”')) : 'Ask the team'} />
         <${Btn} kind="primary" size="sm" type="submit" className="cp-send" disabled=${text.trim().length < 2}>Send<//>
       </form>
       <${Usage} />
@@ -499,7 +502,7 @@
     if (seq.current === null) seq.current = o.doc.id || ('new-' + ((w.threads && w.threads.seq) || 0));
     var objId = seq.current;   // fixed for this open, so a first Save (which gives the design an id) does not lose the thread
     var object = { kind: o.kind, id: objId }, objectKey = T().objectKey(object), partLabel = o.selLabel || 'Message';
-    var info = { route: 'studio', object: object, part: o.selId || 'text', label: 'your ' + (cfg && cfg.name || o.kind) + ': ' + partLabel, partLabel: partLabel, builder: o.kind, fields: o.fields, roleId: cfg && cfg.role || 'copy' };
+    var info = { route: 'studio', object: object, part: o.selId || 'text', label: 'your ' + (cfg && cfg.name || o.kind) + ': ' + partLabel, partLabel: partLabel, builder: o.kind, fields: o.fields, roleId: cfg && cfg.role || 'copy', askHint: o.spec && o.spec.askHint || '' };
     var fieldsRef = useRef(o.fields); fieldsRef.current = o.fields;
     info.getFields = function () { return fieldsRef.current; };   /* Lane U: the fields as they are now, so a delegated task can see you took a part over */
     var keptRef = useRef({});   // field -> { kept, was, role }: what the user kept, until they change it

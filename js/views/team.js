@@ -43,7 +43,7 @@
     </li>`;
   }
 
-  function clipTxt(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function clipTxt(t, n) { t = String(t || ''); return t.length > n ? MC.util.balanceQuotes(t.slice(0, n - 1) + '…') : t; }
   function dailyCounts(w, role, days) {   /* changes this role's agents made per day (24 ticks a day), oldest first */
     var out = [], P = w && w.proposals, now = w && w.meta ? w.meta.tick : 0, i;
     for (i = 0; i < days; i++) out.push(0);

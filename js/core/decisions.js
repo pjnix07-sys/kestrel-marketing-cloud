@@ -30,7 +30,7 @@
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : ''; }
   function fin(x) { return typeof x === 'number' && isFinite(x); }
-  function cap(s, n) { s = str(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cap(s, n) { s = str(s); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1) + '…') : s; }
   function plural(n, a, b) { return n + ' ' + (n === 1 ? a : (b || a + 's')); }
   function report(e) { if (window.console && console.error) console.error(e); }
   function money(n) { try { return MC.fmt.money(n); } catch (e) { return '$' + Math.round(n); } }
@@ -41,7 +41,7 @@
     for (var i = 0; i < rs.length; i++) if (rs[i].agent === agentId || rs[i].id === agentId) return rs[i].id;
     return agentId === 'guard' ? 'steward' : 'lead';
   }
-  function firstSentence(s) { s = str(s).replace(/\s+/g, ' ').trim().replace(/^(.+?) \(([^)]+)\) is /, function (m, name, par) { var n = name.toLowerCase(); return par.toLowerCase().split(/\s+/).every(function (w) { return n.indexOf(w.replace(/^a$/, '')) >= 0; }) ? name + ' is ' : m; }); var m = /^(.+?[.!?])(\s|$)/.exec(s); return cap(m ? m[1] : s, 220); }
+  function firstSentence(s) { s = str(s).replace(/\s+/g, ' ').trim().replace(/^(.+?) \(([^)]+)\) is /, function (m, name, par) { var n = name.toLowerCase(); return par.toLowerCase().split(/\s+/).every(function (w) { return n.indexOf(w.replace(/^a$/, '')) >= 0; }) ? name + ' is ' : m; }); return MC.util.firstSentence(s, 220); }
   function lc1(s) { s = str(s); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
   function chLabel(ch) { try { return MC.CH.LABEL[ch] || ch; } catch (e) { return ch; } }
   function owned() { try { return MC.CH.OWNED; } catch (e) { return ['email', 'sms', 'push']; } }

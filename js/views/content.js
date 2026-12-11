@@ -31,7 +31,7 @@
   function Xr(p) { var C = MC.ui && MC.ui.Xref; return C ? h`<${C} ...${p} />` : null; }
   function CP() { return MC.copy || {}; }
   function assign(a) { for (var i = 1; i < arguments.length; i++) { var s = arguments[i]; if (s) for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k)) a[k] = s[k]; } return a; }
-  function clip(s, n) { s = str(s); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL : s; }
+  function clip(s, n) { s = str(s); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + ELL) : s; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
   function chLabel(ch) { return (MC.CH && MC.CH.LABEL && MC.CH.LABEL[ch]) || ({ email: 'Email', sms: 'SMS', push: 'Push', social: 'Social', web: 'Web' }[ch]) || ch; }
   function agentName(id) {

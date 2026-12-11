@@ -24,7 +24,7 @@
   function C() { return MC.catalog; }
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function isNum(x) { return typeof x === 'number' && isFinite(x); }
-  function clip(s, n) { s = String(s === undefined || s === null ? '' : s); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+  function clip(s, n) { s = String(s === undefined || s === null ? '' : s); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : s; }
   function num(n) { return Math.round(n).toLocaleString('en-US'); }
   function plural(n, a, b) { return num(n) + ' ' + (n === 1 ? a : b); }
   function clone(o) { return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); }

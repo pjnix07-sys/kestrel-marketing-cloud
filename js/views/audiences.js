@@ -705,32 +705,9 @@
     var isStatic = !!(editing && editing.static);
     var plain = isStatic ? '' : describeRule(live.rule);
     var leafCount = countLeaves(b.rule);
-    /* P9-D (S-6, AUD-1): the count remembers the one before it, and an empty builder opens with the Audience Strategist's best guess */
+    /* P9-D (S-6, AUD-1): the count remembers the one before it; an empty builder shows one first step, never a guessed audience (Round 7) */
     var cntRef = React.useRef({ cur: null, prev: null }), curCount = live.ev && !live.ev.error ? live.ev.count : null;
     if (curCount !== null && cntRef.current.cur !== curCount) cntRef.current = { cur: curCount, prev: cntRef.current.cur };
-    var proposals = useSel(function (w) { return w.proposals; });
-    var guessP = null;
-    /* a best guess must reach someone: take the first Scout suggestion with people in it (a rule that matches nobody today is skipped); if none does, the first one */
-    if (proposals && !leafCount && !b.editingId) {
-      var firstP = null;
-      (proposals.open || []).forEach(function (id) {
-        var pr = proposals.byId[id];
-        if (guessP || !pr || pr.agentId !== 'scout' || pr.status !== 'pending' || !segAction(pr)) return;
-        if (!firstP) firstP = pr;
-        var w0 = world(), e0 = null;
-        try { e0 = w0 ? evaluate(w0, segAction(pr).rule) : null; } catch (e) { e0 = null; }
-        if (e0 && !e0.error && e0.count > 0) guessP = pr;
-      });
-      if (!guessP) guessP = firstP;
-    }
-    var guess = guessP ? segAction(guessP) : null;
-    var guessLive = React.useMemo(function () {
-      var w = world();
-      if (!guess || !w) return null;
-      var ev = evaluate(w, guess.rule), tr = null;
-      if (ev && !ev.error && ev.bits && ev.count > 0 && has(seg(), 'traits')) { try { tr = seg().traits(w, ev.bits); } catch (e) { tr = null; } }
-      return { count: ev && !ev.error ? ev.count : null, sample: tr && tr.sample ? Array.prototype.slice.call(tr.sample, 0, 5) : [], total: w.profiles ? w.profiles.n : 0 };
-    }, [guessP ? guessP.id : '', segCounts]);
 
     function setRule(fn) { update(function (s) { return { rule: fn(s.rule) }; }); setMsg(null); }
     function build() {
@@ -873,16 +850,7 @@
         <aside className="aud-live aud-card" aria-labelledby="aud-live-title">
           <h2 id="aud-live-title" className="aud-h2">Live audience</h2>
           ${!leafCount && !b.editingId ? h`<div id="aud-empty-live">
-            ${guess && guessLive ? h`<div className="aud-guess" id="aud-guess">
-              <p className="aud-muted aud-small"><strong>Audience Strategist's best guess</strong></p>
-              <h3 className="aud-h3">${guess.name}</h3>
-              <p>${describeRule(guess.rule)}</p>
-              <p className="aud-big num"><strong>${fmtNum(guessLive.count || 0)}</strong> people <span className="aud-muted">${fmtPct(guessLive.total ? (guessLive.count || 0) / guessLive.total : 0)} of ${fmtNum(guessLive.total)}</span></p>
-              ${guessLive.sample.length ? h`<ul className="aud-sample" id="aud-guess-sample">${guessLive.sample.map(function (i) {
-                return h`<li key=${live.world.profiles.id[i]}><button type="button" className="aud-link" onClick=${function () { p.onOpenProfile(i); }}>${live.world.profiles.name[i]}</button> <span className="aud-mono">${live.world.profiles.id[i]}</span></li>`; })}</ul>` : null}
-              <${Btn} kind="primary" size="sm" id="aud-guess-use" onClick=${function () { update({ rule: clone(guess.rule), name: guess.name || '', parsed: null, prevRule: null }); }}>Start from this<//>
-            </div>` : null}
-            <p className="aud-muted" id="aud-everyone">With no conditions this is everyone: <span className="num">${fmtNum(live.world && live.world.profiles ? live.world.profiles.n : 0)}</span> people. Describe who you want, or add a condition.</p>
+            <p className="aud-first" id="aud-everyone"><strong>Start here:</strong> describe who you want in the box on the left, then press Build rules. With no conditions this would be everyone (<span className="num">${fmtNum(live.world && live.world.profiles ? live.world.profiles.n : 0)}</span> people), so nothing is counted yet.</p>
           </div>`
             : h`<${LiveAudience} world=${live.world} ev=${live.ev} traits=${live.traits} elims=${live.elims} errors=${live.errors}
             dropped=${live.dropped} ltvMax=${live.ltvMax} prevCount=${cntRef.current.prev} onOpenProfile=${p.onOpenProfile} />`}
@@ -1192,7 +1160,7 @@
 
   /* ---------------- what this audience responds to (MC.affinity) ---------------- */
   function aff() { return MC.affinity && has(MC.affinity, 'forSegment') ? MC.affinity : null; }
-  function clipT(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; }
+  function clipT(t, n) { t = String(t || ''); return t.length > n ? MC.util.balanceQuotes(t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : t; }
   function liftText(r) {
     if (!r || !fin(r.lift)) return DASH;
     return (r.lift >= 0 ? '+' : '') + Math.round(r.lift * 100) + '%';

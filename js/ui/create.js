@@ -18,7 +18,7 @@
   function go(route, focus) { if (MC.nav && MC.nav.go) MC.nav.go(route, focus); }
   function world() { return MC.store && MC.store.getState ? MC.store.getState() : null; }
   function report(e) { if (window.console && console.error) console.error(e); }
-  function clip(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; }
+  function clip(t, n) { t = String(t || ''); return t.length > n ? MC.util.balanceQuotes(t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : t; }
 
   var TYPES = [
     { id: 'goal', group: 'Work', label: 'Goal', note: 'Say the outcome; the agents plan it', icon: 'goals', words: ['goal'] },

@@ -1194,7 +1194,7 @@
   function cr2(x) { return Math.round(x * 100) / 100; }
   function chWord(ch) { return ch === 'sms' ? 'SMS' : (MC.CH.LABEL[ch] || ch).toLowerCase(); }
   function chCap(ch) { return ch === 'sms' ? 'SMS' : (MC.CH.LABEL[ch] || ch); }
-  function clipc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026' : s; }
+  function clipc(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026') : s; }
   function cnum(x) { return MC.fmt.num(Math.round(x)); }
   function crate(k, n) { var ci = MC.util.wilson(k, n); return { rate: n > 0 ? k / n : 0, lo: ci[0], hi: ci[1], k: k, n: n }; }
   // Rate ratio of group 1 over group 0 as a change (value = ratio - 1) with a delta-method 95% interval.

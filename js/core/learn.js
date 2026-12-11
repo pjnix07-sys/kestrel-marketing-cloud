@@ -24,7 +24,7 @@
 
   function isObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : ''; }
-  function cap(s, n) { s = str(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function cap(s, n) { s = str(s); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1) + '…') : s; }
   function world() { return MC.store && MC.store.getState ? MC.store.getState() : null; }
   function report(e) { if (window.console && console.error) console.error(e); }
   function times(n) { return n === 1 ? 'once' : n + ' times'; }

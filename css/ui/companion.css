@@ -216,3 +216,14 @@ body:has(#cp-variants) .cp-vars .cp-var-same { display: none; }
   html:has(body.cp-strip-on) { scroll-padding-bottom: 88px; }
   body.cp-strip-on .app-main { padding-bottom: calc(var(--space-7) + 56px); }
 }
+
+/* ---- Round 7 lane I: one agent channel in a builder. Idle, the status button is just "Agent" (the way to the pane); while an agent is working it states the work and wraps, never cut. ---- */
+.cp-strip--bar:not(.is-working) { flex: 0 0 auto; margin-left: auto; }
+.cp-strip--bar.is-working { flex: 1 1 260px; min-width: 0; margin-left: auto; border-radius: 14px; }
+.cp-strip--bar.is-working .cp-strip-t { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.st-ask:not(:has(*)) { display: none; }
+@media (max-width: 599.98px) {
+  /* Home: the Lead strip is part of the bottom bar, not a card over the content; the page reserves its height */
+  .cp-dock { left: 0; right: 0; width: auto; bottom: calc(var(--bbar-h, 56px) + env(safe-area-inset-bottom, 0px)); }
+  .cp-dock .cp-strip { width: 100%; border-radius: 0; border-width: 1px 0 0; min-height: 44px; }
+}

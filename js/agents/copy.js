@@ -127,7 +127,7 @@
   var TONE_OF_ANGLE = { 'trail-season': 'adventurous', warmth: 'warm', gifting: 'warm', urgency: 'urgent', utility: 'practical', neutral: 'practical' };
   var ANGLE_NAME = { 'trail-season': 'trail-season', warmth: 'warmth', gifting: 'gifting', urgency: 'urgency', utility: 'practical', neutral: 'neutral' };
   function joinList(a) { return a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
-  function clipT(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+  function clipT(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : s; }
   function plainT(s) { return String(s || '').replace(/\{first_name\|([^}]+)\}/g, '$1').replace(/\s*\{first_name(\|)?\}[,:]?\s*/g, ' ').replace(/\{[a-z_]+(\|[^}]*)?\}/g, '').replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim(); }
   var PLURAL = { headline: 'headlines', body: 'bodies', cta: 'buttons' };
   function wordSet(s) { var o = {}; words(s).forEach(function (x) { o[x] = 1; }); return o; }

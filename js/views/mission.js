@@ -22,7 +22,7 @@
   function money(n, compact) { return fin(n) ? (MC.fmt && MC.fmt.money ? MC.fmt.money(n, compact && Math.abs(n) >= 10000 ? { compact: true } : undefined) : '$' + Math.round(n)) : DASH; }
   function L() { return MC.lead || {}; }
   function lcFirst(s) { s = String(s || ''); return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
-  function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s; }
+  function trunc(s, n) { s = String(s || ''); return s.length > n ? MC.util.balanceQuotes(s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…') : s; }
   function agentName(id) { return L().agentName ? L().agentName(id) : (MC.ui && MC.ui.agentName ? MC.ui.agentName(id) : id); }
   function Mark(p) { var C = MC.ui && MC.ui.AgentMark; return C ? html`<${C} id=${p.id} size=${p.size || 14} badge=${p.badge} />` : null; }
   function dayShort(d) { try { return L().dayShort(d); } catch (e) { return 'day ' + d; } }
@@ -229,12 +229,13 @@
     var out = [], size = au0 ? au0.size : seg ? seg.count : (m.data && m.data.audience && fin(m.data.audience.size) ? m.data.audience.size : null);
     var noun = NOUN[m.objective.metric] || 'campaign', asks = openAsks(m), work = workingSteps(m);
     function B(v) { return { b: v }; }
+    function CR(v) { return { b: v, fig: { k: 'rev', part: 'goal', id: m.id } }; }   // Round 7: credited since the start, tap for how it was counted
     if (m.status === 'stopped') return ['Stopped. Everything made so far is kept.'];
-    if (m.status === 'done') return ['Finished. ', B(money(tot.rev)), ' came back against ', B(money(tot.cost)), ' spent.'];
+    if (m.status === 'done') return ['Finished. ', CR(money(tot.rev)), ' credited to its campaigns against ', B(money(tot.cost)), ' spent.'];
     if (camp) {
       if (size !== null) out.push(B(num(size)), ' people are in the ' + noun + '. ');
       if (tot.sent > 0) {
-        out.push(B(num(tot.sent)), ' messages are out; ', B(money(tot.rev)), ' back against ', B(money(tot.cost)), ' spent.');
+        out.push(B(num(tot.sent)), ' messages are out; ', CR(money(tot.rev)), ' credited to its campaigns so far, against ', B(money(tot.cost)), ' spent.');
       } else out.push(camp.status === 'draft' ? 'The campaign is drafted and needs your sign-off.' : 'Nothing has sent yet.');
     } else if (size !== null) {
       out.push(B(num(size)), ' people found so far. ');
@@ -786,7 +787,7 @@
         <div className="mr-goal-t">
           <h1 className="mr-goal-h" id="page-title" tabIndex="-1" data-tour="goal">${m.goalText}</h1>
           <${Verdict} world=${w} m=${m} progress=${pr} />
-          <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : html`<${Live} key=${i} text=${x.b} />`; })}</p>
+          <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : x.fig && MC.ui && MC.ui.Fig ? html`<${MC.ui.Fig} key=${i} agent=${'goal:' + m.id} spec=${x.fig}>${x.b}<//>` : html`<${Live} key=${i} text=${x.b} />`; })}</p>
           ${primary ? (Btn ? html`<${Btn} kind=${ask ? 'secondary' : 'primary'} onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
           <${HeldLine} world=${w} m=${m} />
         </div>
