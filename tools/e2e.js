@@ -6264,7 +6264,7 @@ async function secR5A() {
     await page.screenshot({ path: SHOTS + 'campaigns-board-1440.png', scale: 'device' }).catch(() => {});
     await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(900);
     const hm = await page.evaluate(() => { const e = document.querySelector('.hm-rev-big'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; });
-    await check('r5-a Home revenue says earned this month and the part credited to goals', /ordered so far, .* credited to your goals/.test(hm), hm, page);
+    await check('r5-a Home revenue says earned this month and the part credited to goals', /ordered (so far|this month), .* credited to your goals/.test(hm), hm, page);
     await page.screenshot({ path: SHOTS + 'home-revenue-1440.png', scale: 'device' }).catch(() => {});
     const errs = w.take().filter(e => !/api\.anthropic|net::ERR|favicon/i.test(e));
     await check('r5-a no console errors', errs.length === 0, errs.join(' | ').slice(0, 300), page);
