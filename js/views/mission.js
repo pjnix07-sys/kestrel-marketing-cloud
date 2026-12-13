@@ -136,7 +136,7 @@
     if (mr && (mr.band === 'met' || mr.band === 'missed') && mr.text) return { tone: mr.band === 'met' ? 'on' : 'behind', text: mr.text };
     if (m.status === 'done') return { tone: 'on', text: 'Ended at ' + fm(m, pr.value) + ' of ' + fm(m, o.target) };
     if (!pr.hasCampaign && !fin(pr.forecast)) return { tone: 'early', text: 'No forecast yet. It appears once a campaign is planned.' };
-    var range = fin(pr.lo) && fin(pr.hi) && pr.hi > pr.lo ? ' (' + fm(m, pr.lo) + ' to ' + fm(m, pr.hi) + ')' : '';
+    var range = fin(pr.lo) && fin(pr.hi) && fm(m, pr.hi) !== fm(m, pr.lo) ? ' (' + fm(m, pr.lo) + ' to ' + fm(m, pr.hi) + ')' : '';
     var atMost = o.direction === 'atMost', of = ' of ' + fm(m, o.target);
     if (tone === 'early') return { tone: 'early', text: 'Too early to call: plan expects ' + fm(m, pr.forecast) + of + range + ' by ' + by };
     if (atMost) return { tone: tone, text: (tone === 'behind' ? 'Over the limit: heading for ' : 'On pace to stay under ' + fm(m, o.target) + ', ending near ') + fm(m, pr.forecast) + range + ' by ' + by };
