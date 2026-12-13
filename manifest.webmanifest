@@ -1,0 +1,17 @@
+{
+  "name": "Marketing Cloud",
+  "short_name": "Marketing Cloud",
+  "description": "Hand a team of agents an outcome and watch them plan it, do it and ask you only for real decisions.",
+  "id": ".",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#E6ECEE",
+  "theme_color": "#E6ECEE",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

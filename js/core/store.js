@@ -214,6 +214,13 @@
       var el = document.documentElement;
       if (theme === 'light' || theme === 'dark') el.setAttribute('data-theme', theme);
       else el.removeAttribute('data-theme');
+      /* installed app: the browser bar and the status bar follow the chosen theme (each <meta name="theme-color" data-scheme> carries a media query for "system") */
+      var metas = document.querySelectorAll('meta[name="theme-color"][data-scheme]');
+      for (var i = 0; i < metas.length; i++) {
+        var m = metas[i], sch = m.getAttribute('data-scheme'), col = m.getAttribute('data-color');
+        if (theme === 'light' || theme === 'dark') { m.setAttribute('media', 'all'); m.setAttribute('content', theme === sch ? col : metas[i === 0 ? 1 : 0].getAttribute('data-color')); }
+        else { m.setAttribute('media', '(prefers-color-scheme: ' + sch + ')'); m.setAttribute('content', col); }
+      }
     } catch (e) { /* no document */ }
   };
   UI.reset = function () { uiState = assign(defaults(), persisted(uiState)); uiEmit(); };
