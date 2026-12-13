@@ -15,19 +15,29 @@
     if (c > o && t.charAt(t.length - 1) === QC) return t.slice(0, -1);
     return t;
   };
+  U.balanceParens = function (t) {   // a cut inside "(...)" drops the dangling parenthetical rather than ending on "(" or an unclosed bracket
+    t = String(t == null ? '' : t);
+    var m = /(…|\.\.\.)$/.exec(t), tail = m ? m[0] : '', body = m ? t.slice(0, t.length - tail.length) : t;
+    var o = (body.match(/\(/g) || []).length, c = (body.match(/\)/g) || []).length;
+    if (o <= c) return t;
+    var k = body.lastIndexOf('(');
+    var head = body.slice(0, k).replace(/[\s,;:]+$/, '');
+    return head ? head + tail : body + ')' + tail;
+  };
   U.clip = function (t, n) {   // cut at a word, add an ellipsis, never leave a quote open
     t = String(t == null ? '' : t);
     if (t.length <= n) return t;
-    return U.balanceQuotes(t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s,;:]+$/, '') + '…');
+    return U.balanceQuotes(U.balanceParens(t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s,;:]+$/, '') + '…'));
   };
   U.firstSentence = function (t, max) {   // the first sentence; a full stop inside “quotes” (or straight quotes) does not end it, and the closing quote stays with it
     t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
-    var depth = 0, sq = false, end = -1;
+    var depth = 0, sq = false, end = -1, par = 0;
     for (var i = 0; i < t.length && end < 0; i++) {
       var ch = t.charAt(i);
       if (ch === QO) depth++; else if (ch === QC) depth = Math.max(0, depth - 1);
       else if (ch === '"') sq = !sq;
-      else if ((ch === '.' || ch === '!' || ch === '?') && depth === 0 && !sq) {
+      else if (ch === '(') par++; else if (ch === ')') par = Math.max(0, par - 1);
+      else if (par === 0 && (ch === '.' || ch === '!' || ch === '?') && depth === 0 && !sq) {
         var j = i + 1; while (j < t.length && /[”"')]/.test(t.charAt(j))) j++;
         if (j >= t.length || t.charAt(j) === ' ') end = j;
       }

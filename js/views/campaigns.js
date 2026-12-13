@@ -232,23 +232,8 @@
 
   /* Round 7: an always-on program has no finish line, so its seed target is not a promise. Health is stated in its own terms: this month so far
      against the same days last month ("113 clicks this month, about the same as last month"). A real target (goal.userSet) keeps the usual outlook. */
-  var PROG_NOUN = { revenue: ['in revenue', 'in revenue'], conversions: ['order', 'orders'], engagement: ['click', 'clicks'], reactivation: ['win-back', 'win-backs'], launch: ['order', 'orders'] };
-  function programHealth(w, c) {
-    if (!c || !c.program || !c.goal || c.goal.userSet) return null;
-    var t = w && w.meta ? dayOf(w.meta.tick) : 0, mo = MC.time && MC.time.monthOf ? MC.time.monthOf(t) : null, sel = MC.select;
-    if (!mo || !sel || !sel.series) return null;
-    var metric = GOAL_METRIC[c.goal.type] || 'conversions', len = t - mo.fromDay + 1, prevFrom = mo.fromDay - len;
-    function sum(from, to) {
-      if (to < from) return 0;
-      var tot = 0; sel.series(w, { metric: metric, campaignIds: [c.id], fromDay: Math.max(from, MC.time.DAY0), toDay: to }).forEach(function (q) { if (fin(q.value)) tot += q.value; });
-      return tot;
-    }
-    var now = sum(mo.fromDay, t), before = prevFrom >= MC.time.DAY0 ? sum(prevFrom, mo.fromDay - 1) : null;
-    var nm = PROG_NOUN[c.goal.type] || ['result', 'results'], isRev = c.goal.type === 'revenue';
-    var n = isRev ? money(now, true) : num(now), noun = isRev ? nm[0] : (Math.round(now) === 1 ? nm[0] : nm[1]);
-    var cmp = before === null || before < 3 ? 'first month running' : now > before * 1.15 ? 'up on last month' : now < before * 0.85 ? 'down on last month' : 'about the same as last month';
-    return { tone: 'good', label: 'Running', text: n + ' ' + noun + ' this month' + (cmp ? ', ' + cmp : ''), n: n, noun: noun, cmp: cmp, now: now, before: before };
-  }
+  /* The logic lives in MC.metrics.programHealth (core, so Node tests cover it); this keeps the local name. */
+  function programHealth(w, c) { return MC.metrics && MC.metrics.programHealth ? MC.metrics.programHealth(w, c) : null; }
 
   /* ---------------- brief helpers (planner) ---------------- */
   function todayOf(w) { return w && w.meta ? dayOf(w.meta.tick) : 0; }
@@ -861,6 +846,8 @@
     if (!pc || !fin(pc.expectedByNow)) return null;
     function v(x) { return goalFmt(c.goal.type, x, true); }
     var early = pc.status === 'early';
+    var ph = c.program ? programHealth(MC.store.getState(), c) : null;   /* an always-on program has no real target to be behind */
+    if (ph) return null;   /* the Running figure above already says it in the same words */
     return h`<div className="cm-pacing" id="cmp-pacing">
       <p className="num">${early ? 'Too early to judge. ' : ''}Expected by now: <strong>${v(pc.expectedByNow)}</strong>${MID}you’re at <strong>${v(pc.actual)}</strong>${!early && fin(pc.delta) && pc.delta !== 0 ? MID + (pc.delta > 0 ? v(pc.delta) + ' ahead' : v(Math.abs(pc.delta)) + ' behind') : ''}</p>
       ${pc.recoverNote ? h`<${MC.ui.Details} summary="What it would take"><p className="cm-muted cm-small">${pc.recoverNote}</p><//>` : null}
@@ -1223,10 +1210,10 @@
     var points = series.map(function (s) { return { x: s.day, y: s.value }; });
     var ph = c.status === 'live' ? programHealth(MC.store.getState(), c) : null;
     var out = ph || outlookOf(g, c.status);
-    var paceText = stats && fin(stats.pace) ? (stats.pace > 1.1 ? 'Ahead of plan' : stats.pace < 0.9 ? 'Behind plan' : 'On plan') : null;
+    var paceText = ph ? null : stats && fin(stats.pace) ? (stats.pace > 1.1 ? 'Ahead of plan' : stats.pace < 0.9 ? 'Behind plan' : 'On plan') : null;
 
     var figures = started && stats ? h`<div className="cm-figs" role="group" aria-label="Campaign results to date">
-        ${ph ? h`<${Figure} label="Running" value=${ph.n} sub=${ph.noun + ' this month, ' + ph.cmp} />` : h`<${Figure} label=${GOAL_LABEL[c.goal.type] + ' vs goal'} value=${goalFmt(c.goal.type, g ? g.value : null, true)}
+        ${ph ? h`<${Figure} label="Running" value=${ph.n} sub=${ph.noun + ' this month' + (ph.cmp ? ', ' + ph.cmp : '')} />` : h`<${Figure} label=${GOAL_LABEL[c.goal.type] + ' vs goal'} value=${goalFmt(c.goal.type, g ? g.value : null, true)}
           sub=${'of ' + goalFmt(c.goal.type, c.goal.target, true) + (g && fin(g.projected) && c.status !== 'completed' ? MID + 'projected ' + goalFmt(c.goal.type, g.projected, true) : '')}>
           <${Meter} value=${g ? g.value : 0} max=${Math.max(c.goal.target, (g && g.projected) || 0, (g && g.value) || 0) * 1.05}
             goal=${c.goal.target} ghost=${g && fin(g.projected) ? g.projected : null} tone=${out.tone === 'crit' ? 'crit' : out.tone === 'warn' ? 'warn' : 'accent'}

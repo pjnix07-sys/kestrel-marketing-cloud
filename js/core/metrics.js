@@ -487,6 +487,35 @@
     });
   };
 
+  /* ---------------- always-on program health (Round 7/8) ---------------- */
+  // A program has no finish line, so its seed target is not a promise: health is this month so far against the same days last month.
+  // "first month running" only when the program began this month; a quiet previous month reads "none last month" (or "only N last month").
+  var PROG_METRIC = { revenue: 'revenue', conversions: 'conversions', engagement: 'clicks', reactivation: 'react', launch: 'conversions' };
+  var PROG_NOUN = { revenue: ['in revenue', 'in revenue'], conversions: ['order', 'orders'], engagement: ['click', 'clicks'], reactivation: ['win-back', 'win-backs'], launch: ['order', 'orders'] };
+  M.programCompare = function (now, before, startedThisMonth) {
+    if (startedThisMonth) return 'first month running';
+    if (!isNum(before)) return '';
+    if (before < 3) return before < 0.5 ? 'none last month' : 'only ' + MC.fmt.num(Math.round(before)) + ' last month';
+    return now > before * 1.15 ? 'up on last month' : now < before * 0.85 ? 'down on last month' : 'about the same as last month';
+  };
+  M.programHealth = function (w, c) {
+    if (!c || !c.program || !c.goal || c.goal.userSet) return null;
+    var T = MC.time, sel = MC.select, t = w && w.meta ? Math.floor(w.meta.tick / 24) : 0, mo = T && T.monthOf ? T.monthOf(t) : null;
+    if (!mo || !sel || !sel.series) return null;
+    var metric = PROG_METRIC[c.goal.type] || 'conversions', len = t - mo.fromDay + 1, prevFrom = mo.fromDay - len;
+    function sum(from, to) {
+      if (to < from) return 0;
+      var tot = 0; sel.series(w, { metric: metric, campaignIds: [c.id], fromDay: Math.max(from, T.DAY0), toDay: to }).forEach(function (q) { if (isNum(q.value)) tot += q.value; });
+      return tot;
+    }
+    var now = sum(mo.fromDay, t), before = prevFrom >= T.DAY0 ? sum(prevFrom, mo.fromDay - 1) : null;
+    var startDay = isNum(c.startTick) ? Math.floor(c.startTick / 24) : T.DAY0;
+    var cmp = M.programCompare(now, before, startDay >= mo.fromDay);
+    var nm = PROG_NOUN[c.goal.type] || ['result', 'results'], isRev = c.goal.type === 'revenue';
+    var n = isRev ? MC.fmt.money(now, { compact: true }) : MC.fmt.num(now), noun = isRev ? nm[0] : (Math.round(now) === 1 ? nm[0] : nm[1]);
+    return { tone: 'good', label: 'Running', text: n + ' ' + noun + ' this month' + (cmp ? ', ' + cmp : ''), n: n, noun: noun, cmp: cmp, now: now, before: before };
+  };
+
   /* ---------------- campaign target vs goal target ---------------- */
   // A goal's target is for the whole goal; the campaign it runs carries its own planned share. Returns the sentence that explains it once.
   M.goalShare = function (w, cid) {
@@ -498,7 +527,13 @@
       var same = { reactivations: 'reactivation', revenue: 'revenue', orders: 'conversions', signups: 'conversions' }[m.objective.metric] === (c.goal && c.goal.type);
       if (!same || !(c.goal.target > 0) || Math.abs(c.goal.target - m.objective.target) < 0.5) return null;
       var fm = c.goal.type === 'revenue' ? function (x) { return MC.fmt.money(x, { compact: true }); } : function (x) { return MC.fmt.num(Math.round(x)); };
-      return { missionId: m.id, campaignTarget: c.goal.target, goalTarget: m.objective.target, text: 'This campaign’s share of the goal’s ' + fm(m.objective.target) + ' (the goal counts every campaign that works toward it).' };
+      var mr = null, mine = null; try { mr = M.mission(w, m.id); } catch (e) { mr = null; }
+      var row = mr && mr.campaigns ? mr.campaigns.filter(function (x) { return x && x.id === cid; })[0] : null;
+      if (row) mine = { revenue: row.revenue, reactivations: row.reactivations, orders: row.conversions, signups: row.conversions }[m.objective.metric];
+      var text = !isNum(mine) ? 'Part of the goal’s ' + fm(m.objective.target) + '; the goal counts every campaign that works toward it'
+        : !(mr.value > 0) ? 'None of the goal’s ' + fm(m.objective.target) + ' yet'
+        : fm(mine) + ' of the goal’s ' + fm(m.objective.target) + (mine >= mr.value * 0.995 ? ', all of it so far' : ', ' + fm(mr.value) + ' with the other campaigns');
+      return { missionId: m.id, campaignTarget: c.goal.target, goalTarget: m.objective.target, mine: isNum(mine) ? mine : null, text: text };
     }
     return null;
   };

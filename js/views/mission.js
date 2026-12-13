@@ -780,12 +780,16 @@
     var primary = ask
       ? { label: 'Review decision', run: function () { var el = document.getElementById('mr-ask-q'); if (el) { el.scrollIntoView({ block: 'center' }); } } }
       : (m.status === 'done' || m.status === 'stopped' ? null : { label: 'Steer this goal', run: function () { if (MC.ui.companion) MC.ui.companion.setOpen('goal', true); window.setTimeout(function () { var el = document.getElementById('cp-in-goal'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 60); } });
-    var Route = MC.ui && MC.ui.Route, Pace = MC.ui && MC.ui.RoutePace;
+    var Route = MC.ui && MC.ui.Route, Pace = MC.ui && MC.ui.RoutePace, O = MC.owner;
+    /* Round 8 K: the marker from the last time this goal was opened is read once here; leaving the page moves it (UI state, not logged) */
+    var seenMark = React.useMemo(function () { return O ? O.mark(m.id) : null; }, [m.id]);
+    React.useEffect(function () { return function () { if (O) O.touch(getWorld(), (getWorld().missions.byId || {})[m.id] || m); }; }, [m.id]);
     return html`<section className="v-missions" aria-label="Goal">
       <p className="mr-crumb"><a href="#missions" onClick=${function (e) { e.preventDefault(); MC.nav.go('missions'); }}>Goals</a><${PinButton} world=${w} m=${m} /></p>
       <header className="mr-goal">
         <div className="mr-goal-t">
           <h1 className="mr-goal-h" id="page-title" tabIndex="-1" data-tour="goal">${m.goalText}</h1>
+          ${O ? html`<${O.Line} world=${w} m=${m} since=${true} mark=${seenMark} className="mr-own" />` : null}
           <${Verdict} world=${w} m=${m} progress=${pr} />
           <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : x.fig && MC.ui && MC.ui.Fig ? html`<${MC.ui.Fig} key=${i} agent=${'goal:' + m.id} spec=${x.fig}>${x.b}<//>` : html`<${Live} key=${i} text=${x.b} />`; })}</p>
           ${primary ? (Btn ? html`<${Btn} kind=${ask ? 'secondary' : 'primary'} onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
@@ -794,7 +798,7 @@
         ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}
       </header>
       ${Route ? html`<${Route} world=${w} m=${m} busy=${busy} error=${error} onAnswer=${answer} qid="mr-ask-q" />` : null}
-      <${GoalThread} m=${m} />
+      <${GoalThread} m=${m} world=${w} seenMark=${seenMark} />
       <div className="mr-main">
         <div className="mr-center">
           <div className="mr-facts"><${Meta} world=${w} m=${m} progress=${pr} /><${MissionLinks} world=${w} m=${m} /></div>
@@ -845,7 +849,7 @@
     if (!CP || !CP.Pane || !T) return null;
     var done = m.status === 'done' || m.status === 'stopped', chips = done ? [] : ['What would make this miss?', 'No SMS', 'Keep the discount under 10%', 'Pause until Monday'];
     return html`<section className="gq" id="goal-thread" aria-label="Talk to the Lead about this goal">
-      ${open ? html`<${CP.Pane} surface="goal" info=${info} host=${host} className="cp--goal" />` : html`<${CP.Status} surface="goal" info=${info} />`}
+      ${open ? html`<${CP.Pane} surface="goal" info=${info} host=${host} className="cp--goal" first=${MC.owner ? html`<${MC.owner.Row} world=${p.world} m=${m} mark=${p.seenMark} className="own-first" />` : null} />` : html`<${CP.Status} surface="goal" info=${info} />`}
       ${chips.length ? html`<div className="gq-chips" role="group" aria-label="Things to say">${chips.map(function (c) { return html`<button key=${c} type="button" className="gq-chip" onClick=${function () { host.send(c); }}>${c}</button>`; })}</div>` : null}
     </section>`;
   }
