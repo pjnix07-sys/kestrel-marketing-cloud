@@ -18,7 +18,7 @@
 }
 @media (max-width: 639.98px) {
   /* sheets */
-  .cp--home, .cp--page { zoom: var(--mA-zoom); left: 0; right: auto; width: calc(100% / var(--mA-zoom)); bottom: calc((var(--bbar-h, 60px) + env(safe-area-inset-bottom, 0px)) / var(--mA-zoom)); height: calc(min(68vh, 560px) / var(--mA-zoom)); }
+  .cp--home, .cp--page { zoom: var(--mA-zoom); left: 0; right: 0; width: auto; max-width: none; bottom: calc((var(--bbar-h, 60px) + env(safe-area-inset-bottom, 0px)) / var(--mA-zoom)); height: calc(min(68vh, 560px) / var(--mA-zoom)); }
   .k-drawer-head, .k-drawer-body, .k-drawer-foot { zoom: var(--mA-zoom); }
   .bbar-label, .bbar-item .rail-badge, .rail-badge { font-size: 12px; }
   .cp-dock .cp-strip { font-size: 15px; }
