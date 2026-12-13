@@ -1,4 +1,4 @@
-/* Marketing Cloud - the on-screen keyboard (mobile round, lane B). On iOS the keyboard covers the bottom of the layout viewport instead
+/* Marketing Cloud - the on-screen keyboard (the phone layer). On iOS the keyboard covers the bottom of the layout viewport instead
    of resizing it, so fixed sheets and the builders would sit under it. The visual viewport knows: --kb is the height of whatever covers
    the bottom (0 when nothing does, and on browsers that resize the page themselves: interactive-widget=resizes-content), and
    <html data-kb> is set while it is up. css/mobile.css lifts the builders, sheets and drawers by --kb and hides the bottom bar.
@@ -14,7 +14,9 @@
     if (kb === last) return;
     last = kb;
     root.style.setProperty('--kb', kb + 'px');
+    root.style.setProperty('--vvh', Math.round(vv.height) + 'px');   /* visible height, for full-height sheets */
     if (kb) root.setAttribute('data-kb', ''); else root.removeAttribute('data-kb');
+    root.classList.toggle('kb-open', !!kb);
   }
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);

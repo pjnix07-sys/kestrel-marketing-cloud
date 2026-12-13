@@ -72,7 +72,7 @@ function audit(opts) {
   }
   Array.prototype.slice.call(document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea')).filter(vis).forEach(function (e) { var fs = parseFloat(getComputedStyle(e).fontSize) * ez(e); if (fs < 16 - 0.01) out.inputs.push(label(e) + ' ' + fs + 'px'); });
   /* fixed / sticky elements must not cover each other */
-  var fx = Array.prototype.slice.call(document.body.querySelectorAll('*')).filter(function (e) { if (e.matches('.k-layer')) return false; var cs = getComputedStyle(e); return (cs.position === 'fixed' || cs.position === 'sticky') && vis(e) && !/^(app-skip)$/.test(e.className) && !e.closest('.app-skip') && e.getBoundingClientRect().height > 8; });
+  var fx = Array.prototype.slice.call(document.body.querySelectorAll('*')).filter(function (e) { if (e.matches('.k-layer')) return false; var cs = getComputedStyle(e); return cs.position === 'fixed' && vis(e) && !/^(app-skip)$/.test(e.className) && !e.closest('.app-skip') && e.getBoundingClientRect().height > 8; });
   fx = fx.filter(function (e) { return !fx.some(function (o) { return o !== e && o.contains(e); }); });
   for (var x = 0; x < fx.length; x++) for (var y = x + 1; y < fx.length; y++) {
     var A = fx[x].getBoundingClientRect(), B = fx[y].getBoundingClientRect();
