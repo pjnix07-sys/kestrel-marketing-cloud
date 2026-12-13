@@ -6632,7 +6632,7 @@ async function secR8K() {
     /* inbox */
     await page.evaluate(() => { location.hash = '#approvals'; }); await page.waitForSelector('.qi-goal-h'); await page.waitForTimeout(400);
     const ib = await page.evaluate(() => ({ h: document.querySelector('[data-goal-group]:not([data-goal-group=other]) .qi-goal-h').innerText, metas: [...document.querySelectorAll('[data-goal-group]:not([data-goal-group=other]) .qi-meta')].map(e => e.innerText) }));
-    await check('r8-k inbox: the goal group header names its owner and each card reads "<Owner>, for <goal>"', /led by Lifecycle Manager/.test(ib.h) && ib.metas.length >= 1 && ib.metas.every(t => /Lifecycle Manager, for Win back/.test(t)), JSON.stringify(ib), page);
+    await check('r8-k inbox: the goal group header names its owner and each card reads "<who proposed it>, for <goal>"', /led by Lifecycle Manager/.test(ib.h) && ib.metas.length >= 1 && ib.metas.every(t => /(^|\n)[A-Z][A-Za-z ]+, for Win back/.test(t)), JSON.stringify(ib), page);
     await page.screenshot({ path: SHOTS + 'inbox-1440.png' });
     /* goals list */
     await page.evaluate(() => { location.hash = '#missions'; }); await page.waitForSelector('.gl-row'); await page.waitForTimeout(400);
