@@ -800,10 +800,10 @@
     optimizer: '<path d="M2.5 2.5h4.5v11H2.5zM9 2.5h4.5v11H9z"/>',
     pacer: '<path d="M8 2a6 6 0 1 0 6 6H8z"/>',
     sendtime: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.6 1.8"/>',
-    reviewer: '<path d="M3 8.5 6.5 12 13 4.5"/>', designer: '<path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 8v5.5"/>'   /* AV2-A3 */
+    lifecycle: '<path d="M13 8a5 5 0 1 1-1.8-3.8M13 2.5v3h-3"/>', reviewer: '<path d="M3 8.5 6.5 12 13 4.5"/>', designer: '<path d="M2.5 2.5h11v11h-11zM2.5 8h11M8 8v5.5"/>'   /* AV2-A3 */
   };
   var AGENT_COLOR = {
-    lead: 'var(--ink)', planner: '#4B58A6', analyst: '#3F7A2C', scout: '#176B87', copy: '#9A3F7A',
+    lead: 'var(--ink)', planner: '#4B58A6', lifecycle: '#2F7D7A', analyst: '#3F7A2C', scout: '#176B87', copy: '#9A3F7A',
     guard: '#8C6410', optimizer: '#B0443F', pacer: '#16805F', sendtime: '#2E6FA3', reviewer: '#6B4A9E', designer: '#A0521E'   /* AV2-A3 */
   };
   function agentColor(id) { return AGENT_COLOR[id] || '#4C6573'; }

@@ -121,7 +121,37 @@
     };
   }
 
+  // Round 8: what the campaigns added (held-out comparison). Says what is proven, or exactly what is missing when it is not.
+  function addedFig(w) {
+    var M = MC.metrics, rows = [], ctl = 0, trt = 0, inc = 0, lo = 0, hi = 0, ready = 0, first = null, hp = null;
+    (w.campaigns.order || []).forEach(function (cid) {
+      var c = w.campaigns.byId[cid];
+      if (!c || c.status === 'draft' || c.status === 'scheduled') return;
+      var r = M.reconcile(w, { campaignId: cid });
+      if (!r || !(r.credited > 0)) return;
+      var l = M.lift(w, { campaignId: cid });
+      rows.push(r);
+      if (isNum(c.startTick) && (first === null || c.startTick < first)) first = c.startTick;
+      if (l) { ctl += l.nControl || 0; trt += l.nTreated || 0; if (isNum(l.holdoutPct)) hp = l.holdoutPct; }
+      if (r.ready && isNum(r.incremental)) { ready++; inc += r.incremental; lo += r.incrementalLo; hi += r.incrementalHi; }
+    });
+    if (!rows.length) return null;
+    var days = first === null ? null : Math.max(0, Math.floor((w.meta.tick - first) / 24));
+    var proven = ready > 0 && lo > 0, range = ready ? money(lo) + ' to ' + money(hi) : '';
+    var steps = ['Compared people who were messaged with a held-out group who were not (' + (hp ? hp + '% of each audience' : 'a share of each audience') + '): ' + num(trt) + ' messaged, ' + num(ctl) + ' held out',
+      'Took the difference in what each person spent, and applied it to the revenue credited to each campaign', ready ? 'Added the campaigns that have enough data (' + ready + ' of ' + rows.length + '): ' + money(inc) + ', range ' + range : 'No campaign has enough held-out data yet'];
+    var text;
+    if (proven) text = 'The campaigns added about ' + money(inc) + ' (range ' + range + '). The range stays above zero, so it is proven: messaged people bought more than the held-out group.';
+    else if (ready) text = 'Not proven yet. The range (' + range + ') includes zero, so the held-out comparison cannot yet say the campaigns added revenue. What is missing is more days of results' + (days !== null ? ' (the first campaign started ' + plural(days, 'day') + ' ago)' : '') + ' and a bigger held-out group (' + num(ctl) + ' people so far). It firms up as both grow.';
+    else text = 'Not proven yet. There is not enough data to compare messaged people with the held-out group: it needs more days of results' + (days !== null ? ' (the first campaign started ' + plural(days, 'day') + ' ago)' : '') + ' and more held-out people (' + num(ctl) + ' so far).';
+    return {
+      name: (proven ? money(inc) + ' added by your campaigns' : 'Not proven yet') + ', how was this counted?', text: text, steps: steps,
+      link: { label: 'See it in Results', route: 'analytics', focus: null }
+    };
+  }
+
   function rev(w, s) {
+    if (s.part === 'added') return addedFig(w);
     if (s.part === 'goal' || s.part === 'goalsAll' || s.part === 'campaign') return revSpan(w, s);
     var r = MC.metrics.revenue(w);
     if (!r) return null;

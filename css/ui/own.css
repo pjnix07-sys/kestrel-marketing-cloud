@@ -1,0 +1,19 @@
+/* Round 8 lane K (own- prefix): the goal's owner, one standing sentence, and what changed since you looked. Flat; tokens only. */
+.own { margin: 0; min-width: 0; }
+.own-now { display: block; margin: 0; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.own-now svg { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+.own-name { color: var(--ink); font-weight: 650; }
+.own-st { min-width: 0; overflow-wrap: anywhere; }
+.own-since { margin: 2px 0 0 20px; font-size: 14px; line-height: 1.4; color: var(--ink-3); max-width: 46em; }
+.own-since.is-quiet { color: var(--ink-3); }
+.own-line { display: grid; gap: 2px; margin: 8px 0 2px; }
+.own-row { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.35; color: var(--ink-3); margin: 4px 0 0; }
+.own-row svg { flex: none; margin-top: 2px; }
+.own-row .own-name { color: var(--ink-2); font-weight: 600; }
+.own-for { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.own-by { font-size: 12.5px; font-weight: 500; color: var(--ink-3); margin-left: 6px; }
+.own-first { padding: 10px 14px 4px; border-bottom: 1px solid var(--line); flex: none; }
+.own-first .own-now { font-size: 13.5px; }
+.own-first .own-since { margin-left: 20px; font-size: 13.5px; color: var(--ink-2); }
+.hm-lead .own-line { margin: 6px 0 0; }
+@media (max-width: 599.98px) { .own-since { margin-left: 0; } }

@@ -443,9 +443,9 @@
       var part = assign({ type: 'decision' }, it.card);
       body = h`<${DecisionCard} part=${part} />`;
     }
-    var agent = it.kind === 'row' ? null : it.agentId;
+    var agent = it.kind === 'row' ? null : it.agentId, og = MC.owner ? goalOf(w, it) : null, ownerGoal = og ? { m: og, o: MC.owner.of(w, og) } : null;
     return h`<li className=${cx('qi', 'is-' + it.type)} data-item=${it.key} data-type=${it.type} data-kind=${it.kind}>
-      <p className="qi-meta"><span className=${cx('qi-tag', 'is-' + it.type)}>${TYPE_NAME[it.type]}</span>${agent ? h`<${Mark} id=${agent} size=${13} /><span>${agentLabel(agent)}</span>` : null}<span className="qi-when">${DOT} ${rel(w, it.tick)}</span>${it.risk && it.risk !== 'low' && it.kind !== 'card' ? h`<span className=${'ap-risk is-' + it.risk}>${it.risk + ' risk'}</span>` : null}</p>
+      <p className="qi-meta"><span className=${cx('qi-tag', 'is-' + it.type)}>${TYPE_NAME[it.type]}</span>${ownerGoal ? h`<span className="own-for"><${Mark} id=${ownerGoal.o.agentId} size=${13} /><span>${ownerGoal.o.name + ', for ' + cap(ownerGoal.m.goalText || ownerGoal.m.title, 34)}</span></span>` : (agent ? h`<${Mark} id=${agent} size=${13} /><span>${agentLabel(agent)}</span>` : null)}<span className="qi-when">${DOT} ${rel(w, it.tick)}</span>${it.risk && it.risk !== 'low' && it.kind !== 'card' ? h`<span className=${'ap-risk is-' + it.risk}>${it.risk + ' risk'}</span>` : null}</p>
       ${it.kind === 'card' ? body : h`<p className="qi-title">${it.title}</p>
         ${it.kind === 'row' ? h`<p className="qi-text">${it.text}</p>` : (it.kind === 'moment' ? h`<p className="qi-text">${it.text}</p>` : (it.d && it.d.because ? h`<p className="qi-text">${firstSentence(it.d.because)}</p>` : null))}
         <${ItemActions} it=${it} w=${w} onOpen=${function () { setMore(true); }} />`}
@@ -532,7 +532,7 @@
       ${msg ? h`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
       ${gOrder.map(function (id) {
         var g = byGoal[id];
-        return h`<section key=${id} className="qi-goal" data-goal-group=${id} aria-labelledby=${'qi-g-' + id}><h2 id=${'qi-g-' + id} className="qi-goal-h">${'For ' + cap(g.m.goalText || g.m.title, 80)} <span className="qi-goal-n num">${'(' + g.items.length + ')'}</span></h2>${list(g.items, 'Inbox, ' + cap(g.m.goalText || g.m.title, 40))}</section>`;
+        return h`<section key=${id} className="qi-goal" data-goal-group=${id} aria-labelledby=${'qi-g-' + id}><h2 id=${'qi-g-' + id} className="qi-goal-h">${'For ' + cap(g.m.goalText || g.m.title, 80)}${MC.owner ? h` <span className="own-by">${'led by ' + MC.owner.of(w, g.m).name}</span>` : null} <span className="qi-goal-n num">${'(' + g.items.length + ')'}</span></h2>${list(g.items, 'Inbox, ' + cap(g.m.goalText || g.m.title, 40))}</section>`;
       })}
       ${other.length ? h`<section className="qi-goal" data-goal-group="other" aria-labelledby="qi-g-other">${gOrder.length ? h`<h2 id="qi-g-other" className="qi-goal-h">Everything else <span className="qi-goal-n num">${'(' + other.length + ')'}</span></h2>` : null}${list(other, 'Inbox')}</section>` : null}
       ${!shown.length && items.length && !old.length ? h`<p className="rv-hint">Nothing of that type right now.</p>` : null}

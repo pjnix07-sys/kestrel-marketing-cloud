@@ -418,6 +418,7 @@
       ${host.proposals && host.proposals.length ? html`<section className="cp-props" aria-label="The Designer suggests"><p className="cp-q">The Designer suggests</p>
         <ul className="cp-prop-l">${host.proposals.map(function (x) { return html`<li key=${x.id} className="cp-prop"><p className="cp-find-t"><b>${x.title}</b></p><p className="cp-find-d">${x.why}</p>
           <div className="cp-acts"><${Btn} kind="secondary" size="sm" id=${'cp-prop-' + x.id} onClick=${x.apply}>${x.label}<//><${Btn} kind="ghost" size="sm" onClick=${x.skip} aria-label=${'Not now: ' + x.title}>Not now<//></div></li>`; })}</ul></section>` : null}
+      ${p.first || null}
       <ol className="cp-log" ref=${logRef} role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation" tabIndex="0">
         ${turns.length ? turns.map(function (t) { return t.by === 'you' ? html`<${YouTurn} key=${t.id} turn=${t} />` : html`<${AgentTurn} key=${t.id} thread=${th} turn=${t} host=${steps} latest=${lastAgent && lastAgent.id === t.id} />`; })
           : html`<li className="cp-empty">${info.builder ? 'Ask for a change to the ' + (info.partLabel || 'message').toLowerCase() + ', for example “make it shorter”. I will show it on the phone and you decide.' : 'Ask the team something, or wait: I will tell you when something needs you.'}</li>`}

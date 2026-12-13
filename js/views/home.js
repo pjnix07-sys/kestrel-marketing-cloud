@@ -110,6 +110,7 @@
         <p className="gl-meta"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>
           <span className="gl-num">${f.progress}</span></p>
         ${f.verdict ? html`<p className=${cx('gl-verdict', 'is-' + f.tone)}>${f.verdict}</p>` : null}
+        ${MC.owner && m.status !== 'done' && m.status !== 'stopped' ? html`<${MC.owner.Row} world=${w} m=${m} />` : null}
         ${(function () { var held = MC.missions.blockedBy ? MC.missions.blockedBy(w, m) : EMPTY, par = m.parentId ? MC.missions.get(w, m.parentId) : null; return held.length || par ? html`<p className="gl-rel">${held.length ? 'Waiting for another goal to finish. ' : ''}${par ? 'Part of ' + trunc(par.goalText, 50) + '.' : ''}</p>` : null; })()}
         ${f.ask ? html`<p className="gl-next"><span>Next decision</span> <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${open}>${f.ask.question}</a></p>` : null}
       </div>
@@ -422,6 +423,7 @@
           <p className="hm-lead-s"><span className=${cx('gl-status', 'is-' + f.status.tone)}>${f.status.text}</span>${f.verdict ? html` <span className=${cx('gl-verdict', 'is-' + f.tone)}>${Fig ? html`<${Fig} agent="home" spec=${{ k: 'goal', id: m.id, part: 'forecast' }}>${f.verdict}<//>` : f.verdict}</span>` : null}</p></div>
         ${Pace ? html`<${Pace} world=${w} m=${m} agent="home" />` : null}
       </div>
+      ${MC.owner ? html`<${MC.owner.Line} world=${w} m=${m} since=${true} />` : null}
       ${Route ? html`<${Route} world=${w} m=${m} compact=${true} agent="home" />` : null}
     </section>`;
   }
@@ -429,6 +431,7 @@
     var w = p.world, m = p.m, f = goalFacts(w, m), Mini = ui('MiniRoute'), by = m.objective && fin(m.objective.by) ? (L().dayShort ? L().dayShort(m.objective.by) : '') : '';
     return html`<li className=${cx('gl-row hm-mini', 'is-' + f.status.tone)} data-goal=${m.id}>
       <h3 className="gl-title"><a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${function (e) { e.preventDefault(); go('missions', m.id); }}>${m.goalText}</a></h3>
+      ${MC.owner ? html`<${MC.owner.Row} world=${w} m=${m} />` : null}
       ${Mini ? html`<${Mini} world=${w} m=${m} />` : null}
       <p className="hm-mini-n"><b>${f.progress.replace(/ (win-backs|orders|sign-ups|unsubscribes|revenue)$/, '')}</b>${by ? html`<span> by ${by}</span>` : null}${f.ask ? html`<span className="hm-mini-ask"> Needs you</span>` : (m.status === 'done' ? html`<span> ${f.status.text}</span>` : null)}</p>
     </li>`;

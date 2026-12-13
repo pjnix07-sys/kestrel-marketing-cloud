@@ -6260,7 +6260,7 @@ async function secR5A() {
     await check('r5-a revenue: credited never above earned, and the campaign target is explained', nums.rev.credited <= nums.rev.earned + 1e-6 && /goal’s 400/.test(nums.share || ''), JSON.stringify([nums.rev, nums.share]), page);
     await page.evaluate(() => MC.nav.go('campaigns', { mode: 'board', n: Date.now() })); await page.waitForTimeout(700);
     const board = await page.evaluate(() => ({ share: [...document.querySelectorAll('.cm-card-share')].map(e => e.innerText), card: (document.querySelector('#cmp-card-c-lhw') || {}).innerText || '' }));
-    await check('r5-a campaigns board says what the campaign’s target is a share of', board.share.some(t => /share of the goal’s 400/.test(t)), JSON.stringify(board.share), page);
+    await check('r5-a campaigns board states the campaign’s share as a number of the goal', board.share.some(t => /of the goal’s 400/.test(t)), JSON.stringify(board.share), page);
     await page.screenshot({ path: SHOTS + 'campaigns-board-1440.png', scale: 'device' }).catch(() => {});
     await page.evaluate(() => MC.nav.go('home')); await page.waitForTimeout(900);
     const hm = await page.evaluate(() => { const e = document.querySelector('.hm-rev-big'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; });
@@ -6462,6 +6462,43 @@ async function secR7H() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== Round 8 lane J: loose ends from round 7 (r8-j) ========================== */
+async function secR8J() {
+  const SHOTS = '/tmp/claude-0/r8-j/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    let o = await openApp(ctx, 'campaigns', { settle: 1200 }), page = o.page;
+    await page.evaluate(() => MC.nav.go('campaigns', { mode: 'board', n: Date.now() })); await page.waitForTimeout(800);
+    const b = await page.evaluate(() => { const w = MC.store.getState(), mo = MC.time.monthOf(Math.floor(w.meta.tick / 24));
+      const progs = w.campaigns.order.filter(id => w.campaigns.byId[id].program && w.campaigns.byId[id].status === 'live');
+      return { cards: progs.map(id => { const e = document.getElementById('cmp-card-' + id); return { id, old: Math.floor(w.campaigns.byId[id].startTick / 24) < mo.fromDay, t: e ? e.innerText.replace(/\s+/g, ' ') : '' }; }),
+        shares: [...document.querySelectorAll('.cm-card-share')].map(e => e.innerText) }; });
+    await check('r8-j programs: a program that began before this month never says first month running', b.cards.every(x => !(x.old && /first month/.test(x.t))), JSON.stringify(b.cards), page);
+    await check('r8-j campaign card: the goal share is a number of the goal, with no trailing bracket', b.shares.every(t => /of the goal.s [\d$]/.test(t) && !/\($|share of/.test(t)), JSON.stringify(b.shares), page);
+    await page.screenshot({ path: SHOTS + 'board-1440.png' });
+    const pid = b.cards.length ? b.cards[0].id : null;
+    if (pid) {
+      await page.evaluate(id => MC.nav.go('campaigns', { mode: 'detail', id, tab: 'overview' }), pid); await page.waitForSelector('.cm-figs'); await page.waitForTimeout(500);
+      const d = await page.evaluate(() => ({ txt: document.querySelector('#cmp-pacing') ? document.querySelector('#cmp-pacing').innerText : '', figs: document.querySelector('.cm-figs').innerText }));
+      await check('r8-j program page: no "Expected by now" or "Behind plan" without a real target, and the health line is said once', !/Expected by now|Behind plan|behind$/.test(d.txt + ' ' + d.figs) && d.txt === '', JSON.stringify(d), page);
+      await page.screenshot({ path: SHOTS + 'program-1440.png' });
+    }
+    await page.close();
+    o = await openApp(ctx, 'analytics', { settle: 1500 }); page = o.page;
+    const a = await page.evaluate(() => ({ hero: (document.querySelector('#analytics-hero') || {}).innerText || '', fig: !!document.querySelector('.an-answer-hero .fig'), n: MC.store.getState().missions.order.length }));
+    await check('r8-j results: the hero total can say how it was counted, also when it reads "Not proven yet"', !a.hero || a.fig, JSON.stringify(a), page);
+    if (a.fig) {
+      await page.locator('.an-answer-hero .fig').first().click(); await page.waitForTimeout(700);
+      const t = await page.evaluate(() => (document.querySelector('.cp') || document.body).innerText);
+      await check('r8-j results: what is missing is named (days of results and the held-out group) when not proven', !/Not proven yet/.test(a.hero) || (/days/.test(t) && /held-out/.test(t)), t.slice(0, 300), page);
+    }
+    await page.screenshot({ path: SHOTS + 'results-1440.png' });
+    await page.close();
+  } finally { await ctx.close(); }
+  const mctx = await newCtx({ dsf: 2, viewport: { width: 390, height: 844 } });
+  try { const m = await openApp(mctx, 'campaigns', { settle: 1200 }); await m.page.screenshot({ path: SHOTS + 'board-390.png' }); await m.page.close(); } finally { await mctx.close(); }
+}
+
 /* ============================== Round 7 lane I: one voice in builders, and the phone (r7-i) ============================== */
 async function secR7I() {
   const SHOTS = '/tmp/claude-0/r7-i/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
@@ -6559,6 +6596,70 @@ async function secR7I() {
   }
 }
 
+
+/* ============================== Round 8 lane K: each goal has an owner who tells you what changed (r8-k) ========================== */
+async function secR8K() {
+  const SHOTS = '/tmp/claude-0/r8-k/'; try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) { /* exists */ }
+  const ctx = await newCtx({ dsf: 2 });
+  try {
+    let o = await openApp(ctx, 'missions/m-lhw', { settle: 1200 }), page = o.page;
+    await page.waitForSelector('.mr-own');
+    const a = await page.evaluate(() => ({ owner: document.querySelector('.mr-own .own-name').innerText, st: document.querySelector('.mr-own .own-st').innerText, since: document.querySelector('.mr-own .own-since').innerText, h1: document.querySelector('h1').innerText }));
+    await check('r8-k goal: the owner (Lifecycle Manager for a win-back) and one standing sentence head the goal page', a.owner === 'Lifecycle Manager' && /^is /.test(a.st) && a.st.length > 20, JSON.stringify(a), page);
+    await check('r8-k goal: with no earlier visit the line counts from the start ("Since it started on ...")', /^Since it started on [A-Z][a-z]{2} \d+: /.test(a.since) && /won back/.test(a.since), a.since, page);
+    await page.screenshot({ path: SHOTS + 'goal-1440.png' });
+    /* leave and come back with nothing moved: nothing has changed */
+    await page.evaluate(() => { location.hash = '#home'; }); await page.waitForTimeout(500);
+    const hm = await page.evaluate(() => { const l = document.querySelector('.hm-lead .own-line'); return l ? l.innerText : ''; });
+    await check('r8-k home: the lead goal headline names its owner and says nothing has changed since you looked', /Lifecycle Manager/.test(hm) && /Nothing has changed since you looked on [A-Z][a-z]{2} \d+\./.test(hm), hm, page);
+    await page.screenshot({ path: SHOTS + 'home-1440.png' });
+    /* time passes: the next look says what moved */
+    await page.evaluate(() => { MC.engine.step(30); }); await page.waitForTimeout(400);
+    const ch = await page.evaluate(() => { const w = MC.store.getState(), m = w.missions.byId['m-lhw'], mk = MC.owner.mark('m-lhw'); return { mk: mk && mk.tick, now: w.meta.tick, since: MC.owner.since(w, m, mk).text }; });
+    await check('r8-k since: after time passes the line says what moved (numbers or actions), not "nothing"', ch.mk < ch.now && !/^Nothing has changed/.test(ch.since) && /\d/.test(ch.since), JSON.stringify(ch), page);
+    const synth = await page.evaluate(() => { const w = MC.store.getState(), m = w.missions.byId['m-lhw'], s = MC.owner.snapshot(w, m), mk = Object.assign({}, s, { tick: s.tick - 48, value: s.value - 7, forecast: s.forecast - 5, sent: s.sent - 100 }); return MC.owner.since(w, m, mk).text; });
+    await check('r8-k since: counts moved read plainly ("won back +7 (x to y), forecast a to b, 100 more messages sent")', /^Won back \+7 \(\d+ to \d+\), forecast \d+ to \d+, 100 more messages sent\./.test(synth), synth, page);
+    const logN = await page.evaluate(() => MC.store.getState().log.length);
+    await page.evaluate(() => { location.hash = '#missions/m-lhw'; }); await page.waitForSelector('.mr-own'); await page.waitForTimeout(400);
+    const again = await page.evaluate(() => document.querySelector('.mr-own .own-since').innerText);
+    await check('r8-k goal: coming back after time passed shows "Since you looked on ..." in one or two sentences', /^(Won back|Forecast|\d|Revenue|[A-Z])/.test(again) && !/^Since it started/.test(again) && again.split(/(?<=\.)\s/).length <= 3, again, page);
+    /* the pane's first line is the owner's */
+    await page.evaluate(() => MC.ui.companion.setOpen('goal', true)); await page.waitForSelector('.cp--goal .own-first');
+    const pane = await page.evaluate(() => document.querySelector('.cp--goal .own-first').innerText);
+    await check('r8-k pane: the goal pane opens with the owner and the since-you-looked line', /Lifecycle Manager/.test(pane) && pane.length > 40, pane, page);
+    await page.screenshot({ path: SHOTS + 'goal-pane-1440.png' });
+    await page.evaluate(() => MC.ui.companion.setOpen('goal', false));
+    /* inbox */
+    await page.evaluate(() => { location.hash = '#approvals'; }); await page.waitForSelector('.qi-goal-h'); await page.waitForTimeout(400);
+    const ib = await page.evaluate(() => ({ h: document.querySelector('[data-goal-group]:not([data-goal-group=other]) .qi-goal-h').innerText, metas: [...document.querySelectorAll('[data-goal-group]:not([data-goal-group=other]) .qi-meta')].map(e => e.innerText) }));
+    await check('r8-k inbox: the goal group header names its owner and each card reads "<Owner>, for <goal>"', /led by Lifecycle Manager/.test(ib.h) && ib.metas.length >= 1 && ib.metas.every(t => /Lifecycle Manager, for Win back/.test(t)), JSON.stringify(ib), page);
+    await page.screenshot({ path: SHOTS + 'inbox-1440.png' });
+    /* goals list */
+    await page.evaluate(() => { location.hash = '#missions'; }); await page.waitForSelector('.gl-row'); await page.waitForTimeout(400);
+    const gl = await page.$$eval('.gl-row .own-row', els => els.map(e => e.innerText));
+    await check('r8-k goals list: each live goal shows its owner and the same since-you-looked line', gl.length >= 1 && gl.every(t => /Manager|Strategist|Lead/.test(t) && /(Since|Nothing|Won back|Forecast|\d)/.test(t)), JSON.stringify(gl), page);
+    await page.screenshot({ path: SHOTS + 'goals-1440.png' });
+    const logAfter = await page.evaluate(n => MC.store.getState().log.slice(n).map(e => e.type), logN);
+    await check('r8-k replay: looking at goals logs nothing of its own (the marker is UI state; only the existing home and inbox seen markers are written)', logAfter.every(t => t === 'home/visit' || t === 'collab/seen'), logAfter.join(','), page);
+    /* owners by metric */
+    const own = await page.evaluate(() => ['reactivations', 'revenue', 'signups', 'orders'].map(k => MC.owner.of(MC.store.getState(), { objective: { metric: k } }).name));
+    await check('r8-k owners: win-back -> Lifecycle Manager, revenue -> Campaign Manager, sign-ups -> Audience Strategist, else Lead', own.join('|') === 'Lifecycle Manager|Campaign Manager|Audience Strategist|Lead', own.join('|'), page);
+    await page.close();
+    /* phone */
+    const c2 = await newCtx({ dsf: 2, viewport: { width: 390, height: 844 } });
+    try {
+      const o2 = await openApp(c2, 'missions/m-lhw', { settle: 1200 });
+      await o2.page.waitForSelector('.mr-own');
+      const ov = await o2.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      await check('r8-k phone: the owner line fits at 390 with no sideways scroll', ov, '', o2.page);
+      await o2.page.screenshot({ path: SHOTS + 'goal-390.png' });
+      await o2.page.evaluate(() => { location.hash = '#home'; }); await o2.page.waitForSelector('.hm-lead .own-line'); await o2.page.waitForTimeout(300);
+      await o2.page.screenshot({ path: SHOTS + 'home-390.png' });
+      await o2.page.close();
+    } finally { await closeCtx(c2); }
+  } finally { await closeCtx(ctx); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -6579,6 +6680,8 @@ async function secR7I() {
   secs.push(['r6-f', secR6F]);   /* Round 6 lane F: live history counts, one content count, one Sam entry, the offer sentence, "How did you get this?" */
   secs.push(['r7-h', secR7H]);   /* Round 7 lane H: numbers and plans that hold up */
   secs.push(['r7-i', secR7I]);   /* Round 7 lane I: one voice in builders, and the phone */
+  secs.push(['r8-j', secR8J]);   /* Round 8 lane J: program health wording, goal share sentence, why a result is not proven */
+  secs.push(['r8-k', secR8K]);   /* Round 8 lane K: each goal's owner and what changed since you looked */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();
