@@ -691,7 +691,7 @@
                 onClick=${p.onRowClick ? function (e) { onRowClick(e, r); } : null}
                 onKeyDown=${p.onRowClick ? function (e) { onRowKey(e, r); } : null}>
               ${cols.map(function (c) {
-                return html`<td key=${c.key} className=${cx(c.align === 'right' && 'k-al-right num', c.align === 'center' && 'k-al-center', c.className)}>${cell(c, r)}</td>`;
+                return html`<td key=${c.key} data-label=${typeof c.label === 'string' ? c.label : null} className=${cx(c.align === 'right' && 'k-al-right num', c.align === 'center' && 'k-al-center', c.className)}>${cell(c, r)}</td>`;
               })}
             </tr>`;
           }) : html`<tr className="k-table-empty"><td colSpan=${cols.length || 1}>${emptyNode}</td></tr>`}

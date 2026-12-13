@@ -967,7 +967,7 @@
           ${p.columns.map(function (c, ci) {
             var v = c.render ? c.render(r) : (c.format ? c.format(r[c.key], r) : r[c.key]);
             if (ci === 0 && p.onRowClick) v = h`<button type="button" className="aud-link aud-row-btn" onClick=${function () { p.onRowClick(r); }}>${v}</button>`;
-            return h`<td key=${c.key} className=${c.align === 'right' ? 'is-num num' : ''}>${v}</td>`;
+            return h`<td key=${c.key} data-label=${typeof c.label === 'string' ? c.label : null} className=${c.align === 'right' ? 'is-num num' : ''}>${v}</td>`;
           })}</tr>`;
       })}</tbody>
     </table>`;

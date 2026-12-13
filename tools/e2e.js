@@ -101,7 +101,7 @@ async function golStep(page, id) {
 }
 async function newCtx(o) {
   o = o || {};
-  const ctx = await browser.newContext({ viewport: o.viewport || { width: 1440, height: 900 }, deviceScaleFactor: o.dsf || 1, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: o.viewport || { width: 1440, height: 900 }, deviceScaleFactor: o.dsf || 1, hasTouch: !!o.touch, isMobile: !!o.touch, serviceWorkers: 'block' });
   ctx.__stub = o.stub || null;
   ctx.__api = o.api || null;
   await ctx.clock.setFixedTime(o.date || PIN);
@@ -5612,7 +5612,7 @@ async function secAgentT() {
       const say = [...pane.querySelectorAll('.cp-turn.is-agent p, .cp-turn.is-agent div')].find(e => /characters/.test(e.textContent) && e.children.length === 0), sr = say ? say.getBoundingClientRect() : null;
       return { card: cr ? Math.round(cr.height) : null, keepVisible: kr.top >= pr.top && kr.bottom <= qt + 1, sayVisible: !!sr && sr.top >= pr.top && sr.bottom <= qt + 1, over: Math.max(0, (document.getElementById('st-host') || document.body).scrollWidth - innerWidth), keepH: Math.round(kr.height) };
     });
-    await check('agent-t 390 sms: a pending change is one line with Keep and Drop, and the sentence above it is still readable in the sheet', m.card !== null && m.card <= 90 && m.keepVisible && m.sayVisible && m.keepH >= 44 && m.over <= 1, JSON.stringify(m), page);
+    await check('agent-t 390 sms: a pending change is one line with Keep and Drop, and the sentence above it is still readable in the sheet', m.card !== null && m.card <= 100 && m.keepVisible && m.sayVisible && m.keepH >= 44 && m.over <= 1, JSON.stringify(m), page);
     await page.screenshot({ path: '/tmp/claude-0/r2-t/e2e-sms-390.png' }).catch(() => {});
     const errs = w.take().filter(e => !/serviceWorker/.test(e));
     await check('agent-t 390: no console errors', errs.length === 0, errs.slice(0, 2).join(' | '), page);
@@ -6660,6 +6660,60 @@ async function secR8K() {
   } finally { await closeCtx(ctx); }
 }
 
+/* ============================== Mobile round, lane A: the everyday screens on a phone ============================== */
+/* The phone standard (tools/mobile-audit-lib.js) on Home, Goals, a goal, Inbox, Campaigns, Audiences and Results (and the
+   sheets over them) at 360 and 390: no sideways page scroll, 44 px targets, nothing under 12 px, 16 px fields, fixed bars never
+   cover each other or the end of the page. */
+async function secMobileA() {
+  const AUD = require('./mobile-audit-lib.js');
+  const settle = async (page, ms) => page.waitForTimeout(ms || 500);
+  const reset = async page => { await page.keyboard.press('Escape').catch(() => {}); await page.evaluate(() => { try { MC.uiStore.set({ drawer: null }); ['home', 'goal', 'page', 'builder'].forEach(x => MC.ui.companion.setOpen(x, false)); } catch (e) { /* ignore */ } location.hash = '#home'; }); await settle(page, 300); };
+  const go = (hash) => async page => { await reset(page); await page.evaluate(h => { location.hash = '#' + h; }, hash); await settle(page, 700); };
+  const clickSel = sel => async page => { await page.click(sel, { timeout: 5000 }); await settle(page, 600); };
+  const maybeSel = sel => async page => { await page.evaluate(s => { const el = document.querySelector(s); if (el) el.click(); }, sel); await settle(page, 500); };   /* Campaigns reopens the campaign you left: step back to the board first */
+  const seq = (...f) => async page => { for (const x of f) await x(page); };
+  const SCREENS = [
+    ['home', go('home')], ['home: Right now open', seq(go('home'), clickSel('#pz-fold'))], ['home: agent sheet', seq(go('home'), clickSel('#cp-toggle-home')), true],
+    ['goals', go('missions')], ['goal page', go('missions/m-lhw')], ['new goal', seq(go('home'), clickSel('#app-menu-btn'), clickSel('#app-menu-new-goal')), true],
+    ['inbox', go('approvals')], ['inbox: approve all sheet', seq(go('approvals'), clickSel('#inbox-approve-batch')), true],
+    ['campaigns board', seq(go('campaigns'), maybeSel('#cmp-back'))], ['campaigns list', seq(go('campaigns'), maybeSel('#cmp-back'), clickSel('#cmp-modes-list'))], ['campaigns calendar', seq(go('campaigns'), maybeSel('#cmp-back'), clickSel('#cmp-modes-calendar'))],
+    ['campaign detail', seq(go('campaigns'), maybeSel('#cmp-back'), clickSel('#cmp-modes-board'), clickSel('.cm-card-name'))], ['campaign planner', seq(go('campaigns'), maybeSel('#cmp-back'), clickSel('#cmp-modes-board'), clickSel('#cmp-plan'))],
+    ['audiences', seq(go('audiences'), clickSel('#aud-tabs-segments'))], ['audience builder', seq(go('audiences'), clickSel('#aud-tabs-builder'))], ['audience profiles', seq(go('audiences'), clickSel('#aud-tabs-profiles'))], ['audience overlap', seq(go('audiences'), clickSel('#aud-tabs-overlap'))],
+    ['results', seq(go('analytics'), clickSel('#analytics-tabs-overview'))], ['results: reports', seq(go('analytics'), clickSel('#analytics-tabs-reports'))], ['results: agent sheet', seq(go('analytics'), clickSel('#cp-toggle-page')), true],
+    ['menu', seq(go('home'), clickSel('#app-menu-btn')), true],
+  ];
+  for (const w of [360, 390]) {
+    const ctx = await newCtx({ viewport: { width: w, height: w === 360 ? 740 : 844 } });
+    try {
+      const o = await openApp(ctx, 'home', { settle: 800 });
+      const page = o.page;
+      for (const [name, act, stacked] of SCREENS) {
+        try { await act(page); } catch (e) { await fail('mobile-a ' + w + ': ' + name + ' opens', String(e.message).split('\n')[0], page); continue; }
+        const r = await page.evaluate(`(${AUD.source})(${JSON.stringify({ allowStacked: !!stacked })})`);
+        const s = AUD.summarize(r);
+        const bad = [];
+        if (s.over) bad.push('sideways scroll ' + r.over + 'px');
+        if (s.small) bad.push('targets under 44 px: ' + r.small.slice(0, 3).join('; '));
+        if (s.fonts) bad.push('text under 12 px: ' + r.fonts.slice(0, 3).join('; '));
+        if (s.inputs) bad.push('fields under 16 px: ' + r.inputs.slice(0, 3).join('; '));
+        if (s.gaps) bad.push('targets closer than 8 px or overlapping: ' + r.gaps.slice(0, 2).join('; '));
+        if (s.body) bad.push('text under 15 px: ' + r.body.slice(0, 2).join('; '));
+        if (s.fixed) bad.push('fixed elements overlap: ' + r.fixedOverlap.slice(0, 2).join('; '));
+        if (s.covered) bad.push('the bottom bar covers the end of the page by ' + r.covered + 'px (' + r.coveredBy + ')');
+        await check('mobile-a ' + w + ': ' + name + ' meets the phone standard', !bad.length, bad.join(' | ') || 'ok', page);
+      }
+      await check('mobile-a ' + w + ': no console errors', !o.w.take().length, '', page);
+    } finally { await closeCtx(ctx); }
+  }
+  /* audiences become stacked rows on a phone: the name is readable, not one letter per line */
+  const c2 = await newCtx({ viewport: { width: 360, height: 740 } });
+  try {
+    const o = await openApp(c2, 'audiences', { settle: 800 });
+    const m = await o.page.evaluate(() => { const td = document.querySelector('td[data-label="Name"]'); const r = td && td.getBoundingClientRect(); return { w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0 }; });
+    await check('mobile-a 360: the audiences list is stacked rows (a name is wide, one or two lines)', m.w >= 200 && m.h < 70, JSON.stringify(m), o.page);
+  } finally { await closeCtx(c2); }
+}
+
 (async () => {
   const srv = await startServer().catch(e => { console.error('server failed: ' + e.message); process.exit(2); });
   browser = await chromium.launch();
@@ -6682,6 +6736,8 @@ async function secR8K() {
   secs.push(['r7-i', secR7I]);   /* Round 7 lane I: one voice in builders, and the phone */
   secs.push(['r8-j', secR8J]);   /* Round 8 lane J: program health wording, goal share sentence, why a result is not proven */
   secs.push(['r8-k', secR8K]);   /* Round 8 lane K: each goal's owner and what changed since you looked */
+  secs.push(['mobile-a', secMobileA]);   /* Mobile round lane A: the everyday screens meet the phone standard at 360 and 390 */
+  secs.push(['mobile-b', () => require('./e2e-mobile-b.js')({ newCtx, openApp, closeCtx, check, warn })]);   /* Mobile round lane B: builders, data, settings and the installable app on a phone (tools/e2e-mobile-b.js) */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

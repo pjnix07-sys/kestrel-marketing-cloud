@@ -2,11 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://kestrel-marketing-cloud.onrender.com; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://kestrel-marketing-cloud.onrender.com; connect-src 'self' https://api.anthropic.com https://kestrel-marketing-cloud.onrender.com; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'self'; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Marketing Cloud</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest?v=2026.12.13-2"><!-- installable: no service worker, assets stay cache-busted by ?v= -->
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png?v=2026.12.13-2">
+<meta name="theme-color" content="#E6ECEE" media="(prefers-color-scheme: light)" data-scheme="light" data-color="#E6ECEE"><meta name="theme-color" content="#0E1C27" media="(prefers-color-scheme: dark)" data-scheme="dark" data-color="#0E1C27">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Marketing Cloud">
 <meta name="description" content="Marketing Cloud: an agentic marketing cloud prototype running on synthetic Fernway Outfitters sample data.">
 <link rel="preload" href="assets/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/tokens.css?v=2026.12.13-2">
@@ -65,6 +69,7 @@
 <link rel="stylesheet" href="css/studio/p9c.css?v=2026.12.13-2">
 <link rel="stylesheet" href="css/studio/b-onsite.css?v=2026.12.13-2"><!-- builders lane D --><!-- P9-C --><!-- P8-E -->
 <link rel="stylesheet" href="css/a11y.css?v=2026.12.13-2">
+<link rel="stylesheet" href="css/mobile.css?v=2026.12.13-2"><!-- phone layer, loaded last -->
 </head>
 <body>
 <div id="app"><div class="app-boot" role="status">Loading Marketing Cloud…</div></div>
@@ -74,6 +79,8 @@
 <script src="js/core/namespace.js?v=2026.12.13-2"></script>
 <!-- Phase 7 lane N4: accessibility preferences (MC.a11y); early so the attributes are set before first paint -->
 <script src="js/ui/a11y.js?v=2026.12.13-2"></script>
+<script src="js/ui/mobile.js?v=2026.12.13-2"></script><!-- phone layer: keyboard height for sheets -->
+<script src="js/ui/keyboard.js?v=2026.12.13-2"></script><!-- mobile round B: --kb, the height the on-screen keyboard covers -->
 <script src="js/core/util.js?v=2026.12.13-2"></script>
 <script src="js/core/time.js?v=2026.12.13-2"></script>
 <script src="js/core/rng.js?v=2026.12.13-2"></script>
