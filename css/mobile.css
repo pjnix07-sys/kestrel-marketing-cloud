@@ -3,17 +3,20 @@
 /* The everyday screens on a phone (Home, Goals, a goal, Inbox, Campaigns, Audiences, Results, the pane sheet, search, toasts).
    One text scale for the page: the page content is zoomed a little so body text lands at 15 px and the 40 px controls at 44 px,
    instead of hand-raising hundreds of class sizes. Sheets and dialogs that sit outside the page get the same scale on their content. */
-@media (max-width: 639.98px) {
+@media (max-width: 639.98px), (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {
   :root { --mA-zoom: 1.17; --mA-tap: calc(44px / var(--mA-zoom)); }
   .app-main { zoom: var(--mA-zoom); }
   html[data-text="large"] .app-main { zoom: 1.3; }
   /* the page-wide 44 px rule (a11y.css) counts in unzoomed px: 44 / zoom is 44 on the glass */
   .app-main button:not(.ct-link):not(.hm-link):not(.rail-item), .app-main [role="tab"], .app-main select, .app-main summary,
   .app-main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .app-main .k-btn, .app-main .k-select { min-height: var(--mA-tap) !important; }
+  /* min-height does nothing to inline links in running text, so only links that stand alone get the 44 px */
   .app-main a:not(.k-btn) { min-height: var(--mA-tap); min-width: var(--mA-tap); align-content: center; }
   /* fields are 16 px on the glass (no iOS zoom on focus) */
   .app-main :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), .cp :is(input, select, textarea), .k-drawer :is(input, select, textarea), .app-search-layer input { font-size: calc(16px / var(--mA-zoom)) !important; }
-  .cp :is(input, select, textarea), .k-drawer :is(input, select, textarea), .app-search-layer input { font-size: 16px !important; }   /* min-height does nothing to inline links in running text */
+  .cp :is(input, select, textarea), .k-drawer :is(input, select, textarea), .app-search-layer input { font-size: 16px !important; }
+}
+@media (max-width: 639.98px) {
   /* sheets */
   .cp--home, .cp--page { zoom: var(--mA-zoom); left: 0; right: auto; width: calc(100% / var(--mA-zoom)); bottom: calc((var(--bbar-h, 60px) + env(safe-area-inset-bottom, 0px)) / var(--mA-zoom)); height: calc(min(68vh, 560px) / var(--mA-zoom)); }
   .k-drawer-head, .k-drawer-body, .k-drawer-foot { zoom: var(--mA-zoom); }
@@ -38,11 +41,11 @@
   :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td[data-label="Name"]::before, :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td[data-label="Select"]::before { display: none; }
   :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td[data-label="Select"] { position: absolute; right: 0; top: 4px; }
   :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td[data-label="Tags"]:not(:has(*)):empty { display: none; }
-  :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td > .aud-row-btn { text-align: left;   .k-table:not(.k-table--keep) td.k-al-right { text-align: left; }
-}
+  :is(.v-audiences .aud-table, .k-table:not(.k-table--keep)) td > .aud-row-btn { text-align: left; }
+  .k-table:not(.k-table--keep) td.k-al-right { text-align: left; }
 }
 /* controls that wrap instead of running off the screen; checkboxes and radios are 44 px rows */
-@media (max-width: 639.98px) {
+@media (max-width: 639.98px), (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {
   .app-main .k-seg { max-width: 100%; flex-wrap: wrap; }
   .app-main .k-seg-opt { white-space: normal; }
   .app-main .k-btn { max-width: 100%; }
@@ -80,7 +83,7 @@
   .k-toast .k-btn, .k-toast-close, .k-toast-actions button, .k-toast-actions a { min-height: 44px; min-width: 44px; }
 }
 /* remaining controls and small text, found by the sweep */
-@media (max-width: 639.98px) {
+@media (max-width: 639.98px), (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {
   .v-analytics .rp-charts { grid-template-columns: minmax(0, 1fr); }
   .app-main .k-th-sort { min-height: var(--mA-tap); }
   .k-table:not(.k-table--keep) th { position: static; }
@@ -92,6 +95,16 @@
   /* secondary text is 15 px on the glass (body text floor); counts, captions, hints and notes that the views set at 11 to 14 px */
   .app-main :is(.jc-help, .xp-stage, .rt-cap, .act-goal, .own-by, .an-note, .an-goal-text, .k-hint, .aud-small, .aud-muted, .rp-label, .rp-small, .rp-mail, .ex-note, .ag-undo, .dec-why, .hm-quiet, .act-text, .mr-art-note, .mr-msg-prev, .mr-pe-s, .mr-tpl-s, .an-card-sub, .an-muted, .qi-text, .hx-after, .cm-card-sub, .pf-muted, .xlink) { font-size: calc(15px / var(--mA-zoom)) !important; }
   .k-drawer .app-new-n, .k-drawer :is(.k-hint, .k-note) { font-size: calc(15px / var(--mA-zoom)); }
+}
+/* a phone held sideways: the rail stays, it scrolls instead of squashing its icons, and the page gets the same text scale */
+@media (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {
+  .rail { overflow-y: auto; justify-content: flex-start; scrollbar-width: none; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .rail > *, .rail-group > * { flex-shrink: 0; }
+  .rail-foot { margin-top: 0; }
+  .rail-new { min-height: 44px; }
+  .app-main .gl-mark { min-width: 44px; font-size: calc(12px / var(--mA-zoom)); }
+  .app-main :is(.hm-link, .ct-link) { min-height: var(--mA-tap); }
+  .app-main { padding-left: max(var(--space-4, 16px), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-4, 16px), env(safe-area-inset-right, 0px)); }
 }
 /* /Lane A */
 /* Lane B */
