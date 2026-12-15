@@ -6137,7 +6137,7 @@ async function secR5C() {
     const o2 = await openApp(ctx, 'settings/sending'); await o2.page.waitForTimeout(500);
     await check('r5-c go-live: #settings/sending opens Sending and domains', /Sending and domains/.test(await o2.page.innerText('.st-body')), '', o2.page);
     await o2.page.close();
-    await page.click('.gol-entry .pa-entry, [data-page-agent]'); await page.waitForSelector('.gl[data-step]', { timeout: 8000 }); await page.waitForSelector('.cp-note', { timeout: 4000 }).catch(() => {});
+    await page.click('.gol-entry .pa-entry, .gol-entry [data-page-agent]'); await page.waitForSelector('.gl[data-step]', { timeout: 8000 }); await page.waitForSelector('.cp-note', { timeout: 4000 }).catch(() => {});
     const g1 = await page.evaluate(() => ({ note: (document.querySelector('.cp-note') || {}).innerText, rows: document.querySelectorAll('.gl .gol-step:not([hidden])').length, prim: [...document.querySelectorAll('.gl .k-btn--primary')].length, txt: document.querySelector('.gl').innerText }));
     await check('r5-c go-live: one step at a time, "Step 1 of N" in the pane header, one primary button', /^Step 1 of \d+$/.test(g1.note) && g1.rows === 1 && g1.prim === 1, JSON.stringify({ note: g1.note, rows: g1.rows, prim: g1.prim }), page);
     await check('r5-c go-live: the sample step ends with a canned "done"', /Done: Resend is connected/.test(g1.txt), g1.txt.slice(0, 200), page);
@@ -6664,6 +6664,45 @@ async function secR8K() {
 /* The phone standard (tools/mobile-audit-lib.js) on Home, Goals, a goal, Inbox, Campaigns, Audiences and Results (and the
    sheets over them) at 360 and 390: no sideways page scroll, 44 px targets, nothing under 12 px, 16 px fields, fixed bars never
    cover each other or the end of the page. */
+/* QA round (Dec 15): typed commands do the same thing on every agent surface, and every page has an agent to type to */
+async function secQaCmds() {
+  const ctx = await newCtx();
+  try {
+    const { page } = await openApp(ctx, 'home');
+    const fresh = async h => { await page.goto('about:blank'); await page.goto(BASE + '#' + h, { waitUntil: 'load' }); await page.waitForFunction(READY, null, { timeout: 120000 }); await page.evaluate(() => { try { MC.engine.setSpeed('pause'); } catch (e) { /* ignore */ } }); await page.waitForTimeout(600); };
+    const say = async text => {
+      let inp = await page.$('[id^="cp-in-"]:visible');
+      if (!inp) { const t = await page.$('[id^="cp-toggle-"]'); if (t) await t.click(); await page.waitForTimeout(400); inp = await page.$('[id^="cp-in-"]:visible'); }
+      if (!inp) return false;
+      await inp.fill(text); await inp.press('Enter'); await page.waitForTimeout(900); return true;
+    };
+    const ev = f => page.evaluate(f);
+    for (const r of ['home', 'missions', 'approvals', 'campaigns', 'audiences', 'content', 'analytics', 'data', 'agents', 'settings']) {
+      await fresh(r); const ok = await say('help');
+      check('qa-cmds ' + r + ': has an agent you can type to, and it lists the commands that work anywhere', ok && await ev(() => [...document.querySelectorAll('.cp-turn.is-agent')].some(e => /Anywhere:/.test(e.textContent))));
+    }
+    await fresh('home'); await say('go to audiences');
+    check('qa-cmds Home: "go to audiences" opens Audiences', (await ev(() => MC.uiStore.getState().route)) === 'audiences');
+    await say('pause the win-back goal'); const btn = await page.$('[id^="cp-cmd-goal-pause"]');
+    if (btn) { await btn.click(); await page.waitForTimeout(500); }
+    check('qa-cmds Audiences: "pause the win-back goal" offers Pause, and pressing it pauses the goal', !!btn && (await ev(() => MC.store.getState().missions.byId['m-lhw'].status)) === 'paused');
+    await say('undo');
+    check('qa-cmds "undo" typed to the agent undoes it', (await ev(() => MC.store.getState().missions.byId['m-lhw'].status)) !== 'paused');
+    await fresh('results'); await say('switch to dark mode');
+    check('qa-cmds Results: "switch to dark mode" switches', (await ev(() => document.documentElement.getAttribute('data-theme'))) === 'dark');
+    await say('light mode');
+    await fresh('data'); const before = await ev(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'pending').length);
+    await say('approve all low-risk suggestions'); await page.waitForTimeout(500);
+    check('qa-cmds Data: "approve all low-risk" opens the Inbox sheet and approves nothing yet', (await ev(() => MC.uiStore.getState().route)) === 'approvals' && !!(await page.$('#qi-sheet-h')) && (await ev(() => Object.values(MC.store.getState().proposals.byId).filter(x => x.status === 'pending').length)) === before);
+    await fresh('missions/m-lhw'); await say('new campaign for a winter boots sale, 20% off, ends Sunday');
+    check('qa-cmds goal thread: "new campaign ..." opens the planner with the brief', /mode=planner/.test(await ev(() => location.hash)));
+    await fresh('home'); await say('create a goal to get 200 newsletter sign-ups by January');
+    check('qa-cmds Home: "create a goal ..." opens New goal with the sentence', await ev(() => MC.uiStore.getState().drawer === 'goal' && [...document.querySelectorAll('textarea,input')].some(e => /200 newsletter/.test(e.value))));
+    await fresh('home'); await page.keyboard.press('Control+k'); await page.waitForTimeout(400); await page.keyboard.type('undo'); await page.waitForTimeout(500);
+    check('qa-cmds palette: offers "Undo my last change" too', !!(await page.$('text=/Undo my last change/')));
+  } finally { await closeCtx(ctx); }
+}
+
 async function secMobileA() {
   const AUD = require('./mobile-audit-lib.js');
   const settle = async (page, ms) => page.waitForTimeout(ms || 500);
@@ -6736,6 +6775,7 @@ async function secMobileA() {
   secs.push(['r7-i', secR7I]);   /* Round 7 lane I: one voice in builders, and the phone */
   secs.push(['r8-j', secR8J]);   /* Round 8 lane J: program health wording, goal share sentence, why a result is not proven */
   secs.push(['r8-k', secR8K]);   /* Round 8 lane K: each goal's owner and what changed since you looked */
+  secs.push(['qa-cmds', secQaCmds]);   /* QA round: the same typed commands on every agent surface (MC.frontDoor) */
   secs.push(['mobile-a', secMobileA]);   /* Mobile round lane A: the everyday screens meet the phone standard at 360 and 390 */
   secs.push(['mobile-b', () => require('./e2e-mobile-b.js')({ newCtx, openApp, closeCtx, check, warn })]);   /* Mobile round lane B: builders, data, settings and the installable app on a phone (tools/e2e-mobile-b.js) */
   for (const [n, f] of secs) await section(n, f);

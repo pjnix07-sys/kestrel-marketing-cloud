@@ -495,6 +495,8 @@
     var who = persona(), Btn = ui('Button'), IC = ui('InlineConfirm');
     useWorld(); useThreads();
     var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1], rs = R().useState(false), allRev = rs[0], setAllRev = rs[1];
+    var askAll = MC.hooks && MC.hooks.useUi ? MC.hooks.useUi(function (s) { return !!s.inboxApproveAll; }) : false;   /* QA round: "approve all low-risk" typed to any agent opens this sheet */
+    R().useEffect(function () { if (askAll) { setConfirm(true); setMsg(null); try { MC.uiStore.set({ inboxApproveAll: false }); } catch (e) { /* noop */ } } }, [askAll]);
     if (!w || !MC.collab) return null;
     var items = inboxItems(w, who), batch = batchOf(w, who, items), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
     var dg = digestOf(w, items);

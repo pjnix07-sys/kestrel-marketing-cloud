@@ -127,6 +127,15 @@
     return html`<${Pane} surface="page" info=${p.info} host=${p.host} />`;
   }
   UI.PageAgent = PageAgent;
+  /* QA round: pages with no agent of their own (Goals, Inbox, the Campaigns board, Agents, Settings) get the Lead, who understands the same
+     commands as every other agent (MC.frontDoor), so there is no page you cannot direct the team from. */
+  function leadIntro(w) {
+    var r = MC.frontDoor && MC.frontDoor.match ? MC.frontDoor.match(w, 'help', {}) : null;
+    return { text: 'Tell me what you want done from here: go to a page, pause or resume a campaign or goal, undo, approve all low-risk, or start something new.', steps: [], parts: r ? r.parts : [] };
+  }
+  UI.LeadAgent = function LeadAgent(p) {
+    return html`<${PageAgent} id=${'lead-' + p.route} route=${p.route} part="lead" label=${p.label} roleId="lead" entry="Ask the Lead" intro=${leadIntro} />`;
+  };
   // <PageAsk id="data" text="connect this file x.csv">Ask the team to model this</PageAsk>: a quiet button that asks the page's agent something, in its own pane (one agent channel).
   UI.PageAsk = function (p) {
     return html`<${Btn} kind=${p.kind || 'ghost'} size="sm" data-page-ask=${p.id} onClick=${function () { if (!UI.pageAsk(p.id, p.text)) toast({ text: 'Open the page agent first.', tone: 'neutral', actions: [] }); }}>${p.children}<//>`;

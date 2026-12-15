@@ -136,7 +136,7 @@
     var obj = r.object, ctxBase = { object: obj || undefined, route: r.route };
     function go(t, roleId, o) {
       var q = (t === undefined ? text : t).trim(); if (q.length < 3) return;
-      var res = A().ask(q, assign({}, o === undefined ? ctxBase : { object: o || undefined, route: r.route }, roleId ? { roleId: roleId } : (role ? { roleId: role } : {})));
+      var res = A().ask(q, assign({}, o === undefined ? ctxBase : { object: o || undefined, route: r.route }, roleId ? { roleId: roleId, pinned: true } : (role ? { roleId: role, pinned: true } : {})));
       if (!res.ok) { toast({ text: res.error, tone: 'crit', actions: [] }); return; }
       setLast(res.id); bump(function (n) { return n + 1; });
     }

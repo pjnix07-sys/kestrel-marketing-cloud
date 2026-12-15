@@ -2746,7 +2746,7 @@
           <h1 id="page-title" tabIndex="-1" className="cm-h1">Campaigns</h1>
           <p className="cm-sub">${sub}</p>
         </div>
-        <${Btn} kind="primary" id="cmp-plan" icon="plus" onClick=${function () { setFocus({ mode: 'planner', id: null }); }}>Plan a campaign<//>
+        <div className="cm-head-acts">${MC.ui && MC.ui.LeadAgent ? h`<${MC.ui.LeadAgent} route="campaigns" label="your campaigns" />` : null}<${Btn} kind="primary" id="cmp-plan" icon="plus" onClick=${function () { setFocus({ mode: 'planner', id: null }); }}>Plan a campaign<//></div>
       </header>
       <${Tabs} id="cmp-modes" label="Campaign views" tabs=${MODES} value=${mode} panelId="cmp-mode-panel"
         onChange=${function (m) { lastIndexMode = m; setFocus({ mode: m, id: null }); }} />

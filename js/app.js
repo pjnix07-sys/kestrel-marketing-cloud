@@ -589,7 +589,7 @@
     var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? '; ' + plural1(sg, 'suggestion', 'suggestions') + ' can wait.' : '.')
       : (sg ? 'Nothing is blocked. ' + plural1(sg, 'suggestion', 'suggestions') + ' to take or leave.' : 'Nothing is waiting for you.');
     return html`<section className="app-page app-approvals-page">
-      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Inbox" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Inbox</h1><p className="app-page-lede">${lede}</p></header>`}
+      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Inbox" lede=${lede} actions=${ui('LeadAgent') ? html`<${ui('LeadAgent')} route="approvals" label="your Inbox" />` : null} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Inbox</h1><p className="app-page-lede">${lede}</p></header>`}
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
   }

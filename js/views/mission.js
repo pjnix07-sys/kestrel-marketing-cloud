@@ -722,7 +722,7 @@
       <header className="mr-page-head">
         <div><h1 className="mr-goal-h" id="page-title" tabIndex="-1">Goals</h1>
           <p className="mr-status">How the quarter's money is split across your goals, and what a different split would do.</p></div>
-        <div>${newBtn}</div>
+        <div className="mr-head-acts">${MC.ui && MC.ui.LeadAgent ? html`<${MC.ui.LeadAgent} route="plan" label="your budget" />` : null}${newBtn}</div>
       </header>
       <${GoalsSwitch} view="budget" />
       ${Plan ? html`<${Plan} embedded=${true} />` : html`<p className="mr-status" role="status">Loading the budget${'…'}</p>`}
@@ -738,7 +738,7 @@
       <header className="mr-page-head">
         <div><h1 className="mr-goal-h" id="page-title" tabIndex="-1">Goals</h1>
           <p className="mr-status">${live.length ? live.length + (live.length === 1 ? ' goal' : ' goals') + ' in progress' + (waiting ? ' · ' + waiting + (waiting === 1 ? ' decision needs you' : ' decisions need you') : '') + '.' : 'No goals in progress.'}</p></div>
-        <div>${newBtn}</div>
+        <div className="mr-head-acts">${MC.ui && MC.ui.LeadAgent ? html`<${MC.ui.LeadAgent} route="missions" label="your goals" />` : null}${newBtn}</div>
       </header>
       <${GoalsSwitch} view="list" />
       <${Templates} />

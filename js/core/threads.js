@@ -139,6 +139,11 @@
       var kinds = (Array.isArray(p.kinds) ? p.kinds : []).filter(function (k) { return ['sms', 'push', 'social'].indexOf(k) >= 0; }).slice(0, 3);
       return kinds.length ? { type: 'adapt', kinds: kinds, source: cap(p.source, 400) } : null;
     },
+    // commands (the same run descriptors the palette runs, MC.commands.run); auto ones run as soon as the answer lands
+    commands: function (p) {
+      var items = (Array.isArray(p.items) ? p.items : []).slice(0, 4).map(function (x) { return isObj(x) && isObj(x.run) ? { id: str(x.id).slice(0, 80), title: cap(x.title, 90), sub: cap(x.sub, 200), disabled: x.disabled ? cap(x.disabled, 160) : null, auto: !!x.auto, run: clone(x.run) } : null; }).filter(Boolean);
+      return items.length ? { type: 'commands', items: items } : null;
+    },
     // what the team already did, each with its own Undo
     did: function (p) {
       var items = (Array.isArray(p.items) ? p.items : []).slice(0, 4).map(function (x) { return { text: cap(x.text, 200), agentId: str(x.agentId).slice(0, 20), undo: cleanAct(x.undo) }; }).filter(function (x) { return x.text; });
@@ -773,7 +778,14 @@
       var pe = pickEntry(assign({}, ctx, { text: text })), field = pe ? pe.path : fieldOfPart(ctx.part, ctx), cur = str(T.getPath(ctx.fields, field));
       builderCtx.base = baseFor(th, field, cur); builderCtx.prev = lastIntent(th) || {};
     }
+    var FD = MC.frontDoor, fd = FD && FD.reply ? FD.reply(world, text, ctx) : null;   /* QA round: the same commands on every surface */
+    if (fd) return { roleId: fd.roleId, skillId: fd.skillId, intent: null, result: T.clean(fd.result) };
     var rt = A.route(world, text, assign({}, builderCtx, { roleId: ctx.roleId || undefined }));
+    if ((!rt.best || rt.best.score < 0.5) && FD && FD.fallback) { var fb = FD.fallback(world, text, ctx); if (fb) return { roleId: fb.roleId, skillId: fb.skillId, intent: null, result: T.clean(fb.result) }; }
+    if (!rt.best && !ctx.builder && FD && FD.match) {   /* QA round: a page agent that did not follow says what it can do, not a stock answer */
+      var hm = FD.match(world, 'help', ctx);
+      if (hm) return { roleId: ctx.roleId || 'lead', skillId: null, intent: null, result: T.clean({ text: 'I did not follow that. ' + hm.text, steps: ['Read your request'], parts: hm.parts }) };
+    }
     if (!rt.best) {
       var ex = ctx.builder ? ['Shorter', 'Warmer', 'Make three versions', 'Check this'] : EXAMPLES_HOME;
       return { roleId: ctx.builder ? 'copy' : 'lead', skillId: null, intent: null,
@@ -781,6 +793,8 @@
     }
     var s = rt.best.skill, raw;
     try { raw = s.run(world, assign({}, builderCtx, { text: text })); } catch (e) { report(e); raw = { kind: 'answer', text: 'I could not work that out.' }; }
+    if (s.id === 'goal-thread' && FD && FD.fallback && isObj(raw) && /^I could not turn that/.test(str(raw.text))) { var gfb = FD.fallback(world, text, ctx); if (gfb) return { roleId: gfb.roleId, skillId: gfb.skillId, intent: null, result: T.clean(gfb.result) };
+      var gr = A.route(world, text, { route: 'home' }); if (gr.best && gr.best.score >= 0.5 && gr.best.skill.id !== 'goal-thread') { s = gr.best.skill; rt = gr; try { raw = s.run(world, assign({}, builderCtx, { route: 'home', text: text })); } catch (e) { report(e); } } }   /* QA round: a goal's thread still opens drafts and audiences */
     var shaped = isObj(raw) && Array.isArray(raw.parts) ? { text: raw.text, steps: raw.steps, parts: raw.parts } : T.fromAskResult(raw);
     var out = T.clean(shaped);
     if (MC.learn && MC.learn.decorate) { try { out = T.clean(MC.learn.decorate(world, rt.best.roleId, out)); } catch (e) { report(e); } }   /* Lane R: apply what the team learned, cite it once */
@@ -1062,6 +1076,7 @@
     if (!turn || !MC.ai || !MC.ai.context || !MC.ai.context.forTask) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });
     var builder = !!ctx.builder && !!BCFG[ctx.builder], cfg = builder ? BCFG[ctx.builder] : null, ent = builder ? pickEntry(assign({}, ctx, { text: text })) : null, field = ent ? ent.path : null, role = T.shortRole(turn.roleId);
     // asks that are already exact (check, adapt, alt text) are answered by rules; Claude writes the open-ended ones
+    if (/^fd-/.test(turn.skillId || '')) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });   /* a command, not a question: rules carry it out */
     if (builder && (turn.skillId === 'b-check' || turn.skillId === 'b-adapt' || !ent)) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });
     var wantVariants = builder && turn.skillId === 'b-variants';
     liveStart(threadId, { turnId: turnId, roleId: turn.roleId, part: ctx.part || '', field: field, text: text, steps: [] });

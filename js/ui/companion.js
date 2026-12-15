@@ -198,6 +198,35 @@
     return html`<p className="cp-metric"><strong className="num cp-metric-v">${p.part.value}</strong> <span className="cp-metric-l">${p.part.label}${p.part.note ? ' · ' + p.part.note : ''}</span></p>`;
   });
 
+  /* QA round: a command any agent understands runs through the palette's own runner, so it does exactly what the palette does */
+  function cmdEnv() {
+    return { go: function (r, f) { goTo(r, f); }, toast: toast,
+      openGoal: function (text) { try { MC.uiStore.set({ drawer: 'goal', goalPrefill: text || null }); } catch (e) { report(e); } },
+      openHelp: function (h) { if (MC.ui && MC.ui.openHelp) MC.ui.openHelp(h); },
+      preview: function (req) { if (MC.ui && MC.ui.openPreview) MC.ui.openPreview(req); },
+      openAsk: function (a) { if (MC.ui && MC.ui.openAsk) MC.ui.openAsk({ text: a.text, roleId: a.roleId, object: null }); } };
+  }
+  function runCmd(it) { try { return MC.commands.run(it.run, cmdEnv()); } catch (e) { report(e); return { ok: false }; } }
+  CP.runCmd = runCmd;
+  CP.register('commands', function CommandsPart(p) {
+    var part = p.part, turn = p.turn, th = p.thread, Btn = ui('Button');
+    return html`<div className="cp-cmds">${part.items.map(function (it, i) {
+      var key = 'c' + p.index + '-' + i, st = resolvedOf(turn, key);
+      return html`<div className="cp-cmd" key=${key}>
+        <${Btn} kind=${i === 0 ? 'primary' : 'secondary'} size="sm" id=${'cp-cmd-' + it.id.replace(/[^a-z0-9-]+/gi, '-')} disabled=${!!it.disabled || st === 'picked'}
+          onClick=${function () { var r = runCmd(it); if (r && r.ok !== false) T().resolve(th.id, turn.id, key, 'picked'); }}>${st === 'picked' && !it.auto ? 'Done: ' + it.title : it.title}<//>
+        ${it.disabled || it.sub ? html`<p className="cp-cmd-sub">${it.disabled || it.sub}</p>` : null}</div>`;
+    })}</div>`;
+  });
+  // After a send: a command marked auto (open a page, a drawer, your undo) runs at once, like pressing Enter in the palette.
+  CP.autoRun = function (info) {
+    try {
+      var th = T().byKey(world(), T().key(info)), turn = T().latestAgentTurn(th);
+      if (!turn || !/^fd-/.test(turn.skillId || '') || !turn.result) return;
+      (turn.result.parts || []).forEach(function (pt, pi) { if (pt.type === 'commands' && pt.items[0] && pt.items[0].auto && !pt.items[0].disabled) { runCmd(pt.items[0]); T().resolve(th.id, turn.id, 'c' + pi + '-0', 'picked'); } });
+    } catch (e) { report(e); }
+  };
+
   CP.register('link', function LinkPart(p) {
     var l = p.part;
     return html`<p className="cp-link"><a href=${'#' + l.route} onClick=${function (e) { e.preventDefault(); goTo(l.route, l.focus); }}>${l.label}</a></p>`;
@@ -403,7 +432,7 @@
     var ts = useState(''), text = ts[0], setText = ts[1];
     var role = th ? th.roleId : (info.builder ? 'copy' : 'lead'), turns = th ? th.turns : [], lastAgent = T().latestAgentTurn(th), n = turns.length;
     useEffect(function () { var el = logRef.current; if (!el) return; var ts = el.querySelectorAll('.cp-turn.is-agent'), last = ts[ts.length - 1]; el.scrollTop = last ? Math.max(0, last.offsetTop - 8) : 0; }, [n, th && th.id, lastAgent && lastAgent.brain]);
-    function send(t) { t = String(t || '').trim(); if (t.length < 2) return; setText(''); host.send(t); }
+    function send(t) { t = String(t || '').trim(); if (t.length < 2) return; setText(''); var r = host.send(t); CP.autoRun(info); return r; }
     var h = host;
     var steps = assign({}, h, { reply: send, redo: function (c, turn) { var prior = null; for (var i = 0; i < turns.length; i++) if (turns[i].id === turn.id && i > 0) prior = turns[i - 1]; host.send(prior ? prior.text : 'Help me with this', c); } });
     var title = T().shortRole(role) + ', looking at ' + (th ? th.label : info.label);

@@ -1457,7 +1457,7 @@
         <h1 id="page-title" tabIndex="-1" className="tm-title">Agents</h1>
         <p className="cn-sr" role="status" aria-live="polite">${roster.filter(function (r) { return r.awaiting; }).map(function (r) { return displayName(r) + ' is thinking' + ELL; }).join(' ')}</p>
         <p className="tm-sub num">${sub}</p>
-        ${StopBtn ? html`<div className="tm-stop"><${StopBtn} id="agents-stop" size="sm" /></div>` : null}
+        <div className="tm-stop">${MC.ui && MC.ui.LeadAgent ? html`<${MC.ui.LeadAgent} route="agents" label="your team" />` : null}${StopBtn ? html`<${StopBtn} id="agents-stop" size="sm" />` : null}</div>
         ${/* P9-A (N-11): real tabs (role=tab, arrow keys) from the shared Tabs component */ ''}
         ${(function () {
           var TabsC = kit('Tabs'), cur = tab === 'history' ? 'activity' : (tab === 'team' ? 'board' : tab);

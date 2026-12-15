@@ -78,6 +78,10 @@
       });
     });
     ranked.sort(function (a, b) { return b.score - a.score || (a.roleId + a.skill.id < b.roleId + b.skill.id ? -1 : 1); });
+    if (only && ctx.route && !ctx.pinned && (!ranked[0] || ranked[0].score < 0.5)) {   /* QA round: a page agent (not a role you picked) hands off when a teammate matches the words well */
+      var open = A.route(world, text, assign({}, ctx, { roleId: undefined }));
+      if (open.best && open.best.score >= 0.6 && open.best.roleId !== only) return { best: open.best, ranked: open.ranked, ambiguous: false, handoff: only };
+    }
     var best = ranked[0] && ranked[0].score >= 0.3 ? ranked[0] : null;
     var amb = !!(best && ranked[1] && ranked[1].roleId !== best.roleId && best.score - ranked[1].score < 0.08 && ranked[1].score >= 0.3);
     return { best: best, ranked: ranked, ambiguous: amb };
@@ -101,6 +105,7 @@
     if (typeof c.pick === 'string') o.pick = c.pick.slice(0, 80);
     if (typeof c.tone === 'string') o.tone = c.tone.slice(0, 20);
     if (typeof c.roleId === 'string' && roleRow(c.roleId)) o.roleId = c.roleId;
+    if (c.pinned === true) o.pinned = true;   /* QA round: you picked this role, so it does not hand off */
     return o;
   }
   // Keep results plain, small data: strings capped, arrays capped, no functions.

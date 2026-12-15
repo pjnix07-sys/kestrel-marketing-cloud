@@ -619,6 +619,8 @@
           pin: { key: 'page:' + p.route + ':' + JSON.stringify(p.focus || {}), label: p.label, route: p.route, focus: p.focus || {}, kind: 'page' }, run: { go: { route: p.route, focus: p.focus || null } } }));
       });
     }
+    /* QA round: the commands every agent understands (undo, what needs me, approve all, theme, connect) are here too */
+    if (MC.frontDoor && MC.frontDoor.paletteItems) { try { MC.frontDoor.paletteItems(w, text, ctx).forEach(function (x) { if (!out.some(function (o) { return o.id === x.id; })) out.push(item(x)); }); } catch (e) { report(e); } }
     out.sort(function (a, b) { return b.score - a.score || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0); });
     return out;
   };
@@ -698,6 +700,14 @@
     if (desc.palette !== undefined) { env.setQuery && env.setQuery(desc.palette); return assign(res, { stay: true }); }
     if (desc.copyLink) { env.copyLink && env.copyLink(); return res; }
     if (desc.ask) { env.openAsk && env.openAsk(desc.ask); return res; }   /* AV2-A4 */
+    /* QA round: commands typed to any agent (MC.frontDoor) that act on this browser only */
+    if (desc.theme) { try { MC.uiStore.set({ theme: desc.theme }); } catch (e) { report(e); } return assign(res, { message: 'Switched to ' + desc.theme + ' mode.' }); }
+    if (desc.approveAll) { try { MC.uiStore.set({ inboxApproveAll: true, drawer: null }); } catch (e) { report(e); } if (MC.nav && MC.nav.go) MC.nav.go('approvals'); else if (env.go) env.go('approvals'); return res; }
+    if (desc.undoLast) {
+      var did = MC.ui && MC.ui.undoLast ? MC.ui.undoLast() : null;
+      if (!did && env.toast) env.toast({ text: 'There is nothing of yours to undo right now. The team\u2019s recent changes each have their own Undo.', tone: 'neutral', actions: [] });
+      return assign(res, { ok: !!did });
+    }
     return { ok: false, message: 'Unknown command.' };
   };
   // Undo = run the catalog's own inverse, as logged actions.

@@ -946,6 +946,15 @@
   /* ---------------- ToastHost ---------------- */
   // Reads uiStore.toasts. Toast = {id, text, tone, actions:[{label, kind:'undo'|'view'|'review', proposalId?, route?, focus?}]}
   var TOAST_MS = 6000;
+  /* QA round: "undo" typed to an agent: run the newest Undo the app offered, once */
+  MC.ui = MC.ui || {};
+  MC.ui.undoLast = function () {
+    var UI = MC.uiStore || {}, l = UI.lastUndo;
+    if (!l || Date.now() - l.at > 30 * 60 * 1000) return false;
+    UI.lastUndo = null;
+    runToastAction(l.toast, l.action);
+    return true;
+  };
   function runToastAction(t, a) {
     var UI = MC.uiStore || {};
     if (a.kind === 'undo' && a.proposalId) {
