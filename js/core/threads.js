@@ -778,10 +778,10 @@
       var pe = pickEntry(assign({}, ctx, { text: text })), field = pe ? pe.path : fieldOfPart(ctx.part, ctx), cur = str(T.getPath(ctx.fields, field));
       builderCtx.base = baseFor(th, field, cur); builderCtx.prev = lastIntent(th) || {};
     }
-    var FD = MC.frontDoor, fd = FD && FD.reply ? FD.reply(world, text, ctx) : null;   /* QA round: the same commands on every surface */
+    var FD = MC.frontDoor, fdCtx = assign({}, ctx, { roleId: ctx.roleId || (th && th.roleId) || undefined }), fd = FD && FD.reply ? FD.reply(world, text, fdCtx) : null;   /* QA round: the same commands on every surface */
     if (fd) return { roleId: fd.roleId, skillId: fd.skillId, intent: null, result: T.clean(fd.result) };
     var rt = A.route(world, text, assign({}, builderCtx, { roleId: ctx.roleId || undefined }));
-    if ((!rt.best || rt.best.score < 0.5) && FD && FD.fallback) { var fb = FD.fallback(world, text, ctx); if (fb) return { roleId: fb.roleId, skillId: fb.skillId, intent: null, result: T.clean(fb.result) }; }
+    if ((!rt.best || rt.best.score < 0.5) && FD && FD.fallback) { var fb = FD.fallback(world, text, fdCtx); if (fb) return { roleId: fb.roleId, skillId: fb.skillId, intent: null, result: T.clean(fb.result) }; }
     if (!rt.best && !ctx.builder && FD && FD.match) {   /* QA round: a page agent that did not follow says what it can do, not a stock answer */
       var hm = FD.match(world, 'help', ctx);
       if (hm) return { roleId: ctx.roleId || 'lead', skillId: null, intent: null, result: T.clean({ text: 'I did not follow that. ' + hm.text, steps: ['Read your request'], parts: hm.parts }) };
@@ -793,7 +793,7 @@
     }
     var s = rt.best.skill, raw;
     try { raw = s.run(world, assign({}, builderCtx, { text: text })); } catch (e) { report(e); raw = { kind: 'answer', text: 'I could not work that out.' }; }
-    if (s.id === 'goal-thread' && FD && FD.fallback && isObj(raw) && /^I could not turn that/.test(str(raw.text))) { var gfb = FD.fallback(world, text, ctx); if (gfb) return { roleId: gfb.roleId, skillId: gfb.skillId, intent: null, result: T.clean(gfb.result) };
+    if (s.id === 'goal-thread' && FD && FD.fallback && isObj(raw) && /^I could not turn that/.test(str(raw.text))) { var gfb = FD.fallback(world, text, fdCtx); if (gfb) return { roleId: gfb.roleId, skillId: gfb.skillId, intent: null, result: T.clean(gfb.result) };
       var gr = A.route(world, text, { route: 'home' }); if (gr.best && gr.best.score >= 0.5 && gr.best.skill.id !== 'goal-thread') { s = gr.best.skill; rt = gr; try { raw = s.run(world, assign({}, builderCtx, { route: 'home', text: text })); } catch (e) { report(e); } } }   /* QA round: a goal's thread still opens drafts and audiences */
     var shaped = isObj(raw) && Array.isArray(raw.parts) ? { text: raw.text, steps: raw.steps, parts: raw.parts } : T.fromAskResult(raw);
     var out = T.clean(shaped);
