@@ -122,9 +122,9 @@
   /* ======================= running a logged action from a button ======================= */
   function runAct(act) {
     var w = world(), inv = [], r;
-    if (act.type === 'mission/answer' && MC.missions && MC.missions.answer) {
-      r = MC.missions.answer(act.payload.id, act.payload.askId, act.payload.answer);
-      return { ok: !!(r && r.ok !== false), error: r && r.error, undo: [] };
+    if (act.type === 'mission/answer' && MC.missions && MC.missions.answerAndTell) {   // answers a goal question the same way on every surface: one sentence, one Undo
+      r = MC.missions.answerAndTell(act.payload.id, act.payload.askId, act.payload.answer);
+      return { ok: !!(r && r.ok !== false), error: r && r.error, undo: [], told: true };
     }
     try { inv = MC.catalog.inverse(w, act) || []; } catch (e) { inv = []; }
     r = MC.store.dispatch(act);
@@ -132,6 +132,7 @@
     return { ok: true, undo: MC.catalog.substituteCreated(inv, r.created || []) };
   }
   function afterAct(label, r) {
+    if (r && r.told) return;   // the action already said what happened, with its Undo
     toast({ text: label, tone: 'good', actions: r.undo && r.undo.length && MC.commands && MC.commands.undo ? [{ label: 'Undo', kind: 'run', run: function () { return MC.commands.undo(r.undo, { toast: toast }); } }] : [] });
   }
 
@@ -198,6 +199,35 @@
     return html`<p className="cp-metric"><strong className="num cp-metric-v">${p.part.value}</strong> <span className="cp-metric-l">${p.part.label}${p.part.note ? ' · ' + p.part.note : ''}</span></p>`;
   });
 
+  /* QA round: a command any agent understands runs through the palette's own runner, so it does exactly what the palette does */
+  function cmdEnv() {
+    return { go: function (r, f) { goTo(r, f); }, toast: toast,
+      openGoal: function (text) { try { MC.uiStore.set({ drawer: 'goal', goalPrefill: text || null }); } catch (e) { report(e); } },
+      openHelp: function (h) { if (MC.ui && MC.ui.openHelp) MC.ui.openHelp(h); },
+      preview: function (req) { if (MC.ui && MC.ui.openPreview) MC.ui.openPreview(req); },
+      openAsk: function (a) { if (MC.ui && MC.ui.openAsk) MC.ui.openAsk({ text: a.text, roleId: a.roleId, object: null }); } };
+  }
+  function runCmd(it) { try { return MC.commands.run(it.run, cmdEnv()); } catch (e) { report(e); return { ok: false }; } }
+  CP.runCmd = runCmd;
+  CP.register('commands', function CommandsPart(p) {
+    var part = p.part, turn = p.turn, th = p.thread, Btn = ui('Button');
+    return html`<div className="cp-cmds">${part.items.map(function (it, i) {
+      var key = 'c' + p.index + '-' + i, st = resolvedOf(turn, key);
+      return html`<div className="cp-cmd" key=${key}>
+        <${Btn} kind=${i === 0 ? 'primary' : 'secondary'} size="sm" id=${'cp-cmd-' + it.id.replace(/[^a-z0-9-]+/gi, '-')} disabled=${!!it.disabled || st === 'picked'}
+          onClick=${function () { var r = runCmd(it); if (r && r.ok !== false) T().resolve(th.id, turn.id, key, 'picked'); }}>${st === 'picked' && !it.auto ? 'Done: ' + it.title : it.title}<//>
+        ${it.disabled || it.sub ? html`<p className="cp-cmd-sub">${it.disabled || it.sub}</p>` : null}</div>`;
+    })}</div>`;
+  });
+  // After a send: a command marked auto (open a page, a drawer, your undo) runs at once, like pressing Enter in the palette.
+  CP.autoRun = function (info) {
+    try {
+      var th = T().byKey(world(), T().key(info)), turn = T().latestAgentTurn(th);
+      if (!turn || !/^fd-/.test(turn.skillId || '') || !turn.result) return;
+      (turn.result.parts || []).forEach(function (pt, pi) { if (pt.type === 'commands' && pt.items[0] && pt.items[0].auto && !pt.items[0].disabled) { runCmd(pt.items[0]); T().resolve(th.id, turn.id, 'c' + pi + '-0', 'picked'); } });
+    } catch (e) { report(e); }
+  };
+
   CP.register('link', function LinkPart(p) {
     var l = p.part;
     return html`<p className="cp-link"><a href=${'#' + l.route} onClick=${function (e) { e.preventDefault(); goTo(l.route, l.focus); }}>${l.label}</a></p>`;
@@ -212,6 +242,25 @@
       ${p.part.caption ? html`<figcaption className="cp-cap">${p.part.caption}</figcaption>` : null}</figure>`;
   });
 
+  // When every button of a decision acts on something that is no longer open (answered or approved on another page), say so instead of offering it.
+  function decidedElsewhere(w, options) {
+    var acts = (options || []).filter(function (o) { return o.act; }), said = null;
+    if (!w || !acts.length) return null;
+    var all = acts.every(function (o) {
+      var a = o.act, pl = a.payload || {}, m, ask, x;
+      if (a.type === 'mission/answer') {
+        m = w.missions && w.missions.byId && w.missions.byId[pl.id]; ask = m && (m.asks || []).filter(function (q) { return q.id === pl.askId; })[0];
+        if (ask && ask.status !== 'open') { said = 'Answered: ' + (ask.answer || 'decided') + '.'; return true; }
+        return false;
+      }
+      if (a.type === 'proposal/approve' || a.type === 'proposal/reject') {
+        x = w.proposals && w.proposals.byId && w.proposals.byId[pl.id];
+        if (x && x.status !== 'pending') { said = x.status === 'applied' || x.status === 'auto' ? 'Approved.' : 'Decided.'; return true; }
+      }
+      return false;
+    });
+    return all ? said : null;
+  }
   CP.register('options', function OptionsPart(p) {
     var part = p.part, turn = p.turn, th = p.thread, host = p.host, key = 'o' + p.index, st = resolvedOf(turn, key), Det = ui('Details');
     function pick(o, i) {
@@ -224,13 +273,15 @@
         afterAct((o.label.replace(/\s\+[\d,]+ to [\d,]+.*$/, '')) + ': done.' + (part.undo ? ' ' + part.undo : ''), r);
       }
     }
-    var buttons = part.options.some(function (o) { return o.reply; }) && !p.latest ? null : html`<div className="cp-acts" role="group" aria-label=${part.title || 'Choices'}>${part.options.map(function (o, i) {
+    if (MC.hooks && MC.hooks.useSelect && MC.store && MC.store.version) MC.hooks.useSelect(function () { return MC.store.version(); });   // decided somewhere else: this card must show it
+    var gone = decidedElsewhere(world(), part.options);
+    var buttons = gone ? null : part.options.some(function (o) { return o.reply; }) && !p.latest ? null : html`<div className="cp-acts" role="group" aria-label=${part.title || 'Choices'}>${part.options.map(function (o, i) {
       return html`<${Btn} key=${i} size="sm" kind=${o.primary ? 'primary' : 'secondary'} disabled=${!!st} onClick=${function () { pick(o, i); }}>${o.label}<//>`;
     })}</div>`;
     return html`<div className=${cx('cp-opts', part.title && 'is-decision')}>
       ${part.title ? html`<p className="cp-q">${part.agentId ? html`<${Mark} id=${part.agentId} size=${13} /> ` : null}${part.title}</p>` : null}
       ${buttons}
-      ${st ? html`<p className="cp-state">Done.</p>` : null}
+      ${gone ? html`<p className="cp-state" role="status">${gone}</p>` : (st ? html`<p className="cp-state">Done.</p>` : null)}
       ${part.why && Det ? html`<${Det} summary="Why, and how to undo"><p className="cp-why-t">${part.why}</p>${part.undo ? html`<p className="cp-why-t">${part.undo}</p>` : null}<//>` : null}
     </div>`;
   });
@@ -403,7 +454,7 @@
     var ts = useState(''), text = ts[0], setText = ts[1];
     var role = th ? th.roleId : (info.builder ? 'copy' : 'lead'), turns = th ? th.turns : [], lastAgent = T().latestAgentTurn(th), n = turns.length;
     useEffect(function () { var el = logRef.current; if (!el) return; var ts = el.querySelectorAll('.cp-turn.is-agent'), last = ts[ts.length - 1]; el.scrollTop = last ? Math.max(0, last.offsetTop - 8) : 0; }, [n, th && th.id, lastAgent && lastAgent.brain]);
-    function send(t) { t = String(t || '').trim(); if (t.length < 2) return; setText(''); host.send(t); }
+    function send(t) { t = String(t || '').trim(); if (t.length < 2) return; setText(''); var r = host.send(t); CP.autoRun(info); return r; }
     var h = host;
     var steps = assign({}, h, { reply: send, redo: function (c, turn) { var prior = null; for (var i = 0; i < turns.length; i++) if (turns[i].id === turn.id && i > 0) prior = turns[i - 1]; host.send(prior ? prior.text : 'Help me with this', c); } });
     var title = T().shortRole(role) + ', looking at ' + (th ? th.label : info.label);

@@ -383,7 +383,7 @@
       var r = dispatch('form/update', { id: f.id, patch: patch });
       if (!r.ok) { setMsg({ text: r.error, tone: 'crit' }); return false; }
       var nf = FM().form(world(), f.id); hd({ type: 'reset', doc: L.cleanForm(nf) });   // the saved form is the new start; undo goes back to here
-      setMsg({ text: 'Saved.', tone: 'good' }); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return true;
+      setMsg(null); if (S._toast) S._toast('Saved.', 'good'); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return true;
     }
     function close(go, force) {
       if (!force && dirty) { setLeave(go || ''); return; }
@@ -394,11 +394,18 @@
       if (mod && k === 's') { e.preventDefault(); save(); }
       else if (mod && k === 'z' && !e.shiftKey && !editing(e.target)) { e.preventDefault(); hd({ type: 'undo' }); }
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey)) && !editing(e.target)) { e.preventDefault(); hd({ type: 'redo' }); }
-      else if (e.key === 'Escape' && !editing(e.target) && !/^select$/i.test(e.target.tagName)) { if (sel !== null) setSel(null); }
+      else if (e.key === 'Escape') {   /* QA G F14: Escape closes the builder, asking first when there are unsaved changes */
+        var tg = e.target;
+        if (editing(tg) || /^select$/i.test(tg.tagName)) { if (tg && tg.blur && !(tg.closest && tg.closest('#cp-pane-builder'))) { tg.blur(); if (root.current) root.current.focus(); } return; }
+        if (e.defaultPrevented || (tg && tg.closest && tg.closest('.k-drawer'))) return;
+        if (leave !== null) { setLeave(null); return; }
+        e.preventDefault(); close(null);
+      }
     }
+    React.useEffect(function () { S._requestClose = function (why) { if (why === 'escape' && leave !== null) setLeave(null); else close(null); }; return function () { S._requestClose = null; }; });   /* QA G F1: leaving by the palette or Back asks first */
 
     /* Ask the agent: the draft-from-a-sentence path. The proposal is shown; you add its questions or use it in place of this form. */
-    function askGo() { var t = ask.prompt.trim(); if (t.length < 6) return; setAsk({ prompt: ask.prompt, draft: FM().fromBrief(world(), t) }); }
+    function askGo(text) { var t = String(text || ask.prompt || '').trim(); if (t.length < 6) return; setAsk({ prompt: '', draft: FM().fromBrief(world(), t) }); }
     function useDraft(mode) {
       var dr = ask.draft; if (!dr) return;
       if (mode === 'add') {
@@ -456,6 +463,19 @@
     var cp = CPN && CPN.useBuilder && MC.threads && MC.threads.builderCfg('form') ? CPN.useBuilder({ world: w, kind: 'form', doc: { id: f.id, name: d.title }, spec: { companion: { name: 'form', role: 'copy' } }, selId: sel || '', selLabel: selQ ? label(selQ) : 'Form', fields: d,
       commit: function (fn) { commit(fn); }, select: function (part) { select(part || null); }, announce: setAnn,
       lintIssues: function () { return problems.map(function (x, i) { return { id: 'form-' + i, severity: x.level === 'error' ? 'error' : 'warn', rule: 'form', title: String(x.text || '').slice(0, 100), detail: '', part: '' }; }); } }) : null;
+    /* QA lane G: the one agent does what the buttons do when asked in words (undo, redo, add their first name, draft a form from a sentence) */
+    function addFirstName() {
+      if (d.fields.some(function (x) { return x.map === 'first_name' || x.name === 'first_name'; })) return { ok: false, text: 'The form already asks for their first name.' };
+      if (d.fields.length >= L.LIMITS.fields) return { ok: false, text: 'Forms hold up to ' + L.LIMITS.fields + ' questions.' };
+      var nf = newField(d, 'text'); nf.label = 'First name'; nf.map = 'first_name'; nf.prefill = true; nf.name = 'first_name';
+      var at = sel && d.fields.some(function (x) { return x.id === sel; }) ? d.fields.map(function (x) { return x.id; }).indexOf(sel) + 1 : d.fields.length;
+      commit(function (dd) { var fields = dd.fields.slice(); fields.splice(at, 0, nf); return Object.assign({}, dd, { fields: fields }); });
+      return { ok: true, text: 'Added a “First name” question' + (at < d.fields.length ? ' after the one you had selected' : ' at the end') + '. Undo takes it out.' };
+    }
+    if (cp && S.bindOps) S.bindOps(cp, { canUndo: st.past.length > 0, canRedo: st.future.length > 0, draft: function (t) { askGo(t); },
+      insert: function (kind) { return kind === 'link' ? { ok: false, text: 'A form has no words to put a link in. After they send it, the Thank-you screen can send people on to a page: select “After sending” in the Structure list.' } : addFirstName(); },
+      undo: function () { hd({ type: 'undo' }); return { ok: true, text: 'Undid your last change to this form. Say redo, or press Ctrl+Y, to bring it back.' }; },
+      redo: function () { hd({ type: 'redo' }); return { ok: true, text: 'Brought the change back.' }; } });
     var Seg = MC.ui.Segmented;
     var GC = S.builders && S.builders.GhostCtx;
     return h`<${GC ? GC.Provider : React.Fragment} ...${GC ? { value: cp ? cp.ghost : null } : {}}><div className="st-root bf-root fm-build" ref=${root} tabIndex="-1" role="dialog" aria-modal="true" aria-label="Form builder" onKeyDown=${onKey}>
@@ -481,10 +501,10 @@
         <${Btn} size="sm" kind="primary" id="bf-leave-save" onClick=${function () { if (save()) S.closeForm(leave || null); }}>Save and leave<//><${Btn} size="sm" id="bf-leave-discard" onClick=${function () { S.closeForm(leave || null); }}>Discard<//><${Btn} size="sm" kind="ghost" onClick=${function () { setLeave(null); }}>Keep editing<//></div>` : null}
       ${msg ? h`<div className=${cx('st-bar', 'st-bar--' + msg.tone)} id="bf-msg" role=${msg.tone === 'crit' ? 'alert' : 'status'}><span>${msg.text}</span><button type="button" className="st-bar-x" aria-label="Dismiss" onClick=${function () { setMsg(null); }}>×</button></div>` : null}
       ${checksOpen ? h`<div className="st-issues">${checksList || h`<p className="st-f-note">Nothing to check. The form is ready to publish from Share.</p>`}</div>` : null}
-      <form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); askGo(); }}>
+      <form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); if (cp) { var q0 = ask.prompt.trim(); if (q0.length < 2) return; setAsk({ prompt: '', draft: null }); cp.ask(q0); } else askGo(); }}>
         ${cp && cp.open ? null : h`<label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
-        <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder="A lead form for the gift guide with first name and interests…" maxLength="300" onChange=${function (e) { setAsk({ prompt: e.target.value, draft: null }); }} />
-        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 6}>Draft<//>`}${cp ? cp.status : null}</form>
+        <input id="st-ask" className="st-in st-ask-in" value=${ask.prompt} placeholder="A lead form for the gift guide with first name and interests…" maxLength="300" onChange=${function (e) { setAsk({ prompt: e.target.value, draft: ask.draft }); }} />
+        <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" disabled=${ask.prompt.trim().length < 2}>Ask<//>`}${cp ? cp.status : null}</form>
       ${ask.draft ? h`<section className="st-agent" id="st-agent-result" aria-label="Proposed form"><header><h3>The Designer drafts “${ask.draft.title}”</h3><span className="st-f-note">${ask.draft.fields.length + ' questions and a permission line. Nothing changes until you choose.'}</span></header>
         <ul className="st-step-d">${ask.draft.fields.map(function (x, i) { return h`<li key=${i}>${L.TYPE_LABEL[x.type] + ': ' + x.label}</li>`; })}</ul>
         <footer><${Btn} size="sm" kind="primary" id="bf-draft-use" onClick=${function () { useDraft('replace'); }}>Use this draft<//><${Btn} size="sm" id="bf-draft-add" onClick=${function () { useDraft('add'); }}>Add its questions<//><${Btn} size="sm" onClick=${function () { setAsk({ prompt: ask.prompt, draft: null }); }}>Discard<//></footer></section>` : null}
@@ -518,9 +538,9 @@
     if (mount || (S.isOpen && S.isOpen())) return;
     if (!MC.html || !window.ReactDOM || !FM() || !FM().form(world(), opts.formId) || !P().TryForm) return;
     var host = document.createElement('div'); host.id = 'bf-host'; document.body.appendChild(host);
-    var appEl = document.getElementById('app'); if (appEl) appEl.setAttribute('inert', '');
+    if (S._lockApp) S._lockApp(true); else { var appEl = document.getElementById('app'); if (appEl) appEl.setAttribute('inert', ''); }   /* QA G F1: see MC.studio._lockApp */
     var rt = window.ReactDOM.createRoot(host);
-    mount = { host: host, root: rt, prev: document.activeElement, onClose: opts.onClose };
+    mount = { host: host, root: rt, prev: document.activeElement, onClose: opts.onClose, unsub: S._watchRoute ? S._watchRoute(host) : null };
     window.addEventListener('beforeunload', S._warnUnsaved || function () {});
     rt.render(h`<${Boundary}><${Studio} key=${opts.formId} formId=${opts.formId} /><//>`);
   };
@@ -530,7 +550,8 @@
     window.removeEventListener('beforeunload', S._warnUnsaved || function () {});
     try { m.root.unmount(); } catch (e) { /* already gone */ }
     if (m.host.parentNode) m.host.parentNode.removeChild(m.host);
-    var appEl = document.getElementById('app'); if (appEl) appEl.removeAttribute('inert');
+    if (m.unsub) { try { m.unsub(); } catch (e) { /* gone */ } }
+    if (S._lockApp) S._lockApp(false); else { var appEl = document.getElementById('app'); if (appEl) appEl.removeAttribute('inert'); }
     if (m.onClose) m.onClose(go);
     if (!go && m.prev && m.prev.focus && document.contains(m.prev)) { try { m.prev.focus(); } catch (e) { /* gone */ } }
   };

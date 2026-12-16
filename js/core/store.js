@@ -201,6 +201,9 @@
   UI.addToast = function (t) {
     toastSeq++;
     var item = assign({ id: 't' + toastSeq, tone: 'neutral', actions: [] }, t);
+    /* QA round: "undo" typed to any agent runs the newest Undo the app offered (kept here even after the toast fades; UI only, not logged) */
+    var un = (item.actions || []).filter(function (a) { return a && /^undo$/i.test(String(a.label || '')); })[0];
+    if (un) UI.lastUndo = { toast: item, action: un, at: Date.now() };
     UI.set(function (s) { return { toasts: s.toasts.concat([item]).slice(-3) }; });
     return item.id;
   };

@@ -290,6 +290,9 @@
     if (c.status === 'paused') out.push({ id: 'resume', label: 'Resume' });
     if (c.status === 'live' || c.status === 'paused') out.push({ id: 'end', label: 'End campaign' + ELL });
     out.push({ id: 'dup', label: 'Duplicate brief' });
+    var BKm = MC.bulk, wm = getWorld();
+    if (BKm && wm && BKm.isArchived(wm, 'campaign', c.id)) out.push({ id: 'restore', label: 'Restore' });
+    else if (c.status !== 'live' && c.status !== 'scheduled') out.push({ id: 'archive', label: 'Archive' });
     return out;
   }
   function continuePlanning(c) {
@@ -310,11 +313,13 @@
     if (id === 'plan') { continuePlanning(c); return null; }
     if (id === 'schedule') { setFocus({ mode: 'detail', id: c.id, tab: 'overview', schedule: true }); return null; }
     if (id === 'dup') { duplicateBrief(c); return null; }
-    var st = { unschedule: 'draft', pause: 'paused', resume: 'live', end: 'completed' }[id];
-    if (!st) return null;
-    var r = dispatch('campaign/setStatus', { id: c.id, status: st });
-    return r.ok ? null : (r.error || 'That didn’t work.');
+    if (['unschedule', 'pause', 'resume', 'end', 'archive', 'restore'].indexOf(id) < 0) return null;
+    // the one way every page changes a campaign's state: same sentence, same Undo (MC.commands.campaignControl)
+    var r = MC.commands && MC.commands.campaignControl ? MC.commands.campaignControl(id, c.id) : dispatch('campaign/setStatus', { id: c.id, status: { unschedule: 'draft', pause: 'paused', resume: 'live', end: 'completed' }[id] });
+    return r.ok ? null : (r.error || r.message || 'That didn’t work.');
   }
+  MC.campaignsUi = MC.campaignsUi || {};
+  MC.campaignsUi.duplicate = function (id) { var w = getWorld(), c = w && w.campaigns && w.campaigns.byId[id]; if (!c) return false; duplicateBrief(c); return true; };
 
   function CardMenu(p) {
     var React = R();
@@ -1072,7 +1077,13 @@
     var cs = React.useState(false), confirmEnd = cs[0], setConfirmEnd = cs[1];
     var es = React.useState(null), err = es[0], setErr = es[1];
     var IC = MC.ui && MC.ui.InlineConfirm;
-    function status(st) { var r = dispatch('campaign/setStatus', { id: c.id, status: st }); setErr(r.ok ? null : (r.error || 'That didn’t work.')); }
+    // one way to change a campaign's state on every page: the same sentence and Undo (MC.commands.campaignControl)
+    function status(st) {
+      var op = { paused: 'pause', live: 'resume', draft: 'unschedule', completed: 'end' }[st], r = op && MC.commands && MC.commands.campaignControl ? MC.commands.campaignControl(op, c.id) : dispatch('campaign/setStatus', { id: c.id, status: st });
+      setErr(r.ok ? null : (r.error || r.message || 'That didn’t work.'));
+    }
+    var BKh = MC.bulk, wh = getWorld(), archivedHere = !!(BKh && wh && BKh.isArchived(wh, 'campaign', c.id));
+    function archiveOp(op) { var r = MC.commands.campaignControl(op, c.id); setErr(r.ok ? null : (r.error || r.message || 'That didn’t work.')); }
     var aId = agentIdOf(c.updatedBy);
     var actions = [];
     if (c.status === 'draft') {
@@ -1090,6 +1101,10 @@
     } else {
       actions.push(h`<${Btn} key="dup" kind="secondary" id="cmp-duplicate" onClick=${function () { duplicateBrief(c); }}>Duplicate brief<//>`);
     }
+    // Duplicate means one thing on every page (open the planner with this brief); archive and restore are offered here as on the board and in the palette
+    if (c.status !== 'completed') actions.push(h`<${Btn} key="dup2" kind="ghost" id="cmp-duplicate" onClick=${function () { duplicateBrief(c); }}>Duplicate brief<//>`);
+    if (archivedHere) actions.push(h`<${Btn} key="rest" kind="ghost" id="cmp-restore" onClick=${function () { archiveOp('restore'); }}>Restore<//>`);
+    else if (c.status !== 'live' && c.status !== 'scheduled' && MC.commands && MC.commands.campaignControl) actions.push(h`<${Btn} key="arch" kind="ghost" id="cmp-archive" onClick=${function () { archiveOp('archive'); }}>Archive<//>`);
     /* one agent channel: the journey tab has its own page agent (Walk me through a customer); every other tab asks here */
     if (p.tab !== 'journey' && MC.ui && MC.ui.PageAgent && MC.pageAgents) actions.push(h`<${MC.ui.PageAgent} key="ask" id="campaign" route="campaigns" part="campaign" object=${{ kind: 'campaign', id: c.id }} label=${'the campaign “' + c.name + '”'} roleId="planner" entry="Ask about this campaign" intro=${function (w2) { return MC.pageAgents.intro.campaign(w2, c.id); }} />`);
     var Thumb = ui('CampaignThumb'), CI = ui('ChannelIcons'), SD = ui('StatusDot'), Det = ui('Details');
@@ -1277,7 +1292,7 @@
               return h`<li key=${'ask-' + x.missionId + x.ask.id} className="cm-prop-flat" data-goal-ask=${x.ask.id}>
                 <p className="cm-tl-title">${x.ask.question}</p>
                 <div className="cm-ask-opts" role="group" aria-label="Your answer">${(x.ask.options || EMPTY).map(function (o) {
-                  return h`<${Btn} key=${o} kind=${o === x.ask.default ? 'primary' : 'secondary'} size="sm" onClick=${function () { try { MC.missions.answer(x.missionId, x.ask.id, o); } catch (e) { if (window.console) console.error(e); } }}>${o}<//>`;
+                  return h`<${Btn} key=${o} kind=${o === x.ask.default ? 'primary' : 'secondary'} size="sm" onClick=${function () { try { MC.missions.answerAndTell(x.missionId, x.ask.id, o); } catch (e) { if (window.console) console.error(e); } }}>${o}<//>`;
                 })}</div>
               </li>`;
             })}${pending.map(function (pr) {
@@ -2746,7 +2761,7 @@
           <h1 id="page-title" tabIndex="-1" className="cm-h1">Campaigns</h1>
           <p className="cm-sub">${sub}</p>
         </div>
-        <${Btn} kind="primary" id="cmp-plan" icon="plus" onClick=${function () { setFocus({ mode: 'planner', id: null }); }}>Plan a campaign<//>
+        <div className="cm-head-acts">${MC.ui && MC.ui.LeadAgent ? h`<${MC.ui.LeadAgent} route="campaigns" label="your campaigns" />` : null}<${Btn} kind="primary" id="cmp-plan" icon="plus" onClick=${function () { setFocus({ mode: 'planner', id: null }); }}>Plan a campaign<//></div>
       </header>
       <${Tabs} id="cmp-modes" label="Campaign views" tabs=${MODES} value=${mode} panelId="cmp-mode-panel"
         onChange=${function (m) { lastIndexMode = m; setFocus({ mode: m, id: null }); }} />

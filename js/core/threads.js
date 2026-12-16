@@ -71,6 +71,8 @@
     if (typeof c.roleId === 'string' && ROLE_SHORT[c.roleId]) o.roleId = c.roleId;
     if (c.delegate === '1' || c.delegate === 'live') o.delegate = c.delegate;   /* Lane U: a delegated task (live = the steps land one at a time) */
     if (isObj(c.spec)) o.spec = clone(c.spec);
+    if (isObj(c.can)) { o.can = {}; ['undo', 'redo', 'layout', 'link', 'name', 'draft'].forEach(function (k) { if (c.can[k] !== undefined) o.can[k] = !!c.can[k]; }); }   /* QA lane G: what the builder can do for typed asks */
+    if (isObj(c.opResult)) o.opResult = { ok: !!c.opResult.ok, text: cap(str(c.opResult.text), 300) };   /* what the builder just did for a typed ask (undo, a link, the first name), said by the skill */
     return o;
   }
   T.parts = {
@@ -138,6 +140,11 @@
     adapt: function (p) {
       var kinds = (Array.isArray(p.kinds) ? p.kinds : []).filter(function (k) { return ['sms', 'push', 'social'].indexOf(k) >= 0; }).slice(0, 3);
       return kinds.length ? { type: 'adapt', kinds: kinds, source: cap(p.source, 400) } : null;
+    },
+    // commands (the same run descriptors the palette runs, MC.commands.run); auto ones run as soon as the answer lands
+    commands: function (p) {
+      var items = (Array.isArray(p.items) ? p.items : []).slice(0, 4).map(function (x) { return isObj(x) && isObj(x.run) ? { id: str(x.id).slice(0, 80), title: cap(x.title, 90), sub: cap(x.sub, 200), disabled: x.disabled ? cap(x.disabled, 160) : null, auto: !!x.auto, run: clone(x.run) } : null; }).filter(Boolean);
+      return items.length ? { type: 'commands', items: items } : null;
     },
     // what the team already did, each with its own Undo
     did: function (p) {
@@ -282,6 +289,73 @@
   var BCFG = T.builderCfgs = {};
   T.registerBuilder = function (kind, cfg) { BCFG[kind] = cfg; return cfg; };
   T.builderCfg = function (kind) { return BCFG[kind] || null; };
+
+  /* ---- QA lane G: typed requests that mean the same thing in every builder. Pure: the builder does the effect, these only recognise the words. ---- */
+  var OP_RES = [
+    ['undo', /^(?:please\s+)?(?:undo|undo\s+(?:that|it|this|the\s+last\s+(?:change|thing|edit|one)|my\s+last\s+(?:change|edit))|take\s+(?:that|it)\s+back|revert\s+(?:that|it|the\s+last\s+change))\s*[.!]?$/i],
+    ['redo', /^(?:please\s+)?(?:redo|redo\s+(?:that|it|this)|put\s+(?:that|it)\s+back\s+again)\s*[.!]?$/i],
+    ['link', /^(?:please\s+)?(?:can you\s+)?(?:add|insert|put in|include)\s+(?:a\s+|the\s+|in\s+a\s+)?(?:tracked\s+|short\s+)?links?(?:\s+(?:here|in|to it|please))?\s*[.!?]?$/i],
+    ['name', /^(?:please\s+)?(?:can you\s+)?(?:add|insert|put in|include|use)\s+(?:their|the\s+(?:customer'?s|recipient'?s|reader'?s)|a|the)?\s*(?:first[- ]?name|name)(?:\s+(?:here|in|please|as a merge field))?\s*[.!?]?$/i]
+  ];
+  T.builderOp = function (text) { var t = str(text).trim(); for (var i = 0; i < OP_RES.length; i++) if (OP_RES[i][1].test(t)) return OP_RES[i][0]; return null; };
+  var LAYOUT_RES = [
+    /\b(?:move|put|place|bring)\s+.+?\s+(?:above|before|below|after|under)\s+.+$/i,
+    /\b(?:make|get|keep)\s+(?:the\s+)?hero\s+(?:shorter|smaller|tighter|taller|bigger|larger)/i,
+    /\b(?:shorter|tighter|taller|bigger|larger)\s+hero\b/i,
+    /\b(?:use|make|set|change|switch)\b.*?\b(?:(?:our\s+)?(?:brand|accent|green|orange|red|blue|dark|primary|ink)\b.*?\bbuttons?|buttons?\b.*?\b(?:to|in|with)\s+(?:our\s+|the\s+)?(?:brand\s+)?(?:brand|accent|green|orange|red|blue|dark|primary|ink))/i,
+    /\b(?:change|set|rewrite|make)\s+(?:the\s+)?(?:headline|heading|title|button|offer|subject)?\s*(?:text\s+|words\s+)?(?:to|say|read)\s+["“'‘].+$/i,
+    /\bhide\s+.+?\s+on\s+(?:phones?|mobile|tablets?)/i,
+    /\b(?:remove|delete|get rid of)\s+(?:the\s+)?(?:hero|banner|footer|header|logo|dividers?|lines?|spacers?|images?|pictures?|photos?|buttons?|offer|products?|sections?|blocks?)\b/i,
+    /\b(?:bigger|larger|smaller|increase|reduce|shrink)\s+(?:the\s+)?(?:headlines?|headings?|titles?|text|copy|buttons?)/i,
+    /\bmake\s+(?:the\s+)?(?:headlines?|headings?|titles?|text|copy|buttons?)\s+(?:bigger|larger|smaller)/i,
+    /\b(?:cent(?:er|re)|left|right)(?:[- ]align(?:ed)?)?\s+(?:everything|all|the text|it all)|\balign\s+(?:everything|all)/i,
+    /\b(?:more|less|add|tighten|increase|reduce)\s+(?:space|spacing|padding|breathing room)/i,
+    /\b(?:rounder|round(?:ed)?\s+buttons?|square\s+buttons?|sharp\s+buttons?)/i
+  ];
+  T.isLayoutAsk = function (text) { var t = str(text); for (var i = 0; i < LAYOUT_RES.length; i++) if (LAYOUT_RES[i].test(t)) return true; return false; };
+  // translateAsk(text) -> 'es' | a language name | 'other' | null
+  T.translateAsk = function (text) {
+    var t = str(text);
+    if (!/\btranslat|\b(?:in|into|to)\s+(?:spanish|french|german|portuguese|italian|japanese|dutch|español|espanol)\b|\b(?:spanish|french|german|portuguese|italian|japanese|dutch)\s+version\b/i.test(t)) return null;
+    var m = /\b(spanish|español|espanol|french|german|portuguese|italian|japanese|dutch)\b/i.exec(t);
+    if (!m) return 'other';
+    var l = m[1].toLowerCase();
+    return /^(spanish|español|espanol)$/.test(l) ? 'es' : l.charAt(0).toUpperCase() + l.slice(1);
+  };
+  /* Rules translation into Spanish: everyday retail phrases and words only. It keeps merge fields, links, numbers and prices, and reports how many words it could do. */
+  var ES_PHRASES = [
+    ['reply stop to opt out', 'Responde STOP para dejar de recibir mensajes'], ['reply stop to unsubscribe', 'Responde STOP para darte de baja'], ['reply stop to stop', 'Responde STOP para parar'],
+    ['you left something in your basket', 'dejaste algo en tu cesta'], ['you left something in your cart', 'dejaste algo en tu carrito'], ['it is saved for you', 'lo tenemos guardado para ti'],
+    ['the jacket you looked at is back in stock', 'la chaqueta que miraste vuelve a estar disponible'], ['is back in stock', 'vuelve a estar disponible'], ['back in stock', 'de nuevo disponible'],
+    ['welcome to', 'te damos la bienvenida a'], ['off your first order with code', 'de descuento en tu primer pedido con el código'], ['off your first order', 'de descuento en tu primer pedido'],
+    ['this weekend', 'este fin de semana'], ['all weekend', 'todo el fin de semana'], ['ends sunday', 'Termina el domingo'], ['ends tonight', 'Termina esta noche'], ['ends today', 'Termina hoy'], ['ends tomorrow', 'Termina mañana'], ['ends soon', 'Termina pronto'],
+    ['last call', 'Última llamada'], ['tap to see what is in', 'Toca para ver lo que hay'], ['tap to see more', 'Toca para ver más'], ['tap to see', 'Toca para ver'],
+    ['shop the collection', 'Compra la colección'], ['shop the sale', 'Compra las rebajas'], ['shop now', 'Compra ahora'], ['see the details', 'Ver los detalles'], ['learn more', 'Más información'], ['get the offer', 'Aprovecha la oferta'],
+    ['sign up', 'Regístrate'], ['book now', 'Reserva ahora'], ['order now', 'Pide ahora'], ['free shipping', 'envío gratis'], ['limited time', 'por tiempo limitado'], ['new arrivals', 'novedades'], ['winter sale', 'rebajas de invierno'],
+    ['pick up where you left off', 'retoma donde lo dejaste'], ['your pack is ready', 'Tu mochila está lista'], ['trail season starts now', 'La temporada de senderismo empieza ya'], ['ready when you are', 'Listos cuando tú lo estés'],
+    ['thank you', 'Gracias'], ['thanks for', 'Gracias por'], ['you are on the list', 'Estás en la lista'], ['we will text you first', 'Te escribiremos primero'], ['early access', 'acceso anticipado'],
+    ['on all', 'en todo'], ['off all', 'de descuento en todo'], ['your first order', 'tu primer pedido'], ['with code', 'con el código'], ['use code', 'usa el código']
+  ];
+  // single words are only translated where one word is a whole, safe unit; every other word counts as one I do not know (a word-by-word translation reads as nonsense)
+  var ES_WORDS = { hi: 'Hola', hello: 'Hola', hey: 'Hola', today: 'hoy', tonight: 'esta noche', tomorrow: 'mañana', now: 'ahora', sunday: 'domingo', monday: 'lunes', tuesday: 'martes', wednesday: 'miércoles', thursday: 'jueves', friday: 'viernes', saturday: 'sábado',
+    off: 'de descuento', sale: 'rebajas', free: 'gratis', new: 'novedad', thanks: 'Gracias', yes: 'Sí' };
+  function esCase(src, out) { return /^[A-Z]/.test(src) && /^[a-z]/.test(out) ? out.charAt(0).toUpperCase() + out.slice(1) : out; }
+  T.translateEs = function (text) {
+    var keep = [], s = str(text).replace(/\{[^}]*\}|https?:\/\/\S+|\$\d[\d,.]*|\d[\d.,]*\s?%|\b(?!STOP\b)[A-Z][A-Z0-9]{3,}\b/g, function (m) { keep.push(m); return '\u0001' + (keep.length - 1) + '\u0002'; }), hit = 0, miss = 0;
+    function wordsIn(x) { return (x.match(/[A-Za-z]+/g) || []).length; }
+    ES_PHRASES.forEach(function (p) { s = s.replace(new RegExp('\\b' + p[0].replace(/ /g, '\\s+') + '\\b', 'gi'), function (m) { hit += wordsIn(m); return '\u0003' + esCase(m, p[1]) + '\u0004'; }); });
+    s = s.replace(/\u0003[^\u0004]*\u0004|[A-Za-z][A-Za-z']*/g, function (m, off) {
+      if (m.charAt(0) === '\u0003') return m;
+      var l = m.toLowerCase(), tr = ES_WORDS[l];
+      if (tr !== undefined) { hit++; return '\u0003' + esCase(m, tr) + '\u0004'; }
+      var atStart = off === 0 || /[.!?:]\s*$/.test(s.slice(0, off)), isName = /^[A-Z]/.test(m) && !atStart, isCaps = m.length > 1 && m === m.toUpperCase();
+      if (!isName && !isCaps) miss++;
+      return m;
+    });
+    var out = s.replace(/[\u0003\u0004]/g, '').replace(/\u0001(\d+)\u0002/g, function (m, i) { return keep[+i]; });
+    out = out.replace(/(\d)\s+de descuento/g, '$1 de descuento').replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim();
+    return { text: out, hit: hit, miss: miss };
+  };
   function entriesOf(ctx) { var c = ctx && BCFG[ctx.builder]; if (!c || !isObj(ctx.fields)) return []; try { return c.fields(ctx.fields) || []; } catch (e) { report(e); return []; } }
   T.entries = entriesOf;
   function entryByPath(ctx, p) { return entriesOf(ctx).filter(function (e) { return e.path === p; })[0] || null; }
@@ -541,6 +615,76 @@
         return { kind: 'draft', text: n === 1 ? 'One thing to fix. It is pinned on the frame.' : n + ' things to fix. They are pinned on the frame, most serious first.', steps: ['Ran the checks on what is open', 'Compared it with the brand rules and the platform limits', 'Pinned ' + n + (n === 1 ? ' finding' : ' findings')], parts: [part] };
       }
     });
+    /* ---- QA lane G: the same typed requests work the same in every builder (undo, redo, add a link, add their first name, translate, layout) ----
+       The effect that touches the design (undo, inserting a link or the name, laying out blocks) is done by the builder itself (MC.ui.companion.useBuilder's host.send,
+       through the builder's `ops`), then the result rides in ctx.opResult so this skill only says it; nothing here reads or writes the design. */
+    function opAnswer(ctx, fallback, steps) {
+      var r = isObj(ctx.opResult) ? ctx.opResult : null;
+      return { kind: 'answer', text: r && str(r.text) ? str(r.text) : fallback, steps: r && r.ok === false ? ['Read your request', 'Checked this design: nothing was changed'] : (steps || ['Read your request']) };
+    }
+    Ask.skill('copy', {
+      id: 'b-undo', label: 'Undo the last change',
+      match: function (t, ctx) { return inB(ctx) && T.builderOp(t) === 'undo' ? 0.995 : 0; },
+      run: function (w, ctx) { return opAnswer(ctx, 'Press Ctrl+Z (or the undo arrow at the top) to undo your last change to this design.', ['Read your request', 'Went back one step in this design']); },
+      claude: false
+    });
+    Ask.skill('copy', {
+      id: 'b-redo', label: 'Redo',
+      match: function (t, ctx) { return inB(ctx) && T.builderOp(t) === 'redo' ? 0.995 : 0; },
+      run: function (w, ctx) { return opAnswer(ctx, 'Press Ctrl+Y (or the redo arrow at the top) to bring the change back.', ['Read your request', 'Went forward one step in this design']); },
+      claude: false
+    });
+    Ask.skill('copy', {
+      id: 'b-link', label: 'Add a link',
+      match: function (t, ctx) { return inB(ctx) && T.builderOp(t) === 'link' ? 0.995 : 0; },
+      run: function (w, ctx) { return opAnswer(ctx, 'Use the Add list on the left to put a link where you want it.', ['Read your request', 'Looked for the place a link goes in this ' + nounOf(ctx)]); },
+      claude: false
+    });
+    Ask.skill('copy', {
+      id: 'b-name', label: 'Add their first name',
+      match: function (t, ctx) { return inB(ctx) && T.builderOp(t) === 'name' ? 0.995 : 0; },
+      run: function (w, ctx) { return opAnswer(ctx, 'Use the Add list on the left to put their first name where you want it.', ['Read your request', 'Looked for the place the first name goes in this ' + nounOf(ctx)]); },
+      claude: false
+    });
+    Ask.skill('designer', {
+      id: 'b-layout', label: 'Change the layout',
+      match: function (t, ctx) { return inB(ctx) && ctx.can && ctx.can.layout && T.isLayoutAsk(t) ? 0.995 : 0; },
+      run: function (w, ctx) {
+        return { kind: 'answer', text: 'That is a layout change, so I have set each step out under the toolbar. Tick the ones you want and press Apply. Nothing changes until you do.', steps: ['Read your request as a layout change', 'Looked at the blocks in this design', 'Wrote each step as a change you can tick or drop'],
+          parts: [{ type: 'options', options: ['Make the hero shorter', 'Center everything', 'Use our brand green on buttons'].map(function (x) { return { label: x, reply: x }; }) }] };
+      },
+      claude: false
+    });
+    Ask.skill('designer', {
+      id: 'b-form-draft', label: 'Draft the form',
+      match: function (t, ctx) { return inB(ctx) && ctx.can && ctx.can.draft && Array.from(str(t).trim()).length >= 6 ? (/\b(?:form|sign.?up|waitlist|survey|questionnaire|lead capture|collect|capture|register|registration)\b/i.test(t) ? 0.9 : (str(t).trim().split(/\s+/).length >= 4 && !/\?\s*$/.test(t) ? 0.55 : 0)) : 0; },
+      run: function (w, ctx) {
+        return { kind: 'answer', text: 'I drafted a form from that. It is under the toolbar: use it in place of this form, or add its questions to this one. Nothing changes until you choose.', steps: ['Read what the form is for', 'Picked the questions it needs and a permission line', 'Left your form as it is until you choose'] };
+      },
+      claude: false
+    });
+    Ask.skill('copy', {
+      id: 'b-translate', label: 'Translate this',
+      match: function (t, ctx) { return inB(ctx) && T.translateAsk(t) ? 0.995 : 0; },
+      run: function (w, ctx) {
+        var lang = T.translateAsk(ctx.text);
+        if (lang !== 'es') return { kind: 'answer', text: 'Without Claude connected I can only translate into Spanish, and only everyday retail wording. Connect Claude to translate into ' + (lang === 'other' ? 'that language' : lang) + '.', steps: ['Read your request', 'Checked the languages I can do on my own'] };
+        var es = entriesOf(ctx).filter(function (e) { return typeof T.getPath(ctx.fields, e.path) === 'string' && !/^(sender|optOut)$/.test(e.path); });
+        var items = [], hit = 0, miss = 0, locked = [], left = [];
+        es.forEach(function (e) {
+          var cur = curOf(ctx, e); if (!cur.trim()) return;
+          var tr = T.translateEs(cur);
+          if (tr.text === cur) return;
+          if (tr.hit < 3 || tr.miss > 1) { left.push(lowLabel(e)); miss += tr.miss; return; }   // only translate a part I can do whole; a half-translated line reads worse than English
+          hit += tr.hit; miss += tr.miss;
+          if (!e.max || Array.from(tr.text).length <= e.max) items.push(buildEdit(ctx, e, tr.text)); else locked.push(lowLabel(e));
+        });
+        if (!items.length) return { kind: 'answer', text: 'I can only translate everyday retail wording without Claude, and this has too many words I do not know to do it well. Connect Claude for a proper translation, or write the Spanish and I will check it.', steps: ['Read every text in this ' + nounOf(ctx), 'Found nothing I can translate whole'] };
+        return { kind: 'draft', text: 'A Spanish version of ' + (items.length === 1 ? 'the ' + low(items[0].label) : plural(items.length, 'part')) + '. Read it before you keep it: I translate everyday retail wording by rules, and I left merge fields, links, prices, codes and the opt-out keyword as they are.' + (locked.length ? ' The Spanish for the ' + joinWords(locked) + ' would be over its limit, so I left that in English.' : '') + (left.length ? ' I left the ' + joinWords(left.slice(0, 3)) + ' in English: I could not do ' + (left.length === 1 ? 'it' : 'them') + ' well.' : ''),
+          steps: ['Read every text in this ' + nounOf(ctx), 'Translated ' + hit + ' words' + (miss ? ' and left ' + miss + ' I did not know' : ''), 'Kept merge fields, links, prices and numbers exactly as they are'], parts: [{ type: 'diff', items: items }, followUps(['Warmer', 'Check this'])] };
+      },
+      claude: true
+    });
     /* ---- adapt to other channels ---- */
     Ask.skill('copy', {
       id: 'b-adapt', label: 'Adapt to other channels',
@@ -773,7 +917,14 @@
       var pe = pickEntry(assign({}, ctx, { text: text })), field = pe ? pe.path : fieldOfPart(ctx.part, ctx), cur = str(T.getPath(ctx.fields, field));
       builderCtx.base = baseFor(th, field, cur); builderCtx.prev = lastIntent(th) || {};
     }
+    var FD = MC.frontDoor, fdCtx = assign({}, ctx, { roleId: ctx.roleId || (th && th.roleId) || undefined }), fd = FD && FD.reply ? FD.reply(world, text, fdCtx) : null;   /* QA round: the same commands on every surface */
+    if (fd) return { roleId: fd.roleId, skillId: fd.skillId, intent: null, result: T.clean(fd.result) };
     var rt = A.route(world, text, assign({}, builderCtx, { roleId: ctx.roleId || undefined }));
+    if ((!rt.best || rt.best.score < 0.5) && FD && FD.fallback) { var fb = FD.fallback(world, text, fdCtx); if (fb) return { roleId: fb.roleId, skillId: fb.skillId, intent: null, result: T.clean(fb.result) }; }
+    if (!rt.best && !ctx.builder && FD && FD.match) {   /* QA round: a page agent that did not follow says what it can do, not a stock answer */
+      var hm = FD.match(world, 'help', ctx);
+      if (hm) return { roleId: ctx.roleId || 'lead', skillId: null, intent: null, result: T.clean({ text: 'I did not follow that. ' + hm.text, steps: ['Read your request'], parts: hm.parts }) };
+    }
     if (!rt.best) {
       var ex = ctx.builder ? ['Shorter', 'Warmer', 'Make three versions', 'Check this'] : EXAMPLES_HOME;
       return { roleId: ctx.builder ? 'copy' : 'lead', skillId: null, intent: null,
@@ -781,6 +932,8 @@
     }
     var s = rt.best.skill, raw;
     try { raw = s.run(world, assign({}, builderCtx, { text: text })); } catch (e) { report(e); raw = { kind: 'answer', text: 'I could not work that out.' }; }
+    if (s.id === 'goal-thread' && FD && FD.fallback && isObj(raw) && /^I could not turn that/.test(str(raw.text))) { var gfb = FD.fallback(world, text, fdCtx); if (gfb) return { roleId: gfb.roleId, skillId: gfb.skillId, intent: null, result: T.clean(gfb.result) };
+      var gr = A.route(world, text, { route: 'home' }); if (gr.best && gr.best.score >= 0.5 && gr.best.skill.id !== 'goal-thread') { s = gr.best.skill; rt = gr; try { raw = s.run(world, assign({}, builderCtx, { route: 'home', text: text })); } catch (e) { report(e); } } }   /* QA round: a goal's thread still opens drafts and audiences */
     var shaped = isObj(raw) && Array.isArray(raw.parts) ? { text: raw.text, steps: raw.steps, parts: raw.parts } : T.fromAskResult(raw);
     var out = T.clean(shaped);
     if (MC.learn && MC.learn.decorate) { try { out = T.clean(MC.learn.decorate(world, rt.best.roleId, out)); } catch (e) { report(e); } }   /* Lane R: apply what the team learned, cite it once */
@@ -994,7 +1147,7 @@
     var th = T.ensure(info);
     if (!th) return Promise.resolve({ ok: false, error: 'No thread.' });
     if (info.builder && !(extra && extra.delegate) && T.claudeOn() && T.isDelegation(text)) return T.delegate(info, text);   /* Lane U: a multi-part ask is a task */
-    var ctx = assign({}, info.ctx || {}, extra || {}, { route: info.route, object: info.object, part: info.part, builder: info.builder, fields: info.fields, label: info.label, issues: info.issues });
+    var ctx = assign({}, info.ctx || {}, extra || {}, { route: info.route, object: info.object, part: info.part, builder: info.builder, fields: info.fields, label: info.label, issues: info.issues, can: info.can });   /* QA lane G: what this builder can do for the asks it hands back to the UI */
     var r = dispatch({ type: 'thread/say', payload: { id: th.id, by: 'you', text: text, ctx: ctx } });
     if (!r || !r.ok) return Promise.resolve({ ok: false, error: (r && r.error) || 'That did not go through.' });
     var turnId = (r.created || [])[0];
@@ -1062,7 +1215,8 @@
     if (!turn || !MC.ai || !MC.ai.context || !MC.ai.context.forTask) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });
     var builder = !!ctx.builder && !!BCFG[ctx.builder], cfg = builder ? BCFG[ctx.builder] : null, ent = builder ? pickEntry(assign({}, ctx, { text: text })) : null, field = ent ? ent.path : null, role = T.shortRole(turn.roleId);
     // asks that are already exact (check, adapt, alt text) are answered by rules; Claude writes the open-ended ones
-    if (builder && (turn.skillId === 'b-check' || turn.skillId === 'b-adapt' || !ent)) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });
+    if (/^fd-/.test(turn.skillId || '')) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });   /* a command, not a question: rules carry it out */
+    if (builder && (/^b-(?:check|adapt|undo|redo|link|name|layout|form-draft)$/.test(turn.skillId || '') || !ent)) return Promise.resolve({ ok: true, threadId: threadId, turnId: turnId, brain: 'rules' });
     var wantVariants = builder && turn.skillId === 'b-variants';
     liveStart(threadId, { turnId: turnId, roleId: turn.roleId, part: ctx.part || '', field: field, text: text, steps: [] });
     liveStep(threadId, builder ? 'Reading your ' + low(ent.label) : 'Reading your question');

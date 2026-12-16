@@ -51,9 +51,12 @@
     var deferred = (CB.slice(w).inbox[who] || {})['decision:' + d.key];
     function open() { if (d.obj) { var t = CB.target(w, d.obj); nav(t[0], t[1]); } }
     function notNow() {
-      var r = d.type === 'proposal' ? dispatch('proposal/reject', { id: d.id, reason: 'not-now' }) : dispatch('collab/defer', { person: who, key: d.key });
+      // a suggestion is dismissed (same words, toast and Undo as everywhere); a question is put off and stays in the inbox
+      if (d.type === 'proposal') { var rd = MC.decisions.dismiss(d.id, 'not-now'); if (!rd.ok) setErr(rd.error); return; }
+      var inv = []; try { inv = MC.catalog.inverse(MC.store.getState(), { type: 'collab/defer', payload: { person: who, key: d.key } }) || []; } catch (e0) { inv = []; }
+      var r = dispatch('collab/defer', { person: who, key: d.key });
       if (!r.ok) setErr(r.error);
-      else toast(d.type === 'proposal' ? 'Dismissed for now. The agent will wait a day before suggesting it again.' : 'Not now. It stays in the inbox and drops to the end of your list.', 'neutral');
+      else toast('Not now. It stays in the inbox and drops to the end of your list.', 'neutral', inv.length ? [{ label: 'Undo', kind: 'dispatch', action: inv[0] }] : []);
     }
     function gotIt() { var r = dispatch('collab/seen', { person: who, keys: [d.key] }); if (!r.ok) setErr(r.error); }
     return h`<div className=${cx('dc', deferred && 'is-deferred')} data-decision=${d.key}>
@@ -71,7 +74,7 @@
       ${deferred ? h`<p className="dc-why">You chose not now on this ${rel(w, (CB.slice(w).trail[d.key] || []).slice(-1).map(function (e) { return e.tick; })[0] || d.tick)}.</p>` : null}
       <div className="dc-actions">
         ${Btn && d.obj ? h`<${Btn} kind="secondary" size="sm" onClick=${open}>Edit<//>` : null}
-        ${Btn && can.ok && !deferred ? h`<${Btn} kind="ghost" size="sm" onClick=${notNow}>Not now<//>` : null}
+        ${Btn && can.ok && !deferred ? h`<${Btn} kind="ghost" size="sm" onClick=${notNow}>${d.type === 'proposal' ? 'Dismiss' : 'Not now'}<//>` : null}
       </div>
       ${err ? h`<p className="rv-msg is-crit" role="alert">${err}</p>` : null}
       ${d.obj && Comments && !(d.type === 'review' && d.obj.kind === 'message') ? h`<${Comments} kind=${d.obj.kind} id=${d.obj.id} className="dc-talk" />` : null}
@@ -269,8 +272,9 @@
   function roleOfAgent(id) { var rs = (MC.ask && MC.ask.ROLES) || [], i; for (i = 0; i < rs.length; i++) if (rs[i].agent === id) return rs[i].id; return id === 'guard' ? 'steward' : 'lead'; }
   function firstSentence(s) { return MC.util.firstSentence(s, 200); }
   function undoActs(ids) { return ids.map(function (id) { return { type: 'proposal/undo', payload: { id: id } }; }); }
+  // Every part of an Undo runs; if some part cannot be put back the toast says which (kit.js reads the result of a run).
   function toastUndo(text, acts) {
-    toast(text, 'good', acts && acts.length ? [{ label: 'Undo', kind: 'run', run: function () { var bad = null; acts.slice().reverse().forEach(function (a) { var r = MC.store.dispatch(a); if (r && r.ok === false && !bad) bad = r.error; }); return bad ? { ok: false, error: bad } : { ok: true }; } }] : []);
+    toast(text, 'good', acts && acts.length ? [{ label: 'Undo', kind: 'run', run: function () { return MC.decisions.undoActs(acts.slice().reverse(), 'changes'); } }] : []);
   }
 
   function inboxItems(w, who) {
@@ -294,16 +298,7 @@
     return out;
   }
   // The low-risk suggestions you may approve together (not inside a decision card).
-  function batchOf(w, who, items) {
-    var CB = MC.collab, ids = [], kinds = {};
-    items.forEach(function (it) {
-      if (it.kind !== 'proposal' || it.risk !== 'low' || !it.can) return;
-      var p = w.proposals.byId[it.d.id]; if (!p) return;
-      ids.push(p.id); kinds[p.kind] = 1;
-    });
-    void CB;
-    return { ids: ids, drafts: ids.length > 0 && Object.keys(kinds).every(function (k) { return k === 'campaign-draft'; }) };
-  }
+  function batchOf(w, who) { return MC.decisions.lowRisk(w, who); }   // the same set the Decisions tab offers (js/core/decisions.js)
   /* Round 5 (C): the Inbox is a briefing. goalOf puts an item under the goal it is about; digestOf is the lead's one paragraph. */
   var OLD_AFTER = 14 * 24;   // ticks are hours: a review older than 14 days moves to "Old"
   function isLiveGoal(m) { return !!m && m.status !== 'done' && m.status !== 'stopped'; }
@@ -387,7 +382,7 @@
       if (!r || !r.ok) { setErr((r && r.error) || 'That did not go through.'); return; }
       setErr(null);
       if (p.turn && p.thread) T_().resolve(p.thread.id, p.turn.id, 'decision', 'picked');
-      toastUndo('Decided: ' + o.label + '. Both proposals are settled.', undoActs(o.approve));
+      toastUndo('Decided: ' + o.label + '. Both proposals are settled.', undoActs(o.approve).concat(o.dismiss.map(function (id) { return { type: 'proposal/reopen', payload: { id: id } }; })));
     }
     var recId = part.recommendation && part.recommendation.pick;
     return h`<section className=${cx('dcard', !open && 'is-done')} data-card=${part.key} aria-label=${'Decision: ' + part.title}>
@@ -410,7 +405,10 @@
   function ItemActions(p) {
     var it = p.it, w = p.w, Btn = ui('Button'), who = persona(), es = R().useState(null), err = es[0], setErr = es[1];
     function run(act, label, undoIds) {
-      var r = act.type === 'mission/answer' ? MC.missions.answer(act.payload.id, act.payload.askId, act.payload.answer) : MC.store.dispatch(act);
+      // answers and approvals say what happened in the one shared way (same sentence, same Undo) on every page
+      if (act.type === 'mission/answer') { var ra = MC.missions.answerAndTell(act.payload.id, act.payload.askId, act.payload.answer); if (!ra || ra.ok === false) setErr((ra && ra.error) || 'That did not go through.'); else setErr(null); return; }
+      if (act.type === 'proposal/approve') { var rp = MC.decisions.approve(act.payload.id); if (!rp || rp.ok === false) setErr((rp && rp.error) || 'That did not go through.'); else setErr(null); return; }
+      var r = MC.store.dispatch(act);
       if (!r || r.ok === false) { setErr((r && r.error) || 'That did not go through.'); return; }
       setErr(null); toastUndo(label, undoIds ? undoActs(undoIds) : []);
     }
@@ -461,7 +459,7 @@
   function RunningRow(p) {
     var m = p.m, w = p.w, es = R().useState(false), talk = es[0], setTalk = es[1], Btn = ui('Button'), er = R().useState(null), err = er[0], setErr = er[1];
     var work = (m.plan || []).filter(function (s) { return s.status === 'working'; })[0], paused = m.status === 'paused';
-    function setStatus(st) { var r = MC.missions.setStatus(m.id, st); if (!r || r.ok === false) setErr((r && r.error) || 'That did not go through.'); else { setErr(null); toast(st === 'paused' ? 'Paused. Reply to steer, or resume it.' : 'Back on.', 'good', []); } }
+    function setStatus(st) { var r = MC.missions.setStatusAndTell(m.id, st); if (!r || r.ok === false) setErr((r && r.error) || 'That did not go through.'); else setErr(null); }
     var line = paused ? 'Paused. Nothing new starts until you resume it.' : (work ? agentLabel(work.agentId) + ' is ' + String(work.title || '').replace(/^./, function (c) { return c.toLowerCase(); }) + '.' : (m.status === 'waiting' ? 'Waiting for your decision.' : 'Watching it every day.'));
     return h`<li className=${cx('qi', 'qi-run', paused && 'is-paused')} data-goal=${m.id}>
       <p className="qi-meta"><span className="qi-tag is-run">${paused ? 'Paused' : (work ? 'Running' : 'On the loop')}</span>${work ? h`<${Mark} id=${work.agentId} size=${13} />` : null}</p>
@@ -486,7 +484,8 @@
     return h`<section className="qi-sheet" id="inbox-batch-confirm" role="region" aria-labelledby="qi-sheet-h">
       <h2 id="qi-sheet-h" className="qi-sheet-h">${'What approving ' + plural(rows.length, 'low-risk ' + p.noun, 'low-risk ' + p.noun + 's') + ' changes'}</h2>
       <ol className="qi-sheet-l">${rows.map(function (r) { return h`<li key=${r.id}><b>${r.title}</b><span className="qi-sheet-w">${r.agent}${r.what ? ' ' + DOT + ' ' + r.what : ''}${r.impact ? ' ' + DOT + ' ' + r.impact : ''}</span></li>`; })}</ol>
-      <p className="qi-hint">Each one can be undone from History.</p>
+      ${p.held && p.held.length ? h`<p className="qi-hint" id="inbox-batch-held">${'Held back, not approved: ' + p.held.slice(0, 3).map(function (x) { return cap(x.title, 48) + ' (' + String(x.why).replace(/[.]+$/, '') + ')'; }).join('; ') + (p.held.length > 3 ? ' and ' + (p.held.length - 3) + ' more' : '') + '.'}</p>` : null}
+      <p className="qi-hint">Each one can be undone, together or from History.</p>
       <div className="qi-acts"><${Btn} kind="primary" size="sm" id="inbox-batch-go" onClick=${p.onApprove}>${'Approve ' + rows.length}<//><${Btn} kind="ghost" size="sm" onClick=${p.onCancel}>Cancel<//></div>
     </section>`;
   }
@@ -495,8 +494,10 @@
     var who = persona(), Btn = ui('Button'), IC = ui('InlineConfirm');
     useWorld(); useThreads();
     var w = worldNow(), cs = R().useState(false), confirm = cs[0], setConfirm = cs[1], ms = R().useState(null), msg = ms[0], setMsg = ms[1], fs = R().useState('all'), filter = fs[0], setFilter = fs[1], rs = R().useState(false), allRev = rs[0], setAllRev = rs[1];
+    var askAll = MC.hooks && MC.hooks.useUi ? MC.hooks.useUi(function (s) { return !!s.inboxApproveAll; }) : false;   /* QA round: "approve all low-risk" typed to any agent opens this sheet */
+    R().useEffect(function () { if (askAll) { setConfirm(true); setMsg(null); try { MC.uiStore.set({ inboxApproveAll: false }); } catch (e) { /* noop */ } } }, [askAll]);
     if (!w || !MC.collab) return null;
-    var items = inboxItems(w, who), batch = batchOf(w, who, items), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
+    var items = inboxItems(w, who), batch = MC.decisions.lowRisk(w, who), shown = items.filter(function (i) { return filter === 'all' || i.type === filter; });
     var dg = digestOf(w, items);
     /* reviews older than 14 days wait under "Old"; the first five of the rest are listed and the others sit behind "Show N more" */
     var old = shown.filter(function (i) { return isOld(w, i); });
@@ -514,10 +515,10 @@
       byGoal[g.id].items.push(i);
     });
     function approveBatch() {
-      var ids = batch.ids.slice(), r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids } });
+      // approves exactly what the sheet listed and says what really happened; one Undo reverses what was approved
+      var r = MC.decisions.approveLowRisk(batch.ids.slice(), { noun: batch.drafts ? 'draft' : 'suggestion' });
       setConfirm(false);
-      if (r && r.ok) { setMsg({ tone: 'good', text: 'Approved ' + plural(ids.length, 'low-risk ' + (batch.drafts ? 'draft' : 'suggestion'), 'low-risk ' + (batch.drafts ? 'drafts' : 'suggestions')) + '.' }); toastUndo('Approved ' + ids.length + ' low-risk.', undoActs(ids)); }
-      else setMsg({ tone: 'crit', text: (r && r.error) || 'Those did not go through.' });
+      setMsg({ tone: r.ok ? 'good' : 'crit', text: r.text || 'Those did not go through.' });
     }
     var noun = batch.drafts ? 'draft' : 'suggestion';
     function list(arr, label) { return h`<ol className="qi-list" aria-label=${label}>${arr.map(function (it) { return h`<${InboxItem} key=${it.key} it=${it} w=${w} />`; })}</ol>`; }
@@ -527,7 +528,7 @@
       ${items.length ? h`<div className="qi-filter" role="group" aria-label="Show">${['all', 'question', 'review', 'notify'].map(function (f) {
         return h`<button key=${f} type="button" className=${cx('qi-chip', filter === f && 'is-on')} aria-pressed=${filter === f ? 'true' : 'false'} onClick=${function () { setFilter(f); }}>${f === 'all' ? 'All' : (f === 'notify' ? 'Notifications' : TYPE_NAME[f] + 's')} <span className="num">${n[f]}</span></button>`; })}</div>` : null}
       ${batch.ids.length > 1 && Btn ? h`<div className="qi-batch" id="inbox-batch">
-        ${confirm ? h`<${BatchSheet} w=${w} ids=${batch.ids} noun=${noun} onApprove=${approveBatch} onCancel=${function () { setConfirm(false); }} />`
+        ${confirm ? h`<${BatchSheet} w=${w} ids=${batch.ids} held=${batch.held} noun=${noun} onApprove=${approveBatch} onCancel=${function () { setConfirm(false); }} />`
           : h`<${Btn} kind="secondary" size="sm" id="inbox-approve-batch" onClick=${function () { setConfirm(true); setMsg(null); }}>${'Approve all ' + batch.ids.length + ' low-risk ' + noun + 's'}<//>`}</div>` : null}
       ${msg ? h`<p className=${'app-msg app-msg--' + msg.tone} role="status">${msg.text}</p>` : null}
       ${gOrder.map(function (id) {

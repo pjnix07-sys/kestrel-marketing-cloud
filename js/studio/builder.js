@@ -286,12 +286,12 @@
       commit(function () { return nf; }); setSel(after[Math.min(at, after.length - 1)] ? after[Math.min(at, after.length - 1)].id : null); focusSel.current = true;
       setAnnounce((it.label || 'The part') + ' removed. Undo brings it back.');
     }
-    function addItem(it) {
+    function addItem(it, quiet) {   // quiet: asked in words, so the selection (and the conversation about it) stays where it is
       if (it.disabled) return;
       var nf = it.add(f, ctx), before = ids(items);
       commit(function () { return nf; });
       var after = spec.structure(nf, ctx) || [], fresh = after.filter(function (x) { return before.indexOf(x.id) < 0; })[0];
-      if (fresh) { setSel(fresh.id); if (narrow) setMtab('edit'); }
+      if (fresh && !quiet) { setSel(fresh.id); if (narrow) setMtab('edit'); }
       setAnnounce((it.label || 'Item') + ' added.');
     }
     function editText(id, text) {
@@ -307,11 +307,12 @@
       var id = doc.id || r.created[0], rec = MC.store.getState().content.designs.byId[id];
       if (!doc.id && p.messageId) dispatch('studio/attach', { id: id, to: { kind: 'message', id: p.messageId, channel: kind } });
       var saved = Object.assign({}, doc, { id: id, version: rec.version });
-      setHist(function (s) { return Object.assign({}, s, { doc: saved }); }); setSaved(M.toJSON(saved)); setMsg({ text: 'Saved.', tone: 'good' });
+      setHist(function (s) { return Object.assign({}, s, { doc: saved }); }); setSaved(M.toJSON(saved)); setMsg(null); S._toast('Saved.', 'good');   /* QA G F14: the same confirmation in every builder */
       if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy; saving already worked */ } }
       return saved;
     }
     function close(force) { if (!force && dirty) { setConfirmClose(true); return; } S.close(); if (p.onClose) p.onClose(); }
+    React.useEffect(function () { S._requestClose = function (why) { if (why === 'escape' && confirmClose) setConfirmClose(false); else close(false); }; return function () { S._requestClose = null; }; });   /* QA G F1/F14: leaving by the palette or Back asks first */
     function applyFix(i) { commit(function (cur) { return C.applyFix(Object.assign({}, doc, { fields: cur }), i).fields; }); setMsg({ text: i.fix.label + ': done. Undo brings it back; Save to keep it.', tone: 'info' }); }
     function fixAll() { var r = C.fixAll(doc, { world: world }); commit(function () { return r.doc.fields; }); setMsg({ text: 'Fixed ' + plural(r.applied.length, 'problem') + '. Save to keep it.', tone: 'info' }); }
     function partOf(i) { var id = spec.fieldPart && i.field ? spec.fieldPart(i.field) : null; return id && ids(items).indexOf(id) >= 0 ? id : null; }
@@ -325,6 +326,34 @@
       });
     }
     var CPN = MC.ui && MC.ui.companion, cp = spec.companion && CPN && CPN.useBuilder ? CPN.useBuilder({ world: world, kind: kind, doc: doc, spec: spec, selId: selId, selLabel: selItem ? selItem.label : '', fields: f, commit: function (fn) { commit(fn); }, select: showPart, announce: setAnnounce, lintIssues: lintIssues }) : null;
+
+    /* ---- QA lane G: what the one agent can do to this design when asked in words (undo, redo, add a link, add their first name), the same as the buttons ---- */
+    function insertToken(kind) {
+      var what = kind === 'link' ? 'link' : 'first name', noun = spec.noun || 'message', pal = (spec.palette(f, ctx) || []).filter(function (x) { return x.id === kind; })[0];
+      if (!role.edit) return { ok: false, text: 'Your role can look at designs but not change them.' };
+      if (pal) {
+        if (pal.disabled) return { ok: false, text: 'The ' + what + ' is already in the ' + noun + '. Select it in the Structure list to change it.' };
+        var t0 = str(f.text), at = ctx.caretIn(t0), mid = at > 0 && at < t0.length;
+        addItem(pal, true);
+        return { ok: true, text: 'Added ' + (kind === 'link' ? 'the link' : 'their first name') + (mid ? ' where your cursor was' : (kind === 'link' ? ' at the end of the ' + noun : ' as a greeting at the start')) + (kind === 'name' ? ', with “there” for when we do not know it' : ', counted as a short link') + '. Undo takes it out.' };
+      }
+      if (kind === 'link' && kind0 === 'social') {
+        var cap0 = str(f.text), url = C.linkFor ? C.linkFor(world) : '';
+        if (!url) return { ok: false, text: 'I do not have a link to add yet. Paste the address into the caption.' };
+        if (cap0.indexOf(url) >= 0) return { ok: false, text: 'The link is already in the caption.' };
+        var at2 = ctx.caretIn(cap0), mid2 = at2 > 0 && at2 < cap0.length, nt = mid2 ? cap0.slice(0, at2).replace(/\s*$/, ' ') + url + (/^[\s.,!?;:]/.test(cap0.slice(at2)) ? '' : ' ') + cap0.slice(at2) : (cap0 + ' ' + url).trim();
+        commit(function (cur) { return Object.assign({}, cur, { text: nt }); });
+        return { ok: true, text: 'Added the link ' + url + (mid2 ? ' where your cursor was' : ' at the end of the caption') + '. Undo takes it out.' };
+      }
+      if (kind === 'link') return { ok: false, text: kind0 === 'push' ? 'A push notification always has its link: it is where a tap goes. Select “Where a tap goes” in the Structure list to change it.' : 'Ads link to their final address, not from the words. Select “Address and path” in the Structure list to change it.' };
+      return { ok: false, text: (/^[aeiou]/i.test(spec.noun || 'message') ? 'An ' : 'A ') + (spec.noun || 'message') + ' here does not take a first-name merge field. Use an SMS or an email for a greeting with their name.' };
+    }
+    var kind0 = kind;
+    var undoNote = ' Say redo, or press Ctrl+Y, to bring it back.';
+    var ops = { canUndo: hist.past.length > 0, canRedo: hist.future.length > 0, insert: insertToken,
+      undo: function () { undo(); return { ok: true, text: 'Undid your last change to this ' + (spec.noun || 'message') + '.' + undoNote }; },
+      redo: function () { redo(); return { ok: true, text: 'Brought the change back.' }; } };
+    if (cp) S.bindOps(cp, ops);
 
     /* ---- the Ask-the-agent bar: the sentence goes to the drafter and comes back as a proposal you accept ---- */
     function askAgent() {
@@ -351,6 +380,14 @@
     function onKeyDown(e) {
       var mod = e.ctrlKey || e.metaKey, k = e.key, edit = isEditing(e.target);
       if (mod && k.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+      if (k === 'Escape') {   /* QA G F14: Escape closes the builder, asking first when there are unsaved changes */
+        var tg = e.target;
+        if (edit) { if (tg && tg.blur && !(tg.closest && tg.closest('#cp-pane-builder'))) { tg.blur(); if (root.current) root.current.focus(); } return; }
+        if (e.defaultPrevented || (tg && tg.closest && tg.closest('.k-drawer'))) return;
+        if (confirmClose) { setConfirmClose(false); return; }
+        if (previewing) return;
+        e.preventDefault(); close(false); return;
+      }
       if (mod && !edit && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y')) { e.preventDefault(); if (k.toLowerCase() === 'y' || e.shiftKey) redo(); else undo(); return; }
       if (e.altKey && !edit && (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') && selId) { e.preventDefault(); moveBy(selId, k === 'ArrowUp' || k === 'ArrowLeft' ? -1 : 1); return; }
       if ((k === 'Delete' || k === 'Backspace') && !edit && selId && !mod && !e.altKey && e.target.closest && e.target.closest('.bld-part, .bld-canvas, .bld-stage')) { e.preventDefault(); removeId(selId); }

@@ -302,7 +302,17 @@
     });
     try { if (window.location.hash !== '#' + hash) window.history.pushState(null, '', '#' + hash); } catch (e) { /* no history */ }
   }
+  /* QA G F16: the Help drawer is not part of a page's history entry. Before going anywhere, take ?help= out of the entry being left, so Back never brings it back. */
+  function leaveHelp() {
+    try {
+      var hh = String(window.location.hash || ''), i = hh.indexOf('?');
+      if (i < 0 || !/(^|[?&])help=/.test(hh.slice(i))) return;
+      var keep = hh.slice(i + 1).split('&').filter(function (kv) { return kv && !/^(help|term)=/.test(kv); }).join('&');
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + hh.slice(0, i) + (keep ? '?' + keep : ''));
+    } catch (e) { /* no history */ }
+  }
   MC.nav.go = function (route, focus) {
+    leaveHelp();
     if (route === 'home') { setUi({ missionFocus: null }); navTo('home', null, 'home'); return; }
     if (route === 'approvals' || route === 'inbox') { setUi({ missionFocus: null, drawer: null }); navTo('approvals', null, 'inbox'); return; }
     if (route === 'plan') { MC.nav.go('missions', 'budget'); return; }   // P8-A: Plan is Goals, "Budget and scenarios"
@@ -336,6 +346,10 @@
     if (route === 'content' && focus && focus.home) {   // P8: the rail's Content starts at the Library: replace (not merge) the focus
       MC.uiStore.set(function (s) { var f = Object.assign({}, s.focus); f.content = { home: (s.focus.content && s.focus.content.home || 0) + 1 }; return { route: 'content', focus: f }; });
       try { if (window.location.hash !== '#content') window.location.hash = '#content'; } catch (e) { /* no location */ }
+      return;
+    }
+    if (route === 'content') {   // QA G F8: no hashchange round trip, so a tab or Library filter set by a link is not wiped by the reconcile below; the address is written from the focus
+      navTo('content', focus && typeof focus === 'object' ? focus : null, 'content');
       return;
     }
     storeGo(route, focus);
@@ -395,9 +409,31 @@
     }
   }
   var applyPath = applyHash;
-  applyHash = function () { applyPath(); try { if (MC.commands && MC.commands.restore) MC.commands.restore(window.location.hash); } catch (e) { report(e); } };
+  /* QA G F8/F16: Back, Forward or a typed address is the whole truth about the page. Content's tab, Library filters and any message left in its focus that the address does
+     not name are cleared (the query below then sets what it names); and Help closes unless the address says it is open, so it never rides along across history steps. */
+  var CONTENT_ADDR = ['tab', 'type', 'view', 'layout', 'status', 'owner', 'show', 'q', 'messageId', 'variantId', 'blockId'];
+  applyHash = function () {
+    applyPath();
+    try {
+      var hs = MC.commands && MC.commands.splitHash ? MC.commands.splitHash(window.location.hash) : null;
+      if (hs && hs.route === 'content' && MC.commands.parseQuery) {
+        var raw = MC.commands.parseQuery(hs.query), clear = {};
+        CONTENT_ADDR.forEach(function (k) { var cur = (MC.uiStore.getState().focus.content || {})[k]; if (!(k in raw) && cur !== null && cur !== undefined) clear[k] = null; });
+        if (Object.keys(clear).length) MC.uiStore.setFocus('content', clear);
+      }
+      if (MC.uiStore.getState().drawer === 'help' && !/[?&]help=/.test(window.location.hash || '')) MC.uiStore.set({ drawer: null });
+    } catch (e) { report(e); }
+    try { if (MC.commands && MC.commands.restore) MC.commands.restore(window.location.hash); } catch (e) { report(e); }
+  };
   applyHash();
   window.addEventListener('hashchange', applyHash);   // registered after the store's own handler, so it has the last word
+  /* QA G F8: Back to an entry the address writer rewrote (replaceState) fires popstate but no hashchange, so the route is reconciled here too */
+  window.addEventListener('popstate', function () { var s0 = MC.commands && MC.commands.splitHash ? MC.commands.splitHash(window.location.hash) : null; if (s0 && s0.route && s0.route !== MC.uiStore.getState().route && s0.route !== 'studio') { try { MC.uiStore.set({ route: s0.route }); } catch (e) { report(e); } } applyHash(); });
+  /* QA G F16: a goal stays "focused" only while you are on Goals; leaving it never leaves a goal id behind in the state or the address */
+  (function () {
+    var prev = MC.uiStore.getState().route;
+    MC.uiStore.subscribe(function () { var u = MC.uiStore.getState(); if (u.route !== prev) { var from = prev; prev = u.route; if (from === 'missions' && u.route !== 'missions' && u.missionFocus) MC.uiStore.set({ missionFocus: null }); } });
+  })();
 
   /* ---------------- Connect Claude (phone menu sheet) ---------------- */
   function ConnectButton() {
@@ -589,7 +625,7 @@
     var lede = n ? plural1(n, 'decision needs', 'decisions need') + ' you' + (sg ? '; ' + plural1(sg, 'suggestion', 'suggestions') + ' can wait.' : '.')
       : (sg ? 'Nothing is blocked. ' + plural1(sg, 'suggestion', 'suggestions') + ' to take or leave.' : 'Nothing is waiting for you.');
     return html`<section className="app-page app-approvals-page">
-      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Inbox" lede=${lede} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Inbox</h1><p className="app-page-lede">${lede}</p></header>`}
+      ${ui('PageHeader') ? html`<${ui('PageHeader')} title="Inbox" lede=${lede} actions=${ui('LeadAgent') ? html`<${ui('LeadAgent')} route="approvals" label="your Inbox" />` : null} />` : html`<header className="app-page-head"><h1 id="page-title" tabIndex="-1" className="app-page-title">Inbox</h1><p className="app-page-lede">${lede}</p></header>`}
       ${MC.views && MC.views.ApprovalsDesk ? html`<${MC.views.ApprovalsDesk}><${AsksPanel} /><//>` : html`<${AsksPanel} />`}
     </section>`;
   }
@@ -645,9 +681,8 @@
     var now = useSel(function (w) { return w.meta.tick; });
     var bodyId = 'ap-body-' + String(x.id).replace(/[^a-zA-Z0-9_-]/g, '-');
     function approve() {
-      var r = MC.store.dispatch({ type: 'proposal/approve', payload: { id: x.id } });
+      var r = MC.decisions.approve(x.id);
       if (!r || !r.ok) { setErr((r && r.error) || "Couldn't approve this change."); return; }
-      try { MC.uiStore.addToast({ text: 'Approved: ' + x.title, tone: 'good', actions: [{ label: 'Undo', kind: 'dispatch', action: { type: 'proposal/undo', payload: { id: x.id } } }] }); } catch (e2) { /* shell not ready */ }
     }
     var impact = impactWords(x), when = MC.fmt && MC.fmt.rel && fin(x.tick) ? MC.fmt.rel(x.tick, now) : '';
     var tgt = x.target || {}, wNow = MC.store.getState(), thumb = null, AM = ui('AgentMark');
@@ -707,21 +742,21 @@
     });
     var frozen = MC.hooks.useFrozen ? MC.hooks.useFrozen(filtered, { key: 'id', freeze: hold }) : { items: filtered, pending: 0, reveal: function () {} };
     var shown = frozen.items.slice(0, limit);
-    var lowIds = tab === 'needs' && canApprove ? filtered.filter(function (x) { return x.risk === 'low'; }).map(function (x) { return x.id; }) : [];
+    // the same set, from the same rule, as the Inbox offers (MC.decisions.lowRisk): the ones held back are named, not approved
+    var lowSet = tab === 'needs' && canApprove && MC.decisions && MC.decisions.lowRisk ? MC.decisions.lowRisk(MC.store.getState(), who) : { ids: [], held: [], drafts: false };
+    var lowIds = lowSet.ids.filter(function (id) { return filtered.some(function (x) { return x.id === id; }); });
+    var lowHeld = lowSet.held.filter(function (h) { return filtered.some(function (x) { return x.id === h.id; }); });
 
     function switchTab(t) { setHistF(''); setTab(t); setConfirm(false); setMsg(null); setLimit(30); setAgentF(''); setRiskF(''); }
     function approveLow() {
-      var n = lowIds.length;
-      var r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: lowIds.slice() } });
+      var r = MC.decisions.approveLowRisk(lowIds.slice(), { noun: lowSet.drafts ? 'draft' : 'suggestion' });
       setConfirm(false);
-      if (r && r.ok) setMsg({ tone: 'good', text: 'Approved ' + n + (n === 1 ? ' low-risk change.' : ' low-risk changes.') + ' Each can be undone from Applied or History.' });
-      else setMsg({ tone: 'crit', text: (r && r.error) || "Couldn't approve these changes." });
+      setMsg({ tone: r.ok ? 'good' : 'crit', text: r.text || "Couldn't approve these changes." });
     }
 
     function approveIds(ids, who2) {   /* P9-A (G-9): one decision for a whole group of low-risk, reversible changes; one Undo */
-      var r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids.slice() } });
-      if (r && r.ok) setMsg({ tone: 'good', text: 'Approved ' + plural1(ids.length, 'low-risk change', 'low-risk changes') + (who2 ? ' from ' + who2 : '') + '. Each can be undone from Applied by agents.' });
-      else setMsg({ tone: 'crit', text: (r && r.error) || "Couldn't approve these changes." });
+      var r = MC.decisions.approveLowRisk(ids.slice(), { noun: 'change' });
+      setMsg({ tone: r.ok ? 'good' : 'crit', text: r.ok ? r.text.replace(/\.$/, '') + (who2 ? ' from ' + who2 : '') + '.' : (r.text || "Couldn't approve these changes.") });
     }
     var tabs = only === 'past' ? [
       { id: 'applied', label: 'Applied by agents', count: lists.applied.length },
@@ -753,7 +788,7 @@
           </select></span>
         </div>` : null}
         ${tab === 'needs' && lowIds.length && Btn ? html`<div className="app-bulk">
-          ${confirm && IC ? html`<${IC} id="approvals-bulk-confirm" message=${'Approve ' + lowIds.length + ' low-risk change' + (lowIds.length === 1 ? '' : 's') + '? Each can be undone.'}
+          ${confirm && IC ? html`<${IC} id="approvals-bulk-confirm" message=${'Approve ' + lowIds.length + ' low-risk ' + (lowSet.drafts ? 'draft' : 'suggestion') + (lowIds.length === 1 ? '' : 's') + '? Each can be undone.' + (lowHeld.length ? ' ' + lowHeld.length + ' held back: ' + lowHeld.slice(0, 2).map(function (h) { return h.title + ' (' + String(h.why).replace(/[.]+$/, '') + ')'; }).join('; ') + '.' : '')}
               confirmLabel="Approve" cancelLabel="Cancel" onConfirm=${approveLow} onCancel=${function () { setConfirm(false); }} />`
             : html`<${Btn} id="approvals-bulk" kind="secondary" size="sm" icon="check" onClick=${function () { setConfirm(true); setMsg(null); }}>${'Approve all low-risk (' + lowIds.length + ')'}<//>`}
         </div>` : null}
@@ -764,7 +799,7 @@
         ${shown.length && tab === 'needs' ? html`<div className="ap-groups" onMouseEnter=${function () { setHold(true); }} onMouseLeave=${function () { setHold(false); }}
             onFocus=${function () { setHold(true); }} onBlur=${function (ev) { if (!ev.currentTarget.contains(ev.relatedTarget)) setHold(false); }}>
           ${agentGroups(shown).map(function (g) {
-            var low = canApprove ? g.items.filter(function (x) { return x.risk === 'low'; }) : [];
+            var low = canApprove ? g.items.filter(function (x) { return x.risk === 'low' && lowSet.ids.indexOf(x.id) >= 0; }) : [];
             return html`<section key=${g.id} className="ap-group" aria-label=${agentName(g.id) + ', ' + plural1(g.items.length, 'suggestion', 'suggestions')}>
               <h4 className="ap-group-h"><span>${agentName(g.id)}</span><span className="ap-group-n">${plural1(g.items.length, 'suggestion', 'suggestions')}</span>
                 ${low.length > 1 && Btn ? html`<${Btn} kind="ghost" size="sm" className="ap-group-bulk" onClick=${function () { approveIds(low.map(function (x) { return x.id; }), agentName(g.id)); }}>${'Approve ' + low.length + ' low-risk'}<//>` : null}</h4>
@@ -797,10 +832,9 @@
     var can = MC.catalog.can(who, 'approve');
     function answer(o) {
       var r = null;
-      try { r = MC.missions && MC.missions.answer ? MC.missions.answer(m.id, a.id, o) : null; } catch (e) { report(e); }
+      try { r = MC.missions && MC.missions.answerAndTell ? MC.missions.answerAndTell(m.id, a.id, o) : null; } catch (e) { report(e); }
       if (!r) setMsg("Couldn't send that answer.");
       else if (r.ok === false) setMsg(r.error || "Couldn't send that answer.");
-      else if (undoInfo) { try { MC.uiStore.addToast({ text: 'Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
     var imp = a.impact || {};
     var AskDetails = ui('Details'), undoInfo = null, UndoNote = MC.ui && MC.ui.UndoNote;   // reversible or not, before the answer (MC.catalog.askReversibility)

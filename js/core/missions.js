@@ -170,6 +170,7 @@
       if (typeof p.answer !== 'string' || !p.answer.trim() || p.answer.length > 200) return 'Give an answer.';
       return null;
     }
+    if (name === 'unanswer') return unanswerError(world, m, p);
     if (name === 'steer') {
       if (m.status === 'stopped' || m.status === 'done') return 'That mission has finished.';
       if (typeof p.text !== 'string' || p.text.trim().length < 2) return 'Say what to change.';
@@ -206,7 +207,7 @@
     var mm = assign({}, m), log = mm.log;
     if (p.stepId && isObj(p.patch)) {
       var allowed = {}, pt = p.patch;
-      ['status', 'startedTick', 'doneTick', 'actions', 'artifact', 'note', 'title', 'needs', 'attempts', 'summary'].forEach(function (k) { if (pt[k] !== undefined) allowed[k] = pt[k]; });
+      ['status', 'startedTick', 'doneTick', 'actions', 'undo', 'artifact', 'note', 'title', 'needs', 'attempts', 'summary'].forEach(function (k) { if (pt[k] !== undefined) allowed[k] = pt[k]; });
       if (pt.decision) { var cd = cleanDecision(pt.decision); if (cd) allowed.decision = cd; }
       mm.plan = patchStep(m.plan, p.stepId, allowed);
       if (allowed.artifact) mm.artifacts = addArtifact(mm.artifacts || [], allowed.artifact);
@@ -234,6 +235,61 @@
       if (Array.isArray(mp.artifacts)) mp.artifacts.forEach(function (a) { mm.artifacts = addArtifact(mm.artifacts || [], a); });
     }
     return mm;
+  }
+
+
+  /* ---- taking an answer back (mission/unanswer) ----
+     The goal remembers the state it was in before its latest answered question (m.undoAnswer). Undo puts the question back to open and the goal
+     back to that state, provided nothing irreversible followed: steps that ran since have recorded how to take their own changes back
+     (step.undo), a later answer or steer stops it, and a step that changed the world without a recorded way back says so plainly. */
+  function stepsRanSince(m, snap) {
+    var before = {};
+    (snap.plan || []).forEach(function (s) { before[s.id] = s; });
+    return (m.plan || []).filter(function (s) {
+      var b = before[s.id];
+      if (b && b.status === s.status && b.doneTick === s.doneTick && b.startedTick === s.startedTick) return false;
+      return s.status === 'working' || s.status === 'done' || (s.status === 'skipped' && s.doneTick !== undefined && s.doneTick !== null);
+    });
+  }
+  function unanswerError(world, m, p) {
+    var rec = m.undoAnswer, ask = (m.asks || []).filter(function (x) { return x.id === p.askId; })[0];
+    if (!ask) return 'That question no longer exists.';
+    if (ask.status !== 'answered') return 'That question is still open.';
+    if (!rec || rec.askId !== p.askId) return 'Another answer or change came after this one, so it can’t be taken back from here.';
+    if (m.status === 'stopped' || m.status === 'done') return 'This goal has finished, so the answer stays.';
+    if ((m.steers || []).length !== rec.steers) return 'You steered the goal after answering, so the answer stays. Steer it again to change course.';
+    if ((m.asks || []).some(function (x) { return x.id !== ask.id && x.status === 'answered' && isNum(x.answeredTick) && x.answeredTick > ask.answeredTick; })) return 'You answered another question since, so this one stays.';
+    var ran = stepsRanSince(m, rec.snap);
+    for (var i = 0; i < ran.length; i++) {
+      if (!Array.isArray(ran[i].undo) && ran[i].actions && ran[i].actions.length) return 'The agents already acted on this answer (“' + String(ran[i].title || ran[i].kind).slice(0, 60) + '”) and that can’t be taken back from here. Change it in the campaign.';
+    }
+    return null;
+  }
+  function unanswer(world, m, p, ctx) {
+    var rec = m.undoAnswer, tick = ctx.tick, ran = stepsRanSince(m, rec.snap), done = [], i, j;
+    ran.sort(function (x, y) { return (y.doneTick || y.startedTick || 0) - (x.doneTick || x.startedTick || 0); });
+    for (i = 0; i < ran.length; i++) {
+      var list = ran[i].undo || [];
+      for (j = 0; j < list.length; j++) {
+        var meta = { origin: 'agent:' + list[j].agentId, tick: tick, mission: true };
+        var acts = list[j].inverse || [], k;
+        for (k = 0; k < acts.length; k++) {
+          var r = MC.catalog.apply(world, acts[k], meta);
+          if (!r.ok) {
+            for (var q = done.length - 1; q >= 0; q--) done[q].forEach(function (a) { MC.catalog.apply(world, a, { origin: 'user', tick: tick }); });
+            return 'The change the agents made after this answer can’t be taken back: ' + r.error;
+          }
+          done.push(r.inverse || []);
+        }
+      }
+    }
+    if (rec.policyKey && MC.catalog.apply) {
+      var pr = MC.catalog.apply(world, { type: 'policy/set', payload: { scope: m.id, key: rec.policyKey, value: rec.policyWas } }, { origin: 'user', tick: tick, by: ctx.by });
+      if (!pr.ok) report(new Error('unanswer policy: ' + pr.error));
+    }
+    var back = assign({}, rec.snap);
+    back.log = addBeats(rec.snap.log, [{ agentId: 'lead', kind: 'did', text: 'You took back your answer. The question is open again.', ref: rec.askId }], tick);
+    putM(world, back);
   }
 
   M.reduce = function (name, world, p, ctx) {
@@ -325,9 +381,18 @@
         if (openAsks(mm, true).length) mm.status = 'waiting';
         else if (mm.status === 'waiting') mm.status = 'running';
       }
+      // What it takes to put the question back: the goal as it was (kept in the goal, so a replay rebuilds it) and the goal policy "Allow for this goal" will change.
+      var snap0 = assign({}, m); delete snap0.undoAnswer;
+      var rec = { askId: a.id, tick: tick, snap: snap0, steers: (m.steers || []).length };
+      if (a.kind === 'policy' && a.policyKey && /^allow for this goal/i.test(p.answer.trim())) {
+        var gp = (world.policy && world.policy.goals && world.policy.goals[m.id]) || {};
+        rec.policyKey = a.policyKey; rec.policyWas = gp[a.policyKey] === undefined ? null : gp[a.policyKey];
+      }
+      mm.undoAnswer = rec;
       putM(world, mm);
       return;
     }
+    if (name === 'unanswer') { unanswer(world, m, p, ctx); return; }
     if (name === 'steer') {
       var st = L().steer(m, p.text.trim(), p.constraints, world);
       mm = assign({}, m);
@@ -456,9 +521,39 @@
     }
     return r;
   };
+  // Takes back the latest answer to a question: the question is open again and what the answer set in motion is undone, or the reason it can't be is returned.
+  M.undoAnswer = function (id, askId) { return MC.store.dispatch({ type: 'mission/unanswer', payload: { id: id, askId: askId } }); };
+  // The one way a person answers a goal question, from any surface: answers it, then says what happened with the same sentence and the same Undo
+  // everywhere. opts.quiet skips the toast (callers that show their own confirmation must not).
+  M.answerAndTell = function (id, askId, answer, opts) {
+    var w = liveWorld(), m = w && getM(w, id), ask = m && (m.asks || []).filter(function (x) { return x.id === askId; })[0];
+    var info = null;
+    try { info = ask && MC.catalog.askReversibility ? MC.catalog.askReversibility(w, m, ask) : null; } catch (e) { info = null; }
+    var r = M.answer(id, askId, answer);
+    if (r && r.ok !== false && !(opts && opts.quiet)) {
+      var tail = info ? ' ' + (info.level === 'final' ? info.after : info.detail) : '';
+      try { MC.uiStore.addToast({ text: 'Answered: ' + String(answer) + '.' + tail, tone: 'good', actions: [{ label: 'Undo', kind: 'dispatch', action: { type: 'mission/unanswer', payload: { id: id, askId: askId } } }] }); } catch (e2) { /* shell not ready */ }
+    }
+    return r;
+  };
   // Parses the new limits in `text` and re-plans the remaining steps. { ok, error? }
   M.steer = function (id, text) { return MC.store.dispatch({ type: 'mission/steer', payload: { id: id, text: String(text) } }); };
   M.setStatus = function (id, status) { return MC.store.dispatch({ type: 'mission/setStatus', payload: { id: id, status: status } }); };
+  // Pause or resume a goal from any surface: the same sentence and the same Undo everywhere (Inbox, palette, goal page, Goals list).
+  M.statusSay = function (m, status) {
+    var g = String((m && (m.goalText || m.title)) || 'the goal'); if (g.length > 60) g = g.slice(0, 59).replace(/\s+\S*$/, '') + '…';
+    var dot = /…$/.test(g) ? '' : '.';
+    return (status === 'paused' ? 'Paused: ' : 'Resumed: ') + g + dot + (status === 'paused' ? ' Nothing new starts until you resume it.' : '');
+  };
+  M.setStatusAndTell = function (id, status) {
+    var w = liveWorld(), m = w && getM(w, id), act = { type: 'mission/setStatus', payload: { id: id, status: status } }, inv = [];
+    try { inv = MC.catalog.inverse(w, act) || []; } catch (e) { inv = []; }
+    var r = MC.store.dispatch(act);
+    if (r && r.ok !== false && (status === 'paused' || status === 'running')) {
+      try { MC.uiStore.addToast({ text: M.statusSay(m, status), tone: 'good', actions: inv.length ? [{ label: 'Undo', kind: 'dispatch', action: inv[0] }] : [] }); } catch (e2) { /* shell not ready */ }
+    }
+    return r;
+  };
 
   /* ======================= engine ======================= */
   function act(world, t, type, payload) {
@@ -467,8 +562,10 @@
     return r;
   }
   // A step acting for a specialist: real catalog action, origin agent:<id>, flagged as mission work.
+  var collected = null;   // while a step runs: the inverse of each world change it made, so an answered ask can be taken back (mission/unanswer)
   function doAction(world, t, agentId, action) {
     var r = MC.catalog.apply(world, action, { origin: 'agent:' + agentId, tick: t, mission: true });
+    if (collected && r && r.ok && r.inverse && r.inverse.length) collected.push({ agentId: agentId, inverse: r.inverse });
     return r;
   }
   function stepAction(world, t, mid, stepId, patch, extra) {
@@ -633,8 +730,10 @@
     var ex = EXEC[st.kind], r;
     var pg = policyStepAsk(world, m, st);
     if (pg) return blockStep(world, t, m, st, pg);
+    collected = [];
     try { r = ex ? ex(world, t, m, st) : { ok: true, beats: [] }; }
     catch (e) { report(e); r = { error: 'Something went wrong: ' + (e && e.message ? e.message : e) }; }
+    var undoList = collected; collected = null;
     if (r.block) return blockStep(world, t, m, st, r.block);
     if (r.error) {
       var attempts = (st.attempts || 0) + 1;
@@ -646,6 +745,7 @@
     }
     var patch = { status: r.skip ? 'skipped' : 'done', doneTick: t, note: r.note || '' };
     if (r.actions) patch.actions = r.actions;
+    if (r.actions || undoList.length) patch.undo = undoList.slice().reverse();   // newest change first: what mission/unanswer runs to take this step back
     if (r.artifact) patch.artifact = r.artifact;
     // every step records what the agent weighed (real alternatives with their numbers) and why it chose one
     var dec = cleanDecision(r.decision);

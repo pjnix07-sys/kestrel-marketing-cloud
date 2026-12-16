@@ -1181,6 +1181,7 @@
       <header className="app-page-head">
         <h1 id="page-title" tabIndex="-1" className="app-page-title">Settings</h1>
         <p className="app-page-lede">${ws.kind === 'sample' ? 'Sample workspace: nothing here touches real customers.' : ws.name + '. Your workspace, your data.'}</p>
+        ${MC.ui && MC.ui.LeadAgent && !(cur && cur.id === 'compliance') /* Sending and domains (id compliance) has its own agent: the go-live walk-through */ ? html`<div className="st-head-acts"><${MC.ui.LeadAgent} route="settings" label="your settings" /></div>` : null}
       </header>
       <${SetupBanner} workspace=${ws} />
       <div className="st-layout">

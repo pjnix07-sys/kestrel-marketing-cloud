@@ -206,11 +206,95 @@
         p.dismiss.forEach(function (id) { C().apply(world, { type: 'proposal/reject', payload: { id: id, reason: 'not-now' } }, meta); });
         if (C().addFeed) C().addFeed(world, { tick: ctx.tick, kind: 'user', text: 'You decided between two agents: ' + cap(p.label, 120) + '.', tone: 'neutral', by: ctx.by || undefined });
       },
-      inverse: function () { return []; },
+      // Undo of a decision puts every part back: each approved change is undone, each held one is waiting again.
+      inverse: function (w, p) {
+        var out = [];
+        (p.approve || []).forEach(function (id) { var x = w.proposals && w.proposals.byId[id]; if (x && x.status === 'pending') out.push({ type: 'proposal/undo', payload: { id: id } }); });
+        (p.dismiss || []).forEach(function (id) { var x = w.proposals && w.proposals.byId[id]; if (x && x.status === 'pending') out.push({ type: 'proposal/reopen', payload: { id: id } }); });
+        return out;
+      },
       describe: function (w, p) { return 'You decided between two agents: ' + cap(p && p.label, 80); }
     });
     if (C().UNDO_TABLE) C().UNDO_TABLE['decision/resolve'] = ['setting', 'holds nothing itself; each approved change keeps its own Undo'];
   }
+
+  /* ======================= approve and dismiss one suggestion: the same words, toast and Undo on every surface ======================= */
+  // tell(verb, id, title): says what just happened to a suggestion. Approved: "Approved: title" with Undo (it returns to waiting for you).
+  // Dismissed: "Dismissed: title. The agent will wait ..." with Undo (it comes back). A first sign-off on a high-risk change says it needs a second approver.
+  D.tell = function (verb, id, title, reason) {
+    var w = MC.store.getState(), x = w.proposals && w.proposals.byId[id], t = cap(title || (x && x.title) || 'this suggestion', 80);
+    var text, actions = [];
+    if (verb === 'approve') {
+      if (x && x.status === 'pending') text = 'Signed off: ' + t + '. It needs a second approver.';
+      else { text = 'Approved: ' + t + '.'; actions = [{ label: 'Undo', kind: 'undo', proposalId: id }]; }
+    } else {
+      text = 'Dismissed: ' + t + '. ' + (reason === 'wrong' ? 'The agent will not suggest it again for a week.' : 'The agent will wait a day before suggesting it again.');
+      actions = [{ label: 'Undo', kind: 'dispatch', action: { type: 'proposal/reopen', payload: { id: id } } }];
+    }
+    try { MC.uiStore.addToast({ text: text, tone: verb === 'approve' ? 'good' : 'neutral', actions: actions }); } catch (e) { /* shell not ready */ }
+    return text;
+  };
+  D.approve = function (id) {
+    var x = MC.store.getState().proposals.byId[id], title = x && x.title, r = MC.store.dispatch({ type: 'proposal/approve', payload: { id: id } });
+    if (r && r.ok) D.tell('approve', id, title);
+    return r;
+  };
+  D.dismiss = function (id, reason) {
+    var x = MC.store.getState().proposals.byId[id], title = x && x.title, r = MC.store.dispatch({ type: 'proposal/reject', payload: { id: id, reason: reason || 'not-now' } });
+    if (r && r.ok) D.tell('dismiss', id, title, reason || 'not-now');
+    return r;
+  };
+
+  /* ======================= approving the low-risk ones together (the Inbox and the Decisions tab use exactly this) ======================= */
+  // lowRisk(w, who) -> { ids, held:[{id, title, why}], drafts }: the low-risk suggestions that can be approved together right now, and the ones
+  // that are held back with the reason (they are one half of a decision between two agents, you may not decide them, or a guardrail blocks them).
+  D.lowRisk = function (w, who) {
+    var CB = MC.collab, ids = [], held = [], inCard = {}, kinds = {};
+    if (!w || !CB) return { ids: ids, held: held, drafts: false };
+    D.find(w).forEach(function (c) { c.ids.forEach(function (id) { inCard[id] = true; }); });
+    CB.decisions(w).forEach(function (d) {
+      if (d.type !== 'proposal' || d.risk !== 'low') return;
+      var why = null, p = w.proposals.byId[d.id];
+      if (!p) return;
+      if (inCard[d.id]) why = 'it conflicts with another suggestion, so you choose between them first';
+      else {
+        var can = CB.canDecide(w, who, d);
+        if (!can.ok) why = can.why || 'it is not yours to decide';
+        else if (C().approveCheck) why = C().approveCheck(w, d.id);
+      }
+      if (why) held.push({ id: d.id, title: str(d.title) || p.title, why: why });
+      else { ids.push(d.id); kinds[p.kind] = 1; }
+    });
+    return { ids: ids, held: held, drafts: ids.length > 0 && Object.keys(kinds).every(function (k) { return k === 'campaign-draft'; }) };
+  };
+  function heldText(held) {
+    return held.slice(0, 3).map(function (x) { return '“' + cap(x.title, 48) + '” (' + String(x.why).replace(/[.]+$/, '') + ')'; }).join('; ') + (held.length > 3 ? ' and ' + (held.length - 3) + ' more' : '');
+  }
+  // Runs a list of Undo actions, each its own logged action, and says plainly which could not be put back. Returns { ok, message?, error? }.
+  D.undoActs = function (acts, noun) {
+    var back = 0, fails = [], w = MC.store.getState();
+    (acts || []).forEach(function (a) {
+      var r = MC.store.dispatch(a), x = a && a.payload && w.proposals && w.proposals.byId[a.payload.id];
+      if (r && r.ok !== false) back++;
+      else fails.push({ title: x ? x.title : 'one change', why: String((r && r.error) || 'it no longer applies').replace(/^Couldn[’']t undo:\s*/, '').replace(/[.]+$/, '') });
+    });
+    if (!fails.length) return { ok: true, message: back === 1 ? 'Put back.' : 'Put back ' + back + ' ' + (noun || 'changes') + '.' };
+    return { ok: false, partial: back > 0, error: (back ? 'Put back ' + back + ' of ' + (back + fails.length) + '. ' : '') + 'Still in place: ' + heldText(fails) + '.' };
+  };
+  // Approves the given low-risk suggestions and says what really happened: how many went through, which were held back and why. One Undo
+  // reverses all that were approved (or names the ones that could not be). Returns { ok, text, approvedIds, held, error? }.
+  D.approveLowRisk = function (ids, o) {
+    o = o || {};
+    var r = MC.store.dispatch({ type: 'proposal/approveMany', payload: { ids: ids.slice() } });
+    if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'Those did not go through.', text: (r && r.error) || 'Those did not go through.' };
+    var info = r.info || {}, done = info.approvedIds || [], held = info.held || [], n = done.length, noun = o.noun || 'suggestion';
+    var text = n === ids.length ? 'Approved ' + plural(n, 'low-risk ' + noun, 'low-risk ' + noun + 's') + '.'
+      : (n ? 'Approved ' + n + ' of ' + ids.length + '. ' : 'Nothing was approved. ') + 'Held back: ' + heldText(held) + '.';
+    if (n && !o.quiet) {
+      try { MC.uiStore.addToast({ text: text, tone: 'good', actions: [{ label: 'Undo', kind: 'run', run: function () { return D.undoActs(done.slice().reverse().map(function (id) { return { type: 'proposal/undo', payload: { id: id } }; }), 'suggestions'); } }] }); } catch (e) { /* shell not ready */ }
+    }
+    return { ok: n > 0, text: text, approvedIds: done, held: held, error: n ? null : text };
+  };
 
   /* ======================= the team's recent work, with Undo ======================= */
   // The most recent changes agents made on their own, any age, newest first. `undo` is set only while the undo window is open.
@@ -225,7 +309,7 @@
       var chk = null;
       try { chk = MC.runtime && MC.runtime.undoCheck ? MC.runtime.undoCheck(w, p.id) : null; } catch (e) { chk = null; }
       var can = !!(chk && chk.ok && Array.isArray(p.inverse) && p.inverse.length);
-      out.push({ id: p.id, text: cap(pastTense(p.title), 160), agentId: p.agentId, tick: p.decidedTick || p.appliedTick || p.tick || 0, undo: can ? { type: 'proposal/undo', payload: { id: p.id } } : null, note: '' });
+      out.push({ id: p.id, text: cap(pastTense(p.title), 160), agentId: p.agentId, tick: p.decidedTick || p.appliedTick || p.tick || 0, undo: can ? { type: 'proposal/undo', payload: { id: p.id } } : null, note: can ? '' : String((chk && chk.reason) || 'This can’t be undone here.') });
     });
     var open = out.filter(function (x) { return x.undo; });
     return (open.length ? open : out).slice(0, open.length ? (max || 5) : 3);
@@ -249,7 +333,7 @@
     var done = D.done(w, 5), decs = D.briefDecisions(w), steps = (r.steps || []).slice(0, 2);
     parts = parts.filter(function (p) { return p.type === 'chart'; });
     try { var gl = MC.golive && MC.golive.briefPart ? MC.golive.briefPart(w) : null; if (gl) parts.push(gl); } catch (eg) { /* the brief goes on without it */ }   // Lane S: first real delivered, opened and clicked, one line
-    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : D.OLD_NOTE, title: done.some(function (x) { return x.undo; }) ? 'Done by the team, with Undo' : 'Done by the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
+    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : (done[0].note || D.OLD_NOTE), title: done.some(function (x) { return x.undo; }) ? 'Done by the team, with Undo' : 'Done by the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
     decs.forEach(function (d) { parts.push(decisionPart(d)); });
     if (!decs.length && !done.length) parts.push({ type: 'link', label: 'See all goals', route: 'missions' });
     steps.push('Listed ' + plural(done.length, 'thing') + ' the team did', 'Picked the ' + (decs.length === 1 ? 'decision' : plural(decs.length, 'decision')) + ' worth your time');
@@ -285,7 +369,7 @@
     var parts = [];
     if (rev !== null) parts.push({ type: 'metric', label: 'revenue yesterday', value: money(rev) });
     var done = D.done(w, 3);
-    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : D.OLD_NOTE, title: 'Latest from the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
+    if (done.length) parts.push({ type: 'done', quiet: done.some(function (x) { return x.undo; }) ? '' : (done[0].note || D.OLD_NOTE), title: 'Latest from the team', items: done.map(function (x) { return { text: x.text, agentId: x.agentId, undo: x.undo, note: x.note }; }) });
     parts.push({ type: 'link', label: 'Open the inbox', route: 'approvals' });
     return { roleId: 'lead', why: 'A new day started.', result: { text: cap(sentence + ' ' + tomorrow + (goals.length ? ' ' + plural(goals.length, 'goal is', 'goals are') + ' behind pace.' : ''), 400), steps: ['Read yesterday’s results', 'Counted what the team changed', 'Looked at what is waiting for you'], parts: parts } };
   };

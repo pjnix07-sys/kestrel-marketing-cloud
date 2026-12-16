@@ -53,13 +53,33 @@
     return a && a.say ? a.say(res) : false;
   };
   // <Fig agent="home" spec={{ k: 'audience', id, ch }}>683</Fig>: the number, as it always looked, that answers "how was this counted?" when tapped.
+  /* QA G F11: tapping a number opens the pane with the answer and moves focus into it; Escape closes it and focus goes back to the number you tapped (it also closes from the number itself). */
+  var figOrigin = null;
+  function surfaceOfAgent(agent) { return agent === 'home' ? 'home' : (/^goal:/.test(agent) ? 'goal' : 'page'); }
+  function focusPane(surface, fig) {
+    figOrigin = { el: fig, surface: surface };
+    var n = 0;
+    (function tick() {
+      var pane = document.getElementById('cp-pane-' + surface);
+      if (pane) { var log = pane.querySelector('.cp-log'), t = log || pane; try { if (!log) pane.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } return; }
+      if (++n < 15) window.requestAnimationFrame(tick);
+    })();
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !figOrigin) return;
+      var o = figOrigin, pane = document.getElementById('cp-pane-' + o.surface);
+      if (pane && pane.contains(e.target) && !e.defaultPrevented) { figOrigin = null; window.setTimeout(function () { if (o.el && document.contains(o.el)) { try { o.el.focus(); } catch (x) { /* gone */ } } }, 40); }   // after the pane has closed and put focus on its own button
+    }, true);
+  }
   UI.Fig = function (p) {
     var w = world(), label = MC.explain ? MC.explain.label(w, p.spec) : 'How was this counted?';
     if (typeof p.children === 'string') {   // the name always contains the words on screen (WCAG 2.5.3)
       var vis = p.children.replace(/[.\s]+$/, '');
       if (vis && label.toLowerCase().indexOf(vis.toLowerCase()) < 0) label = vis + ', how was this counted?';
     }
-    return html`<button type="button" className=${cx('fig', p.className)} data-fig=${p.spec.k} aria-label=${label} onClick=${function (e) { e.preventDefault(); e.stopPropagation(); UI.explainNumber(p.agent, p.spec); }}>${p.children}</button>`;
+    return html`<button type="button" className=${cx('fig', p.className)} data-fig=${p.spec.k} aria-label=${label} onClick=${function (e) { e.preventDefault(); e.stopPropagation(); var fig = e.currentTarget; if (UI.explainNumber(p.agent, p.spec)) focusPane(surfaceOfAgent(p.agent), fig); }}
+      onKeyDown=${function (e) { var sf = surfaceOfAgent(p.agent); if (e.key === 'Escape' && !e.defaultPrevented && CP().isOpen && CP().isOpen(sf)) { e.preventDefault(); e.stopPropagation(); CP().setOpen(sf, false); } }}>${p.children}</button>`;
   };
   UI.pageAsk = function (id, text, extra) { var a = agents[id]; if (!a) return false; a.ask(text, extra); return true; };
   UI.pageOpen = function (id) { var a = agents[id]; if (!a) return false; a.open(); return true; };
@@ -127,6 +147,15 @@
     return html`<${Pane} surface="page" info=${p.info} host=${p.host} />`;
   }
   UI.PageAgent = PageAgent;
+  /* QA round: pages with no agent of their own (Goals, Inbox, the Campaigns board, Agents, Settings) get the Lead, who understands the same
+     commands as every other agent (MC.frontDoor), so there is no page you cannot direct the team from. */
+  function leadIntro(w) {
+    var r = MC.frontDoor && MC.frontDoor.match ? MC.frontDoor.match(w, 'help', {}) : null;
+    return { text: 'Tell me what you want done from here: go to a page, pause or resume a campaign or goal, undo, approve all low-risk, or start something new.', steps: [], parts: r ? r.parts : [] };
+  }
+  UI.LeadAgent = function LeadAgent(p) {
+    return html`<${PageAgent} id=${'lead-' + p.route} route=${p.route} part="lead" label=${p.label} roleId="lead" entry="Ask the Lead" intro=${leadIntro} />`;
+  };
   // <PageAsk id="data" text="connect this file x.csv">Ask the team to model this</PageAsk>: a quiet button that asks the page's agent something, in its own pane (one agent channel).
   UI.PageAsk = function (p) {
     return html`<${Btn} kind=${p.kind || 'ghost'} size="sm" data-page-ask=${p.id} onClick=${function () { if (!UI.pageAsk(p.id, p.text)) toast({ text: 'Open the page agent first.', tone: 'neutral', actions: [] }); }}>${p.children}<//>`;

@@ -95,7 +95,7 @@
   /* secondary text is 15 px on the glass (body text floor); counts, captions, hints and notes that the views set at 11 to 14 px */
   .app-main :is(.jc-help, .xp-stage, .rt-cap, .act-goal, .own-by, .an-note, .an-goal-text, .k-hint, .aud-small, .aud-muted, .rp-label, .rp-small, .rp-mail, .ex-note, .ag-undo, .dec-why, .hm-quiet, .act-text, .mr-art-note, .mr-msg-prev, .mr-pe-s, .mr-tpl-s, .an-card-sub, .an-muted, .qi-text, .hx-after, .cm-card-sub, .pf-muted, .xlink) { font-size: calc(15px / var(--mA-zoom)) !important; }
   .app-main .ch-legend, .app-main .ch-legend * { font-size: calc(15px / var(--mA-zoom)); }
-  .k-drawer .app-new-n, .k-drawer :is(.k-hint, .k-note) { font-size: calc(15px / var(--mA-zoom)); }
+  .k-drawer .app-new-n, .k-drawer :is(.k-hint, .k-note, .gi-hint), .gi-hint { font-size: calc(15px / var(--mA-zoom)); }
 }
 /* a phone held sideways: the rail stays, it scrolls instead of squashing its icons, and the page gets the same text scale */
 @media (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {
@@ -131,8 +131,9 @@
   .st-top .st-name { order: 1; width: clamp(104px, 32vw, 148px); min-width: 104px; max-width: none; min-height: 44px; font-size: 16px; }
   .st-top .k-seg, .st-top .bf-go { flex: 0 0 auto; order: 3; width: auto; flex-wrap: nowrap; margin-left: 0; }
   .bf-gob { min-height: 44px; white-space: nowrap; }
-  .st-top .st-actions > .st-chip { order: 2; flex: 0 0 auto; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; min-height: 44px; font-size: 13px; padding: 0 12px; white-space: nowrap; }
-  .st-top .st-actions > .k-btn--primary, .st-top .st-actions > #st-save { order: 99; position: sticky; right: 8px; z-index: 2; min-width: 72px; margin-right: 8px; box-shadow: 8px 0 0 0 var(--panel), -14px 0 10px -4px var(--panel); }
+  .st-top .st-actions > .st-chip { order: 3; flex: 0 0 auto; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; min-height: 44px; font-size: 13px; padding: 0 12px; white-space: nowrap; }
+  /* QA G F17: Save sits beside the name (always in view, in the flow), not pinned over the strip: it used to cover the device switcher as the strip scrolled under it */
+  .st-top .st-actions > .k-btn--primary, .st-top .st-actions > #st-save { order: 2; position: static; min-width: 72px; margin: 0; box-shadow: none; }
   .st-top .st-actions > .k-btn { min-height: 44px; min-width: 44px; }
   .st-top .st-tool, .st-top .st-close { min-width: 44px; min-height: 44px; }
   .st-top .k-seg-opt, .st-top .st-seg button { min-height: 44px; min-width: 44px; }
@@ -213,3 +214,6 @@
   .v-content .ch-drawer { width: calc(100vw / var(--mA-zoom, 1)); max-width: none; }
 }
 /* /Lane B */
+/* QA G F14: the "Saved" toast of a builder never lands on the agent sheet: above it on a phone, beside it on a tablet */
+@media (max-width: 599.98px) { body:has(.st-root .cp--builder) .k-toasts { bottom: calc(min(70vh, 560px) + 12px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 899.98px) and (min-width: 600px) { body:has(.st-root .cp--builder) .k-toasts { right: calc(min(var(--cp-w), 92vw) + 16px); } }

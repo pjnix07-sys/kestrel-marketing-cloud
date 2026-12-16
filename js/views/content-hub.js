@@ -25,7 +25,8 @@
   function role() { var by = MC.hooks.useUi ? MC.hooks.useUi(function (s) { return s.persona; }) : null, C = MC.catalog; return { edit: !C || !C.can || C.can(by, 'copy'), brand: !C || !C.can || C.can(by, 'legal') }; }
   function rel(w, tick) { return MC.fmt && MC.fmt.rel && typeof tick === 'number' && w.meta ? MC.fmt.rel(tick, w.meta.tick) : ''; }
   function openStudio(opts) { if (MC.studio && MC.studio.open) MC.studio.open(opts); }
-  var memo = { type: 'all', q: '', status: '', owner: '', show: 'all', folder: '', openBlock: null, view: 'ship', layout: 'groups' };   /* P9-B: view = ship | parts, layout = groups | list */
+  var memo = { type: 'all', q: '', status: '', owner: '', show: 'all', folder: '', openBlock: null, view: 'ship', layout: 'groups' };
+  var ADDR = { type: 'all', view: 'ship', layout: 'groups', status: '', owner: '', show: 'all', q: '' };   /* QA G F8: what the address carries (the default of each is left out) */   /* P9-B: view = ship | parts, layout = groups | list */
 
   /* ======================= thumbnails ======================= */
   function nodeText(doc, type) { var out = ''; if (MC.studio && MC.studio.model) MC.studio.model.walk(doc, function (n) { if (!out && n.type === type) out = MC.studio.model.plain(n.props.html || n.props.label || ''); }); return out; }
@@ -69,8 +70,21 @@
     var w = useSel(function (x) { return x; }), rl = role();
     var BK = MC.bulk, bsel = BK ? BK.useSelection('content') : null, bshow = BK ? BK.useShowArchived('content') : [false, function () {}];
     var VS = MC.savedViews;
-    function set(patch) { Object.assign(memo, patch); bump(function (n) { return n + 1; }); }
+    /* QA G F8: the Library's type, view, layout, filters and search are part of the address (#content?type=sms&layout=list), so a copied link, reload, Back and Forward keep them */
+    var fc = MC.hooks.useUi ? (MC.hooks.useUi(function (u) { return u.focus && u.focus.content; }) || {}) : {};
+    function set(patch) {
+      Object.assign(memo, patch);
+      if ('type' in patch && p.onType) { try { p.onType(patch.type); } catch (e) { /* the parent only mirrors it */ } }   /* QA round: the page keeps the same type, so it never pushes the old one back */
+      var fp = {}; Object.keys(patch).forEach(function (k) { if (k in ADDR) fp[k] = patch[k] === ADDR[k] || patch[k] === '' || patch[k] === null || patch[k] === undefined ? null : patch[k]; });
+      if (Object.keys(fp).length && MC.uiStore && MC.uiStore.setFocus) { try { MC.uiStore.setFocus('content', fp); } catch (e) { /* the address is a convenience */ } }
+      bump(function (n) { return n + 1; });
+    }
     React.useEffect(function () { if (p.type && p.type !== memo.type && !(p.type === 'all' && memo.view === 'parts')) set({ type: p.type, view: p.type === 'block' || p.type === 'image' ? 'parts' : 'ship' }); }, [p.type, p.typeKey]);
+    var akey = Object.keys(ADDR).map(function (k) { return fc[k] == null ? '' : String(fc[k]); }).join('|');
+    React.useEffect(function () {   // the address says how the Library looks: apply it when it differs (a link, a reload, Back, Forward)
+      var patch = {}; Object.keys(ADDR).forEach(function (k) { var want = fc[k] == null || fc[k] === '' ? ADDR[k] : String(fc[k]); if (memo[k] !== want) patch[k] = want; });
+      if (Object.keys(patch).length) { Object.assign(memo, patch); bump(function (n) { return n + 1; }); }
+    }, [akey]);
     if (!w || !w.content) return h`<p className="ct-empty">Loading the library${ELL}</p>`;
     var LBr = MC.library, view = memo.view === 'parts' ? 'parts' : 'ship', layout = memo.layout === 'list' ? 'list' : 'groups';
     var every = LBr.items(w), shipAll = LBr.fold(every.filter(function (it) { return !LBr.isPart(it); })), partsAll = every.filter(LBr.isPart);
