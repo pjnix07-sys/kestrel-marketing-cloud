@@ -427,6 +427,8 @@
   };
   applyHash();
   window.addEventListener('hashchange', applyHash);   // registered after the store's own handler, so it has the last word
+  /* QA G F8: Back to an entry the address writer rewrote (replaceState) fires popstate but no hashchange, so the route is reconciled here too */
+  window.addEventListener('popstate', function () { var s0 = MC.commands && MC.commands.splitHash ? MC.commands.splitHash(window.location.hash) : null; if (s0 && s0.route && s0.route !== MC.uiStore.getState().route && s0.route !== 'studio') { try { MC.uiStore.set({ route: s0.route }); } catch (e) { report(e); } } applyHash(); });
   /* QA G F16: a goal stays "focused" only while you are on Goals; leaving it never leaves a goal id behind in the state or the address */
   (function () {
     var prev = MC.uiStore.getState().route;
