@@ -876,11 +876,11 @@
     var evidence = pr.evidence || [];
     var includes = (pr.actions || []).some(function (a) { return a.type === 'campaign/include'; });
     function approve() {
-      var r = dispatch('proposal/approve', { id: pr.id });
+      var r = MC.decisions && MC.decisions.approve ? MC.decisions.approve(pr.id) : dispatch('proposal/approve', { id: pr.id });
       if (!r.ok) setErr(r.error || 'Couldn’t create the audience.');
     }
     function dismiss() {
-      var r = dispatch('proposal/reject', { id: pr.id, reason: 'not-now' });
+      var r = MC.decisions && MC.decisions.dismiss ? MC.decisions.dismiss(pr.id, 'not-now') : dispatch('proposal/reject', { id: pr.id, reason: 'not-now' });
       if (!r.ok) setErr(r.error || 'Couldn’t dismiss the suggestion.');
     }
     function edit() {

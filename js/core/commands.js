@@ -470,6 +470,15 @@
       if (!ah.length) out.push(item({ id: av + ':none', title: (av === 'archive' ? 'Archive ' : 'Restore ') + '\u201c' + m[2] + '\u201d', score: 90, disabled: 'No campaign matches \u201c' + m[2] + '\u201d.', sub: 'No campaign matches \u201c' + m[2] + '\u201d. Try part of its name.', run: null }));
     }
 
+    /* duplicate / clone / copy a campaign: opens the planner with its brief (the one meaning of Duplicate on every surface) */
+    if ((m = /^(?:duplicate|clone|copy)\s+(.+)$/.exec(t)) && !/^(everything|all)\b/.test(m[1])) {
+      var dh = matchNamed(campaignsOf(w), m[1], function (c) { return c.name; });
+      dh.slice(0, 3).forEach(function (c, i) {
+        out.push(item({ id: 'duplicate:' + c.id, title: 'Duplicate ' + c.name, score: 110 - i, subject: c.id, sub: 'Opens the planner with this brief. Nothing is created until you create it.', reversible: true, undoWindow: 'Nothing changes until you create it',
+          run: { duplicate: c.id } }));
+      });
+    }
+
     /* AV2-A4: ask a role ("ask copy for three subject lines", "ask the analyst why Tuesday dropped") offers the Ask panel with the role chosen or routed */
     if ((m = /^ask\s+(?:the\s+)?(?:(lead|planner|lifecycle(?:\s+manager)?|audience(?:\s+strategist)?|copy(?:\s+drafter)?|designer|reviewer|experiment(?:s|\s+lead)?|pacer|budget\s+pacer|analyst|steward)\s+)?(?:for\s+|to\s+|about\s+)?(.*)$/.exec(t)) || (K.isQuestion(t) && t.length >= 8 && (m = [t, null, t]))) {
       var who = m[1] ? m[1].replace(/\s.*$/, '').replace(/^experiments?$/, 'experiments').replace(/^budget$/, 'pacer') : null, rest2 = (m[2] || '').trim();
@@ -659,8 +668,8 @@
       else if (c && c.status === 'paused') v({ id: 'resume', title: 'Resume', sub: 'Sends restart from now.', run: { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'live', note: NOTE } }, say: 'Resumed ' + c.name + '.' } });
     } else if (kind === 'mission') {
       var m = w.missions && w.missions.byId[id]; role = 'lead';
-      if (m && (m.status === 'running' || m.status === 'waiting')) v({ id: 'pause', title: 'Pause', sub: 'Agents stop working on this goal until you resume it.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'paused' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: 'running' } }], say: 'Paused the goal.' } });
-      else if (m && m.status === 'paused') v({ id: 'resume', title: 'Resume', sub: 'Agents carry on from here.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'running' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: 'paused' } }], say: 'Resumed the goal.' } });
+      if (m && (m.status === 'running' || m.status === 'waiting')) v({ id: 'pause', title: 'Pause', sub: 'Agents stop working on this goal until you resume it.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'paused' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: m.status === 'waiting' ? 'running' : m.status } }], say: MC.missions.statusSay(m, 'paused') } });
+      else if (m && m.status === 'paused') v({ id: 'resume', title: 'Resume', sub: 'Agents carry on from here.', run: { dispatch: { type: 'mission/setStatus', payload: { id: id, status: 'running' } }, undoWith: [{ type: 'mission/setStatus', payload: { id: id, status: 'paused' } }], say: MC.missions.statusSay(m, 'running') } });
     } else if (kind === 'agent') {
       var a = w.agents && w.agents.byId[id]; role = MC.team && MC.team.roleOf ? MC.team.roleOf(id) : null;
       if (a && id !== 'lead') v({ id: a.status === 'paused' ? 'resume' : 'pause', title: a.status === 'paused' ? 'Resume' : 'Pause', sub: a.status === 'paused' ? 'It runs on its schedule again.' : 'It stops running until you resume it.',
@@ -684,6 +693,8 @@
       var r = MC.store.dispatch(act);
       if (!r || !r.ok) { var em = (r && r.error) || 'That didn\u2019t work.'; if (env.toast) env.toast({ text: em, tone: 'crit', actions: [] }); return { ok: false, message: em }; }
       var undo = MC.catalog.substituteCreated(inv, r.created || []);
+      // a batch action (archive, restore, tag ...) is put back with its own batch Undo, the same one the lists use
+      if (r.info && r.info.batchId) undo = [{ type: 'bulk/undo', payload: { batchId: r.info.batchId } }];
       res.created = r.created || []; res.undo = undo;
       var createdId = res.created[0];
       if (desc.createdFocus && createdId) { var f = {}; f[desc.createdFocus.key] = createdId; env.go && env.go(desc.createdFocus.route, assign({}, desc.createdFocus.focus || {}, f)); }
@@ -691,6 +702,11 @@
       res.message = desc.say || 'Done.';
       if (env.toast) env.toast({ text: res.message, tone: 'good', actions: undo.length ? [{ label: 'Undo', kind: 'run', run: function () { return K.undo(undo, env); } }] : [] });
       return res;
+    }
+    if (desc.duplicate) {   // Duplicate means one thing everywhere: open the planner with this campaign's brief, dates moved ahead. Nothing is created until you create it.
+      var okd = MC.campaignsUi && MC.campaignsUi.duplicate ? MC.campaignsUi.duplicate(desc.duplicate) : false;
+      if (okd && env.go) env.go('campaigns', { mode: 'planner', id: null });
+      return okd ? res : { ok: false, message: 'That campaign is no longer here.' };
     }
     if (desc.create) { env.create ? env.create(desc.create) : (MC.create && MC.create.open(desc.create.type, desc.create.brief)); return res; }   /* P9-A */
     if (desc.go) { env.go && env.go(desc.go.route, desc.go.focus || null, desc.go.scroll); return res; }
@@ -717,6 +733,26 @@
     if (env && env.toast) env.toast(ok ? { text: 'Undone.', tone: 'neutral', actions: [] } : { text: 'Couldn\u2019t undo: ' + err, tone: 'crit', actions: [] });
     return ok;
   };
+
+  /* ======================= one way to pause, resume, archive, restore, move back to draft or end a campaign =======================
+     Every surface (campaign page, board card menu, palette, list) runs it through here, so the sentence and the Undo are the same. A change that
+     can be put back offers Undo; ending a campaign says it can't be reopened and offers none. */
+  K.campaignDesc = function (op, c) {
+    var n = c.name, id = c.id;
+    if (op === 'pause') return { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'paused' } }, say: 'Paused ' + n + '.' };
+    if (op === 'resume') return { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'live' } }, say: 'Resumed ' + n + '.' };
+    if (op === 'unschedule') return { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'draft' } }, say: 'Moved ' + n + ' back to draft.' };
+    if (op === 'end') return { dispatch: { type: 'campaign/setStatus', payload: { id: id, status: 'completed' } }, undoWith: [], say: 'Ended ' + n + '. It can\u2019t be reopened.' };
+    if (op === 'archive' || op === 'restore') return { dispatch: { type: 'bulk/apply', payload: { kind: 'campaign', op: op, ids: [id] } }, say: (op === 'archive' ? 'Archived ' : 'Restored ') + n + '.' };
+    return null;
+  };
+  K.campaignControl = function (op, id, env) {
+    var w = MC.store.getState(), c = w && w.campaigns && w.campaigns.byId[id], d = c ? K.campaignDesc(op, c) : null;
+    env = assign({ toast: function (t) { try { MC.uiStore.addToast(t); } catch (e) { /* shell not ready */ } } }, env || {});
+    if (!d) return { ok: false, message: 'That campaign no longer exists.' };
+    return K.run(d, env);
+  };
+  // The same for a goal: Paused: <goal>. / Resumed: <goal>. with Undo (MC.missions.setStatusAndTell).
 
   /* ======================= favourites (logged) ======================= */
   K.pinsOf = function (w, who) { return helpOf(w).pins.filter(function (p) { return (p.by || null) === (who || null); }); };

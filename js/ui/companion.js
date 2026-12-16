@@ -122,9 +122,9 @@
   /* ======================= running a logged action from a button ======================= */
   function runAct(act) {
     var w = world(), inv = [], r;
-    if (act.type === 'mission/answer' && MC.missions && MC.missions.answer) {
-      r = MC.missions.answer(act.payload.id, act.payload.askId, act.payload.answer);
-      return { ok: !!(r && r.ok !== false), error: r && r.error, undo: [] };
+    if (act.type === 'mission/answer' && MC.missions && MC.missions.answerAndTell) {   // answers a goal question the same way on every surface: one sentence, one Undo
+      r = MC.missions.answerAndTell(act.payload.id, act.payload.askId, act.payload.answer);
+      return { ok: !!(r && r.ok !== false), error: r && r.error, undo: [], told: true };
     }
     try { inv = MC.catalog.inverse(w, act) || []; } catch (e) { inv = []; }
     r = MC.store.dispatch(act);
@@ -132,6 +132,7 @@
     return { ok: true, undo: MC.catalog.substituteCreated(inv, r.created || []) };
   }
   function afterAct(label, r) {
+    if (r && r.told) return;   // the action already said what happened, with its Undo
     toast({ text: label, tone: 'good', actions: r.undo && r.undo.length && MC.commands && MC.commands.undo ? [{ label: 'Undo', kind: 'run', run: function () { return MC.commands.undo(r.undo, { toast: toast }); } }] : [] });
   }
 
@@ -241,6 +242,25 @@
       ${p.part.caption ? html`<figcaption className="cp-cap">${p.part.caption}</figcaption>` : null}</figure>`;
   });
 
+  // When every button of a decision acts on something that is no longer open (answered or approved on another page), say so instead of offering it.
+  function decidedElsewhere(w, options) {
+    var acts = (options || []).filter(function (o) { return o.act; }), said = null;
+    if (!w || !acts.length) return null;
+    var all = acts.every(function (o) {
+      var a = o.act, pl = a.payload || {}, m, ask, x;
+      if (a.type === 'mission/answer') {
+        m = w.missions && w.missions.byId && w.missions.byId[pl.id]; ask = m && (m.asks || []).filter(function (q) { return q.id === pl.askId; })[0];
+        if (ask && ask.status !== 'open') { said = 'Answered: ' + (ask.answer || 'decided') + '.'; return true; }
+        return false;
+      }
+      if (a.type === 'proposal/approve' || a.type === 'proposal/reject') {
+        x = w.proposals && w.proposals.byId && w.proposals.byId[pl.id];
+        if (x && x.status !== 'pending') { said = x.status === 'applied' || x.status === 'auto' ? 'Approved.' : 'Decided.'; return true; }
+      }
+      return false;
+    });
+    return all ? said : null;
+  }
   CP.register('options', function OptionsPart(p) {
     var part = p.part, turn = p.turn, th = p.thread, host = p.host, key = 'o' + p.index, st = resolvedOf(turn, key), Det = ui('Details');
     function pick(o, i) {
@@ -253,13 +273,15 @@
         afterAct((o.label.replace(/\s\+[\d,]+ to [\d,]+.*$/, '')) + ': done.' + (part.undo ? ' ' + part.undo : ''), r);
       }
     }
-    var buttons = part.options.some(function (o) { return o.reply; }) && !p.latest ? null : html`<div className="cp-acts" role="group" aria-label=${part.title || 'Choices'}>${part.options.map(function (o, i) {
+    if (MC.hooks && MC.hooks.useSelect && MC.store && MC.store.version) MC.hooks.useSelect(function () { return MC.store.version(); });   // decided somewhere else: this card must show it
+    var gone = decidedElsewhere(world(), part.options);
+    var buttons = gone ? null : part.options.some(function (o) { return o.reply; }) && !p.latest ? null : html`<div className="cp-acts" role="group" aria-label=${part.title || 'Choices'}>${part.options.map(function (o, i) {
       return html`<${Btn} key=${i} size="sm" kind=${o.primary ? 'primary' : 'secondary'} disabled=${!!st} onClick=${function () { pick(o, i); }}>${o.label}<//>`;
     })}</div>`;
     return html`<div className=${cx('cp-opts', part.title && 'is-decision')}>
       ${part.title ? html`<p className="cp-q">${part.agentId ? html`<${Mark} id=${part.agentId} size=${13} /> ` : null}${part.title}</p>` : null}
       ${buttons}
-      ${st ? html`<p className="cp-state">Done.</p>` : null}
+      ${gone ? html`<p className="cp-state" role="status">${gone}</p>` : (st ? html`<p className="cp-state">Done.</p>` : null)}
       ${part.why && Det ? html`<${Det} summary="Why, and how to undo"><p className="cp-why-t">${part.why}</p>${part.undo ? html`<p className="cp-why-t">${part.undo}</p>` : null}<//>` : null}
     </div>`;
   });

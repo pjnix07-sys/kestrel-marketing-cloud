@@ -749,6 +749,21 @@
     </section>`;
   }
 
+  /* Pause or resume this goal and the campaigns it made: the same sentence and Undo as the palette, the Goals list and the Inbox */
+  function GoalControls(p) {
+    var React = R(), w = p.world, m = p.m, es = React.useState(null), err = es[0], setErr = es[1], Btn = MC.ui && MC.ui.Button;
+    var cs = campaignIds(w, m).map(function (id) { return w.campaigns.byId[id]; }).filter(function (c) { return c && (c.status === 'live' || c.status === 'paused'); });
+    var live = m.status !== 'done' && m.status !== 'stopped';
+    if (!live && !cs.length) return null;
+    function say(r) { setErr(r && r.ok === false ? (r.error || r.message || 'That did not go through.') : null); }
+    function B(o) { return Btn ? html`<${Btn} key=${o.id} kind="ghost" size="sm" id=${o.id} onClick=${o.run}>${o.label}<//>` : html`<button key=${o.id} type="button" id=${o.id} onClick=${o.run}>${o.label}</button>`; }
+    return html`<div className="mr-ctl" role="group" aria-label="Pause or resume">
+      ${live ? B({ id: 'mr-pause-goal', label: m.status === 'paused' ? 'Resume goal' : 'Pause goal', run: function () { say(MC.missions.setStatusAndTell(m.id, m.status === 'paused' ? 'running' : 'paused')); } }) : null}
+      ${cs.map(function (c) { return B({ id: 'mr-camp-' + c.id, label: (c.status === 'live' ? 'Pause ' : 'Resume ') + trunc(c.name, 34), run: function () { say(MC.commands.campaignControl(c.status === 'live' ? 'pause' : 'resume', c.id)); } }); })}
+      ${err ? html`<span className="dec-err mr-err" role="alert">${err}</span>` : null}
+    </div>`;
+  }
+
   /* ======================= Goal page (#missions/<id>) ======================= */
   function GoalPage(p) {
     var React = R(), w = p.world, m = p.m, useState = React.useState;
@@ -761,11 +776,9 @@
     var lay = React.useMemo(function () { return layout(m); }, [m]);
     function answer(ask, option) {
       setBusy(true);
-      var r = MC.missions.answer(m.id, ask.id, option);
+      var r = MC.missions.answerAndTell(m.id, ask.id, option);
       setBusy(false);
       setError(r && r.ok ? null : (r && r.error) || 'That did not go through.');
-      var info = r && r.ok ? askUndoInfo(m, ask) : null;
-      if (info) { try { MC.uiStore.addToast({ text: 'Answered: ' + option + '. ' + (info.level === 'final' ? info.after : info.detail), tone: 'good' }); } catch (e) { /* shell not ready */ } }
     }
     var tick = w.meta.tick, camp = campaignOf(w, m), seg = segmentOf(w, m), pr = progressOf(w, m);
     var tot = totalsFromMetrics(metricsOf(w, m)) || { sent: 0, deliv: 0, reached: null, rev: 0, cost: 0, conv: 0 };
@@ -793,6 +806,7 @@
           <${Verdict} world=${w} m=${m} progress=${pr} />
           <p className="mr-status">${sentence.map(function (x, i) { return typeof x === 'string' ? x : x.fig && MC.ui && MC.ui.Fig ? html`<${MC.ui.Fig} key=${i} agent=${'goal:' + m.id} spec=${x.fig}>${x.b}<//>` : html`<${Live} key=${i} text=${x.b} />`; })}</p>
           ${primary ? (Btn ? html`<${Btn} kind=${ask ? 'secondary' : 'primary'} onClick=${primary.run}>${primary.label}<//>` : html`<button type="button" onClick=${primary.run}>${primary.label}</button>`) : null}
+          <${GoalControls} world=${w} m=${m} />
           <${HeldLine} world=${w} m=${m} />
         </div>
         ${Pace ? html`<${Pace} world=${w} m=${m} />` : null}

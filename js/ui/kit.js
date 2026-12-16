@@ -962,12 +962,21 @@
       if (UI.dismissToast) UI.dismissToast(t.id);
       if (!r || !r.ok) {
         if (UI.addToast) UI.addToast({ text: "Couldn't undo: " + ((r && r.error) || 'the change no longer applies.'), tone: 'crit', actions: [{ label: 'Review', kind: 'review' }] });
+      } else if (UI.addToast) {
+        // Said the same way everywhere: a suggestion you approved is waiting for you again when it can still apply.
+        var px = null; try { px = MC.store.getState().proposals.byId[a.proposalId]; } catch (e) { px = null; }
+        UI.addToast({ text: px && px.status === 'pending' ? 'Undone. It is waiting for your decision again.' : 'Undone.', tone: 'neutral', actions: [] });
       }
       return;
     }
     if (a.kind === 'run' && typeof a.run === 'function') {   // Phase 7 N1: palette actions carry their own undo
       if (UI.dismissToast) UI.dismissToast(t.id);
-      a.run();
+      // A run may return { ok:false, error } (or false) when some or all of it could not be put back: say so, never stay silent.
+      var rr = a.run();
+      if (rr && typeof rr === 'object' && typeof rr.then !== 'function') {
+        if (rr.ok === false) { if (UI.addToast) UI.addToast({ text: "Couldn't undo: " + (rr.error || 'the change no longer applies.'), tone: 'crit', actions: [] }); }
+        else if (rr.message && UI.addToast) UI.addToast({ text: rr.message, tone: 'neutral', actions: [] });
+      }
       return;
     }
     // Phase 7 N2: a generic undo, any logged catalog action carried on the toast ({kind:'dispatch', action:{type, payload}}).
@@ -975,6 +984,10 @@
       var rd = MC.store.dispatch(a.action);
       if (UI.dismissToast) UI.dismissToast(t.id);
       if (!rd || !rd.ok) { if (UI.addToast) UI.addToast({ text: "Couldn't undo: " + ((rd && rd.error) || 'the change no longer applies.'), tone: 'crit' }); }
+      else if (UI.addToast) {
+        var inf = rd.info || {};
+        UI.addToast({ text: a.action.type === 'mission/unanswer' ? 'Undone. The question is open again.' : (a.action.type === 'bulk/undo' && inf.stuck ? 'Put back. ' + inf.stuck + ' had changed since and stayed as they are.' : 'Undone.'), tone: 'neutral', actions: [] });
+      }
       return;
     }
     if (a.kind === 'review') {

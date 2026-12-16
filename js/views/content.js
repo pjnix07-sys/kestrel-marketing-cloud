@@ -856,7 +856,13 @@
       else if (focus.tab && (TAB_ALIAS[focus.tab] || TABS.some(function (t) { return t[0] === focus.tab; }))) { var tt = TAB_ALIAS[focus.tab] || focus.tab; memo.tab = tt; setTab0(tt); setSub(null); }
       if (focus.type) setLibType(focus.type);
     }, [fkey, ready]);
-    function setTab(t) { memo.tab = t; setTab0(t); setSub(null); }
+    /* QA G F8/F16: the tab is part of the address (#content?tab=brand), and moving to a tab drops a message, a variant or a block left in the focus so they never leak into the address */
+    function setTab(t) { memo.tab = t; setTab0(t); setSub(null); setFocus({ tab: t === 'library' ? null : t, messageId: null, variantId: null, blockId: null, create: null }); }
+    var prevAddrTab = React.useRef(focus.tab || null);
+    React.useEffect(function () {   // Back or Forward to an address with no tab: the Library
+      var was = prevAddrTab.current; prevAddrTab.current = focus.tab || null;
+      if (ready && was && !focus.tab && !focus.messageId && !focus.variantId && !focus.blockId && !focus.create && !focus.home && memo.tab !== 'library') { memo.tab = 'library'; setTab0('library'); setSub(null); }
+    }, [focus.tab]);
     function created(r) {
       setCreating(null);
       if (r.kind === 'message') openMessage(r.id);

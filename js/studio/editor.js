@@ -20,6 +20,10 @@
   function dispatch(type, payload) {
     try { return MC.store.dispatch({ type: type, payload: payload }) || { ok: false, error: 'No response.' }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   }
+  /* QA G F14: a confirmation people can see wherever the builder sits (the same toast every other page uses). undo, when given, runs from the toast. */
+  S._toast = function (text, tone, undo) {
+    try { if (MC.uiStore && MC.uiStore.addToast) MC.uiStore.addToast({ text: text, tone: tone || 'good', actions: undo ? [{ label: 'Undo', kind: 'run', run: undo }] : [] }); } catch (e) { /* the in-builder bar still says it */ }
+  };
   if (MC.icons) {
     if (!MC.icons.tablet) MC.icons.tablet = 'M5 3h14v18H5zM11 18h2';
     if (!MC.icons.desktop) MC.icons.desktop = MC.icons.monitor || 'M3 5h18v11H3zM9 20h6M12 16v4';
@@ -316,14 +320,15 @@
       if (doc.site && S.sitepage) {   /* P9-C: a site page's words go back to the page, a logged site/pageUpdate */
         var sy = S.sitepage.sync(saved);
         if (!sy.ok) { toast('Saved the design, but the page was not updated: ' + sy.error, 'crit'); return saved; }
-        toast(sy.changed ? 'Saved. The page now reads your changes.' + (sy.dropped ? ' ' + sy.dropped + (sy.dropped === 1 ? ' section' : ' sections') + ' with no words stay only in this design.' : '') : 'Saved.', 'good'); return saved;
+        S._toast(sy.changed ? 'Saved. The page now reads your changes.' + (sy.dropped ? ' ' + sy.dropped + (sy.dropped === 1 ? ' section' : ' sections') + ' with no words stay only in this design.' : '') : 'Saved.', 'good'); setMsg(null); return saved;
       }
-      toast('Saved.', 'good'); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return saved;
+      S._toast('Saved.', 'good'); setMsg(null); if (cp) { try { cp.onSave(); } catch (e) { /* the review is a courtesy */ } } return saved;
     }
     function close(force) {
       if (!force && dirty) { setConfirmClose(true); return; }
       S.close(); if (p.onClose) p.onClose();
     }
+    React.useEffect(function () { S._requestClose = function (why) { if (why === 'escape' && confirmClose) setConfirmClose(false); else close(false); }; return function () { S._requestClose = null; }; });
 
     /* ---- agent ---- */
     function ask(prompt) {
@@ -355,7 +360,10 @@
       else if (mod && k === 'd' && selectedId) { e.preventDefault(); dup(selectedId); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && selectedId !== 'root') { e.preventDefault(); del(selectedId); }
       else if (e.key === 'Enter' && node && ['heading', 'text', 'button', 'offer'].indexOf(node.type) >= 0 && !isLocked(node.id) && !narrow) { e.preventDefault(); setEditing(node.id); }
-      else if (e.key === 'Escape') { if (editingId) setEditing(null); else if (selectedId) onAction('parent', selectedId); }
+      else if (e.key === 'Escape') {   /* QA G F14: Escape closes the builder, asking first when there are unsaved changes (like the back arrow) */
+        if (e.defaultPrevented || (t && t.closest && t.closest('.k-drawer, .st-modal'))) return;
+        if (editingId) setEditing(null); else if (modal) setModal(null); else if (confirmClose) setConfirmClose(false); else if (previewing || codeMode) return; else { e.preventDefault(); close(false); }
+      }
     }
 
     /* ---- text commit ---- */
@@ -411,7 +419,7 @@
     var warn = issues.filter(function (i) { return i.level === 'warn' || i.level === 'error'; });
     var lintRes = null; try { if (S.lint && S.lint.Panel) lintRes = S.lint.lint(doc, { world: world }); } catch (e) { lintRes = null; }
     /* ---- the agent beside you (js/ui/companion.js): the words of this design as a flat view; what it suggests is drawn next to the block, and Keep goes through commit ---- */
-    var CPN = MC.ui && MC.ui.companion, cpOn = !!(CPN && CPN.useBuilder && S.agentView && MC.threads && MC.threads.builderCfg && MC.threads.builderCfg(doc.kind) && !doc.site);
+    var CPN = MC.ui && MC.ui.companion, cpOn = !!(CPN && CPN.useBuilder && S.agentView && MC.threads && MC.threads.builderCfg && MC.threads.builderCfg(doc.kind));   /* QA lane G: site pages and landing pages too */
     function lintIssues() {
       return (lintRes ? lintRes.issues : []).map(function (i) {
         var after = null; if (i.fix) { try { after = S.agentView.toFields(S.lint.applyFix(doc, i, { world: world })); } catch (e) { after = null; } }
@@ -419,9 +427,31 @@
       });
     }
     var vf = cpOn ? S.agentView.toFields(doc) : null;
-    var cp = cpOn ? CPN.useBuilder({ world: world, kind: doc.kind, doc: doc, spec: { companion: { name: doc.kind === 'email' ? 'email' : (doc.kind === 'web' ? 'pop-up' : 'in-app message'), role: 'copy' } }, selId: selectedId || 'root', selLabel: selectedId && vf.nodes[selectedId] ? vf.nodes[selectedId].label : (doc.kind === 'email' ? 'Email' : 'Message'), fields: vf,
+    var cp = cpOn ? CPN.useBuilder({ world: world, kind: doc.kind, doc: doc, spec: { companion: { name: doc.kind === 'email' ? 'email' : (doc.kind === 'web' ? 'pop-up' : (doc.kind === 'page' ? 'page' : 'in-app message')), role: 'copy' } }, selId: selectedId || 'root', selLabel: selectedId && vf.nodes[selectedId] ? vf.nodes[selectedId].label : (doc.kind === 'email' ? 'Email' : (doc.kind === 'page' ? 'Page' : 'Message')), fields: vf,
       commit: function (fn) { commit(function (d) { var a = S.agentView.toFields(d), b = fn(a); return S.agentView.apply(d, a, b); }); }, select: function (part) { setSelected(part && part !== 'root' ? part : null); }, announce: function (m) { toast(m, 'info'); }, lintIssues: lintIssues,
       proposals: role.edit ? proposals.map(function (pr) { return { id: pr.id, title: pr.title, why: pr.why, label: pr.id === 'adapt' ? 'Make the drafts' : 'Apply', apply: function () { applyProposal(pr); }, skip: function () { skipProposal(pr.id); } }; }) : [] }) : null;
+    /* ---- QA lane G: the one agent does what the buttons do, when asked in words (undo, redo, add a link, add their first name, lay the blocks out) ---- */
+    function insertCanvas(kind) {
+      var noun = doc.kind === 'email' ? 'email' : (doc.kind === 'page' ? 'page' : 'message');
+      if (!role.edit) return { ok: false, text: 'Your role can look at designs but not change them.' };
+      var target = selectedId ? M.find(doc, selectedId) : null, free = function (n) { return n && !n.hidden && !isLocked(n.id); };
+      if (!(target && (target.type === 'text' || target.type === 'heading') && free(target))) { target = null; M.walk(doc, function (n) { if (!target && n.type === 'text' && free(n)) target = n; }); }
+      if (!target) M.walk(doc, function (n) { if (!target && n.type === 'heading' && free(n)) target = n; });
+      if (!target) return { ok: false, text: 'There is no text in this ' + noun + ' to put it in. Add a Text block from the list on the left first.' };
+      var h0 = str(target.props && target.props.html), lab = M.label(target);
+      if (kind === 'link') {
+        if (/href="\{link\}"/.test(h0)) return { ok: false, text: 'There is already a link in ' + lab.toLowerCase() + '. Select it to change where it goes.' };
+        commit(function (d) { return M.update(d, target.id, { props: { html: M.sanitiseInline(h0 + ' <a href="{link}">See the details</a>') } }); });
+        return { ok: true, text: 'Added a link, “See the details”, at the end of ' + lab.toLowerCase() + '. It goes to your tracked link. Undo takes it out.' };
+      }
+      if (/\{first_name/.test(JSON.stringify(vf ? vf.nodes : {}))) return { ok: false, text: 'Their first name is already in this ' + noun + '. Select it to change the word used when we do not know it.' };
+      var plain0 = M.plain(h0), greet = 'Hi {first_name|there}, ';
+      commit(function (d) { return M.update(d, target.id, { props: { html: M.sanitiseInline(greet + (plain0 ? h0.replace(/^(\s*)([A-Z])(?=[a-z])/, function (m, a, c) { return a + c.toLowerCase(); }) : '')) } }); });
+      return { ok: true, text: 'Added their first name as a greeting at the start of ' + lab.toLowerCase() + ', with “there” for when we do not know it. Undo takes it out.' };
+    }
+    if (cp) S.bindOps(cp, { canUndo: hist.past.length > 0, canRedo: hist.future.length > 0, insert: insertCanvas, layout: role.edit ? function (q) { ask(q); } : null,
+      undo: function () { hd({ type: 'undo' }); return { ok: true, text: 'Undid your last change to this design. Say redo, or press Ctrl+Y, to bring it back.' }; },
+      redo: function () { hd({ type: 'redo' }); return { ok: true, text: 'Brought the change back.' }; } });
     var zoomLabel = zoom === 'fit' ? 'Fit' : Math.round(zoom * 100) + '%';
     function stepZoom(dir) { var cur = zoom === 'fit' ? (document.querySelector('.st-frame') && parseFloat(document.querySelector('.st-frame').style.zoom)) || 1 : zoom, nz = Math.max(0.25, Math.min(2, Math.round((cur + dir * 0.25) * 100) / 100)); setZoom(nz); }
     var R = S.render, Code = S.CodeEditor;
@@ -453,9 +483,9 @@
       ${!role.edit ? h`<div className="st-bar st-bar--warn" role="status"><span>Your role can look at designs but not change them.</span></div>` : null}
       ${issuesOpen && S.lint && S.lint.Panel ? h`<div className="st-issues st-issues--panel"><${S.lint.Panel} doc=${doc} world=${world} onApply=${function (nd, label) { if (role.edit) { commit(function () { return nd; }, 'lint'); toast(label + '. Undo brings it back.', 'info'); } }} onSelect=${function (id) { setSelected(id); }} /></div>` : null}
       ${issuesOpen && !(S.lint && S.lint.Panel) && warn.length ? h`<ul className="st-issues" aria-label="Things to check">${warn.map(function (i, k) { return h`<li key=${k}><button type="button" className="st-issue" onClick=${function () { if (i.nodeId) { setSelected(i.nodeId); setIssuesOpen(false); } }}><span className=${cx('st-issue-l', 'is-' + i.level)}>${i.level === 'error' ? 'Fix' : 'Check'}</span>${i.text}</button></li>`; })}</ul>` : null}
-      ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); ask(); }}>
+      ${role.edit ? h`<form className="st-ask" id="st-ask-form" onSubmit=${function (e) { e.preventDefault(); if (cp) { var q0 = agent.prompt.trim(); if (!q0) return; setAgent(Object.assign({}, agent, { prompt: '' })); cp.ask(q0); } else ask(); }}>
         ${cp && cp.open ? null : h`<label className="st-ask-l" htmlFor="st-ask">Ask the agent</label>
-        <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make the hero shorter, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />
+        <input id="st-ask" className="st-in st-ask-in" value=${agent.prompt} placeholder="Make it warmer, move the offer above the products…" disabled=${agent.busy} onChange=${function (e) { setAgent(Object.assign({}, agent, { prompt: e.target.value })); }} />
         <${Btn} size="sm" kind="primary" type="submit" id="st-ask-go" busy=${agent.busy} disabled=${!agent.prompt.trim()}>${agent.busy ? 'Thinking' : 'Ask'}<//>`}${cp ? cp.status : null}</form>` : null}
       ${role.edit && proposals.length && !(cp && cp.open) ? h`<section className="st-props" id="st-props" aria-label="The Designer proposes"><span className="st-props-l"><strong>Designer</strong> proposes</span>
         <ul className="st-props-list">${proposals.map(function (pr) { return h`<li key=${pr.id} className="st-prop"><div><strong>${pr.title}</strong><p className="st-f-note">${pr.why}</p></div>
@@ -527,15 +557,39 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
 
   /* ======================= opening and closing ======================= */
   var mount = null;
+  /* QA G F1: while a builder is open the page behind it is made inert (so Tab and clicks stay in the builder), but only the page itself: the search palette, help and
+     other drawers, and toasts live in the same #app and must keep working (they sit above the builder). */
+  var LOCK_SEL = '.app-skip, nav.rail, #app-main, nav.bbar, .cp--home, .cp--page, .cp-dock';
+  S._lockApp = function (on) {
+    var app = document.getElementById('app'); if (!app) return;
+    var list = app.querySelectorAll(LOCK_SEL);
+    for (var i = 0; i < list.length; i++) { if (on) list[i].setAttribute('inert', ''); else list[i].removeAttribute('inert'); }
+    if (!on) app.removeAttribute('inert');
+  };
+  /* Going somewhere else (the palette, a g-chord, Back) while a builder is open closes it, asking first when there are unsaved changes. */
+  S._requestClose = null;
+  S._watchRoute = function (host) {
+    var UI = MC.uiStore; if (!UI || !UI.subscribe || !UI.getState) return null;
+    var r0 = UI.getState().route, off = UI.subscribe(function () { var r = UI.getState().route; if (r !== r0) { r0 = r; if (S._requestClose) S._requestClose(); } });
+    /* Escape with focus outside the builder (the page body after the palette closed) closes it too, unless a drawer or the palette is the thing Escape is for (capture phase: runs before their own handlers) */
+    function esc(e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || !S._requestClose) return;
+      if (host && host.contains(e.target)) return;
+      if (UI.getState().drawer || document.querySelector('.k-layer, .app-search-layer')) return;
+      e.preventDefault(); S._requestClose('escape');
+    }
+    document.addEventListener('keydown', esc, true);
+    return function () { off(); document.removeEventListener('keydown', esc, true); };
+  };
   S.open = function (opts) {
     opts = opts || {};
     if (mount) return;
     if (!MC.html || !window.ReactDOM || !S.model || !S.Canvas) return;
     var host = document.createElement('div'); host.id = 'st-host'; document.body.appendChild(host);
-    var appEl = document.getElementById('app'); if (appEl) appEl.setAttribute('inert', '');
+    S._lockApp(true);   /* QA G F1: the page behind is inert; the palette, help, drawers and toasts are not, so Ctrl+K, ?, Escape and the g-chords work here as on any page */
     var prev = document.activeElement;
     var rt = window.ReactDOM.createRoot(host);
-    mount = { host: host, root: rt, prev: prev };
+    mount = { host: host, root: rt, prev: prev, unsub: S._watchRoute(host) };
     if (opts.designId && S.linkOpen) S.linkOpen(opts.designId);   /* P9-C: studio state is in the address */
     window.addEventListener('beforeunload', S._warnUnsaved);
     /* P8-B: word-first channels (SMS, push, social, ads) open the channel studio (js/studio/channels.js) */
@@ -546,9 +600,10 @@ ${simple ? null : h`<button role="tab" type="button" id="st-tab-layers" aria-sel
   S.close = function () {
     if (!mount) return;
     var m = mount; mount = null; if (S.linkClose) S.linkClose(); window.removeEventListener('beforeunload', S._warnUnsaved); S.dirty = false;
+    if (m.unsub) { try { m.unsub(); } catch (e) { /* gone */ } }
     try { m.root.unmount(); } catch (e) { /* already gone */ }
     if (m.host.parentNode) m.host.parentNode.removeChild(m.host);
-    var appEl = document.getElementById('app'); if (appEl) appEl.removeAttribute('inert');
+    S._lockApp(false);
     if (m.prev && m.prev.focus && document.contains(m.prev)) { try { m.prev.focus(); } catch (e) { /* gone */ } }
   };
   S.isOpen = function () { return !!mount; };

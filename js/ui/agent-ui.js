@@ -442,7 +442,10 @@
     }
     function decide(type, payload, fallback, said) {
       var ok = act(type, payload, fallback);
-      if (ok) { announce(said + ': ' + (pr.title || 'proposal')); settleFocus(); }
+      if (ok) {
+        announce(said + ': ' + (pr.title || 'proposal')); settleFocus();
+        if (type === 'proposal/approve' && MC.decisions && MC.decisions.tell) MC.decisions.tell('approve', id, pr.title);   // the same toast and Undo as every other page
+      }
     }
     function approve() { decide('proposal/approve', { id: id }, "Couldn't approve this change. Reload and try again.", 'Approved'); }
     function reject(reason) {
@@ -450,6 +453,7 @@
       var ok = act('proposal/reject', { id: id, reason: reason }, "Couldn't dismiss this proposal.");
       if (ok) {
         announce('Dismissed: ' + (pr.title || 'proposal')); settleFocus();
+        if (MC.decisions && MC.decisions.tell) MC.decisions.tell('dismiss', id, pr.title, reason);
         var f = MC.prefs && why.trim() ? MC.prefs.fromDismiss(MC.store.getState(), pr, why) : null;
         if (f) { var pr2 = MC.store.dispatch({ type: 'pref/add', payload: { roleId: f.roleId, text: f.text, rule: f.rule || undefined, source: 'dismissed', from: f.from } }); if (pr2 && pr2.ok) { try { MC.uiStore.addToast({ text: (MC.ask ? MC.ask.roleName(f.roleId) : 'The team') + ' will remember: ' + f.text, tone: 'good', actions: [] }); } catch (e) { /* toast is a courtesy */ } } }
         setWhy('');

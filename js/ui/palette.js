@@ -320,13 +320,20 @@
   };
 
   /* ---------------- deep links: the address always opens the view you are looking at ---------------- */
+  /* QA G F16: only what the page is showing goes in the address. A campaign id left in the focus from an earlier detail page is not part of the list, calendar or board. */
+  function addressFocus(route, f) {
+    f = f || {};
+    if (route === 'campaigns' && f.mode !== 'detail') { var o = {}; Object.keys(f).forEach(function (k) { o[k] = f[k]; }); o.id = null; o.tab = 'overview'; return o; }
+    if (route === 'content' && f.tab && f.tab !== 'library') { var c = {}; Object.keys(f).forEach(function (k) { if (['type', 'view', 'layout', 'status', 'owner', 'show', 'q'].indexOf(k) < 0) c[k] = f[k]; }); return c; }   // the Library's filters belong to the Library tab
+    return f;
+  }
   MC.ui.startDeepLinks = function () {
     var timer = null;
     function write() {
       timer = null;
       try {
         var s = MC.uiStore.getState(), cur = K.splitHash(window.location.hash);
-        var want = K.hashFor(s.route, cur.path, s.focus[s.route], { open: s.drawer === 'help', tab: s.helpTab, term: s.helpTerm });
+        var want = K.hashFor(s.route, cur.path, addressFocus(s.route, s.focus[s.route]), { open: s.drawer === 'help', tab: s.helpTab, term: s.helpTerm });
         var bare = '#' + (K.HASH_OF[s.route] || s.route);
         if (!window.location.hash && want === bare) return;      // a bare address stays bare until there is something to say
         if (want !== window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + want);

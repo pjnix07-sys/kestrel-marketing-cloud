@@ -113,6 +113,7 @@
         ${MC.owner && m.status !== 'done' && m.status !== 'stopped' ? html`<${MC.owner.Row} world=${w} m=${m} />` : null}
         ${(function () { var held = MC.missions.blockedBy ? MC.missions.blockedBy(w, m) : EMPTY, par = m.parentId ? MC.missions.get(w, m.parentId) : null; return held.length || par ? html`<p className="gl-rel">${held.length ? 'Waiting for another goal to finish. ' : ''}${par ? 'Part of ' + trunc(par.goalText, 50) + '.' : ''}</p>` : null; })()}
         ${f.ask ? html`<p className="gl-next"><span>Next decision</span> <a href=${'#missions/' + encodeURIComponent(m.id)} onClick=${open}>${f.ask.question}</a></p>` : null}
+        ${m.status !== 'done' && m.status !== 'stopped' && MC.missions.setStatusAndTell ? html`<p className="gl-ctl"><button type="button" className="k-link" data-goal-pause=${m.id} onClick=${function () { MC.missions.setStatusAndTell(m.id, m.status === 'paused' ? 'running' : 'paused'); }}>${m.status === 'paused' ? 'Resume goal' : 'Pause goal'}</button></p>` : null}
       </div>
       <div className="gl-chart"><${Progress} world=${w} facts=${f} /></div>
     </li>`;
@@ -174,9 +175,8 @@
     try { can = MC.catalog.can(MC.uiStore.getState().persona, 'approve'); } catch (e) { can = true; }
     function answer(o) {
       var r = null;
-      try { r = MC.missions.answer(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+      try { r = MC.missions.answerAndTell(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
       setMsg(r && r.ok === false ? (r.error || 'That answer did not go through.') : null);
-      if (r && r.ok !== false && undoInfo) confirmToast('Answered: ' + o + '. ' + (undoInfo.level === 'final' ? undoInfo.after : undoInfo.detail));
     }
     var D = ui('Details'), imp = (im.lo || im.hi) ? '+' + num(im.lo) + ' to ' + num(im.hi) : '';
     return html`<li className="dec-row" data-ask=${a.id}>
@@ -198,9 +198,13 @@
     try { can = MC.catalog.can(MC.uiStore.getState().persona, 'approve'); } catch (e) { can = true; }
     function approve() {
       var r = null;
-      try { r = MC.store.dispatch({ type: 'proposal/approve', payload: { id: x.id } }); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+      try { r = MC.decisions.approve(x.id); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
       setMsg(r && r.ok === false ? (r.error || 'That did not go through.') : null);
-      if (r && r.ok !== false) confirmToast('Approved: ' + trunc(x.title, 80) + '. ' + (undoInfo ? undoInfo.after : ''), x.id);
+    }
+    function dismiss() {
+      var r = null;
+      try { r = MC.decisions.dismiss(x.id, 'not-now'); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+      setMsg(r && r.ok === false ? (r.error || 'That did not go through.') : null);
     }
     var quick = can && x.risk === 'low';
     var D = ui('Details');
@@ -210,6 +214,7 @@
       <div className="dec-act">
         ${quick ? html`<button type="button" className="dec-btn is-default" onClick=${approve}>Approve</button>` : null}
         <button type="button" className="dec-btn" onClick=${function () { go('approvals'); }}>${quick ? 'Details' : 'Review'}</button>
+        ${can ? html`<button type="button" className="dec-btn" onClick=${dismiss}>Dismiss</button>` : null}
       </div>
       ${D && (x.rationale || undoInfo) ? html`<div className="dec-more"><${D} summary=${'Why' + (x.risk ? ', ' + x.risk + ' risk' : '')}>${x.rationale ? html`<p className="dec-why">${trunc(x.rationale, 200)}</p>` : null}<${UndoLine} info=${undoInfo} /><//></div>` : null}
       ${msg ? html`<p className="dec-err" role="alert">${msg}</p>` : null}
@@ -409,9 +414,8 @@
   }
   function sortedGoals(w, goals) { return goals.slice().sort(function (a, b) { return urgency(w, a) - urgency(w, b); }); }
   function answerAsk(m, a, o) {
-    var r = null, info = reversal(function () { return MC.catalog.askReversibility(world(), m, a); });
-    try { r = MC.missions.answer(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
-    if (r && r.ok !== false && info) confirmToast('Answered: ' + o + '. ' + (info.level === 'final' ? info.after : info.detail));
+    var r = null;
+    try { r = MC.missions.answerAndTell(m.id, a.id, o); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
     return r;
   }
   // The lead goal: its route at compact height, the progress number top right. The decision is answered in "Waiting on you" just below.

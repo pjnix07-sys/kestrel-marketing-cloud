@@ -587,7 +587,7 @@
   });
 
   C.define('campaign/remove', {
-    by: ['user', 'agent:planner'],
+    by: ['user', 'agent:planner', 'agent:lifecycle' /* undoing a draft the Lifecycle Manager made */],
     label: 'Delete draft campaign',
     entity: function (p) { return feedEntity('campaign', p.id); },
     validate: function (world, p, ctx) {
@@ -2146,6 +2146,8 @@
     return null;
   }
 
+  C.approveCheck = approveCheck;   // why a suggestion can't be approved right now, or null (the batch lists use it to say what they hold back)
+
   function approveOne(world, id, ctx) {
     var err = approveCheck(world, id);
     if (err) return err;
@@ -2188,7 +2190,11 @@
       }
       return approveOne(world, p.id, ctx) || undefined;
     },
-    inverse: function () { return []; },
+    // Undo of an approval is the proposal's own Undo (a high-risk first sign-off applies nothing, so there is nothing to undo yet).
+    inverse: function (world, p) {
+      var x = prop(world, p.id);
+      return x && x.status === 'pending' && x.risk !== 'high' ? [{ type: 'proposal/undo', payload: { id: p.id } }] : [];
+    },
     describe: function (world, p) {
       var x = prop(world, p.id);
       if (x && x.risk === 'high' && currentActor() && !(x.signoffs || []).length) return 'You signed off on: ' + x.title + '. It needs a second approver.';
@@ -2219,15 +2225,21 @@
       return first || 'Nothing here can be approved right now.';
     },
     reduce: function (world, p, ctx) {
-      var done = 0, skipped = 0;
+      var done = [], skipped = [];
       p.ids.forEach(function (id) {
-        if (!manyOk(world, id, ctx)) { skipped++; return; }
-        if (!approveOne(world, id, ctx)) done++; else skipped++;
+        var x = prop(world, id), title = x ? x.title : id, why = null;
+        if (!manyOk(world, id, ctx)) {
+          why = ctx.by && x && x.risk === 'high' ? 'high risk changes need two approvers, one at a time' : (approveCheck(world, id) || 'your approval rules ask someone else');
+          skipped.push({ id: id, title: title, why: why }); return;
+        }
+        var e = approveOne(world, id, ctx);
+        if (e) skipped.push({ id: id, title: title, why: e }); else done.push(id);
       });
-      if (skipped) {
-        addFeed(world, { tick: ctx.tick, kind: 'user', text: 'Approved ' + done + ' of ' + p.ids.length + ' changes. ' + skipped + ' skipped: high risk changes need two approvers, one at a time.', tone: 'neutral', by: ctx.by || undefined });
+      if (skipped.length) {
+        addFeed(world, { tick: ctx.tick, kind: 'user', text: 'Approved ' + done.length + ' of ' + p.ids.length + ' changes. ' + skipped.length + ' held back: ' + skipped.slice(0, 2).map(function (x) { return x.why; }).join('; ') + '.', tone: 'neutral', by: ctx.by || undefined });
       }
-      ctx.info = { approved: done, skipped: skipped };
+      // what really happened, for the caller to say: ids approved (each has its own Undo) and the ones held back, with the reason
+      ctx.info = { approved: done.length, approvedIds: done, skipped: skipped.length, held: skipped };
     },
     inverse: function () { return []; },
     describe: function (world, p) {
@@ -2260,8 +2272,40 @@
       }
       addFeed(world, { tick: ctx.tick, kind: 'rejected', agentId: x.agentId, proposalId: x.id, entity: targetEntity(x), text: (ctx.by ? C.personaName(ctx.by) : 'You') + ' dismissed: ' + x.title, tone: 'neutral', by: ctx.by || undefined });
     },
-    inverse: function () { return []; },
+    inverse: function (world, p) { var x = prop(world, p.id); return x && x.status === 'pending' ? [{ type: 'proposal/reopen', payload: { id: p.id } }] : []; },
     describe: function (world, p) { var x = prop(world, p.id); return 'You dismissed: ' + (x ? x.title : p.id); }
+  });
+
+  // Undo of a dismissal: the suggestion is waiting again, and the agent may suggest it again without the wait the dismissal set.
+  C.define('proposal/reopen', {
+    by: ['user'],
+    label: 'Bring a suggestion back',
+    validate: function (world, p, ctx) {
+      var re = roleErr(ctx, 'approve', 'bring back changes'); if (re) return re;
+      var x = prop(world, p.id);
+      if (!x) return 'That change no longer exists.';
+      if (x.status !== 'rejected' || x.supersededBy) return x.status === 'pending' ? 'It is already waiting for a decision.' : 'It can’t come back: it is ' + x.status + '.';
+      if (isStale(world, x)) return 'It can’t come back: the campaign changed after it was suggested.';
+      return null;
+    },
+    reduce: function (world, p, ctx) {
+      var x = prop(world, p.id), np = assign({}, x);
+      ['reason', 'dismissReason', 'decidedTick', 'decidedBy', 'decisionNote'].forEach(function (k) { delete np[k]; });
+      np.status = 'pending';
+      np.expiresTick = Math.max(isNum(x.expiresTick) ? x.expiresTick : 0, ctx.tick + 48);
+      putProposal(world, np);
+      var open = world.proposals.open || [];
+      if (open.indexOf(p.id) < 0) world.proposals = assign({}, world.proposals, { open: open.concat([p.id]) });
+      var a = agentEnt(world, x.agentId);
+      if (a) {
+        var cd = assign({}, a.cooldowns); delete cd[C.cooldownKey(x)];
+        var stats = assign({}, a.stats); stats.rejected = Math.max(0, (stats.rejected || 0) - 1);
+        putAgent(world, assign({}, a, { cooldowns: cd, stats: stats }));
+      }
+      addFeed(world, { tick: ctx.tick, kind: 'user', agentId: x.agentId, proposalId: x.id, entity: targetEntity(x), text: (ctx.by ? C.personaName(ctx.by) : 'You') + ' brought back: ' + x.title, tone: 'neutral', by: ctx.by || undefined });
+    },
+    inverse: function (world, p) { return [{ type: 'proposal/reject', payload: { id: p.id, reason: 'not-now' } }]; },
+    describe: function (world, p) { var x = prop(world, p.id); return 'You brought back: ' + (x ? x.title : p.id); }
   });
 
   C.define('proposal/undo', {
@@ -2304,9 +2348,25 @@
         }
         done.push(r.inverse || []);
       }
-      closeProposal(world, prop(world, p.id), { status: 'undone', undoneTick: ctx.tick });
+      // A suggestion you approved goes back to waiting for your decision if it can still apply (the things it touches exist, no guardrail
+      // blocks it now); an agent's own change, or one that can't apply any more, is simply undone.
+      var cur = prop(world, p.id), back = null;
+      if (cur.status === 'applied') {
+        var nb = {}, fine = true;
+        sortedKeys(cur.baseVer || {}).forEach(function (k) { var e = entityById(world, k); if (!e) fine = false; else nb[k] = e.ver; });
+        if (fine) {
+          back = assign({}, cur, { status: 'pending', baseVer: nb, undoneTick: ctx.tick, expiresTick: Math.max(isNum(cur.expiresTick) ? cur.expiresTick : 0, ctx.tick + 48) });
+          ['inverse', 'postVer', 'created', 'appliedTick', 'decidedTick', 'decidedBy', 'decisionNote', 'reason', 'undoSignoffs', 'signoffs', 'horizon'].forEach(function (k) { delete back[k]; });
+          if (blockingFail(world, back)) back = null;
+        }
+      }
+      if (back) {
+        putProposal(world, back);
+        var op0 = world.proposals.open || [];
+        if (op0.indexOf(p.id) < 0) world.proposals = assign({}, world.proposals, { open: op0.concat([p.id]) });
+      } else closeProposal(world, cur, { status: 'undone', undoneTick: ctx.tick });
       bumpStat(world, x.agentId, 'undone');
-      addFeed(world, { tick: ctx.tick, kind: 'undone', agentId: x.agentId, proposalId: x.id, entity: targetEntity(x), text: (ctx.by ? C.personaName(ctx.by) : 'You') + ' undid: ' + x.title, tone: 'neutral', by: ctx.by || undefined });
+      addFeed(world, { tick: ctx.tick, kind: 'undone', agentId: x.agentId, proposalId: x.id, entity: targetEntity(x), text: (ctx.by ? C.personaName(ctx.by) : 'You') + ' undid: ' + x.title + (back ? '. It is waiting for your decision again.' : ''), tone: 'neutral', by: ctx.by || undefined });
     },
     inverse: function () { return []; },
     describe: function (world, p) { var x = prop(world, p.id); return 'You undid: ' + (x ? x.title : p.id); }
@@ -2608,23 +2668,35 @@
      typed, validated entry points. User actions are logged and replayed; the engine applies the same actions with origin
      'mission' as deterministic consequences of ticks. */
   function missionsLib() { return MC.missions; }
-  function missionAction(name, label, byList, describe) {
+  function missionAction(name, label, byList, describe, inverse) {
     C.define('mission/' + name, {
       by: byList,
       label: label,
       entity: function (p, created) { return feedEntity('mission', (created && created[0]) || p.id); },
       validate: function (world, p, ctx) { var M = missionsLib(); return M ? M.validate(name, world, p || {}, ctx) : 'Missions aren’t available.'; },
       reduce: function (world, p, ctx) { return missionsLib().reduce(name, world, p, ctx); },
-      inverse: function () { return []; },
+      inverse: inverse || function () { return []; },
       describe: describe
     });
   }
+  function missionOf(world, id) { return world && world.missions && world.missions.byId ? world.missions.byId[id] : null; }
   missionAction('create', 'Start a mission', ['user'], function (world, p) { return 'You started a mission: ' + String(p.goalText || '').slice(0, 80); });
   missionAction('step', 'Update a mission step', ['user', 'mission'], function () { return 'A mission step changed'; });
   missionAction('ask', 'Ask the marketer', ['user', 'mission'], function () { return 'A mission asked a question'; });
-  missionAction('answer', 'Answer a mission question', ['user'], function () { return 'You answered a mission question'; });
+  /* Answering a goal question can be taken back: the inverse puts the question back to open and the goal back as it was (see mission/unanswer in
+     js/core/missions.js), as long as nothing irreversible followed. */
+  missionAction('answer', 'Answer a mission question', ['user'], function () { return 'You answered a mission question'; }, function (world, p) {
+    var m = missionOf(world, p && p.id), a = m && (m.asks || []).filter(function (x) { return x.id === p.askId; })[0];
+    return a && a.status === 'open' ? [{ type: 'mission/unanswer', payload: { id: p.id, askId: p.askId } }] : [];
+  });
+  missionAction('unanswer', 'Take back an answer', ['user'], function () { return 'You took back an answer to a mission question'; });
   missionAction('steer', 'Steer a mission', ['user'], function (world, p) { return 'You steered a mission: ' + String(p.text || '').slice(0, 80); });
-  missionAction('setStatus', 'Change mission status', ['user', 'mission'], function (world, p) { return 'You changed a mission to ' + p.status; });
+  // Pause and resume are reversible: the inverse sets the status the goal had (a goal that was waiting on a question goes back to waiting).
+  missionAction('setStatus', 'Change mission status', ['user', 'mission'], function (world, p) { return 'You changed a mission to ' + p.status; }, function (world, p) {
+    var m = missionOf(world, p && p.id);
+    if (!m || m.status === p.status || m.status === 'stopped' || p.status === 'stopped') return [];
+    return [{ type: 'mission/setStatus', payload: { id: p.id, status: m.status === 'paused' ? 'paused' : 'running' } }];
+  });
   // The work pulse (docs/AGENTIC.md "Execution"): one step of mission work, logged so replay reproduces it exactly. Payload is empty;
   // the tick is the log stamp. It does not move the world clock.
   /* P7B-W1: goals with depth. Plan editing (Lead re-checks), milestones, sub-goal and dependency links, goal-level tests, the post-mortem. */

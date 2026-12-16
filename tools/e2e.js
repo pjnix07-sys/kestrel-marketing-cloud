@@ -6778,6 +6778,8 @@ async function secMobileA() {
   secs.push(['qa-cmds', secQaCmds]);   /* QA round: the same typed commands on every agent surface (MC.frontDoor) */
   secs.push(['mobile-a', secMobileA]);   /* Mobile round lane A: the everyday screens meet the phone standard at 360 and 390 */
   secs.push(['mobile-b', () => require('./e2e-mobile-b.js')({ newCtx, openApp, closeCtx, check, warn })]);   /* Mobile round lane B: builders, data, settings and the installable app on a phone (tools/e2e-mobile-b.js) */
+  secs.push(['qa-f', () => require('./e2e-qa-f.js')({ newCtx, openApp, closeCtx, check, warn })]);   /* QA fix lane F: decisions, approvals, campaign control and Undo (tools/e2e-qa-f.js) */
+  secs.push(['qa-g', () => require('./e2e-qa-g.js')({ newCtx, openApp, closeCtx, check, warn })]);   /* QA fix lane G: builders, keyboard and addresses (tools/e2e-qa-g.js) */
   for (const [n, f] of secs) await section(n, f);
   await check('network: no request left localhost (except stubbed api.anthropic.com and, in the settings group only, the stubbed backend)', externals.length === 0, externals.length ? [...new Set(externals)].slice(0, 5).join(', ') : 'none');
   await browser.close();

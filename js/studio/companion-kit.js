@@ -151,9 +151,11 @@
     var lead = offer && head && offer.toLowerCase().indexOf(head.toLowerCase()) < 0 ? head + ': ' + offer : (offer || head);   /* the name of the thing and its offer, so an adapted text keeps both */
     return [lead, body].filter(Boolean).join('. ');
   }
-  ['email', 'web', 'inapp'].forEach(function (k) {
-    T.registerBuilder(k, { name: k === 'email' ? 'email' : (k === 'web' ? 'web pop-up' : 'in-app message'), noun: k === 'email' ? 'email' : (k === 'web' ? 'pop-up' : 'in-app message'), tokens: k === 'email', fields: emailFields,
-      primary: function (f) { var id = Object.keys(f.nodes || {}).filter(function (i) { return f.nodes[i].k === 'heading'; })[0]; return id ? 'nodes.' + id + '.text' : (f.subject !== undefined ? 'subject' : ''); }, source: emailSource });
+  ['email', 'web', 'inapp', 'page'].forEach(function (k) {   /* QA lane G: a landing page and a site page get the same agent pane as the other canvas builders */
+    var cfg = { name: k === 'email' ? 'email' : (k === 'web' ? 'web pop-up' : (k === 'page' ? 'page' : 'in-app message')), noun: k === 'email' ? 'email' : (k === 'web' ? 'pop-up' : (k === 'page' ? 'page' : 'in-app message')), tokens: k === 'email', fields: emailFields,
+      primary: function (f) { var id = Object.keys(f.nodes || {}).filter(function (i) { return f.nodes[i].k === 'heading'; })[0]; return id ? 'nodes.' + id + '.text' : (f.subject !== undefined ? 'subject' : ''); } };
+    if (k !== 'page') cfg.source = emailSource;
+    T.registerBuilder(k, cfg);
   });
 
   /* ---- the form builder: the form document itself is the fields ---- */
@@ -177,6 +179,37 @@
     // what the form promises: its title, the introduction and the thank-you message (the words an SMS, a push or a post can carry)
     source: function (d) { return [d.title, d.intro, d.confirmation && d.confirmation.message].map(function (x) { return str(x).trim().replace(/[.!?]+$/, ''); }).filter(Boolean).join('. '); }
   });
+
+  /* ======================= 1b. one agent in every builder (QA lane G, F6/F7) =======================
+     Every builder shell calls S.bindOps(cp, ops) right after MC.ui.companion.useBuilder. The pane's input, the "Ask the agent" bar and Ctrl+K all end in host.send, so the
+     requests that need the builder itself (undo, redo, add a link, add their first name, lay blocks out) are done here, before the words go to the thread; the thread's
+     skills (js/core/threads.js b-undo, b-redo, b-link, b-name, b-layout) then say what happened. ops = { canUndo, canRedo, undo(), redo(), insert('link'|'name') -> {ok,text}, layout(text) }. */
+  S.bindOps = function (cp, ops) {
+    if (!cp || !cp.host || !ops) return;
+    var host = cp.host, send0 = host.send, info = cp.info;
+    if (info) info.can = { undo: !!ops.canUndo, redo: !!ops.canRedo, layout: !!ops.layout, link: !!ops.insert, name: !!ops.insert, draft: !!ops.draft };
+    host.send = function (t, extra) {
+      var op = T.builderOp ? T.builderOp(t) : null, x = extra ? assign({}, extra) : {};
+      try {
+        if (op === 'undo') x.opResult = ops.canUndo && ops.undo ? ops.undo() : { ok: false, text: 'There is nothing to undo yet in this design.' };
+        else if (op === 'redo') x.opResult = ops.canRedo && ops.redo ? ops.redo() : { ok: false, text: 'There is nothing to redo.' };
+        else if ((op === 'link' || op === 'name') && ops.insert) x.opResult = ops.insert(op);
+      } catch (e) { x.opResult = { ok: false, text: 'That did not work. Use the Add list on the left instead.' }; }
+      var r = send0.call(host, t, x);
+      if (!op && (ops.layout || ops.draft)) {   // a layout ask or a form brief: the skill answered, the builder shows the proposal
+        Promise.resolve(r).then(function () {
+          try {
+            var w = MC.store.getState(), th = T.byKey(w, T.key(info)), last = th && th.turns[th.turns.length - 1];
+            if (last && last.by === 'agent' && last.skillId === 'b-layout' && ops.layout) ops.layout(t);
+            else if (last && last.by === 'agent' && last.skillId === 'b-form-draft' && ops.draft) ops.draft(t);
+          } catch (e) { /* the thread already answered */ }
+        });
+      }
+      return r;
+    };
+    var ask0 = cp.ask; cp.ask = function (t) { return host.send(t); };
+    void ask0;
+  };
 
   /* ======================= 2. the frame layer ======================= */
   var useState = React.useState, useRef = React.useRef, useLayoutEffect = React.useLayoutEffect, useEffect = React.useEffect;

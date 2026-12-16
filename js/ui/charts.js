@@ -294,16 +294,18 @@
   function ChartFrame(p) {
     var React = R();
     var st = React.useState(false), showTable = st[0], setShow = st[1];
-    var ref = React.useRef(null);
+    var ref = React.useRef(null), tgRef = React.useRef(null);
     var w = useChartWidth(ref);
     var width = w > 0 ? w : (p.fallbackWidth || 320);
     var hasLegend = p.legend && p.legend.length;
     var canTable = p.table && !p.noTable;
     var head = (hasLegend || canTable) ? html`<div className="ch-head" style=${S.head}>
         ${hasLegend ? html`<${Legend} items=${p.legend} />` : html`<span></span>`}
-        ${canTable ? html`<button type="button" className="ch-toggle" aria-pressed=${showTable ? 'true' : 'false'} onClick=${function () { setShow(!showTable); }} style=${S.toggle}>${showTable ? 'View as chart' : 'View as table'}</button>` : null}
+        ${canTable ? html`<button type="button" className="ch-toggle" ref=${tgRef} aria-pressed=${showTable ? 'true' : 'false'} onClick=${function () { setShow(!showTable); }} style=${S.toggle}>${showTable ? 'View as chart' : 'View as table'}</button>` : null}
       </div>` : null;
-    return html`<div className=${'ch ' + (p.className || '')} style=${{ position: 'relative', minWidth: 0, width: '100%' }}>
+    /* QA G F11: Escape closes the table and puts focus back on the "View as table" button that opened it */
+    function onKey(e) { if (e.key === 'Escape' && showTable && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setShow(false); if (tgRef.current) tgRef.current.focus(); } }
+    return html`<div className=${'ch ' + (p.className || '')} style=${{ position: 'relative', minWidth: 0, width: '100%' }} onKeyDown=${onKey}>
       ${head}
       <div ref=${ref} className="ch-body" style=${{ position: 'relative', minWidth: 0, width: '100%' }}>
         ${showTable ? html`<${TableView} table=${p.table} caption=${p.ariaLabel} />` : p.render(width)}

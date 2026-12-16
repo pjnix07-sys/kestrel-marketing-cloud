@@ -154,13 +154,14 @@
     }
 
     if (stage === 'compose' || !brief) {
+      /* QA G F15: Enter sends like every agent input (Shift+Enter for a new line; Ctrl or Cmd + Enter still works) */
       return html`<form className="gi" onSubmit=${review}>
         <h2 className="gi-h" tabIndex="-1" ref=${head}>What should the agents get done?</h2>
         <p className="gi-lead">Say the result you want, by when, and any limits, in one sentence. Nothing starts yet: the Planner shows you its plan to check first.</p>
         <label className="k-label" htmlFor="gi-text">Goal</label>
         <textarea id="gi-text" className="k-input k-textarea gi-text" rows="3" maxLength="300" value=${text} placeholder=${SENTENCE_EXAMPLE}
           aria-describedby=${err ? 'gi-err' : null} onChange=${function (e) { setText(e.target.value); setErr(''); }}
-          onKeyDown=${function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) review(e); }}></textarea>
+          onKeyDown=${function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !(e.nativeEvent && e.nativeEvent.isComposing)) { e.preventDefault(); review(e); } }}></textarea>
         <${U.Field} id="gi-budget" label="Budget ceiling (optional)" hint="The most the agents may spend on this goal. For example 5000. They stay under it and ask before going over.">
           <${U.NumberInput} id="gi-budget" label="Budget ceiling" value=${budget} min=${0} prefix="$" placeholder="5000" onChange=${function (v) { setBudget(v); }} />
         <//>
@@ -175,7 +176,7 @@
         <div className="gi-actions">
           <${U.Button} type="submit" kind="primary" id="gi-review">See the plan<//>
           ${p.onCancel ? html`<${U.Button} kind="ghost" onClick=${p.onCancel}>Cancel<//>` : null}
-          <span className="gi-hint">Ctrl or Cmd + Enter</span>
+          <span className="gi-hint">Enter to continue, Shift + Enter for a new line</span>
         </div>
       </form>`;
     }
