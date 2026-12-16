@@ -95,7 +95,7 @@
   /* secondary text is 15 px on the glass (body text floor); counts, captions, hints and notes that the views set at 11 to 14 px */
   .app-main :is(.jc-help, .xp-stage, .rt-cap, .act-goal, .own-by, .an-note, .an-goal-text, .k-hint, .aud-small, .aud-muted, .rp-label, .rp-small, .rp-mail, .ex-note, .ag-undo, .dec-why, .hm-quiet, .act-text, .mr-art-note, .mr-msg-prev, .mr-pe-s, .mr-tpl-s, .an-card-sub, .an-muted, .qi-text, .hx-after, .cm-card-sub, .pf-muted, .xlink) { font-size: calc(15px / var(--mA-zoom)) !important; }
   .app-main .ch-legend, .app-main .ch-legend * { font-size: calc(15px / var(--mA-zoom)); }
-  .k-drawer .app-new-n, .k-drawer :is(.k-hint, .k-note) { font-size: calc(15px / var(--mA-zoom)); }
+  .k-drawer .app-new-n, .k-drawer :is(.k-hint, .k-note, .gi-hint), .gi-hint { font-size: calc(15px / var(--mA-zoom)); }
 }
 /* a phone held sideways: the rail stays, it scrolls instead of squashing its icons, and the page gets the same text scale */
 @media (max-height: 500px) and (pointer: coarse) and (min-width: 640px) {

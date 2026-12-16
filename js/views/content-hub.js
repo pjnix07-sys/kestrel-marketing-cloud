@@ -74,6 +74,7 @@
     var fc = MC.hooks.useUi ? (MC.hooks.useUi(function (u) { return u.focus && u.focus.content; }) || {}) : {};
     function set(patch) {
       Object.assign(memo, patch);
+      if ('type' in patch && p.onType) { try { p.onType(patch.type); } catch (e) { /* the parent only mirrors it */ } }   /* QA round: the page keeps the same type, so it never pushes the old one back */
       var fp = {}; Object.keys(patch).forEach(function (k) { if (k in ADDR) fp[k] = patch[k] === ADDR[k] || patch[k] === '' || patch[k] === null || patch[k] === undefined ? null : patch[k]; });
       if (Object.keys(fp).length && MC.uiStore && MC.uiStore.setFocus) { try { MC.uiStore.setFocus('content', fp); } catch (e) { /* the address is a convenience */ } }
       bump(function (n) { return n + 1; });

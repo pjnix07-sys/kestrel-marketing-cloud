@@ -106,7 +106,7 @@ module.exports = async function secQaF(h) {
     } finally { await closeCtx(ctx); }
   }
   {
-    const ctx = await newCtx();
+    const ctx = await newCtx({ date: new Date('2026-12-15T12:00:00') })   /* the conflict card exists on this day of the sample world */;
     try {
       const { page } = await openApp(ctx, 'approvals'); await inboxTab(page);
       const card = await page.$('.dcard');

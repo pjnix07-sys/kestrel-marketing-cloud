@@ -847,7 +847,7 @@
         return;
       }
       if (focus.home && Object.keys(focus).every(function (k) { return k === 'home' || focus[k] == null; })) { memo.tab = 'library'; setTab0('library'); setSub(null); return; }   /* P8: the rail brings Content back to its Library */
-      if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('block'); if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
+      if (focus.blockId) { memo.tab = 'library'; setTab0('library'); setSub(null); setLibType('block'); try { if (focus.type !== 'block') MC.uiStore.setFocus('content', { type: 'block', view: 'parts' }); } catch (e) { /* noop */ }   /* QA round: the Library reads its type from the address, so a block link writes it there */ if (MC.views.contentHub && MC.views.contentHub.memo) { var hm = MC.views.contentHub.memo; hm.type = 'block'; hm.view = 'parts'; hm.q = ''; hm.status = ''; hm.owner = ''; hm.show = 'all'; hm.openBlock = focus.blockId; } setKick(function (k) { return k + 1; }); }
       else if (id) { memo.msgId = id; setMsg0(id); memo.tab = 'library'; setTab0('library'); setSub(focus.tab === 'adapt' ? 'adapt' : 'message'); }
       else if (focus.tab === 'sites' || (focus.siteId && !focus.tab)) { memo.tab = 'library'; setTab0('library'); setSub('site'); }   /* P8-E: a site opens from the Library (MC.views.sites) */
       else if (focus.tab === 'forms' || focus.formId || focus.new) { memo.tab = 'library'; setTab0('library'); setSub('form'); }   /* P8-C: a form opens from the Library (MC.views.forms) */
@@ -889,7 +889,7 @@
     }
     var Hub = MC.views.contentHub;
     var libProps = { onOpenMessage: function (id, mode) { if (mode === 'adapt') openAdapt(id); else openMessage(id); }, onNew: newOf, onOpenPage: openPage, onToggleBlock: toggleBlock,
-      onOpenAssets: function (id) { setTab('assets'); }, openBlock: Hub && Hub.memo ? Hub.memo.openBlock : null, type: libType, typeKey: fkey + '|' + kick };
+      onOpenAssets: function (id) { setTab('assets'); }, openBlock: Hub && Hub.memo ? Hub.memo.openBlock : null, type: libType, onType: function (t) { setLibType(t === 'all' ? null : t); }, typeKey: fkey + '|' + kick };
     function back() { setSub(null); setLibType(null); }
     function newOf(t) { var reg = MC.contentTypes && MC.contentTypes.get(t); if (reg && typeof reg.create === 'function') { try { reg.create(); } catch (e) { /* the owner reports */ } } else setPicker({ start: t }); }
     /* P9-B (N-7): an open object has one header with a breadcrumb (Content / Library / Sites / name), not a second tab strip's worth of back links */

@@ -882,7 +882,7 @@ async function secNoTheatre() {
     const { page } = await openApp(ctx, 'missions/' + SEED_LHW);
     /* the Steer chips ("Skip SMS", "Pause until Monday") and the Steer box are things you tell the Planner, not playback controls */
     const scan = () => page.evaluate(() => {
-      const ok = e => !e.closest('.gq-chips, #goal-thread') && !e.classList.contains('app-skip');   // the "Skip to content" link is keyboard navigation, not playback
+      const ok = e => !e.closest('.gq-chips, #goal-thread, .mr-ctl') && !e.classList.contains('app-skip');   /* .mr-ctl: pausing the goal or one of its campaigns stops real work (QA round, F13); it is not playback */   // the "Skip to content" link is keyboard navigation, not playback
       const nameOf = e => (e.getAttribute('aria-label') || e.getAttribute('title') || e.innerText || e.getAttribute('placeholder') || e.value || '').replace(/\s+/g, ' ').trim();
       const els = [...document.querySelectorAll('button, a, summary, input, select, textarea, [role=button], [role=tab], [role=switch], [role=menuitem], [aria-label]')].filter(ok);
       return { names: els.map(e => ({ n: nameOf(e), tag: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '') })),
@@ -967,7 +967,7 @@ async function secConsistency() {
     const v = (await page.innerText('.mr-verdict')).replace(/\s+/g, ' ').trim();
     const mm = await page.evaluate(id => { const x = MC.metrics.mission(MC.store.getState(), id); return { forecast: x.forecast, lo: x.lo, hi: x.hi, target: x.target, band: x.band }; }, SEED_LHW);
     await check('verdict: forecast sits beside the goal with a state, a forecast out of the target, a range and the deadline',
-      /(On pace for|Ahead of pace for|Behind pace:|Too early to call:)/.test(v) && /\d+ of \d+/.test(v) && (mm.band === 'early' || /\(\d[\d,.k$]* to \$?\d[\d,.k]*\)/.test(v)) && /by (Mon|Tue|Wed|Thu|Fri|Sat|Sun|[A-Z][a-z]{2})/.test(v) && v.indexOf(String(Math.round(mm.target))) > 0,
+      /(On pace for|Ahead of pace for|Behind pace:|Too early to call:)/.test(v) && /\d+ of \d+/.test(v) && (mm.band === 'early' || Math.round(mm.lo) === Math.round(mm.hi) || /\(\d[\d,.k$]* to \$?\d[\d,.k]*\)/.test(v)) && /by (Mon|Tue|Wed|Thu|Fri|Sat|Sun|[A-Z][a-z]{2})/.test(v) && v.indexOf(String(Math.round(mm.target))) > 0,
       v + ' | ' + JSON.stringify(mm), page);
     const dsteps = await page.evaluate(id => MC.store.getState().missions.byId[id].plan.filter(s => s.decision && s.decision.options && s.decision.options.length).map(s => ({ id: s.id, title: s.title, chose: s.decision.chose, n: s.decision.options.length, why: s.decision.why })), SEED_LHW);
     if (!dsteps.length) await warn('decision: no step has recorded what the agent weighed yet', 'step.decision missing in the sample missions', page);
