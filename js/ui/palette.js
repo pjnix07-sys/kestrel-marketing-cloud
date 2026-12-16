@@ -332,6 +332,7 @@
     function write() {
       timer = null;
       try {
+        if (/^#studio\//.test(window.location.hash || '')) return;   // a builder owns the address while it is open (MC.studio.linkOpen)
         var s = MC.uiStore.getState(), cur = K.splitHash(window.location.hash);
         var want = K.hashFor(s.route, cur.path, addressFocus(s.route, s.focus[s.route]), { open: s.drawer === 'help', tab: s.helpTab, term: s.helpTerm });
         var bare = '#' + (K.HASH_OF[s.route] || s.route);

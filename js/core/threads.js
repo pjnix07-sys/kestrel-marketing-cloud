@@ -648,7 +648,7 @@
     });
     Ask.skill('designer', {
       id: 'b-layout', label: 'Change the layout',
-      match: function (t, ctx) { return inB(ctx) && ctx.can && ctx.can.layout && T.isLayoutAsk(t) ? 0.98 : 0; },
+      match: function (t, ctx) { return inB(ctx) && ctx.can && ctx.can.layout && T.isLayoutAsk(t) ? 0.995 : 0; },
       run: function (w, ctx) {
         return { kind: 'answer', text: 'That is a layout change, so I have set each step out under the toolbar. Tick the ones you want and press Apply. Nothing changes until you do.', steps: ['Read your request as a layout change', 'Looked at the blocks in this design', 'Wrote each step as a change you can tick or drop'],
           parts: [{ type: 'options', options: ['Make the hero shorter', 'Center everything', 'Use our brand green on buttons'].map(function (x) { return { label: x, reply: x }; }) }] };
